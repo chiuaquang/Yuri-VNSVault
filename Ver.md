@@ -2,6 +2,13 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
+## 0.2.14 — Ren’Py lấy đúng nguồn tiếng Anh
+- Xưởng và xuất RPY dùng câu thoại/giá trị new trong tl/english, không lấy chú thích tiếng gốc hay khóa old để dịch. Chú thích thoại xuất ra là tiếng Anh; khóa old của Ren’Py vẫn giữ nguyên để engine nhận đúng.
+- Không dùng cache ngôn ngữ gốc để gán nhầm vào ID tiếng Anh. RPY do bản cũ tạo được lưu bản sao .yuri-legacy.bak trước khi tái tạo; JSON cũ giữ để tránh mất dữ liệu.
+- Plugin tự chọn localization English/en khi bật dịch Anh → Việt nếu game cung cấp; không gửi câu từ ngôn ngữ hiện tại trong lúc chuyển.
+- Kiểm tra bộ mẫu WiredDreams có 1.408 câu nguồn từ tl/english; cache cũ 1.991 mục chỉ khớp chính xác 156 câu. Dữ liệu chưa khớp cần dịch lại. Chưa kiểm thử trên điện thoại thật.
+- Giữ versionCode 1 và chữ ký.
+
 ## 0.2.13 — Tự xuất file Việt hóa theo tiến độ
 - Plugin Ren’Py tự yêu cầu ứng dụng chính xuất RPY khi cache thay đổi, có nút Xuất file .rpy ngay và trạng thái xuất. Xưởng cũng tự chuyển đổi JSON đã lưu.
 - Sử dụng tên và ID thoại trong tl/english, nhận lại các câu cache khớp với lời thoại gốc trong comment và chuẩn hóa khoảng trắng. Các câu không khớp ID được lưu riêng ở yuri_runtime_strings.rpy (string translation, không phải dialogue ID).

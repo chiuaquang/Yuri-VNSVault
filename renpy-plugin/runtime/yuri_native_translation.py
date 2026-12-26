@@ -15,6 +15,7 @@ _bridge = None
 _original = None
 _observed = weakref.WeakKeyDictionary()
 _generation = -1
+_source_attempt = None
 
 def _string(value):
     if isinstance(value, text_type):
@@ -24,8 +25,45 @@ def _string(value):
     except Exception:
         return text_type(value)
 
+def _english_selection():
+    """Use the actual English Ren'Py localization, not default-language dialogue."""
+    if _bridge is None:
+        return None, None
+    try:
+        if not _bridge.isEnabled() or _bridge.source() != "en":
+            return None, None
+        languages = renpy.known_languages()
+        selected = next((name for name in languages if name.lower() == "english"), None)
+        if selected is None:
+            selected = next((name for name in languages if name.lower() == "en"), None)
+        if selected is None:
+            return None, None
+        return selected, renpy.game.preferences.language
+    except Exception:
+        return None, None
+
+def _select_english_source():
+    global _source_attempt
+    selected, current = _english_selection()
+    if selected is None or current == selected:
+        _source_attempt = None
+        return True
+    # Avoid recursive changes and repeated failures. Never translate text from
+    # the wrong language while the requested English localization is inactive.
+    request = (selected, current)
+    if _source_attempt != request:
+        _source_attempt = request
+        try:
+            renpy.change_language(selected)
+        except Exception:
+            pass
+    return False
+
 def _mapped(values):
     if _bridge is None:
+        return list(values)
+    selected, current = _english_selection()
+    if selected is not None and current != selected:
         return list(values)
     output = []
     for item in values:
@@ -51,6 +89,9 @@ def _tick():
     if _bridge is None:
         return
     try:
+        if not _select_english_source():
+            _observed.clear()
+            return
         generation = _bridge.generation()
         if generation == _generation:
             return

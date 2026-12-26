@@ -30,4 +30,23 @@ renpy.config.periodic_callbacks[0]()
 assert obj.text==["Xin chào [name]"],"completed result should appear without advancing game"
 Bridge.translations.clear();Bridge.generation_id+=1;renpy.config.periodic_callbacks[0]()
 assert obj.text==["Hello [name]"],"translation disable should restore original"
+# A game with default Spanish and a named English localization.
+Bridge.isEnabled=classmethod(lambda cls:True)
+Bridge.source=classmethod(lambda cls:"en")
+renpy.known_languages=lambda:{"english","vietnamese"}
+renpy.game.preferences=types.SimpleNamespace(language=None)
+calls=[]
+def change_language(language):
+ calls.append(language)
+ renpy.game.preferences.language=language
+renpy.change_language=change_language
+Bridge.translations["Hola"]="Wrong language"
+obj2=Text();obj2.set_text(["Hola"])
+assert obj2.text==["Hola"],"Do not send Spanish to English translator before source switch"
+module._tick()
+assert calls==["english"],"Switch to actual English localization"
+Bridge.translations["Hello"]="Xin chào";obj2.set_text(["Hello"])
+assert obj2.text==["Xin chào"],"English text translated after switch"
+module._tick();assert calls==["english"],"No repeated language switch"
+print("PASS native English source selection")
 print("PASS native Ren'Py hook: original visible, result updates in-place, disabling restores original")

@@ -26,6 +26,20 @@ public class RenpyLocalizationTest {
   dict.put("Keep English if not translated","Không ghi đè");RenpyLocalization.write(g,dict);
   ok(TranslationCore.read(external).contains("Bản dịch thủ công")&&!TranslationCore.read(f).contains("other_id"),"Existing external translation ID protected");
   ok(RenpyLocalization.decode("Line\\nA\\\"B").equals("Line\nA\"B")&&RenpyLocalization.encode("Line\nA\"B",'\"').equals("Line\\nA\\\"B"),"Preserve RenPy quotes and escapes");
+  File spanishBase=new File(root,"spanish");put(new File(spanishBase,"game/script.rpy"),"label start:\n    n \"Hola mundo\"\n");
+  put(new File(spanishBase,"game/tl/english/chapter.rpy"),"translate english start_id:\n    # n \"Hola mundo\"\n    n \"Hello world\"\n\ntranslate english strings:\n    old \"Salir\"\n    new \"Exit\"\n    old \"Sin traducción\"\n    new \"\"\n");
+  Game sg=Game.detect(spanishBase);TranslationCore.Catalog sc=new TranslationCore.Catalog();RenpyLocalization.preferred(sg,sc);
+  ok(sc.context.keySet().equals(new LinkedHashSet<>(Arrays.asList("Hello world","Exit"))),"Strict English catalog: no Spanish comments, old keys or blank fallback");
+  File oldScript=new File(spanishBase,"game/tl/vietnamese/chapter.rpy");
+  put(oldScript,RenpyLocalization.MARK+"\ntranslate vietnamese start_id:\n    n \"Sai nguồn\"\n");
+  ok(RenpyLocalization.readVietnamese(sg).isEmpty(),"Legacy generated Spanish translation is not imported as English");
+  Map<String,String> mixed=new LinkedHashMap<>();mixed.put("Hola mundo","Sai nguồn");mixed.put("Salir","Sai nguồn");
+  RenpyLocalization.write(sg,mixed);
+  ok(!TranslationCore.read(oldScript).contains("start_id")&&new File(oldScript.getPath()+".yuri-legacy.bak").isFile(),"Legacy output disabled and backed up when only Spanish cache is available");
+  mixed.put("Hello world","Xin chào thế giới");mixed.put("Exit","Thoát");RenpyLocalization.write(sg,mixed);
+  String good=TranslationCore.read(oldScript);
+  ok(good.contains("# n \"Hello world\"")&&good.contains("n \"Xin chào thế giới\"")&&!good.contains("Hola mundo")&&!good.contains("Sai nguồn"),"Export English comment and translate only English key");
+  ok(good.contains("# English: \"Exit\"")&&good.contains("old \"Salir\"")&&good.contains("new \"Thoát\""),"Keep engine original string lookup ID but display English source");
   // MV has native www/data and MZ has root data; verify portable actual database.
   File mv=new File(root,"mv");put(new File(mv,"www/index.html"),"<html/>");put(new File(mv,"www/js/rpg_core.js"),"// RPG Maker MV");put(new File(mv,"www/data/Actors.json"),"[null,{\"name\":\"Hero\"}]");
   Game mg=Game.detect(mv);ok(mg!=null,"MV fixture recognized");File patch=TranslationCore.exportMvFiles(mg,Collections.singletonMap("Hero","Anh hùng"),new File(root,"patches"));ok(new File(patch,"www/data/Actors.json").isFile()&&TranslationCore.read(new File(patch,"www/data/Actors.json")).contains("Anh hùng"),"MV patch retains www/data and translated JSON");ok(TranslationCore.read(new File(mv,"www/data/Actors.json")).contains("Hero"),"MV original preserved");
