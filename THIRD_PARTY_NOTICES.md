@@ -17,3 +17,6 @@ Java host adapted from [RenPlay](https://github.com/Reset171/RenPlay) (GPL-3.0),
 
 ## Icon (0.2.10)
 Image supplied by the project owner; resized for all app and plugin brand resources. Original artwork and copyright remain with the respective rights holder. See third_party/yuri-avatar/NOTICE.md.
+
+## RAR import
+[libarchive-android v1.1.6](https://github.com/zhanghai/libarchive-android/tree/v1.1.6) (Apache-2.0 wrapper, bundled [libarchive](https://github.com/libarchive/libarchive) 3.8.1 and its dependencies retain their own licenses) is used to extract compatible RAR/RAR5 game archives. No package from the APK is installed or executed.

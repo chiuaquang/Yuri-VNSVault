@@ -1,0 +1,10 @@
+# Quy tắc dịch game
+
+- Dịch tự nhiên, sát nghĩa, đúng ngôn ngữ đích người dùng đã chọn.
+- Giữ nhất quán tên nhân vật, địa danh, thuật ngữ, đại từ và cách xưng hô theo ngữ cảnh.
+- Chỉ dịch văn bản hội thoại, menu, miêu tả; không thêm lời bình hoặc tự ý cắt nội dung.
+- Giữ nguyên mã game, tên biến, thẻ màu, placeholder, ký tự thoát và xuống dòng.
+- Ví dụ: [player_name], {color=...}, {fast}, \C[27], \N[1], %s là mã cần bảo toàn.
+- Không thay đổi thứ tự các câu, không chèn văn bản vào cấu trúc dữ liệu hoặc đổi tên tài nguyên.
+
+Yuri luôn giữ yêu cầu bắt buộc về ngôn ngữ và định dạng trả về. Không thêm API key hoặc mật khẩu vào quy tắc này.

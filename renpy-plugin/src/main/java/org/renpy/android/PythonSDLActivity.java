@@ -162,7 +162,7 @@ public class PythonSDLActivity extends SDLActivity {
         new File(target, "main.pyo").delete();
 
         boolean shouldUnpack = false;
-        String data_version = "extracted_" + archivePath.hashCode();
+        String data_version = "extracted_yuri5_" + archivePath.hashCode();
         String disk_version = null;
         String disk_version_fn = target.getAbsolutePath() + "/.version";
 
@@ -239,6 +239,7 @@ public class PythonSDLActivity extends SDLActivity {
         android.content.SharedPreferences prefs = getSharedPreferences("RenPlayPrefs", Context.MODE_PRIVATE);
         prefs.edit().putBoolean("enable_translation",false).commit();
         yuri.vnsvault.renpy.NativeTranslationBridge.configure(this,getIntent());
+        yuri.vnsvault.renpy.NativeTrainerBridge.configure(getIntent().getBooleanExtra("USE_TRAINER",false));
         if (prefs.getBoolean("hw_video", true)) {
             nativeSetEnv("RENPY_HW_VIDEO", "1");
         } else {
@@ -400,15 +401,21 @@ public class PythonSDLActivity extends SDLActivity {
         }
 
         createLoadingCard();
-        TextView menu=new TextView(this);menu.setText("☰");menu.setTextSize(23);menu.setTextColor(0xffffffff);menu.setGravity(Gravity.CENTER);menu.setBackgroundColor(0x99202020);
-        int size=(int)(44*getResources().getDisplayMetrics().density);
-        FrameLayout.LayoutParams mp=new FrameLayout.LayoutParams(size,size,Gravity.TOP|Gravity.RIGHT);
-        mFrameLayout.addView(menu,mp);
-        TextView tr=new TextView(this);tr.setText("Dịch");tr.setTextSize(14);tr.setTextColor(0xffffffff);tr.setGravity(Gravity.CENTER);tr.setBackgroundColor(0xAA502A73);
-        FrameLayout.LayoutParams tp=new FrameLayout.LayoutParams(size*2,size,Gravity.TOP|Gravity.RIGHT);tp.rightMargin=size+6;
-        mFrameLayout.addView(tr,tp);tr.setOnClickListener(v->translationMenu());
+        int size=(int)(48*getResources().getDisplayMetrics().density);
+        ImageView tr=new ImageView(this);tr.setImageResource(yuri.vnsvault.renpy.R.drawable.plugin_brand);tr.setScaleType(ImageView.ScaleType.CENTER_CROP);tr.setContentDescription("Menu Yuri • Việt hóa, Trainer và thoát game");
+        FrameLayout.LayoutParams tp=new FrameLayout.LayoutParams(size,size,Gravity.TOP|Gravity.RIGHT);
+        mFrameLayout.addView(tr,tp);tr.setOnClickListener(v->gameMenu());
+    }
 
-        menu.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle("Yuri Ren’Py").setMessage("Hãy lưu tiến trình trong game trước khi thoát.").setNegativeButton("Tiếp tục",null).setPositiveButton("Thoát game",(d,w)->finish()).show());
+    private void gameMenu(){
+        boolean trainer=yuri.vnsvault.renpy.NativeTrainerBridge.isEnabled();
+        String[] items={"Yuri Trainer • Tìm và sửa biến",trainer?"Tắt Trainer":"Bật Trainer","Việt hóa Ren’Py","Thoát game"};
+        new android.app.AlertDialog.Builder(this).setTitle("Yuri Ren’Py").setItems(items,(d,w)->{
+            if(w==0){if(!yuri.vnsvault.renpy.NativeTrainerBridge.isEnabled())new android.app.AlertDialog.Builder(this).setTitle("Bật Trainer?").setMessage("Trainer dành cho game một người chơi. Sao lưu save trước khi sửa.").setNegativeButton("Hủy",null).setPositiveButton("Bật",(x,k)->{yuri.vnsvault.renpy.NativeTrainerBridge.setEnabled(true);yuri.vnsvault.renpy.NativeTrainerUi.show(this);}).show();else yuri.vnsvault.renpy.NativeTrainerUi.show(this);}
+            else if(w==1){yuri.vnsvault.renpy.NativeTrainerBridge.setEnabled(!trainer);Toast.makeText(this,trainer?"Đã tắt Trainer và xóa khóa":"Đã bật Trainer",Toast.LENGTH_SHORT).show();}
+            else if(w==2)translationMenu();
+            else new android.app.AlertDialog.Builder(this).setTitle("Thoát game?").setMessage("Hãy lưu tiến trình trong game trước khi thoát.").setNegativeButton("Tiếp tục",null).setPositiveButton("Thoát game",(x,k)->finish()).show();
+        }).setNegativeButton("Đóng",null).show();
     }
 
     private void translationMenu(){

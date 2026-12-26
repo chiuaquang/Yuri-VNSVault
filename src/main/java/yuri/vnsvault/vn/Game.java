@@ -45,9 +45,23 @@ final class Game {
   if(p.file("Data/Scripts.rvdata2")||p.file("Game.rgss3a"))return new Game(f.getName(),"RPG Maker VX Ace",f,"");
   if(p.file("Data/Scripts.rvdata")||p.file("Game.rgss2a"))return new Game(f.getName(),"RPG Maker VX",f,"");
   if(p.file("Data/Scripts.rxdata")||p.file("Game.rgssad"))return new Game(f.getName(),"RPG Maker XP",f,"");
-  File ren=p.find("game");File[] scripts=ren==null?null:ren.listFiles();if(scripts!=null)for(File script:scripts){String n=script.getName().toLowerCase(Locale.ROOT);if(script.isFile()&&(n.endsWith(".rpa")||n.endsWith(".rpy")||n.endsWith(".rpyc")))return new Game(f.getName(),"Ren'Py",f,"");}
+  File ren=p.find("game");if(ren!=null&&ren.isDirectory()&&renpyScripts(ren))return new Game(f.getName(),"Ren'Py",f,"");
   for(String name:new String[]{"0.txt","00.txt","nscript.dat","nscr_sec.dat","nscript.___"}){File marker=p.find(name);if(marker!=null&&marker.isFile())return new Game(f.getName(),"NScripter",f,p.relative(marker));}
   return html==null?null:new Game(f.getName(),"HTML5",f,p.relative(html));
+ }
+ // Some Android Ren'Py projects keep all scripts below game/chapters or game/scripts.
+ static boolean renpyScripts(File gameDir){
+  ArrayDeque<File> queue=new ArrayDeque<>();ArrayDeque<Integer> depths=new ArrayDeque<>();
+  queue.add(gameDir);depths.add(0);int visited=0;
+  try{String prefix=gameDir.getCanonicalPath()+File.separator;
+   while(!queue.isEmpty()&&visited++<2500){File dir=queue.remove();int depth=depths.remove();File[] files=dir.listFiles();if(files==null)continue;
+    for(File f:files){if(!f.getCanonicalPath().startsWith(prefix))continue;String n=f.getName().toLowerCase(Locale.ROOT);
+     if(f.isFile()&&(n.endsWith(".rpa")||n.endsWith(".rpy")||n.endsWith(".rpyc")))return true;
+     if(f.isDirectory()&&depth<5&&!f.isHidden()&&!Arrays.asList("tl","cache","saves","images","audio","movies","music","gui","fonts").contains(n)&&queue.size()<2500){queue.add(f);depths.add(depth+1);}
+    }
+   }
+  }catch(IOException|SecurityException ignored){}
+  return false;
  }
  static boolean rgss(String e){return e.equals("RPG Maker XP")||e.equals("RPG Maker VX")||e.equals("RPG Maker VX Ace");}
  static void inferMetadata(Game g){try{java.util.regex.Matcher m=java.util.regex.Pattern.compile("(?i)\\b(?:RJ|VJ)\\d{6,10}\\b").matcher(g.title+" "+g.path);if(g.workId.isEmpty()&&m.find())g.workId=m.group().toUpperCase(Locale.ROOT);File steam=new File(g.root(),"steam_appid.txt");if(g.workId.isEmpty()&&steam.isFile()){String id=TranslationCore.read(steam).trim();if(id.matches("[0-9]+"))g.workId="steam:"+id;}if(!GameCover.valid(g.cover)){File cover=GameCover.findLoose(g);if(cover!=null)g.cover=cover.getAbsolutePath();}if(g.engine.startsWith("RPG Maker M")){File system=new Probe(g.webRoot()).find("data/System.json");if(system!=null&&system.isFile()){String title=new JSONObject(TranslationCore.read(system)).optString("gameTitle");if(!title.trim().isEmpty())g.title=title;}}else if(rgss(g.engine)){File ini=new File(g.root(),"Game.ini");if(ini.isFile())for(String l:TranslationCore.read(ini).split("\\r?\\n"))if(l.startsWith("Title=")&&!l.substring(6).trim().isEmpty())g.title=l.substring(6).trim();}if(g.category.isEmpty()){if(g.engine.startsWith("RPG Maker"))g.category="RPG";else if(g.engine.startsWith("Ren'Py")||g.engine.equals("TyranoScript")||g.engine.equals("NScripter"))g.category="Visual Novel";}}catch(Exception ignored){}}

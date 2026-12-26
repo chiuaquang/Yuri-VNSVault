@@ -9,7 +9,7 @@ import java.util.zip.*;
 /** Native ARM64 engines bundled with this plugin. Extract the selected engine only once. */
 public final class EnginePack {
  public static final String[] VERSIONS={"7.4.11","7.8.4","8.0.3","8.1.3","8.2.3","8.3.7","8.4.1","8.5.3"};
- private static final String FORMAT="native-arm64-yuri-4-english";
+ private static final String FORMAT="native-arm64-yuri-5-trainer";
  private static final Pattern TUPLE=Pattern.compile("(?:\\(|\\[)\\s*(\\d+)\\s*,\\s*(\\d+)\\s*,\\s*(\\d+)"),DOTS=Pattern.compile("\\b([678])\\.(\\d+)\\.(\\d+)\\b");
  static String detect(File root){
   for(String rel:new String[]{"game/script_version.txt","renpy/vc_version.py","renpy/__init__.py","renpy/version.py"}){

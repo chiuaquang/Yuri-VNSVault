@@ -32,7 +32,7 @@ public final class NativeDictionaryProvider extends ContentProvider {
    SharedPreferences prefs=c.getSharedPreferences("translate_settings",0);
    String provider=yuri.vnsvault.shared.LiveChoices.provider(choice),model=yuri.vnsvault.shared.LiveChoices.model(choice);
    // Same bounded, no-redirect HTTP route and Index request protocol as RPG Maker live translation.
-   try(LiveTranslationSession x=new LiveTranslationSession(null,s,t,provider,model,prefs.getString(g.id+"-prompt","Xưng hô tự nhiên, giữ mã game."),prefs.getString(g.id+"-glossary",""))){
+   try(LiveTranslationSession x=new LiveTranslationSession(null,s,t,provider,model,TranslationPrompt.combine(c,prefs.getString(g.id+"-prompt","Xưng hô tự nhiên, giữ mã game.")),prefs.getString(g.id+"-glossary",""))){
     if(yuri.vnsvault.shared.LiveChoices.configuredService(provider))x.configurePaid(ModelSettings.get(c,provider));String translated=provider.equals("index")?IndexTranslate.parse(x.http(IndexTranslate.ENDPOINT,IndexTranslate.request(Collections.singletonList(original),s,t,model,x.style,x.glossary).toString()),1).get(0):provider.equals("ai")?x.translateAi(Collections.singletonList(original)).get(0):ProtectedTranslation.translate(original,x::translateOne);
     if(!TranslationCore.valid(original,translated))throw new IOException("Dịch vụ không giữ đúng mã game");
     out.putBoolean("ok",true);out.putString("text",translated);

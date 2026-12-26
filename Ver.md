@@ -2,6 +2,15 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
+## 0.2.17 — Nhập game, Models và quy tắc dịch
+- Nhập RAR (RAR/RAR5) và trích xuất nội dung APK tương thích RPG Maker MV/MZ hoặc Ren’Py; không cài APK gốc, không chạy mã Android của APK, không hỗ trợ mọi APK hoặc RAR mã hóa.
+- Cài đặt Models có nút tải danh sách model qua API OpenAI-compatible, chọn hoặc nhập tên thủ công.
+- Prompt dịch chung (AGENT.md): nhập quy tắc UTF-8 hoặc chỉnh trực tiếp, giữ mã game và định dạng; áp dụng cho AI/LLM và Index-Translate trong Xưởng và khi chơi. ML Kit và dịch máy truyền thống không hỗ trợ prompt.
+- Tìm metadata tự động từ Steam, VNDB và chỉ mục DLsite; nhập ID hoặc URL, chọn đúng kết quả, xem trước và giữ ảnh cũ nếu tải ảnh thất bại. itch.io cần URL trang game.
+- Trainer Ren’Py native: tìm biến, sửa kiểu dữ liệu, khóa/bỏ khóa giá trị và bật/tắt trong game; hỗ trợ biến scalar và một tầng cấu trúc. Tên biến tùy game, chưa bảo đảm tương thích mọi game.
+- Gộp nút Dịch và menu 3 gạch trong Ren’Py thành icon Yuri VNSVault, giữ tùy chọn Việt hóa, Trainer và thoát game.
+- Cập nhật tài liệu và giữ versionCode 1.
+
 ## 0.2.16 — Hướng dẫn sử dụng và hỗ trợ
 - Cài đặt có Hướng dẫn sử dụng gồm 12 chủ đề ngoại tuyến, từ cài APK, nhập game, engine, xưởng Việt hóa đến dịch trực tiếp, thiết lập Models/API key, xuất bản dịch và sao lưu.
 - Liên hệ tôi có Gmail, YouTube và GitHub; Báo lỗi hướng dẫn tạo issue, có mẫu báo lỗi sao chép được và mở GitHub Issues.

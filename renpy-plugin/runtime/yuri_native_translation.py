@@ -1,15 +1,23 @@
+# -*- coding: utf-8 -*-
 # Yuri VNSVault native translation hook. Compatible with Python 2.7 and 3.
 # Adapted from the GPL RenPlay Text.set_text hook; keeps original text visible
 # while asynchronous on-device translation is pending.
 from __future__ import print_function
 import weakref
+import json
+import time
+import math
+import re
+import uuid
 import renpy
 try:
     string_types = (basestring,)
     text_type = unicode
+    int_types = (int, long)
 except NameError:
     string_types = (str,)
     text_type = str
+    int_types = (int,)
 
 _bridge = None
 _original = None
@@ -17,13 +25,215 @@ _observed = weakref.WeakKeyDictionary()
 _generation = -1
 _source_attempt = None
 
+# Trainer state is ephemeral and confined to the game process.
+_trainer = None
+_trainer_epoch = -1
+_trainer_session = ""
+_trainer_locks = {}
+_trainer_ack = ""
+_trainer_error = ""
+_trainer_last = 0.0
+_trainer_reserved = frozenset(("renpy", "config", "persistent", "preferences", "gui",
+                                "main_menu", "mouse_visible", "suppress_overlay", "PY2",
+                                "style", "build", "layout", "theme", "im", "audio"))
+
+def _trainer_type(value):
+    if type(value) is bool:
+        return "boolean"
+    if type(value) in int_types and abs(value) <= 10**12:
+        return "integer"
+    if type(value) is float and not math.isinf(value) and not math.isnan(value) and abs(value) <= 10**12:
+        return "number"
+    if (type(value) is str or type(value) is text_type) and len(value) <= 1024:
+        return "string"
+    return None
+
+def _trainer_name(name):
+    return isinstance(name, string_types) and len(name) <= 200 and bool(re.match(r"^[A-Za-z][A-Za-z0-9_]*$", name)) and name not in _trainer_reserved
+
+def _trainer_rows(store, limit=3000):
+    # Stable structured IDs, never evaluated as Python source. Rebuild against
+    # the current store on each tick, so stale paths cannot create new variables.
+    rows = {}
+    def add(path, label, container, key, kind, value):
+        typ = _trainer_type(value)
+        if not typ or len(rows) >= limit:
+            return
+        ident = json.dumps(path, ensure_ascii=True, separators=(",", ":"))
+        rows[ident] = (label, typ, container, key, kind, value)
+    try:
+        names = sorted(vars(store).keys())
+    except Exception:
+        return rows
+    for name in names:
+        if len(rows) >= limit:
+            break
+        if not _trainer_name(name):
+            continue
+        try:
+            value = vars(store)[name]
+            if _trainer_type(value):
+                add(["store", name], name, store, name, "attr", value)
+            elif isinstance(value, dict):
+                for key, item in list(value.items())[:200]:
+                    if type(key) in int_types or (isinstance(key, string_types) and len(key) <= 200):
+                        add(["dict", name, key], _string(name) + "[" + _string(key) + "]", value, key, "item", item)
+            elif isinstance(value, list):
+                for index, item in enumerate(value[:200]):
+                    add(["list", name, index], "%s[%d]" % (name, index), value, index, "item", item)
+            else:
+                # Only game-defined object fields, not engine, module, class or
+                # persistent objects. Do not traverse properties or call getters.
+                module = getattr(type(value), "__module__", "")
+                if module == "store" or module.startswith("store."):
+                    for key, item in list(vars(value).items())[:200]:
+                        if _trainer_name(key):
+                            add(["object", name, key], "%s.%s" % (name, key), value, key, "attr", item)
+        except Exception:
+            continue
+    return rows
+
+def _trainer_set(row, value):
+    label, typ, container, key, kind, previous = row
+    if _trainer_type(value) != typ:
+        # JSON may serialize a whole-number float as integer.
+        if typ == "number" and _trainer_type(value) == "integer":
+            value = float(value)
+        else:
+            raise ValueError("Giá trị mới không cùng kiểu hoặc vượt giới hạn")
+    # Python 2 JSON decoder produces unicode; preserve a legacy byte-string
+    # variable's type when it is safe to encode it.
+    if typ == "string" and isinstance(previous, str) and not isinstance(previous, text_type):
+        value = value.encode("utf-8") if isinstance(value, text_type) else value
+    if kind == "attr":
+        setattr(container, key, value)
+    else:
+        container[key] = value
+    return value
+
+def _trainer_reset(*args, **kwargs):
+    global _trainer_session, _trainer_ack, _trainer_error, _trainer_last
+    _trainer_locks.clear()
+    _trainer_session = uuid.uuid4().hex
+    _trainer_ack = ""
+    _trainer_error = ""
+    _trainer_last = 0.0
+
+def _trainer_each_tick():
+    global _trainer_epoch, _trainer_ack, _trainer_error, _trainer_last
+    if _trainer is None:
+        return
+    try:
+        epoch = _trainer.epoch()
+        if epoch != _trainer_epoch:
+            _trainer_epoch = epoch
+            _trainer_reset()
+        if not _trainer.isEnabled():
+            return
+        now = time.time()
+        if now - _trainer_last < .35:
+            return
+        _trainer_last = now
+        try:
+            ready = not renpy.game.context().init_phase and not getattr(renpy.store, "main_menu", False)
+        except Exception:
+            ready = False
+        rows = _trainer_rows(renpy.store) if ready else {}
+        changed = False
+        for ident, (typ, value) in list(_trainer_locks.items()):
+            row = rows.get(ident)
+            if row is None or row[1] != typ:
+                _trainer_locks.pop(ident, None)
+            elif row[-1] != value:
+                try:
+                    _trainer_set(row, value)
+                    changed = True
+                except Exception:
+                    _trainer_locks.pop(ident, None)
+        raw = _trainer.takeCommand()
+        if raw:
+            command = json.loads(_string(raw))
+            _trainer_ack = command.get("id", "")
+            _trainer_error = ""
+            try:
+                if (command.get("epoch") != epoch or command.get("session") != _trainer_session
+                        or not now*1000 <= command.get("expires", 0) <= now*1000+16000):
+                    raise ValueError("Lệnh hết hạn hoặc game đã đổi phiên")
+                if not ready:
+                    raise ValueError("Hãy vào màn chơi trước")
+                action, ident = command.get("action"), command.get("key")
+                if action == "reset":
+                    _trainer_locks.clear()
+                elif ident not in rows:
+                    raise ValueError("Biến không còn tồn tại")
+                elif action == "unlock":
+                    _trainer_locks.pop(ident, None)
+                elif action in ("set", "lock"):
+                    row = rows[ident]
+                    value = _trainer_set(row, command.get("value"))
+                    changed = changed or row[-1] != value
+                    if action == "lock":
+                        _trainer_locks[ident] = (row[1], value)
+                    else:
+                        _trainer_locks.pop(ident, None)
+                else:
+                    raise ValueError("Thao tác không được hỗ trợ")
+            except Exception as ex:
+                _trainer_error = _string(ex)
+        if changed:
+            # Retain edits across an interaction reload when supported, then
+            # redraw the current screen without advancing the game script.
+            try:
+                renpy.retain_after_load()
+            except Exception:
+                pass
+            try:
+                renpy.restart_interaction()
+            except Exception:
+                pass
+            rows = _trainer_rows(renpy.store)
+        entries = []
+        for ident in sorted(rows, key=lambda key: rows[key][0]):
+            label, typ, container, key, kind, value = rows[ident]
+            entries.append(dict(key=ident, name=label, type=typ, value=value, locked=ident in _trainer_locks))
+        state = dict(epoch=epoch, session=_trainer_session, ready=ready, variables=entries,
+                     ack=_trainer_ack, error=_trainer_error)
+        payload = json.dumps(state, ensure_ascii=True, allow_nan=False)
+        # Restrict JNI payload even for unusually large stores / long Unicode strings.
+        while len(payload) > 1800000 and entries:
+            del entries[(len(entries)+1)//2:]
+            if len(entries) == 1:
+                if len(payload) > 1800000:
+                    entries[:] = []
+            payload = json.dumps(state, ensure_ascii=True, allow_nan=False)
+        _trainer.publish(payload)
+    except Exception:
+        # Optional trainer never breaks game startup or normal play.
+        pass
+
+def _trainer_callbacks():
+    for name in ("periodic_callbacks", "interact_callbacks"):
+        callbacks = getattr(renpy.config, name, None)
+        if callbacks is not None:
+            if _trainer_each_tick not in callbacks:
+                callbacks.append(_trainer_each_tick)
+            break
+    for name in ("after_load_callbacks", "start_callbacks"):
+        callbacks = getattr(renpy.config, name, None)
+        if callbacks is not None and _trainer_reset not in callbacks:
+            callbacks.append(_trainer_reset)
+
+
 def _string(value):
     if isinstance(value, text_type):
         return value
     try:
         return value.decode("utf-8")
     except Exception:
-        return text_type(value)
+        try:
+            return text_type(value)
+        except UnicodeError:
+            return str(value).decode("utf-8", "replace")
 
 def _english_selection():
     """Use the actual English Ren'Py localization, not default-language dialogue."""
@@ -113,6 +323,8 @@ def _ensure_callback():
             callbacks = getattr(renpy.config, "interact_callbacks", None)
             if callbacks is not None and _tick not in callbacks:
                 callbacks.append(_tick)
+        if _trainer is not None:
+            _trainer_callbacks()
     except Exception:
         pass
 
@@ -136,12 +348,16 @@ def _patched(self, *args, **kwargs):
     return result
 
 def init():
-    global _bridge, _original
+    global _bridge, _original, _trainer
     if _original is not None:
         return
     try:
         from jnius import autoclass
         _bridge = autoclass("yuri.vnsvault.renpy.NativeTranslationBridge")
+        try:
+            _trainer = autoclass("yuri.vnsvault.renpy.NativeTrainerBridge")
+        except Exception:
+            _trainer = None
         import renpy.text.text as text_module
         _original = text_module.Text.set_text
         text_module.Text.set_text = _patched

@@ -96,3 +96,14 @@ PASS Gradle release packages for both app and native Ren'Py plugin; package IDs 
 PASS resource pixels match the owner-supplied artwork after intentional size conversion.
 PASS FeaturePreviewTest under Android API 34 Robolectric: seven screenshots including introduction, actual cover fixtures, bright/dark library, batch import, engines, work detail and translation.
 Demo game entries illustrate the UI only, not real play or translation validation. No physical Android testing in this release.
+
+v0.2.17 — verified on build host (not an Android phone)
+PASS Integrated tests/run-jvm.sh including RPG/Ren'Py extraction and storage regressions.
+PASS APK importer: 19 checks (MV/MZ/Ren'Py layouts, path safety, rejects generic and ambiguous APKs, no APK native code extraction).
+PASS RAR decoder compiled against real pinned Android libarchive AAR; RAR JNI runtime still needs an Android test.
+PASS AI model catalog: 13 assertions for endpoint, parser and key isolation; no real paid API requests.
+PASS TranslationPrompt: 7 assertions; shared rules, persistence, mandatory language/output constraints.
+PASS Metadata: 28 assertions; neutral live requests returned results from Steam, VNDB and exact DLsite ID through VNDB's release index. Direct DLsite may return HTTP 403.
+PASS NativeTrainerBridge: 7 JVM assertions and native-trainer-test.py: 5 groups (enumeration, typed edits, locks, invalid/stale rejection, reset on load/disable).
+PASS Native Ren'Py translation hook regression and 8 bundled ARM64 engine packs.
+Android game launch, RAR JNI, real-game Trainer, icon and Settings UI remain unverified on physical device.

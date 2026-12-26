@@ -48,7 +48,7 @@ final class LiveTranslationSession implements Closeable {
  }
  List<String> translateAi(List<String> lines)throws Exception{
   JSONArray input=new JSONArray();for(int i=0;i<lines.size();i++)input.put(new JSONObject().put("id",i).put("text",lines.get(i)));
-  JSONArray messages=new JSONArray().put(new JSONObject().put("role","system").put("content","You are a professional game translator. "+TranslationLanguage.aiDirection(source,target)+" Style: "+style+" Glossary: "+glossary)).put(new JSONObject().put("role","user").put("content",input.toString()));
+  JSONArray messages=new JSONArray().put(new JSONObject().put("role","system").put("content",TranslationPrompt.system(source,target,style,glossary))).put(new JSONObject().put("role","user").put("content",input.toString()));
   String url=configuredEndpoint.replaceAll("/+$","");if(!url.endsWith("/chat/completions"))url+="/chat/completions";final String targetUrl=url;String payload=new JSONObject().put("model",configuredModel).put("messages",messages).put("temperature",0.1).toString();
   String raw=keyPool.run(key->http(targetUrl,payload,key.isEmpty()?"":"Bearer "+key));String ans=new JSONObject(raw).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content").trim();if(ans.startsWith("```"))ans=ans.replaceFirst("^```(?:json)?\\s*","").replaceFirst("\\s*```$","");JSONArray a=new JSONArray(ans);if(a.length()!=lines.size())throw new IOException("AI trả sai số dòng");ArrayList<String> out=new ArrayList<>();for(int i=0;i<a.length();i++)out.add(a.getString(i));return out;
  }

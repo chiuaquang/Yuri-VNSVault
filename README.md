@@ -57,7 +57,7 @@
 | | |
 |---|---|
 | **Thư viện game** | Ảnh bìa, lưới/danh sách, danh mục, tìm kiếm, yêu thích, ẩn ảnh riêng tư. |
-| **Nhập game hàng loạt** | Thư mục, ZIP/7z, liên kết nhanh, quét game lồng nhau, tự nhận diện engine và ảnh bìa. |
+| **Nhập game hàng loạt** | Thư mục, ZIP/7z/RAR và APK game tương thích, liên kết nhanh, quét game lồng nhau, tự nhận diện engine và ảnh bìa. |
 | **Chơi đa engine** | Chơi qua WebView, runtime tích hợp hoặc plugin Ren’Py native ARM64. |
 | **Việt hóa** | Trích xuất, chọn ngôn ngữ và dịch vụ, dịch/hiệu đính, áp dụng bản dịch và dịch trực tiếp khi chơi trên engine tương thích. |
 | **Điều khiển &amp; lưu game** | Phím cảm ứng, cài đặt hiển thị, trainer và quản lý save tùy engine. |
@@ -93,8 +93,11 @@
 | OpenAI-compatible | OpenAI, DeepSeek, Gemini và API tương thích |
 
 - Dịch trực tiếp RPG Maker MV/MZ và Ren’Py native trên engine hỗ trợ.
-- Ren’Py mặc định **English → Tiếng Việt**, có thể đổi ngôn ngữ và model khi chơi: Index-Translate 2B/9B/35B-A3B, Google Free, ML Kit, AI/LLM, Google Cloud, DeepL và DeepLX.
+- Ren’Py mặc định **English → Tiếng Việt**, bấm icon Yuri trong game → Việt hóa Ren’Py để đổi ngôn ngữ và model khi chơi: Index-Translate 2B/9B/35B-A3B, Google Free, ML Kit, AI/LLM, Google Cloud, DeepL và DeepLX.
 - **Cài đặt → Models:** chọn model trực tiếp mặc định, quản lý model ngoại tuyến và nhiều API key riêng cho từng dịch vụ; API key được mã hóa trên máy.
+- **Tải danh sách model AI:** dùng endpoint OpenAI-compatible và API key của nhà cung cấp để lấy tên model; không phải tải trọng số model AI về điện thoại.
+- **Trainer Ren’Py native:** trong màn chơi, bấm icon Yuri → Yuri Trainer, tìm và sửa biến hoặc khóa/bỏ khóa giá trị. Tùy cấu trúc từng game, chỉ dành cho game một người chơi; nên sao lưu save.
+- **Prompt dịch · AGENT.md:** nhập tay hoặc nhập file văn bản UTF-8, lưu quy tắc chung (xem [file mẫu AGENT.md](docs/AGENT.md.example)) cho AI/LLM và Index-Translate cả trong Xưởng và dịch trực tiếp. Các API MT như ML Kit, Google, DeepL không nhận prompt tùy chỉnh. Bản dịch đã lưu được giữ nguyên.
 - Ren’Py ưu tiên nguồn `game/tl/english` khi có localization tiếng Anh; tự xuất các file `.rpy` giữ cấu trúc thư mục gốc vào `game/tl/vietnamese`. Từ điển JSON vẫn lưu dự phòng.
 
 **Lưu ý khi hiệu đính Ren’Py:** câu `# English` là văn bản tiếng Anh được dùng để dịch. `old` là khóa gốc của Ren’Py, có thể là tiếng Tây Ban Nha, tiếng Nhật hoặc ngôn ngữ khác; nó không được gửi tới công cụ dịch. Giữ nguyên `old` và ID `translate`, chỉ chỉnh bản tiếng Việt trong `new` hoặc lời thoại. Ví dụ:
@@ -116,7 +119,7 @@ Xem [định dạng bản dịch Ren’Py](https://www.renpy.org/doc/html/transl
 
 1. Tải APK mới nhất từ [Releases](https://github.com/chiuaquang/Yuri-VNSVault/releases/latest).
 2. Cài **Yuri VNSVault**. Nếu chơi Ren’Py PC, cài thêm **Yuri Ren’Py Plugin**.
-3. Mở ứng dụng, cấp quyền lưu trữ, thêm thư mục game hoặc giải nén ZIP/7z.
+3. Mở ứng dụng, cấp quyền lưu trữ, thêm thư mục game hoặc giải nén ZIP/7z/RAR hoặc nhập APK game MV/MZ/Ren’Py tương thích. APK được trích xuất dữ liệu game, không cài đặt APK gốc.
 4. Thư mục mặc định: `/storage/emulated/0/Download/Yuri VNSVault`. Liên kết nhanh giữ nguyên đường dẫn gốc.
 
 **Yêu cầu:** Android 8.0 trở lên, thiết bị ARM64; dung lượng lưu trữ đủ cho game và runtime. Tương thích phụ thuộc phiên bản engine, script, plugin và thiết bị. App không chứa game thương mại hoặc cung cấp tải game.

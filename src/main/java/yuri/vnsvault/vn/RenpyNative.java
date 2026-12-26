@@ -8,7 +8,7 @@ final class RenpyNative {
  static boolean shared(File f){try{String p=f.getCanonicalPath();return (p.startsWith("/storage/")||p.startsWith("/mnt/media_rw/")||p.startsWith("/sdcard/"))&&!p.contains("/Android/data/")&&!p.contains("/Android/obb/");}catch(IOException e){return false;}}
  static String liveChoice(Context c,Game g){return yuri.vnsvault.shared.LiveChoices.normalize(c.getSharedPreferences("translation",0).getString(g.id+"-renpy-live-choice",ModelSettings.defaultChoice(c,true)));}
  static void launch(Activity c,Game g){
-  Intent i=new Intent().setClassName(PACKAGE,PACKAGE+".LaunchActivity").putExtra("GAME_PATH",g.path).putExtra("GAME_NAME",g.title).putExtra("GAME_ID",g.id).putExtra("SOURCE_LANG",AssistConfig.source(c,g)).putExtra("TARGET_LANG",AssistConfig.target(c,g)).putExtra("LIVE_CHOICE",liveChoice(c,g)).putExtra("USE_TRANSLATION",c.getSharedPreferences("translation",0).getBoolean(g.id,false)).putExtra("HAS_TRANSLATION_PREF",c.getSharedPreferences("translation",0).contains(g.id));
+  Intent i=new Intent().setClassName(PACKAGE,PACKAGE+".LaunchActivity").putExtra("GAME_PATH",g.path).putExtra("GAME_NAME",g.title).putExtra("GAME_ID",g.id).putExtra("SOURCE_LANG",AssistConfig.source(c,g)).putExtra("TARGET_LANG",AssistConfig.target(c,g)).putExtra("LIVE_CHOICE",liveChoice(c,g)).putExtra("USE_TRANSLATION",c.getSharedPreferences("translation",0).getBoolean(g.id,false)).putExtra("HAS_TRANSLATION_PREF",c.getSharedPreferences("translation",0).contains(g.id)).putExtra("USE_TRAINER",c.getSharedPreferences("translation",0).getBoolean(g.id+"-trainer",false));
   if(AssistConfig.dictionaryFile(c,g).isFile())i.putExtra("DICTIONARY_URI","content://yuri.vnsvault.renpy.dictionary/"+g.id);
   c.startActivity(i);
  }
