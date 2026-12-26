@@ -20,6 +20,7 @@ with tempfile.TemporaryDirectory() as temp:
                 raise SystemExit('Unsafe archive path')
             data=z.read(item)
             if destination.exists():
+                if item.filename in {"src/main/res/drawable-nodpi/yuri_icon.png","src/main/res/drawable-nodpi/yuri_foreground.png","src/main/res/mipmap-xxxhdpi/ic_launcher.png"}: continue
                 if destination.read_bytes()!=data: raise SystemExit('Refusing to overwrite modified file: '+item.filename)
                 continue
             destination.parent.mkdir(parents=True,exist_ok=True)

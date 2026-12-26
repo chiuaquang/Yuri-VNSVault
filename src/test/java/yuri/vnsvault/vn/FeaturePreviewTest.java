@@ -16,7 +16,7 @@ import java.io.*;
 import java.util.*;
 import static org.junit.Assert.*;
 
-/** Render actual Android activity views using invented sample games in an isolated test. */
+/** Render actual Android activity views using isolated fixtures. Set YURI_DEMO_COVERS to an approved local directory of promotional art for documentation previews. */
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk=34, qualifiers="w393dp-h852dp-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -44,17 +44,32 @@ public class FeaturePreviewTest {
  }
  @Test public void renderFeatures()throws Exception{
   MainActivity a=Robolectric.buildActivity(MainActivity.class).setup().get();
-  Game g=sample(a,"Skybound","RPG Maker MZ","RJ-DEMO-01","Yuri Studio",0xff70b9db,0xff336fa5,1);
-  Game h=sample(a,"Moonlit","RPG Maker MV","RJ-DEMO-02","Demo Circle",0xff987bcb,0xff404671,2);
-  Game k=sample(a,"Verdant","Ren'Py","RJ-DEMO-03","Yuri Studio",0xffadd3a1,0xff4f8c81,3);
-  Game l=sample(a,"The Hollow","RPG Maker VX Ace","RJ-DEMO-04","Demo Circle",0xffdcb28b,0xff6d5466,4);
-  a.games.clear();a.games.addAll(Arrays.asList(g,h,k,l));a.render();render(a,"01-library");
+  a.showIntroduction(true);render(a,"00-introduction");
+  a.introShowing=false;a.introFirst=false;
+  String covers=System.getenv("YURI_DEMO_COVERS");File input=covers==null?null:new File(covers);
+  boolean actual=input!=null&&new File(input,"tls.png").isFile()&&new File(input,"roundscape.png").isFile()&&new File(input,"leap.png").isFile()&&new File(input,"chasing.png").isFile();
+  Game g=sample(a,actual?"The Last Sovereign":"Skybound",actual?"RPG Maker VX Ace":"RPG Maker MZ",actual?"":"RJ-DEMO-01",actual?"Sierra Lee":"Yuri Studio",0xff70b9db,0xff336fa5,1);
+  Game h=sample(a,actual?"Roundscape Adorevia":"Moonlit","RPG Maker MV",actual?"":"RJ-DEMO-02",actual?"Arvus Games":"Demo Circle",0xff987bcb,0xff404671,2);
+  Game k=sample(a,actual?"Leap of Faith":"Verdant","Ren'Py",actual?"":"RJ-DEMO-03",actual?"DriftyGames":"Yuri Studio",0xffadd3a1,0xff4f8c81,3);
+  Game l=sample(a,actual?"Chasing Sunsets":"The Hollow",actual?"Ren'Py":"RPG Maker VX Ace",actual?"":"RJ-DEMO-04",actual?"Stone Fox Studios":"Demo Circle",0xffdcb28b,0xff6d5466,4);
+  if(actual){
+   Game[] games={g,h,k,l}; String[] names={"tls.png","roundscape.png","leap.png","chasing.png"};
+   String[] links={"https://sierralee.itch.io/tls","https://store.steampowered.com/app/2986400/","https://store.steampowered.com/app/1768640/","https://store.steampowered.com/app/1783110/"};
+   for(int j=0;j<games.length;j++){games[j].cover=new File(input,names[j]).getAbsolutePath();games[j].source=links[j];games[j].description="Dữ liệu minh họa giao diện. Ảnh giới thiệu từ trang chính thức; game chưa được kiểm thử trong ảnh này.";games[j].releaseDate="";games[j].entry=games[j].engine.startsWith("RPG Maker M")?"www/index.html":"";}
+  }
+  a.games.clear();a.games.addAll(Arrays.asList(g,h,k,l));a.tab="Thư viện";a.render();render(a,"01-library");
+  a.getSharedPreferences("appearance",0).edit().putString("mode","Tối").commit();a.render();render(a,"06-library-dark");
+  a.getSharedPreferences("appearance",0).edit().putString("mode","Sáng").commit();
   a.tab="Engine";a.render();render(a,"03-engines");
-  File pv=new File(a.getFilesDir(),"previews/"+g.id);pv.mkdirs();art(pv,"Demo 1",0xff79abe0,0xff466c98,1);art(pv,"Demo 2",0xff76c99f,0xff46816f,2);
+  File pv=new File(a.getFilesDir(),"previews/"+g.id);pv.mkdirs();
+  if(actual){
+   for(String n:new String[]{"tls-map-1.png","tls-map-2.png"}){File f=new File(input,n);if(f.isFile())java.nio.file.Files.copy(f.toPath(),new File(pv,n).toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING);}
+  }else{art(pv,"Demo 1",0xff79abe0,0xff466c98,1);art(pv,"Demo 2",0xff76c99f,0xff46816f,2);}
   a.detail(g);render(a,"04-work-detail");
-  Game fresh=sample(a,"Distant Echo","RPG Maker MV","RJ-DEMO-05","Demo Studio",0xffd7b1a3,0xff785a75,5);
-  Game fresh2=sample(a,"New World","Ren'Py","RJ-DEMO-06","Demo Studio",0xffd3cf9d,0xff57857d,6);
-  fresh.path="/storage/emulated/0/Games/Distant Echo";fresh2.path="/storage/emulated/0/Games/New World";
+  Game fresh=sample(a,actual?"Roundscape Adorevia":"Distant Echo","RPG Maker MV",actual?"":"RJ-DEMO-05",actual?"Arvus Games":"Demo Studio",0xffd7b1a3,0xff785a75,5);
+  Game fresh2=sample(a,actual?"Leap of Faith":"New World","Ren'Py",actual?"":"RJ-DEMO-06",actual?"DriftyGames":"Demo Studio",0xffd3cf9d,0xff57857d,6);
+  if(actual){fresh.cover=h.cover;fresh2.cover=k.cover;}
+  fresh.path="/storage/emulated/0/Download/Yuri VNSVault/"+fresh.title;fresh2.path="/storage/emulated/0/Download/Yuri VNSVault/"+fresh2.title;
   a.reviewImport(new ArrayList<>(Arrays.asList(fresh,fresh2)));render(a,"02-batch-import");
   Intent i=new Intent(a,TranslatorActivity.class).putExtra("game",g.json().toString());
   TranslatorActivity tr=Robolectric.buildActivity(TranslatorActivity.class,i).setup().get();render(tr,"05-translation",1200);

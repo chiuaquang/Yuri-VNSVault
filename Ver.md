@@ -2,6 +2,11 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
+## 0.2.10 — Đồng bộ icon Yuri VNSVault
+- Thay tất cả ảnh nhận diện, icon launcher, màn giới thiệu và icon plugin Ren’Py bằng ảnh chủ dự án cung cấp.
+- Làm mới README, banner, bảng engine và ghi nguồn đầy đủ các runtime Ren’Py (RenPlay, MINE-SE, Ren’Py chính thức).
+- Giữ nguyên chức năng và versionCode 1, versionName 0.2.10.
+
 ## 0.2.9 — Việt hóa Ren’Py trực tiếp và thư viện chung
 - Plugin native có nút **Dịch** trong màn chơi: chọn ngôn ngữ gốc/đích, bật/tắt ML Kit, xem trạng thái và thử lại. Model tải lần đầu; dịch tại máy, giữ văn bản gốc khi chờ và cập nhật khi có kết quả. Từ điển đã bật được ưu tiên, cache dịch được lưu theo game/cặp ngôn ngữ và hợp nhất khi trở lại Yuri.
 - Hook native đóng gói trong engine, không ghi đè script game; 7.4/7.8/8.0 vẫn là thử nghiệm. Giữ ký tự điều khiển, biến, tag, xuống dòng; không cam kết đầy đủ mọi custom UI.

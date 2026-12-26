@@ -90,3 +90,9 @@ PASS eight patched native engine packages and native hook mock (translation upda
 PASS three JavaScript audio/dictionary/realtime fixtures.
 PASS main and native plugin Gradle release packages; same signing certificate, versionCode 1, versionName 0.2.9.
 Physical Android game/ML Kit inference, download and device-specific storage behavior require testing on a device.
+
+0.2.10 — branding and documentation
+PASS Gradle release packages for both app and native Ren'Py plugin; package IDs unchanged, versionCode 1, versionName 0.2.10. Both APK signing certificates match the preceding release.
+PASS resource pixels match the owner-supplied artwork after intentional size conversion.
+PASS FeaturePreviewTest under Android API 34 Robolectric: seven screenshots including introduction, actual cover fixtures, bright/dark library, batch import, engines, work detail and translation.
+Demo game entries illustrate the UI only, not real play or translation validation. No physical Android testing in this release.

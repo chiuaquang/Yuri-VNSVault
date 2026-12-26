@@ -1,59 +1,133 @@
-# Yuri VNSVault
+<p align="center">
+  <img src="docs/features/banner.png" alt="Yuri VNSVault — Một thư viện, nhiều thế giới" width="900"/>
+</p>
 
-<img src="src/main/res/drawable-nodpi/yuri_brand.png" width="100" alt="Yuri VNSVault">
+<p align="center">
+  <strong>Trình chơi Visual Novel &amp; RPG Maker đa engine trên Android.</strong><br/>
+  Quản lý thư viện · Khởi chạy trò chơi · Việt hóa trực tiếp
+</p>
 
-**Ứng dụng chơi và Việt hóa game Visual Novel, RPG Maker trên Android.**
+<p align="center">
+  <a href="https://github.com/chiuaquang/Yuri-VNSVault/releases/latest"><img src="https://img.shields.io/github/v/release/chiuaquang/Yuri-VNSVault?style=flat-square&color=608ac2" alt="Bản mới nhất"/></a>
+  <a href="https://github.com/chiuaquang/Yuri-VNSVault/releases"><img src="https://img.shields.io/github/downloads/chiuaquang/Yuri-VNSVault/total?style=flat-square&color=70a7c6" alt="Lượt tải"/></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-8268b7?style=flat-square" alt="GPL-3.0"/></a>
+  <img src="https://img.shields.io/badge/Android-8.0%2B-34A853?style=flat-square&logo=android&logoColor=white" alt="Android 8.0 trở lên"/>
+  <img src="https://img.shields.io/badge/ABI-arm64--v8a-526b96?style=flat-square" alt="ARM64"/>
+</p>
 
-Yuri VNSVault giúp quản lý thư viện trò chơi, khởi chạy game từ nhiều engine và dịch nội dung sang tiếng Việt ngay trong ứng dụng.
-
-## 🎮 Tính năng nổi bật
-
-### Thư viện trò chơi
-Ảnh bìa 4:3, lưới/danh sách, danh mục, tìm kiếm theo tên, tác giả, mã RJ, tag và đường dẫn; chế độ ẩn ảnh riêng tư.
-
-<img src="docs/features/01-library.png" width="330" alt="Thư viện game Yuri VNSVault"/>
-
-<table>
-<tr>
-<td width="50%" valign="top"><b>Nhập hàng loạt</b><br/>Nhận diện engine tự động từ thư mục game lồng nhau, liên kết trực tiếp, chọn game cần thêm, chỉnh tên và kiểm tra đường dẫn. Hỗ trợ thư mục, ZIP và 7z. Game sao chép/giải nén nằm trong `/storage/emulated/0/Download/Yuri VNSVault`; liên kết nhanh không sao chép. Ảnh bìa lấy từ tài nguyên game nếu nhận diện được.<br/><img src="docs/features/02-batch-import.png" width="330" alt="Nhập hàng loạt"/></td>
-<td width="50%" valign="top"><b>Quản lý engine</b><br/>Trạng thái cài đặt, số game sử dụng và khả năng Việt hóa/trainer của mỗi runtime.<br/><img src="docs/features/03-engines.png" width="330" alt="Quản lý engine"/></td>
-</tr>
-<tr>
-<td width="50%" valign="top"><b>Chi tiết tác phẩm</b><br/>Ảnh bìa, thông tin, ảnh xem trước, phân loại, nút khởi chạy, quản lý save và cấu hình.<br/><img src="docs/features/04-work-detail.png" width="330" alt="Chi tiết tác phẩm"/></td>
-<td width="50%" valign="top"><b>Xưởng Việt hóa</b><br/>Trích xuất, chọn dịch vụ và cặp ngôn ngữ, dịch/hiệu đính, áp dụng bản dịch, xuất từ điển và chỉnh hiển thị.<br/><img src="docs/features/05-translation.png" width="330" alt="Xưởng Việt hóa"/></td>
-</tr>
-</table>
-
-*Ảnh giao diện Android native được dựng bằng kiểm thử với dữ liệu mẫu; ảnh xưởng Việt hóa dùng khung dài để xem đầy đủ các bước.*
-
-Dịch trực tiếp hội thoại, lựa chọn và chữ cuộn trong **RPG Maker MV/MZ**, và dịch trực tiếp Ren’Py native với Google ML Kit (lần đầu tải model; sau đó chạy ngoại tuyến). Lưu kết quả để tái sử dụng. Hỗ trợ điều khiển cảm ứng, giao diện sáng/tối, trainer và sao lưu save trên các engine tương thích.
-
-## 🕹️ Engine hỗ trợ
-
-- RPG Maker MV / MZ
-- RPG Maker XP / VX / VX Ace
-- RPG Maker 2000 / 2003 (EasyRPG)
-- Ren'Py native ARM64 (plugin riêng: 7.4.11, 7.8.4, 8.0.3, 8.1.3, 8.2.3, 8.3.7, 8.4.1, 8.5.3)
-- TyranoScript
-- NScripter
-
-Khả năng tương thích và tính năng hỗ trợ khác nhau tùy engine, phiên bản và plugin của từng game.
-
-**Chơi Ren’Py PC:** cài APK Yuri VNSVault và APK Yuri Ren’Py Plugin từ Releases, cấp quyền đọc thư mục game. Plugin chứa engine native; không tải WebAssembly, không nén lại game khi mở. Lần đầu giải nén engine đã đóng gói vào bộ nhớ riêng. Ren’Py 6.x và 8.6 chưa có engine đóng gói; những phiên bản 7 khác có thể chọn runtime gần nhất để thử, không đảm bảo tương thích. Các runtime native mới cần kiểm thử trên thiết bị thật.
-
-## 🌐 Công cụ dịch
-
-- **Google ML Kit**: dịch ngoại tuyến sau khi tải model.
-- **Index-Translate**: 2B, 9B và 35B-A3B.
-- Google Translate Free (thử nghiệm), Google Cloud Translation, DeepL và DeepLX.
-- Các API AI tương thích OpenAI như OpenAI, DeepSeek và Gemini.
-
-## 📱 Nền tảng
-
-Android 8.0 trở lên, kiến trúc ARM64 (arm64-v8a).
+<p align="center">
+  <a href="https://github.com/chiuaquang/Yuri-VNSVault/releases/latest"><b>Tải ứng dụng</b></a> ·
+  <a href="#engine-hỗ-trợ">Engine hỗ trợ</a> ·
+  <a href="#việt-hóa-trò-chơi">Việt hóa</a> ·
+  <a href="Ver.md">Lịch sử phiên bản</a> ·
+  <a href="BUILD.md">Build</a>
+</p>
 
 ---
 
-Dự án mã nguồn mở theo giấy phép [GPL-3.0](LICENSE), tham khảo [Tsumigeya](https://github.com/Yometenma/Tsumigeya) và [TrRPG](https://github.com/chiuaquang/TrRPG).
+## Giao diện
 
-[Tải APK trên Releases](https://github.com/chiuaquang/Yuri-VNSVault/releases/latest) · [Xem lịch sử phiên bản](Ver.md) · [Tài liệu build](BUILD.md) · [Thông tin giấy phép và nguồn mở](THIRD_PARTY_NOTICES.md)
+**Thư viện, nhập game và quản lý engine**
+
+<p align="center">
+  <img src="docs/features/01-library.png" width="29%" alt="Thư viện"/>
+  <img src="docs/features/02-batch-import.png" width="29%" alt="Nhập game hàng loạt"/>
+  <img src="docs/features/03-engines.png" width="29%" alt="Quản lý engine"/>
+</p>
+
+**Chi tiết tác phẩm, giới thiệu ứng dụng và xưởng Việt hóa**
+
+<p align="center">
+  <img src="docs/features/04-work-detail.png" width="29%" alt="Chi tiết tác phẩm"/>
+  <img src="docs/features/00-introduction.png" width="29%" alt="Giới thiệu ứng dụng"/>
+  <img src="docs/features/05-translation.png" width="29%" alt="Xưởng Việt hóa"/>
+</p>
+
+**Chế độ sáng / tối**
+
+<p align="center">
+  <img src="docs/features/01-library.png" width="33%" alt="Chế độ sáng"/>
+  <img src="docs/features/06-library-dark.png" width="33%" alt="Chế độ tối"/>
+</p>
+
+*Các màn hình được dựng từ giao diện Android native bằng kiểm thử với dữ liệu minh họa. Xem [nguồn ảnh demo](docs/features/SOURCES.md); đây không phải danh sách game đã kiểm chứng khả năng chạy.*
+
+## Tính năng
+
+| | |
+|---|---|
+| **Thư viện game** | Ảnh bìa, lưới/danh sách, danh mục, tìm kiếm, yêu thích, ẩn ảnh riêng tư. |
+| **Nhập game hàng loạt** | Thư mục, ZIP/7z, liên kết nhanh, quét game lồng nhau, tự nhận diện engine và ảnh bìa. |
+| **Chơi đa engine** | Chơi qua WebView, runtime tích hợp hoặc plugin Ren’Py native ARM64. |
+| **Việt hóa** | Trích xuất, chọn ngôn ngữ và dịch vụ, dịch/hiệu đính, áp dụng bản dịch và dịch trực tiếp khi chơi trên engine tương thích. |
+| **Điều khiển &amp; lưu game** | Phím cảm ứng, cài đặt hiển thị, trainer và quản lý save tùy engine. |
+| **Giao diện** | Sáng/tối, giao diện giới thiệu, tùy chỉnh thư viện. |
+
+## Engine hỗ trợ
+
+| Game / engine | Tệp nhận diện thường gặp | Môi trường chạy |
+|---|---|---|
+| RPG Maker MV | `index.html`, `js/rpg_core.js` | WebView tích hợp |
+| RPG Maker MZ | `index.html`, `js/rmmz_core.js` | WebView tích hợp |
+| RPG Maker XP | `Data/Scripts.rxdata`, `Game.rgssad` | mkxp-z |
+| RPG Maker VX | `Data/Scripts.rvdata`, `Game.rgss2a` | mkxp-z |
+| RPG Maker VX Ace | `Data/Scripts.rvdata2`, `Game.rgss3a` | mkxp-z |
+| RPG Maker 2000 / 2003 | `RPG_RT.ldb`, `RPG_RT.lmt` | EasyRPG |
+| Ren’Py (PC) | `game/*.rpa`, `*.rpy`, `*.rpyc` | APK Yuri Ren’Py Plugin |
+| Ren’Py Web | `renpy.js`, `renpy.wasm`, `game.zip` | WebView |
+| TyranoScript | `index.html`, thư mục `tyrano/` | WebView |
+| NScripter | `0.txt`, `00.txt`, `nscript.dat` | ONScripter |
+| HTML5 | `index.html` | WebView (tùy game) |
+
+**Ren’Py native:** plugin đóng gói 7.4.11, 7.8.4, 8.0.3, 8.1.3, 8.2.3, 8.3.7, 8.4.1 và 8.5.3. Không cần tải WebAssembly để chạy bản PC; engine được giải nén lần đầu. Các runtime 7.4/7.8/8.0 và khả năng tương thích game tùy bản vẫn cần kiểm thử thực tế. Không đảm bảo hỗ trợ Ren’Py 6.x hoặc 8.6.
+
+## Việt hóa trò chơi
+
+| Dịch vụ | Phương thức |
+|---|---|
+| Google ML Kit | Dịch ngay trên thiết bị sau khi tải model lần đầu |
+| Google Translate Free | Dịch trực tuyến, thử nghiệm và có thể bị giới hạn |
+| Google Cloud Translation | API chính thức, yêu cầu cấu hình |
+| DeepL / DeepLX | Dịch trực tuyến |
+| Index-Translate | 2B, 9B, 35B-A3B; cần endpoint tương thích |
+| OpenAI-compatible | OpenAI, DeepSeek, Gemini và API tương thích |
+
+- Dịch trực tiếp RPG Maker MV/MZ và Ren’Py native trên engine hỗ trợ.
+- Ren’Py mặc định **English → Tiếng Việt**, có thể đổi ngôn ngữ.
+- Giữ biến, tag và ký tự điều khiển; từ điển lưu theo game/cặp ngôn ngữ.
+- Trích xuất, chỉnh sửa và nhập/xuất bản dịch. Không tuyên bố mọi plugin hoặc mọi kiểu chữ tùy biến đều tương thích.
+
+## Cài đặt
+
+1. Tải APK mới nhất từ [Releases](https://github.com/chiuaquang/Yuri-VNSVault/releases/latest).
+2. Cài **Yuri VNSVault**. Nếu chơi Ren’Py PC, cài thêm **Yuri Ren’Py Plugin**.
+3. Mở ứng dụng, cấp quyền lưu trữ, thêm thư mục game hoặc giải nén ZIP/7z.
+4. Thư mục mặc định: `/storage/emulated/0/Download/Yuri VNSVault`. Liên kết nhanh giữ nguyên đường dẫn gốc.
+
+**Yêu cầu:** Android 8.0 trở lên, thiết bị ARM64; dung lượng lưu trữ đủ cho game và runtime. Tương thích phụ thuộc phiên bản engine, script, plugin và thiết bị. App không chứa game thương mại hoặc cung cấp tải game.
+
+## Phát triển &amp; tài liệu
+
+- [Hướng dẫn build và chuẩn bị runtime](BUILD.md)
+- [Lịch sử phiên bản](Ver.md)
+- [Kết quả kiểm thử và giới hạn](TEST-RESULTS.txt)
+- [Giấy phép và thông báo bên thứ ba](THIRD_PARTY_NOTICES.md)
+
+## Nguồn mở &amp; lời cảm ơn
+
+Yuri VNSVault được phát hành theo [GPL-3.0](LICENSE). Các thành phần tích hợp giữ giấy phép của từng dự án.
+
+| Dự án | Vai trò |
+|---|---|
+| [Tsumigeya](https://github.com/Yometenma/Tsumigeya) · GPL-3.0 | Tham khảo thư viện, quản lý engine và công cụ hỗ trợ |
+| [TrRPG](https://github.com/chiuaquang/TrRPG) · MIT | Tham khảo dịch trực tiếp RPG Maker MV/MZ |
+| [RenPlay](https://github.com/Reset171/RenPlay) · GPL-3.0 | Host Android cho Ren’Py native |
+| [MINE-SE](https://github.com/New-Traduction-Club/MINE-SE) · MIT (wrapper) | Thành phần runtime Ren’Py legacy |
+| [Ren’Py](https://www.renpy.org/) · [Runtime licenses](https://www.renpy.org/doc/html/license.html) | Engine Visual Novel và các thư viện đi kèm |
+| [mkxp-z Android Reworked](https://github.com/BookerRues9/mkxp-z-android-reworked) | Runtime RPG Maker XP/VX/VX Ace |
+| [EasyRPG Player](https://easyrpg.org/) | Runtime RPG Maker 2000/2003 |
+| [ONScripter Android](https://github.com/matthewn4444/onscripter-engine-android) | Runtime NScripter |
+
+Chi tiết phiên bản, tác giả và giấy phép: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Giao diện tài liệu tham khảo cách trình bày của [Tyranor-Next](https://github.com/SIRENA-Core/Tyranor-Next).
+
+<p align="center">Yuri VNSVault · <a href="https://github.com/chiuaquang">chiuaquang</a></p>
