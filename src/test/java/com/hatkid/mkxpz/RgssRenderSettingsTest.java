@@ -29,19 +29,15 @@ public class RgssRenderSettingsTest {
   JSONObject standard=new JSONObject().put("pathCache",true);
   RgssRenderSettings.applyOptions(standard,new RgssRenderSettings.Options(RgssRenderSettings.SHARP,false,false),false,false);assertTrue(standard.getBoolean("pathCache"));assertFalse(standard.getBoolean("smoothScaling"));
  }
- @Test public void detectsActualBattleIconCaseMismatchBeforeSkippingResourceCache()throws Exception{
-  File root=Files.createTempDirectory("windows-assets").toFile();
-  File system=new File(root,"Graphics/System");assertTrue(system.mkdirs());
-  File actual=new File(system,"IconSet.png");assertTrue(actual.createNewFile());
-  assertTrue(RgssRenderSettings.requiresCaseCache(root));
-  JSONObject cfg=new JSONObject().put("pathCache",false);
-  assertTrue(RgssRenderSettings.applyResourceCaseCompatibility(cfg,root));assertTrue(cfg.getBoolean("pathCache"));
-  assertTrue(actual.delete());assertTrue(new File(system,"Iconset.png").createNewFile());
-  assertFalse(RgssRenderSettings.requiresCaseCache(root));
-  File window=new File(system,"window.png");assertTrue(window.createNewFile());assertTrue(RgssRenderSettings.requiresCaseCache(root));
-  assertTrue(window.delete());assertFalse(RgssRenderSettings.requiresCaseCache(root));
-  File alt=new File(root,"graphics");assertTrue(new File(root,"Graphics").renameTo(alt));
-  assertTrue(RgssRenderSettings.requiresCaseCache(root));
+ @Test public void wfcryptAndCompatibilityNeverForceRecursiveCache()throws Exception{
+  assertFalse(RgssRenderSettings.initialPathCache(true));
+  assertTrue(RgssRenderSettings.initialPathCache(false));
+  JSONObject wf=new JSONObject().put("pathCache",RgssRenderSettings.initialPathCache(true));
+  RgssRenderSettings.applyOptions(wf,new RgssRenderSettings.Options(RgssRenderSettings.SHARP,false,false),false,false);
+  assertFalse(wf.getBoolean("pathCache"));
+  JSONObject diagnostic=new JSONObject().put("pathCache",true);
+  RgssRenderSettings.applyOptions(diagnostic,new RgssRenderSettings.Options(RgssRenderSettings.SHARP,false,false),false,true);
+  assertFalse(diagnostic.getBoolean("pathCache"));
  }
  @Test public void settingsAtomicFileIsolationAndRealPreload()throws Exception{
   Context app=RuntimeEnvironment.getApplication();String id="game-A",other="game-B";

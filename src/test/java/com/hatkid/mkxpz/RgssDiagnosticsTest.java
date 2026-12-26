@@ -32,6 +32,15 @@ public class RgssDiagnosticsTest {
   assertNotNull(dialog);
   assertTrue(org.robolectric.Shadows.shadowOf(dialog).getMessage().toString().contains("Example fatal battle error"));
  }
+ @Test public void stalledBootCheckpointOnlyForMatchingGame()throws Exception{
+  Activity a=Robolectric.buildActivity(Activity.class).setup().get();
+  RgssDiagnostics.markGame(a,"stalled");
+  File boot=new File(AppPaths.runtime(a),"rgss-boot.log");
+  Files.write(boot.toPath(),"Preparing RGSS runtime".getBytes(StandardCharsets.UTF_8));
+  assertTrue(RgssDiagnostics.report(a,"stalled").contains("Preparing RGSS runtime"));
+  RgssDiagnostics.markGame(a,"different");
+  assertFalse(RgssDiagnostics.report(a,"stalled").contains("Preparing RGSS runtime"));
+ }
  @Test public void recordsExitWithoutScriptAndRetainsPriorSession()throws Exception{
   Activity a=Robolectric.buildActivity(Activity.class).setup().get();
   String id="battle-crash";

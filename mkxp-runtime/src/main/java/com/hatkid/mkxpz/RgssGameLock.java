@@ -21,5 +21,23 @@ public final class RgssGameLock implements Closeable {
   }catch(OverlappingFileLockException e){f.close();throw new IOException("Game đang chạy. Hãy thoát game trước.");}
   catch(IOException|RuntimeException e){f.close();throw e;}
  }
+ /** Ruby/SDL is process-global. A new launch must not race the old
+  * Activity's System.exit(0), especially when the user quickly reopens. */
+ public static void awaitPreviousProcessExit(Context context)throws IOException {
+  android.app.ActivityManager manager=(android.app.ActivityManager)context.getSystemService(Context.ACTIVITY_SERVICE);
+  if(manager==null)return;
+  String name=context.getPackageName()+":rgss";
+  long until=android.os.SystemClock.elapsedRealtime()+4000L;
+  do {
+   java.util.List<android.app.ActivityManager.RunningAppProcessInfo> processes=manager.getRunningAppProcesses();
+   boolean running=false;
+   if(processes!=null)for(android.app.ActivityManager.RunningAppProcessInfo process:processes){
+    if(name.equals(process.processName)&&process.uid==android.os.Process.myUid()){running=true;break;}
+   }
+   if(!running)return;
+   android.os.SystemClock.sleep(100L);
+  }while(android.os.SystemClock.elapsedRealtime()<until);
+  throw new IOException("Phiên RGSS trước vẫn đang đóng hoặc đang chạy. Hãy thoát game rồi mở lại.");
+ }
  public void close()throws IOException{try{lock.release();}finally{file.close();}}
 }

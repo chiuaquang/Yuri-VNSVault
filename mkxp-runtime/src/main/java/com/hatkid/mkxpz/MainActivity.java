@@ -306,10 +306,10 @@ public class MainActivity extends SDLActivity
             boolean compatibility = intent != null && intent.getBooleanExtra("yuri.rgss_compatibility", false);
             boolean wfcrypt = mAnalysis != null && mAnalysis.optJSONObject("features") != null
                     && mAnalysis.optJSONObject("features").optInt("wfcrypt") > 0;
-            // Windows-origin resources are case-insensitive. Only an explicit
-            // fast-start preference or diagnostic launch may skip the full
-            // cache, and known filename mismatches override those choices.
-            conf.put("pathCache", true);
+            // WFcrypt titles with many loose resources stalled in the native
+            // recursive PhysFS cache in 0.2.31. Restore fast startup; the
+            // lazy bitmap fallback handles exact missing-path casing errors.
+            conf.put("pathCache", RgssRenderSettings.initialPathCache(wfcrypt));
             if (compatibility) conf.put("enableBlitting", false);
             // Mobile GPU drivers often need these to draw tilemaps/text right.
             conf.put("subImageFix", !compatibility && Prefs.gpuFix(this));
@@ -323,8 +323,10 @@ public class MainActivity extends SDLActivity
                 conf.put("smoothScaling", false);
             }
             RgssRenderSettings.apply(this,id,conf,mIsOneShot,compatibility);
-            if (RgssRenderSettings.applyResourceCaseCompatibility(conf,new File(path))) {
-                Log.i(TAG,"RGSS resource case mismatch: enabling case-insensitive cache");
+            if (!conf.optBoolean("pathCache",true)) {
+                File caseFallback=extractAsset("patches/rgss_resource_case.rb","rgss_resource_case.rb");
+                if(caseFallback!=null)preload.put(caseFallback.getAbsolutePath());
+                Log.i(TAG,"RGSS: lazy graphics case fallback; no full resource scan");
             }
             try {preload.put(RgssRenderSettings.preload(this,conf).getAbsolutePath());}
             catch(java.io.IOException e){Log.w(TAG,"Renderer preload unavailable",e);}

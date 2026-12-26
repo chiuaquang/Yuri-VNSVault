@@ -124,6 +124,18 @@ public final class RgssDiagnostics {
         StringBuilder out=new StringBuilder();
         JSONObject session=readSession(sessionFile(ctx,id,"session.json")),previous=readSession(sessionFile(ctx,id,"previous.json"));
         describe(ctx,session,out);if(previous!=null){out.append("Phiên trước đó: \n");describe(ctx,previous,out);}
+        // Boot checkpoint is global to the single RGSS process. Include it
+        // only if the exact game marker and session match, never another game.
+        try {
+            File runtime=AppPaths.runtime(ctx);
+            File marker=new File(runtime,"rgss_error_game"),boot=new File(runtime,"rgss-boot.log");
+            if(session!=null&&marker.isFile()&&marker.length()<=129
+              && id.equals(new String(java.nio.file.Files.readAllBytes(marker.toPath()),StandardCharsets.UTF_8).trim())
+              && boot.isFile()&&boot.lastModified()+1000>=session.optLong("started")&&boot.length()<=LIMIT*4L){
+                byte[] lines=java.nio.file.Files.readAllBytes(boot.toPath());
+                out.append("Checkpoint khởi động RGSS:\n").append(new String(lines,Math.max(0,lines.length-LIMIT),Math.min(lines.length,LIMIT),StandardCharsets.UTF_8)).append("\n");
+            }
+        }catch(Exception ignored){}
         byte[] script=read(ctx,id);
         if(script.length>0)out.append("Lỗi script đã lưu: \n").append(new String(script,StandardCharsets.UTF_8));
         else if(out.length()>0)out.append("Không có lỗi script được ghi. Lý do thoát trên không nhất thiết là nguyên nhân gốc.\n");

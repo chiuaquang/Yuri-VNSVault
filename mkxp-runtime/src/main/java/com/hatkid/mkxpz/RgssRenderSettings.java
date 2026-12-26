@@ -47,40 +47,8 @@ public final class RgssRenderSettings {
    stream=f.startWrite();stream.write(data);f.finishWrite(stream);
   }catch(Exception e){if(stream!=null)f.failWrite(stream);throw new IllegalStateException("Không lưu được cấu hình đồ họa",e);}
  }
- /** Stock RGSS uses Iconset, Window, and common system asset names exactly
-  * as below. Check the real directory entry spelling, not File.exists() on
-  * Android shared storage (which may itself alias case). No recursive scan. */
- public static boolean requiresCaseCache(File root){
-  if(root==null||!root.isDirectory())return false;
-  File graphics=caseChild(root,"Graphics");
-  if(graphics==null||!graphics.isDirectory())return false;
-  File system=caseChild(graphics,"System");
-  if(system==null||!system.isDirectory())return false;
-  if(!"Graphics".equals(graphics.getName())||!"System".equals(system.getName()))return true;
-  File[] entries=system.listFiles();if(entries==null)return false;
-  for(String expected:new String[]{"Iconset","Window","Balloon","Shadow","Gameover","Title1","Title2","BattleStart"}){
-   boolean exact=false,variant=false;
-   for(File entry:entries){
-    if(!entry.isFile())continue;
-    String name=entry.getName();int dot=name.lastIndexOf('.');if(dot<=0)continue;
-    String stem=name.substring(0,dot);
-    if(stem.equals(expected))exact=true;
-    else if(stem.equalsIgnoreCase(expected))variant=true;
-   }
-   if(variant&&!exact)return true;
-  }
-  return false;
- }
- public static boolean applyResourceCaseCompatibility(JSONObject config,File root)throws JSONException{
-  if(!requiresCaseCache(root))return false;
-  config.put("pathCache",true);return true;
- }
- private static File caseChild(File parent,String expected){
-  File[] list=parent.listFiles();if(list==null)return null;
-  File variant=null;
-  for(File f:list){if(f.getName().equals(expected))return f;if(f.getName().equalsIgnoreCase(expected)&&variant==null)variant=f;}
-  return variant;
- }
+ /** Restore the proven fast path for large WFcrypt games. */
+ public static boolean initialPathCache(boolean wfcrypt){return !wfcrypt;}
  /** Preserve game's logical size, original frame timing and existing compatibility decisions. */
  public static void applyOptions(JSONObject conf,Options o,boolean oneShot,boolean compatibility)throws JSONException{
   boolean smooth=!oneShot&&SMOOTH.equals(o.filter);
@@ -93,7 +61,7 @@ public final class RgssRenderSettings {
   else conf.put("frameSkip",false);
   if(compatibility||o.fastStart)conf.put("pathCache",false);
   conf.put("yuriSkipLogoConfirm",!oneShot&&!compatibility&&o.skipLogo);
-  // Known mismatches are checked in MainActivity after applying the options.
+  // Missing loose graphics are resolved lazily when full cache is disabled.
  }
  public static void apply(Context c,String id,JSONObject conf,boolean oneShot,boolean compatibility)throws JSONException{
   applyOptions(conf,get(c,id),oneShot,compatibility);
@@ -147,7 +115,7 @@ public final class RgssRenderSettings {
   CheckBox fast=new CheckBox(a);fast.setText("Bỏ quét toàn bộ thư mục lúc khởi chạy");fast.setChecked(current.fastStart);box.addView(fast);
   CheckBox logo=new CheckBox(a);logo.setText("Tự qua logo sau khi nạp (game tương thích)");logo.setChecked(current.skipLogo);box.addView(logo);
   TextView logoHint=new TextView(a);logoHint.setText("Chỉ game có đúng dữ liệu logo đã kiểm tra mới áp dụng. Giữ nguyên phần khởi tạo và menu game; không có tác dụng với game khác.");box.addView(logoHint);
-  TextView warning=new TextView(a);warning.setText("Bỏ quét giúp mở game nhiều file nhanh hơn nhưng có thể lỗi tên ảnh/âm thanh khác chữ hoa/thường. Yuri tự bật tra cứu tương thích Windows nếu phát hiện tên tài nguyên hệ thống lệch chữ hoa/thường. Game có thể mở chậm hơn nhưng ổn định hơn.");box.addView(warning);
+  TextView warning=new TextView(a);warning.setText("Bỏ quét giúp mở game nhiều file nhanh hơn. Khi cần, Yuri thử tìm đúng chữ hoa/thường cho ảnh game bị thiếu, không tự quét toàn bộ thư mục. Một số tài nguyên đóng gói hoặc âm thanh vẫn có thể cần chế độ quét đầy đủ.");box.addView(warning);
   ScrollView sc=new ScrollView(a);sc.addView(box);
   AlertDialog d=new AlertDialog.Builder(a).setTitle("Đồ họa & hiệu năng").setView(sc).setNegativeButton("Hủy",null).setPositiveButton("Lưu",null).create();d.show();
   d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{try{save(a,id,new Options(group.getCheckedRadioButtonId()==smooth.getId()?SMOOTH:SHARP,fast.isChecked(),skip.isChecked(),logo.isChecked()));d.dismiss();saved.run();android.widget.Toast.makeText(a,"Đã lưu. Áp dụng lần mở game tiếp theo.",android.widget.Toast.LENGTH_LONG).show();}catch(Exception e){android.widget.Toast.makeText(a,"Không lưu được cấu hình",android.widget.Toast.LENGTH_LONG).show();}});

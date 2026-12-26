@@ -2,6 +2,12 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
+## 0.2.32 — Khởi chạy RGSS nhanh, tìm ảnh khi cần
+- Khôi phục chế độ không quét toàn bộ tài nguyên đối với WFcrypt/chạy tương thích/tùy chọn mở nhanh để tránh đen màn hình sau 0.2.31.
+- Chỉ khi Bitmap.new báo thiếu file, thử tìm ảnh rời đúng chữ hoa/thường theo từng thư mục; ưu tiên đường dẫn gốc, không đổi tên hoặc ghi vào game, không thay ảnh nếu mơ hồ, không che lỗi giải mã.
+- Khi mở lại game, đợi tiến trình Ruby/SDL cũ đóng hẳn tối đa 4 giây hoặc báo lỗi rõ ràng; không giết tiến trình đang lưu game.
+- Giữ nhật ký phiên chơi 0.2.31 và lưu thêm checkpoint khởi động để chẩn đoán màn hình đen. Chưa xác minh trận thực tế trên thiết bị.
+
 ## 0.2.31 — Tương thích tên tài nguyên Windows khi chiến đấu
 - Khôi phục bộ tra cứu tên file không phân biệt hoa/thường trên RGSS ở lần mở thông thường. Không tự tắt vì game sử dụng WFcrypt.
 - Kiểm tra tên tài nguyên hệ thống bằng tên thật trong thư mục; nếu phát hiện khác chữ hoa/thường, bật bộ tra cứu ngay cả khi đã chọn bỏ quét nhanh.
