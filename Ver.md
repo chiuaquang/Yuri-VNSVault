@@ -3,6 +3,7 @@
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
 ## 0.2.17 — Nhập game, Models và quy tắc dịch
+- Thư mục nhập/giải nén lấy đúng tên tệp bỏ phần mở rộng, chỉ thêm (2), (3)… khi trùng; không ghi đè game cũ.
 - Nhập RAR (RAR/RAR5) và trích xuất nội dung APK tương thích RPG Maker MV/MZ hoặc Ren’Py; không cài APK gốc, không chạy mã Android của APK, không hỗ trợ mọi APK hoặc RAR mã hóa.
 - Cài đặt Models có nút tải danh sách model qua API OpenAI-compatible, chọn hoặc nhập tên thủ công.
 - Prompt dịch chung (AGENT.md): nhập quy tắc UTF-8 hoặc chỉnh trực tiếp, giữ mã game và định dạng; áp dụng cho AI/LLM và Index-Translate trong Xưởng và khi chơi. ML Kit và dịch máy truyền thống không hỗ trợ prompt.

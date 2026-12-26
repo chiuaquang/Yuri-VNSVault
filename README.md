@@ -119,7 +119,7 @@ Xem [định dạng bản dịch Ren’Py](https://www.renpy.org/doc/html/transl
 
 1. Tải APK mới nhất từ [Releases](https://github.com/chiuaquang/Yuri-VNSVault/releases/latest).
 2. Cài **Yuri VNSVault**. Nếu chơi Ren’Py PC, cài thêm **Yuri Ren’Py Plugin**.
-3. Mở ứng dụng, cấp quyền lưu trữ, thêm thư mục game hoặc giải nén ZIP/7z/RAR hoặc nhập APK game MV/MZ/Ren’Py tương thích. APK được trích xuất dữ liệu game, không cài đặt APK gốc.
+3. Mở ứng dụng, cấp quyền lưu trữ, thêm thư mục game hoặc giải nén ZIP/7z/RAR hoặc nhập APK game MV/MZ/Ren’Py tương thích. APK được trích xuất dữ liệu game, không cài đặt APK gốc. Thư mục giải nén giữ tên file bỏ phần mở rộng; nếu trùng, thêm (2), (3)… để không ghi đè.
 4. Thư mục mặc định: `/storage/emulated/0/Download/Yuri VNSVault`. Liên kết nhanh giữ nguyên đường dẫn gốc.
 
 **Yêu cầu:** Android 8.0 trở lên, thiết bị ARM64; dung lượng lưu trữ đủ cho game và runtime. Tương thích phụ thuộc phiên bản engine, script, plugin và thiết bị. App không chứa game thương mại hoặc cung cấp tải game.

@@ -107,3 +107,5 @@ PASS Metadata: 28 assertions; neutral live requests returned results from Steam,
 PASS NativeTrainerBridge: 7 JVM assertions and native-trainer-test.py: 5 groups (enumeration, typed edits, locks, invalid/stale rejection, reset on load/disable).
 PASS Native Ren'Py translation hook regression and 8 bundled ARM64 engine packs.
 Android game launch, RAR JNI, real-game Trainer, icon and Settings UI remain unverified on physical device.
+PASS ImportNamesTest: 11 assertions; exact archive basename without random suffix, Vietnamese names, collision handling and existing save preservation.
+PASS Android release packaging compiled both app and Ren'Py plugin; final APK identity verification required before publishing.
