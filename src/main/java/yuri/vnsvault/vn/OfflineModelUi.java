@@ -15,9 +15,15 @@ final class OfflineModelUi {
  static void show(Activity a,OfflineModels.Spec s,Runnable done){
   if(Build.VERSION.SDK_INT<30||Environment.isExternalStorageManager())try{GameFolders.prepare(OfflineModels.directory());}catch(java.io.IOException|SecurityException ignored){}
   String info=s.label+"\n"+mb(s.bytes)+" · Không cần API key. Dịch bằng CPU, RAM tùy trò chơi. Chỉ nạp một model tại một thời điểm.\n\nNguồn: "+s.page()+"\n\nBạn có thể tải trực tiếp hoặc chép file GGUF đúng tên và SHA-256 vào:\n"+OfflineModels.file(s).getAbsolutePath()+"\n\nChọn cặp ngôn ngữ cụ thể (Anh → Việt).";
-  new AlertDialog.Builder(a).setTitle(s.label).setMessage(info).setNegativeButton("Đóng",null)
-   .setNeutralButton("Kiểm tra file",(d,w)->operation(a,s,false,done))
-   .setPositiveButton(OfflineModels.present(s)?"Kiểm tra / tải lại":"Tải model",(d,w)->operation(a,s,true,done)).show();
+  YuriUi ui=new YuriUi(a);LinearLayout contents=ui.col();int pad=ui.dp(18);contents.setPadding(pad,ui.dp(8),pad,ui.dp(12));
+  ui.add(contents,ui.label(info,14,ui.text,false),0);
+  final AlertDialog[] parent={null};
+  // Keep verify-only distinct from download, and expose a real translation test directly.
+  ui.add(contents,ui.button("Kiểm tra file (SHA-256)","check",()->{if(parent[0]!=null)parent[0].dismiss();operation(a,s,false,done);},false),12);
+  ScrollView scroll=new ScrollView(a);scroll.addView(contents);
+  parent[0]=new AlertDialog.Builder(a).setTitle(s.label).setView(scroll).setNegativeButton("Đóng",null)
+   .setNeutralButton("Dịch thử",(d,w)->ModelProbeUi.show(a,s.id))
+   .setPositiveButton(OfflineModels.present(s)?"Kiểm tra / tải lại":"Tải model",(d,w)->operation(a,s,true,done)).create();parent[0].show();
  }
  static void operation(Activity a,OfflineModels.Spec s,boolean download,Runnable done){
   if(Build.VERSION.SDK_INT<28){Toast.makeText(a,"Runtime GGUF cần Android 9 trở lên",Toast.LENGTH_LONG).show();return;}

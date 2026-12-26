@@ -2,10 +2,11 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
-## 0.2.23 — Khởi động mkxp-z (XP/VX/VX Ace)
+## 0.2.23 — Dịch thử model và khởi động mkxp-z (XP/VX/VX Ace)
+- **Dịch thử / Kiểm tra model** trong Cài đặt → Models: chọn dịch vụ và cặp ngôn ngữ, nhập câu mẫu, xem bản dịch từ dịch vụ thật, tổng thời gian (gồm nạp model/kết nối) và lỗi, hủy khi cần. Không đổi từ điển/game; API trả phí có thể phát sinh phí. Zhiyi và Lingva có nút Dịch thử trực tiếp, vẫn giữ kiểm tra SHA-256.
 - Sửa thứ tự tạo bề mặt hiển thị: vào toàn màn hình và bố trí vùng camera trước khi SDL tạo bộ đệm; đợi lần đổi kích thước đầu ổn định để hạn chế lỗi Android từ chối bộ đệm khi đổi kích thước.
 - Sửa đăng ký receiver USB/Bluetooth SDL trên Android 13+; USB permission chỉ nhận nội bộ ứng dụng.
-- Dựa trên nhật ký Galaxy A17: đã thấy lỗi bộ đệm và lỗi receiver; cần thử lại game thực tế để xác nhận màn hình đen đã hết. RTP và dữ liệu game không thay đổi.
+- Nhật ký sau bản thử xác nhận lỗi khung hình/receiver không còn. Mở rộng tương thích Win32API theo cách Tsumigeya/Kawariki, giữ MiniFFI, hỗ trợ buffer rect, INI, timer và trạng thái video Windows; không chạy DLL Windows. Thêm nhật ký giai đoạn Ruby và lựa chọn Chạy tương thích RGSS (không cache toàn bộ, tạm tắt trợ giúp). Cần thử lại game thực tế; RTP và tệp game không thay đổi.
 - Chỉ cập nhật APK chính. Plugin Ren’Py 0.2.22 vẫn tương thích; versionCode 1, chữ ký cũ.
 
 ## 0.2.22 — Model AI offline, sửa Google Free và RTP

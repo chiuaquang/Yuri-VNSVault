@@ -248,6 +248,7 @@ public class MainActivity extends SDLActivity
 
         try {
             JSONObject conf = new JSONObject();
+            conf.put("gameFolder", new File(path).getAbsolutePath());
             if (rgss > 0)
                 conf.put("rgssVersion", rgss);
             if (scripts != null)
@@ -257,12 +258,32 @@ public class MainActivity extends SDLActivity
                 conf.put("windowTitle", title);
             }
             JSONArray preload = new JSONArray();
+            // As in Tsumigeya's preload pipeline, install platform adapters
+            // before game or assistance scripts. Only runtime-private files
+            // are written; the user's original game scripts stay untouched.
+            File bootLog = new File(AppPaths.runtime(this), "rgss-boot.log");
+            try (FileOutputStream clear = new FileOutputStream(bootLog)) {
+                clear.write("Preparing RGSS runtime\n".getBytes("UTF-8"));
+            }
+            File boot = extractAsset("patches/rgss_boot.rb", "rgss_boot.rb");
+            if (boot != null) preload.put(boot.getAbsolutePath());
+            if (mAnalysis != null && GameAnalyzer.contains(mAnalysis.optJSONArray("patches"), "win32api")) {
+                File script = extractAsset("patches/win32api.rb", "patch_win32api.rb");
+                if (script != null) preload.put(script.getAbsolutePath());
+            }
             String yuriAssist = intent == null ? null : intent.getStringExtra("yuri.assist_path");
             if(yuriAssist!=null && new File(yuriAssist).isFile()) preload.put(yuriAssist);
             // Real fullscreen: hides status and navigation bars (immersive)
             conf.put("fullscreen", true);
-            // Mobile GPU drivers often need these to draw tilemaps/text right
-            conf.put("subImageFix", Prefs.gpuFix(this));
+            // Compatibility launch is a one-shot experiment (no whole-tree
+            // PhysFS enumeration or game-assistance preload) for stuck games.
+            boolean compatibility = intent != null && intent.getBooleanExtra("yuri.rgss_compatibility", false);
+            if (compatibility) {
+                conf.put("pathCache", false);
+                conf.put("enableBlitting", false);
+            }
+            // Mobile GPU drivers often need these to draw tilemaps/text right.
+            conf.put("subImageFix", !compatibility && Prefs.gpuFix(this));
             if (mIsOneShot) {
                 File script = extractAsset("oneshot/oneshot_android.rb", "oneshot_android.rb");
                 if (script != null)
@@ -271,11 +292,6 @@ public class MainActivity extends SDLActivity
                 conf.put("fixedFramerate", 60);
                 conf.put("frameSkip", false);
                 conf.put("smoothScaling", false);
-            }
-            if (mAnalysis != null && GameAnalyzer.contains(mAnalysis.optJSONArray("patches"), "win32api")) {
-                File script = extractAsset("patches/win32api.rb", "patch_win32api.rb");
-                if (script != null)
-                    preload.put(script.getAbsolutePath());
             }
             if (preload.length() > 0)
                 conf.put("preloadScript", preload);
@@ -300,6 +316,7 @@ public class MainActivity extends SDLActivity
                 os.write(conf.toString(2).getBytes("UTF-8"));
             }
             CONFIG_PATH = out.getAbsolutePath();
+            Log.i(TAG, "RGSS startup config: "+rgss+"; scripts="+scripts+"; RTP directories="+rtp.length()+"; preload="+preload.length()+"; compatibility="+compatibility);
         } catch (Exception e) {
             Log.e(TAG, "Cannot write launcher config", e);
             CONFIG_PATH = null;
@@ -350,6 +367,17 @@ public class MainActivity extends SDLActivity
                     int r;
                     while ((r = in.read(buf)) > 0)
                         os.write(buf, 0, r);
+                    File boot = new File(AppPaths.runtime(this), "rgss-boot.log");
+                    if (boot.isFile()) {
+                        os.write("\n\n--------- Yuri RGSS boot trace\n".getBytes("UTF-8"));
+                        try (InputStream trace = new java.io.FileInputStream(boot)) {
+                            int remaining = 128 * 1024;
+                            while (remaining > 0 && (r = trace.read(buf, 0, Math.min(buf.length, remaining))) > 0) {
+                                os.write(buf, 0, r);
+                                remaining -= r;
+                            }
+                        }
+                    }
                 }
                 runOnUiThread(() -> {
                     Intent share = new Intent(Intent.ACTION_SEND);
