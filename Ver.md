@@ -3,11 +3,12 @@
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
 ## 0.2.7 — sửa liên kết nhanh và quét thư mục game
-- Màn hình **Quét thư mục game** cho chọn thư mục chứa nhiều game, quét lại thư mục đã chọn quét thư mục Games trên bộ nhớ trong/thẻ SD hoặc Games riêng của app. Nhận diện MV/MZ, XP/VX/VX Ace, 2000/2003, Ren’Py (kể cả Web), TyranoScript, NScripter và HTML5 từ tệp đặc trưng, cả thư mục lồng nhau; không phụ thuộc đuôi .exe.
+- Theo yêu cầu chủ dự án: cố định Android versionCode = 1 cho mọi bản phát hành; chỉ tăng versionName. Bản đóng gói lại này giữ cùng key với 0.2.6/0.2.7 trước đó. Android có thể từ chối cài đè bản versionCode lớn hơn 1: sao lưu game, save và từ điển trước khi gỡ bản cũ.
+- Màn hình **Quét thư mục game** cho chọn thư mục chứa nhiều game, quét lại thư mục đã chọn, quét thư mục Games trên bộ nhớ trong/thẻ SD hoặc Games riêng của app. Nhận diện MV/MZ, XP/VX/VX Ace, 2000/2003, Ren’Py (kể cả Web), TyranoScript, NScripter và HTML5 từ tệp đặc trưng, cả thư mục lồng nhau; không phụ thuộc đuôi .exe.
 - Hỗ trợ tên tệp/thư mục khác chữ hoa/thường, giữ đúng tệp khởi chạy thực tế và loại bỏ đường dẫn trùng lặp. Quét chỉ đọc, không sao chép hoặc sửa game gốc.
 - WebView tải GET/HEAD qua máy chủ loopback trực tiếp (không dùng HTTP proxy), kiểm tra trước tệp khởi chạy, giữ phiên và hỗ trợ byte-range; lỗi đường dẫn/tệp trả mã HTTP và hiện nút thử lại thay vì đóng kết nối không phản hồi.
 - Kiểm thử 63 fixture JVM (gồm quét 9 engine, liên kết trực tiếp, tài nguyên khác hoa/thường, proxy hỏng, HTTP 403/404 và giữ nguyên game gốc), ba fixture JavaScript. Chưa kiểm thử trên điện thoại thật; hãy cập nhật và thử lại game đã gặp lỗi.
-- Giữ package và chữ ký release của 0.2.6, có thể cài đè bản cùng chữ ký.
+- Giữ package và chữ ký release của 0.2.6. Các bản code 1 sau này có thể cài đè khi cùng chữ ký; không hạ cấp trực tiếp từ code lớn hơn 1.
 
 ## 0.2.6 — giao diện Android và tài liệu Features
 - Thiết kế trắng/đen, thẻ ảnh 4:3, chế độ lưới/danh sách, thanh điều hướng thích ứng và bộ lọc thư viện; bố cục tham chiếu ảnh Features gốc của Tsumigeya.

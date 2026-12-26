@@ -52,4 +52,4 @@ Android 8.0 trở lên, kiến trúc ARM64 (arm64-v8a).
 
 Dự án mã nguồn mở theo giấy phép [GPL-3.0](LICENSE), tham khảo [Tsumigeya](https://github.com/Yometenma/Tsumigeya) và [TrRPG](https://github.com/chiuaquang/TrRPG).
 
-[Xem lịch sử phiên bản](Ver.md) · [Tài liệu build](BUILD.md) · [Thông tin giấy phép và nguồn mở](THIRD_PARTY_NOTICES.md)
+[Tải APK trên Releases](https://github.com/chiuaquang/Yuri-VNSVault/releases/latest) · [Xem lịch sử phiên bản](Ver.md) · [Tài liệu build](BUILD.md) · [Thông tin giấy phép và nguồn mở](THIRD_PARTY_NOTICES.md)

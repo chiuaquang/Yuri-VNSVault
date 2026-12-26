@@ -72,3 +72,7 @@ PASS 63 JVM fixtures: legacy 54 plus nine direct-link/batch-scan regressions.
 PASS JavaScript audio, dictionary, realtime fixtures.
 Direct loopback GET verified with a broken HTTP proxy, mixed-case assets, HTTP 403/404, original content unchanged. Device-specific WebView/storage behavior still requires phone testing.
 PASS Gradle release build, APK signature v2 verified; package yuri.vnsvault.vn v0.2.7, versionCode 9; same signing certificate as 0.2.6.
+0.2.7 repackage — fixed release versionCode
+PASS Gradle release build with versionCode 1 and versionName 0.2.7.
+PASS APK v2 signature; same project certificate as preceding releases.
+No application logic changed in this repackage; preceding runtime fixture results remain historical.
