@@ -32,6 +32,12 @@ public class RenpyLocalizationTest {
   File zip=new File(root,"native-patch.zip");RenpyLocalization.zip(g,dict,zip);try(java.util.zip.ZipFile z=new java.util.zip.ZipFile(zip)){ok(z.getEntry("game/tl/vietnamese/chapter/day1.rpy")!=null&&z.getEntry("game/script.rpy")==null,"RenPy patch ZIP contains localization only");}
   File mz=new File(root,"mz");put(new File(mz,"index.html"),"<html/>");put(new File(mz,"js/rmmz_core.js"),"// RPG Maker MZ");put(new File(mz,"data/Items.json"),"[null,{\"name\":\"Potion\"}]");Game mzGame=Game.detect(mz);ok(mzGame!=null&&mzGame.engine.equals("RPG Maker MZ"),"MZ fixture recognized");File mzPatch=TranslationCore.exportMvFiles(mzGame,Collections.singletonMap("Potion","Thuốc"),new File(root,"patches"));ok(TranslationCore.read(new File(mzPatch,"data/Items.json")).contains("Thuốc"),"MZ native data folder preserved");
   put(new File(dest,"foreign.rpyc"),"compiled only");boolean blocked=false;try{RenpyLocalization.write(g,dict);}catch(IOException e){blocked=true;}ok(blocked,"No conflicting export over uninspectable compiled Vietnamese scripts");
+  put(new File(mz,"data/Animations.json"),"[null,{\"name\":\"Spark\"}]");put(new File(mz,"data/Tilesets.json"),"[null,{\"name\":\"Town\"}]");put(new File(mz,"data/Map001.json"),"{\"displayName\":\"Old Town\",\"events\":[]}");
+  File stable=new File(root,"patch-auto-vi");Map<String,String> progress=new LinkedHashMap<>();progress.put("Potion","Thuốc");MvPatchWriter.writeNow(mzGame,stable,progress);
+  ok(new File(stable,"data/Animations.json").isFile()&&new File(stable,"data/Tilesets.json").isFile()&&new File(stable,"data/Map001.json").isFile(),"Stable output includes animations, tilesets and maps");
+  progress.put("Old Town","Phố cổ");MvPatchWriter.request(mzGame,stable,progress);long until=System.currentTimeMillis()+5000;while(!TranslationCore.read(new File(stable,"data/Map001.json")).contains("Phố cổ")&&System.currentTimeMillis()<until)Thread.sleep(30);ok(TranslationCore.read(new File(stable,"data/Map001.json")).contains("Phố cổ"),"Incremental export automatically updates same native map");
+  ok(TranslationCore.read(new File(mz,"data/Map001.json")).contains("Old Town"),"Progressive output does not alter original");
+  String longLine="a".repeat(6000);ok(RenpyLocalization.decode(longLine).equals(longLine)&&RenpyLocalization.QUOTE.matcher("\""+longLine+"\"").matches(),"Long text parser does not overflow stack");
   System.out.println("REN'PY LOCALIZATION PASSES: "+n);
  }
 }

@@ -13,12 +13,12 @@ public final class NativeTranslationBridge {
  private static final Set<String> pending=ConcurrentHashMap.newKeySet();
  private static final Map<String,Long> retries=new ConcurrentHashMap<>();
  private static final AtomicLong generation=new AtomicLong();
- private static final ExecutorService configWorker=Executors.newSingleThreadExecutor(r->{Thread t=new Thread(r,"native-settings");t.setDaemon(true);return t;});
+ private static final ScheduledExecutorService configWorker=Executors.newSingleThreadScheduledExecutor(r->{Thread t=new Thread(r,"native-settings");t.setDaemon(true);return t;});
  private static final ExecutorService worker=Executors.newSingleThreadExecutor(r->{Thread t=new Thread(r,"native-mlkit");t.setDaemon(true);return t;});
  private static volatile Context context;
  private static volatile boolean enabled,networkPaused;private static volatile int consecutiveFailures;
  private static volatile String gameId="",source="en",target="vi",choice="mlkit",status="Đã tắt",backupStatus="";private static volatile File gameRoot; private static volatile String gameTitle="Game";
- private static volatile int epoch=0,dirty=0;private static volatile long cooldown=0,lastFlush=0;
+ private static volatile int epoch=0,dirty=0;private static volatile long cooldown=0,lastFlush=0,lastRpyRequest=0;private static boolean rpyQueued=false,rpyAgain=false;private static volatile String rpyStatus="";
  private static volatile Map<String,String> cache=new ConcurrentHashMap<>();
  private static Translator client;private static String clientPair="",latinAuto="";private static boolean mlkitReady=false;
  private NativeTranslationBridge(){}
@@ -33,7 +33,7 @@ public final class NativeTranslationBridge {
   context=c.getApplicationContext();String id=i.getStringExtra("GAME_ID");gameId=validId(id)?id:"00000000-0000-0000-0000-"+String.format(Locale.ROOT,"%012x",Math.abs((long)String.valueOf(i.getStringExtra("GAME_PATH")).hashCode()));
   gameRoot=new File(String.valueOf(i.getStringExtra("GAME_PATH")));gameTitle=String.valueOf(i.getStringExtra("GAME_NAME"));
   SharedPreferences p=context.getSharedPreferences("native_translate",0);
-  String mainChoice=i.getStringExtra("LIVE_CHOICE");choice=LiveChoices.valid(mainChoice)?mainChoice:LiveChoices.normalize(p.getString(gameId+".choice","mlkit"));p.edit().putString(gameId+".choice",choice).apply();backupStatus="";
+  String mainChoice=i.getStringExtra("LIVE_CHOICE");choice=LiveChoices.valid(mainChoice)?mainChoice:LiveChoices.normalize(p.getString(gameId+".choice","mlkit"));p.edit().putString(gameId+".choice",choice).apply();backupStatus="";rpyStatus="";lastRpyRequest=0;rpyQueued=false;rpyAgain=false;
   String mainS=valid(i.getStringExtra("SOURCE_LANG"),true),mainT=valid(i.getStringExtra("TARGET_LANG"),false);
   String lastMain=p.getString(gameId+".mainpair","");
   if(lastMain.equals(mainS+">"+mainT)){source=valid(p.getString(gameId+".source",mainS),true);target=valid(p.getString(gameId+".target",mainT),false);}
@@ -85,7 +85,7 @@ public final class NativeTranslationBridge {
  }
  public static boolean isEnabled(){return enabled;}
  public static String source(){return source;} public static String target(){return target;}
- public static String status(){long translated=0;for(Map.Entry<String,String> e:cache.entrySet())if(!e.getKey().equals(e.getValue()))translated++;return status+" • "+translated+" bản dịch lưu • "+pending.size()+" hàng chờ"+(backupStatus.isEmpty()?"":"\n"+backupStatus);}
+ public static String status(){long translated=0;for(Map.Entry<String,String> e:cache.entrySet())if(!e.getKey().equals(e.getValue()))translated++;return status+" • "+translated+" bản dịch lưu • "+pending.size()+" hàng chờ"+(backupStatus.isEmpty()?"":"\n"+backupStatus)+(rpyStatus.isEmpty()?"":"\n"+rpyStatus);}
  public static long generation(){return generation.get();}
  public static void retry(){cooldown=0;networkPaused=false;consecutiveFailures=0;retries.clear();status="Sẵn sàng";generation.incrementAndGet();}
  public static String translateText(String original){
@@ -134,9 +134,15 @@ public final class NativeTranslationBridge {
   Translator fresh=Translation.getClient(new TranslatorOptions.Builder().setSourceLanguage(a).setTargetLanguage(b).build());
   try{status="Đang kiểm tra/tải model ML Kit lần đầu…";Tasks.await(fresh.downloadModelIfNeeded(new DownloadConditions.Builder().build()),120,TimeUnit.SECONDS);client=fresh;clientPair=pair;status="Model sẵn sàng • dịch trên máy";return client;}catch(Exception e){fresh.close();throw e;}
  }
+ public static synchronized void requestRpy(boolean force){
+  if(context==null||!"en".equals(source)||!"vi".equals(target)||cache.isEmpty())return;if(rpyQueued){rpyAgain=true;return;}
+  long now=System.currentTimeMillis(),delay=force?0:Math.max(0,15000-(now-lastRpyRequest));rpyQueued=true;rpyStatus="Đang cập nhật file .rpy…";final String id=gameId,selected=choice;final int run=epoch;
+  configWorker.schedule(()->{String result; synchronized(NativeTranslationBridge.class){if(!gameId.equals(id)||epoch!=run){rpyQueued=false;return;}lastRpyRequest=System.currentTimeMillis();}try{Bundle args=new Bundle();args.putString("source","en");args.putString("target","vi");args.putString("choice",selected);Bundle answer=context.getContentResolver().call(BROKER,"exportRpy",id,args);if(answer==null||!answer.getBoolean("ok"))throw new IOException(answer==null?"Cần cập nhật ứng dụng Yuri chính":answer.getString("error","Không xuất được .rpy"));result=answer.getString("status","Đã xuất .rpy");}catch(Exception e){result="RPY: "+(e.getMessage()==null?"Không xuất được":e.getMessage());}synchronized(NativeTranslationBridge.class){if(gameId.equals(id)&&epoch==run)rpyStatus=result;rpyQueued=false;if(rpyAgain){rpyAgain=false;requestRpy(false);}}},delay,TimeUnit.MILLISECONDS);
+ }
+ public static void exportRpyNow(){worker.execute(()->{flush();requestRpy(true);});}
  public static synchronized void flush(){
-  if(context==null||dirty==0)return;
+  if(context==null)return;if(dirty==0){requestRpy(false);return;}
   File f=cacheFile(gameId,source,target);f.getParentFile().mkdirs();File tmp=new File(f.getPath()+".tmp");
-  try{JSONObject j=new JSONObject();for(Map.Entry<String,String> e:cache.entrySet())j.put(e.getKey(),e.getValue());byte[] bytes=j.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);if(bytes.length>32L*1024*1024)return;try(FileOutputStream out=new FileOutputStream(tmp)){out.write(bytes);out.getFD().sync();}if(!tmp.renameTo(f))throw new IOException("Không lưu được từ điển");dirty=0;lastFlush=System.currentTimeMillis();try{File dest=TranslationStorage.renpy(gameRoot,source,target);TranslationStorage.write(dest,j.toString());backupStatus="JSON: "+dest.getAbsolutePath();}catch(Exception e){try{File dest=TranslationStorage.download(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS),gameTitle,gameId,source,target);TranslationStorage.write(dest,j.toString());backupStatus="JSON: "+dest.getAbsolutePath();}catch(Exception denied){backupStatus="Đã lưu riêng; chưa ghi được thư mục game/Download.";}}}catch(Exception e){tmp.delete();}
+  try{JSONObject j=new JSONObject();for(Map.Entry<String,String> e:cache.entrySet())j.put(e.getKey(),e.getValue());byte[] bytes=j.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);if(bytes.length>32L*1024*1024)return;try(FileOutputStream out=new FileOutputStream(tmp)){out.write(bytes);out.getFD().sync();}if(!tmp.renameTo(f))throw new IOException("Không lưu được từ điển");dirty=0;lastFlush=System.currentTimeMillis();try{File dest=TranslationStorage.renpy(gameRoot,source,target);TranslationStorage.write(dest,j.toString());backupStatus="JSON: "+dest.getAbsolutePath();requestRpy(false);}catch(Exception e){try{File dest=TranslationStorage.download(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS),gameTitle,gameId,source,target);TranslationStorage.write(dest,j.toString());backupStatus="JSON: "+dest.getAbsolutePath();requestRpy(false);}catch(Exception denied){backupStatus="Đã lưu riêng; chưa ghi được thư mục game/Download.";}}}catch(Exception e){tmp.delete();}
  }
 }

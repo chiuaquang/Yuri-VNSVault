@@ -7,7 +7,7 @@ final class TranslationCore {
  static List<String> codes(String s){ArrayList<String> a=new ArrayList<>();Matcher m=PROTECTED.matcher(s);while(m.find())a.add(m.group());return a;}
  static boolean valid(String original,String translated){return translated!=null&&!translated.trim().isEmpty()&&original.chars().filter(c->c==10).count()==translated.chars().filter(c->c==10).count()&&codes(original).equals(codes(translated));}
  static final Set<String> FIELDS=new HashSet<>(Arrays.asList("name","nickname","description","profile","message1","message2","message3","message4","displayName","gameTitle","currencyUnit","help","text"));
- static final Set<String> DATABASE=new HashSet<>(Arrays.asList("Actors","Classes","Skills","Items","Weapons","Armors","Enemies","States","System","MapInfos","CommonEvents","Troops"));
+ static final Set<String> DATABASE=new HashSet<>(Arrays.asList("Actors","Classes","Skills","Items","Weapons","Armors","Enemies","States","System","MapInfos","CommonEvents","Troops","Animations","Tilesets"));
  static void checkInterrupted(){if(Thread.currentThread().isInterrupted())throw new java.util.concurrent.CancellationException("Đã hủy đọc dữ liệu");}
  static void readChecked(InputStream in,OutputStream out)throws IOException{byte[] b=new byte[131072];int n;while((n=in.read(b))!=-1){checkInterrupted();out.write(b,0,n);}}
  static String read(File f)throws IOException{if(f.length()>32*1024*1024)throw new IOException("Tệp quá lớn: "+f.getName());try(InputStream in=new FileInputStream(f);ByteArrayOutputStream b=new ByteArrayOutputStream()){readChecked(in,b);return b.toString("UTF-8");}}

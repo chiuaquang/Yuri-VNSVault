@@ -8,7 +8,7 @@ import org.json.*;
 
 /** Explicitly enabled per game, one bounded provider request at a time. */
 final class LiveTranslationSession implements Closeable {
- final File file;File backupFile;final String source,target,provider,model,style,glossary;
+ final File file;File backupFile,patchDirectory;Game patchGame;final String source,target,provider,model,style,glossary;
  final ReentrantLock lock=new ReentrantLock();
  volatile boolean enabled=true;volatile String error="";volatile HttpURLConnection connection;String effectiveSource="";
  final LinkedHashMap<String,String> cache=new LinkedHashMap<>();
@@ -74,7 +74,7 @@ final class LiveTranslationSession implements Closeable {
   }finally{connection=null;h.disconnect();}
  }
  void save()throws Exception{
-  if(!enabled||file==null)return;file.getParentFile().mkdirs();File tmp=File.createTempFile("live-dict-",".tmp",file.getParentFile());try{AssistConfig.write(tmp,new JSONObject(cache).toString());if(!tmp.renameTo(file))throw new IOException("Không lưu được từ điển realtime");if(backupFile!=null)try{yuri.vnsvault.shared.TranslationStorage.write(backupFile,new JSONObject(cache).toString());}catch(Exception ignored){}}finally{tmp.delete();}
+  if(!enabled||file==null)return;file.getParentFile().mkdirs();File tmp=File.createTempFile("live-dict-",".tmp",file.getParentFile());try{AssistConfig.write(tmp,new JSONObject(cache).toString());if(!tmp.renameTo(file))throw new IOException("Không lưu được từ điển realtime");if(backupFile!=null)try{yuri.vnsvault.shared.TranslationStorage.write(backupFile,new JSONObject(cache).toString());}catch(Exception ignored){}if(patchGame!=null&&patchDirectory!=null)MvPatchWriter.request(patchGame,patchDirectory,cache);}finally{tmp.delete();}
  }
  public void close(){enabled=false;HttpURLConnection h=connection;if(h!=null)new Thread(()->{try{h.disconnect();}catch(Exception ignored){}},"stop-live").start();}
 }

@@ -16,12 +16,13 @@ public final class NativeDictionaryProvider extends ContentProvider {
   throw new FileNotFoundException("Không tìm thấy game Ren’Py");
  }
  @Override public Bundle call(String method,String arg,Bundle extras){
-  if(!"settings".equals(method)&&!"translate".equals(method))return super.call(method,arg,extras);
+  if(!"settings".equals(method)&&!"translate".equals(method)&&!"exportRpy".equals(method))return super.call(method,arg,extras);
   Bundle out=new Bundle();try{
    Game g=authorizedGame(arg);if(extras==null)throw new IOException("Thiếu cấu hình");
    String s=extras.getString("source","en"),t=extras.getString("target","vi"),choice=extras.getString("choice","mlkit");
    if(!s.equals(TranslationLanguage.normalize(s,true))||!t.equals(TranslationLanguage.normalize(t,false))||s.equals(t)||!yuri.vnsvault.shared.LiveChoices.valid(choice))throw new IOException("Cặp ngôn ngữ hoặc dịch vụ không hợp lệ");
    Context c=getContext();
+   if("exportRpy".equals(method)){if(!"en".equals(s)||!"vi".equals(t))throw new IOException("Xuất RPY cần Anh → Việt");out.putString("status",RenpyLocalization.exportSaved(c,g));out.putBoolean("ok",true);return out;}
    if("settings".equals(method)){
     c.getSharedPreferences("translation",0).edit().putString(g.id+"-source-lang",s).putString(g.id+"-target-lang",t).putString(g.id+"-renpy-live-choice",choice).putBoolean(g.id,extras.getBoolean("enabled",false)).commit();
     out.putBoolean("ok",true);return out;
@@ -36,7 +37,7 @@ public final class NativeDictionaryProvider extends ContentProvider {
     if(!TranslationCore.valid(original,translated))throw new IOException("Dịch vụ không giữ đúng mã game");
     out.putBoolean("ok",true);out.putString("text",translated);
    }
-  }catch(SecurityException e){throw e;}catch(Exception e){out.putString("error",ProviderFailure.reason(e));out.putBoolean("stop",e instanceof ProviderFailure&&((ProviderFailure)e).stop);}
+  }catch(SecurityException e){throw e;}catch(Exception e){out.putString("error","exportRpy".equals(method)&&e instanceof IOException?e.getMessage():ProviderFailure.reason(e));out.putBoolean("stop",e instanceof ProviderFailure&&((ProviderFailure)e).stop);}
   return out;
  }
  @Override public String getType(Uri u){return "application/json";}

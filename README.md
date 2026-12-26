@@ -95,8 +95,8 @@
 - Dịch trực tiếp RPG Maker MV/MZ và Ren’Py native trên engine hỗ trợ.
 - Ren’Py mặc định **English → Tiếng Việt**, có thể đổi ngôn ngữ và model khi chơi: Index-Translate 2B/9B/35B-A3B, Google Free, ML Kit, AI/LLM, Google Cloud, DeepL và DeepLX.
 - **Cài đặt → Models:** chọn model trực tiếp mặc định, quản lý model ngoại tuyến và nhiều API key riêng cho từng dịch vụ; API key được mã hóa trên máy.
-- Ren’Py ưu tiên nguồn `game/tl/english` khi có localization tiếng Anh; xuất các file `.rpy` giữ cấu trúc thư mục gốc vào `game/tl/vietnamese`. Từ điển JSON vẫn lưu dự phòng.
-- RPG Maker MV/MZ tự sao lưu từ điển tại `Download/Yuri VNSVault/Translations`; xuất các file `data/*.json` hoặc `www/data/*.json` đã dịch vào thư mục patch riêng. Không ghi đè game gốc.
+- Ren’Py ưu tiên nguồn `game/tl/english` khi có localization tiếng Anh; tự xuất các file `.rpy` giữ cấu trúc thư mục gốc vào `game/tl/vietnamese`. Từ điển JSON vẫn lưu dự phòng.
+- RPG Maker MV/MZ tự sao lưu từ điển tại `Download/Yuri VNSVault/Translations`; tự cập nhật các file `data/*.json` hoặc `www/data/*.json` đã dịch trong thư mục `patch-<nguồn>-<đích>` theo tiến độ. Không ghi đè game gốc.
 - Giữ biến, tag và ký tự điều khiển; từ điển lưu theo game/cặp ngôn ngữ.
 - Trích xuất, chỉnh sửa và nhập/xuất bản dịch. Không tuyên bố mọi plugin hoặc mọi kiểu chữ tùy biến đều tương thích.
 

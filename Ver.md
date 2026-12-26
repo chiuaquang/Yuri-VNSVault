@@ -2,6 +2,14 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
+## 0.2.13 — Tự xuất file Việt hóa theo tiến độ
+- Plugin Ren’Py tự yêu cầu ứng dụng chính xuất RPY khi cache thay đổi, có nút Xuất file .rpy ngay và trạng thái xuất. Xưởng cũng tự chuyển đổi JSON đã lưu.
+- Sử dụng tên và ID thoại trong tl/english, nhận lại các câu cache khớp với lời thoại gốc trong comment và chuẩn hóa khoảng trắng. Các câu không khớp ID được lưu riêng ở yuri_runtime_strings.rpy (string translation, không phải dialogue ID).
+- MV/MZ tự tạo các file JSON thật trong thư mục patch theo cặp ngôn ngữ. Cập nhật các file bị ảnh hưởng khi thêm bản dịch; giữ các file khác và cấu trúc data/ hoặc www/data/. Bao gồm Animations, Tilesets, mọi Map có trong game.
+- Từ điển JSON vẫn lưu dự phòng để dịch trực tiếp và hiệu đính, không phải định dạng patch duy nhất. Không ghi đè game gốc.
+- Kiểm thử 128 mục JVM. Với bộ mẫu người dùng cung cấp, xuất 37 file RPY (524 ID hội thoại, 1.317 câu cache fallback); RPG Maker xuất và đọc được 56 file JSON, cập nhật Map001 khi có bản dịch mới. Chưa chạy game thật trên Android.
+- Giữ versionCode 1 và chữ ký.
+
 ## 0.2.12 — Tệp dịch đúng định dạng Ren’Py và RPG Maker MV/MZ
 - Xưởng Ren’Py ưu tiên các block translate english / en trong game/tl/english, chỉ lấy hội thoại và giá trị new (không cộng cả old hoặc ngôn ngữ khác). Hiện đường dẫn nguồn ở tiến độ.
 - Xuất .rpy trong game/tl/vietnamese theo tên và thư mục nguồn, giữ ID translate, lời thoại, người nói, mã game, khóa old/new. Không ghi đè script gốc và tránh trùng ID với bản dịch Việt có sẵn; JSON vẫn là bản dự phòng và cache dịch trực tiếp.
