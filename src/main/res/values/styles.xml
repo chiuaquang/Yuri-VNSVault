@@ -1,9 +1,9 @@
 <resources>
  <style name="YuriLight" parent="android:style/Theme.Material.Light.NoActionBar">
-  <item name="android:colorAccent">#DB5985</item><item name="android:windowLightStatusBar">true</item><item name="android:statusBarColor">#F5F3F2</item><item name="android:navigationBarColor">#FFFFFF</item><item name="android:windowLightNavigationBar">true</item><item name="android:fontFamily">sans</item><item name="android:windowBackground">#F5F3F2</item>
+  <item name="android:colorAccent">#202020</item><item name="android:windowLightStatusBar">true</item><item name="android:statusBarColor">#FFFFFF</item><item name="android:navigationBarColor">#FFFFFF</item><item name="android:windowLightNavigationBar">true</item><item name="android:fontFamily">sans</item><item name="android:windowBackground">#FFFFFF</item>
  </style>
  <style name="YuriDark" parent="android:style/Theme.Material.NoActionBar">
-  <item name="android:colorAccent">#E985A5</item><item name="android:windowLightStatusBar">false</item><item name="android:statusBarColor">#171519</item><item name="android:navigationBarColor">#222025</item><item name="android:windowBackground">#171519</item><item name="android:fontFamily">sans</item>
+  <item name="android:colorAccent">#E7E7E7</item><item name="android:windowLightStatusBar">false</item><item name="android:statusBarColor">#181818</item><item name="android:navigationBarColor">#202020</item><item name="android:windowBackground">#181818</item><item name="android:fontFamily">sans</item>
  </style>
  <color name="icon_background">#FFF6F3</color>
 </resources>

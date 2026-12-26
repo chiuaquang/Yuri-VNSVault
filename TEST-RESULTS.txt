@@ -58,3 +58,11 @@ PASS JS live MV/MZ interpreter waits, batches dialogue/choices, renders translat
 PASS JS previous MV/MZ dictionary message/choice hooks and audio bridge fixtures.
 PASS APK build and signing.
 Realtime MV/MZ remains unverified with a real commercial game and phone. ML Kit download and authenticated Google Cloud remain unverified on device.
+
+0.2.6 — 2026-12-26
+PASS 54 JVM fixture checks (rerun).
+PASS all three Node.js audio/dictionary/realtime fixtures (rerun).
+PASS Android API 34 Robolectric native graphics: five actual feature screens rendered using invented demo data.
+PASS Gradle :packageRelease :testReleaseUnitTest.
+PASS APK v2 signature verified; package yuri.vnsvault.vn, versionName 0.2.6, versionCode 8.
+No physical device or real commercial game test; upstream macOS features are not fully ported.

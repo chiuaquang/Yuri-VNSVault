@@ -2,6 +2,13 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
+## 0.2.6 — giao diện Android và tài liệu Features
+- Thiết kế trắng/đen, thẻ ảnh 4:3, chế độ lưới/danh sách, thanh điều hướng thích ứng và bộ lọc thư viện; bố cục tham chiếu ảnh Features gốc của Tsumigeya.
+- Màn hình nhập hàng loạt với tên chỉnh được, trạng thái engine và lựa chọn từng game. Engine có bộ lọc theo trạng thái và khả năng hỗ trợ.
+- Chi tiết game có tab Tổng quan/Lưu game/Cấu hình; ảnh xem trước từ tệp cục bộ hoặc nguồn Steam/VNDB phù hợp. Xưởng Việt hóa có lựa chọn nhà cung cấp riêng và ba bước: chuẩn bị, dịch/hiệu đính, áp dụng.
+- Giữ nguyên cơ chế dịch realtime MV/MZ và các runtime đã tích hợp. Chưa có kiểm thử game thật trên máy Android ARM64; chưa đạt toàn bộ engine/tính năng macOS của Tsumigeya.
+- APK release được ký bằng khóa riêng của chủ dự án (không đưa khóa lên GitHub). Nếu bản cũ khác chữ ký, hãy sao lưu game, save và từ điển trước khi gỡ rồi cài lại.
+
 ## 0.2.5 — dịch trực tiếp trong RPG Maker MV/MZ
 - Trong game bấm **☰ → Dịch trực tiếp (Realtime)** rồi chọn Index-Translate 9B/2B/35B-A3B, Google ML Kit (offline) hoặc Google Free thử nghiệm. Chọn ngôn ngữ trong xưởng dịch trước.
 - Chỉ khi người chơi bật, hook MV/MZ thu thập hội thoại/lựa chọn/chữ cuộn xuất hiện, giữ mã game, dịch theo lô nhỏ và đưa bản dịch vào cửa sổ game; không yêu cầu trích xuất/dịch hết game trước. Render hook cập nhật chữ menu từ cache và làm mới cửa sổ hợp lệ.

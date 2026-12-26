@@ -3,11 +3,26 @@ android {
  namespace 'yuri.vnsvault.vn'
  compileSdk 35
  buildToolsVersion "35.0.0"
- defaultConfig { applicationId 'yuri.vnsvault.vn'; minSdk 26; targetSdk 34; versionCode 7; versionName '0.2.5'; ndk { abiFilters 'arm64-v8a' } }
+ defaultConfig { applicationId 'yuri.vnsvault.vn'; minSdk 26; targetSdk 34; versionCode 8; versionName '0.2.6'; ndk { abiFilters 'arm64-v8a' } }
  sourceSets { main { java.srcDirs = ['src/main/java','src/mlkit/java']; jniLibs.srcDirs=['src/main/lib']; java.exclude 'androidx/annotation/**' } }
- signingConfigs { dev { storeFile file('build/dev.keystore'); storePassword 'changeit'; keyAlias 'lx-dev'; keyPassword 'changeit' } }
+ signingConfigs { dev { storeFile file(System.getenv('YURI_SIGNING_STORE') ?: 'build/dev.keystore'); storePassword (System.getenv('YURI_SIGNING_STORE_PASSWORD') ?: 'changeit'); keyAlias (System.getenv('YURI_SIGNING_ALIAS') ?: 'lx-dev'); keyPassword (System.getenv('YURI_SIGNING_KEY_PASSWORD') ?: 'changeit') } }
  buildTypes { release { minifyEnabled false; signingConfig signingConfigs.dev } }
  packaging { jniLibs { useLegacyPackaging true }; resources { excludes += ['META-INF/DEPENDENCIES','META-INF/LICENSE','META-INF/LICENSE.txt','META-INF/NOTICE','META-INF/NOTICE.txt'] } }
+ testOptions { unitTests.includeAndroidResources = true }
  compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
 }
 dependencies { implementation 'com.google.mlkit:translate:17.0.3'; implementation 'com.google.mlkit:language-id:17.0.6'; implementation project(':mkxp-runtime'); implementation 'org.apache.commons:commons-compress:1.27.1'; implementation 'org.tukaani:xz:1.10' }
+
+dependencies { testImplementation 'junit:junit:4.13.2'; testImplementation 'org.robolectric:robolectric:4.14.1' }
+
+tasks.withType(Test).configureEach {
+ maxHeapSize = '1536m'
+ def previewHome = layout.buildDirectory.dir('robolectric-home').get().asFile
+ systemProperty 'user.home', previewHome.absolutePath
+ doFirst { previewHome.mkdirs() }
+ systemProperty 'robolectric.dependency.repo.url', 'https://repo.maven.apache.org/maven2'
+ if (System.getProperty('https.proxyHost')) {
+  systemProperty 'https.proxyHost', System.getProperty('https.proxyHost')
+  systemProperty 'https.proxyPort', System.getProperty('https.proxyPort')
+ }
+}

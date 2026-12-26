@@ -6,12 +6,25 @@ Yuri VNSVault giúp quản lý thư viện trò chơi, khởi chạy game từ n
 
 ## 🎮 Tính năng nổi bật
 
-- Thư viện game dạng danh sách hoặc lưới, ảnh bìa, phân loại, tìm kiếm và yêu thích.
-- Nhập game từ thư mục, ZIP hoặc 7z; hỗ trợ liên kết thư mục trên bộ nhớ trong và thẻ SD.
-- Chơi game bằng điều khiển cảm ứng, tùy chỉnh giao diện sáng/tối.
-- Dịch trực tiếp hội thoại, lựa chọn và chữ cuộn trong **RPG Maker MV/MZ**; tự lưu bản dịch để tái sử dụng.
-- Trích xuất, dịch, hiệu đính, nhập và xuất từ điển; chọn ngôn ngữ gốc và ngôn ngữ đích.
-- Trainer, quản lý và sao lưu dữ liệu lưu game trên các engine được hỗ trợ.
+### Thư viện trò chơi
+Ảnh bìa 4:3, lưới/danh sách, danh mục, tìm kiếm theo tên, tác giả, mã RJ, tag và đường dẫn; chế độ ẩn ảnh riêng tư.
+
+<img src="docs/features/01-library.png" width="330" alt="Thư viện game Yuri VNSVault"/>
+
+<table>
+<tr>
+<td width="50%" valign="top"><b>Nhập hàng loạt</b><br/>Nhận diện engine, chọn game cần thêm, chỉnh tên và kiểm tra đường dẫn. Hỗ trợ thư mục, ZIP và 7z.<br/><img src="docs/features/02-batch-import.png" width="330" alt="Nhập hàng loạt"/></td>
+<td width="50%" valign="top"><b>Quản lý engine</b><br/>Trạng thái cài đặt, số game sử dụng và khả năng Việt hóa/trainer của mỗi runtime.<br/><img src="docs/features/03-engines.png" width="330" alt="Quản lý engine"/></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><b>Chi tiết tác phẩm</b><br/>Ảnh bìa, thông tin, ảnh xem trước, phân loại, nút khởi chạy, quản lý save và cấu hình.<br/><img src="docs/features/04-work-detail.png" width="330" alt="Chi tiết tác phẩm"/></td>
+<td width="50%" valign="top"><b>Xưởng Việt hóa</b><br/>Trích xuất, chọn dịch vụ và cặp ngôn ngữ, dịch/hiệu đính, áp dụng bản dịch, xuất từ điển và chỉnh hiển thị.<br/><img src="docs/features/05-translation.png" width="330" alt="Xưởng Việt hóa"/></td>
+</tr>
+</table>
+
+*Ảnh giao diện Android native được dựng bằng kiểm thử với dữ liệu mẫu; ảnh xưởng Việt hóa dùng khung dài để xem đầy đủ các bước.*
+
+Dịch trực tiếp hội thoại, lựa chọn và chữ cuộn trong **RPG Maker MV/MZ**, lưu kết quả để tái sử dụng. Hỗ trợ điều khiển cảm ứng, giao diện sáng/tối, trainer và sao lưu save trên các engine tương thích.
 
 ## 🕹️ Engine hỗ trợ
 
