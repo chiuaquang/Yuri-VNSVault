@@ -26,10 +26,20 @@ class Hero:
     __module__="store"
     def __init__(self):
         self.hp=10; self._secret=999
+class Potion:
+    __module__="store"
+    def __init__(self):
+        self.name="Healing Potion"; self.count=2; self.price=30
+class Player:
+    __module__="store"
+    def __init__(self):
+        self.inventory=[Potion()]
+        self.relations={"Alice":{"affection":3}}
+        self.cycle=self
 renpy=types.ModuleType("renpy")
 renpy.store=types.SimpleNamespace(gold=1, courage=2.5, route="intro", flag=False,
                                   bag={"apple":2,1:7,"1":8}, ranks=[1,2],
-                                  hero=Hero(), main_menu=False, _secret=999, persistent=5)
+                                  hero=Hero(), player=Player(), main_menu=False, _secret=999, persistent=5)
 renpy.game=types.SimpleNamespace(context=lambda:types.SimpleNamespace(init_phase=False))
 renpy.config=types.SimpleNamespace(periodic_callbacks=[],after_load_callbacks=[],start_callbacks=[])
 redraw=[]
@@ -58,6 +68,16 @@ assert len([r for r in Trainer.state["variables"] if r["name"]=="bag[1]"])==2
 assert not any("secret" in name or name=="persistent" or name=="main_menu" for name in rows())
 assert hook._trainer_each_tick in renpy.config.periodic_callbacks and hook._trainer_reset in renpy.config.after_load_callbacks
 print("PASS scalar and game object enumeration; no private or engine vars")
+assert "player.inventory[0] (Healing Potion).count" in rows()
+assert "player.relations[Alice][affection]" in rows()
+assert not any("cycle" in name for name in rows())
+assert not command("set","player.inventory[0] (Healing Potion).count",19)["error"]
+assert renpy.store.player.inventory[0].count==19
+assert not command("lock","player.relations[Alice][affection]",25)["error"]
+renpy.store.player.relations["Alice"]["affection"]=1;tick()
+assert renpy.store.player.relations["Alice"]["affection"]==25
+command("unlock","player.relations[Alice][affection]")
+print("PASS nested item and relationship fields, display hint, lock and cycle safety")
 assert not command("set","gold",50)["error"] and renpy.store.gold==50
 assert not command("set","bag[apple]",19)["error"] and renpy.store.bag["apple"]==19
 assert not command("set","ranks[1]",11)["error"] and renpy.store.ranks[1]==11

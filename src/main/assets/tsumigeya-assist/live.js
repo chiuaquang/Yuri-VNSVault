@@ -9,14 +9,48 @@
 if(window.__YuriLive)return;
 var assist=window.TsumigeyaAssist, enabled=false, generation=0, running=false, timer=0;
 var queue=new Map(),cooldown=new Map(),windows=new Set(),localCache=new Map(),localTargets=new Set(),lastBlock=[],waitLimit=8000,overlay=null;
+var recent=new Map(),manual=new Map(),executing=null,activeTexts=[],activeChoices=[],activeSpeaker="";
 function hud(text,keep){
  if(typeof document==='undefined'||!document.body)return;
  if(!overlay){overlay=document.createElement('div');overlay.id='yuri-live-status';overlay.style.cssText='position:fixed;z-index:2147483000;top:6px;left:50%;transform:translateX(-50%);max-width:92vw;color:white;background:rgba(45,30,50,.90);border:1px solid #db5985;border-radius:9px;padding:6px 10px;font:14px sans-serif;white-space:pre-wrap;text-align:center;pointer-events:none;display:none';document.body.appendChild(overlay);}
  overlay.textContent=text;overlay.style.display=text?'block':'none';clearTimeout(overlay._timer);
  if(text&&!keep)overlay._timer=setTimeout(function(){overlay.style.display='none';},3200);
 }
-function known(t){if(localCache.has(t))return localCache.get(t);if(localTargets.has(t))return t;return assist&&assist.knownText?assist.knownText(t):null;}
+function known(t){if(manual.has(t))return manual.get(t);if(localCache.has(t))return localCache.get(t);if(localTargets.has(t))return t;return assist&&assist.knownText?assist.knownText(t):null;}
 function useful(t){return typeof t==='string'&&t.length>=2&&t.length<=4096&&/\p{L}/u.test(t.replace(/\\[A-Za-z]+(?:\[[^\]]*\])?|\{[^}]+\}|\[[^\]]+\]/g,''))&&!/^\s*(?:\/\/|#)/.test(t)&&!/^\S*[_$-]\S*$/.test(t)&&!(/\.(?:png|jpg|ogg|wav|json|js)$/i.test(t));}
+function remember(t,value){
+ if(typeof t!=='string'||!useful(t))return;
+ recent.delete(t);recent.set(t,typeof value==='string'?value:'');
+ while(recent.size>40)recent.delete(recent.keys().next().value);
+}
+function exact(t){if(manual.has(t))return manual.get(t);if(localCache.has(t))return localCache.get(t);return assist&&assist.exactText?assist.exactText(t):null;}
+function editable(){return Array.from(recent.entries()).reverse().map(function(e){return {source:e[0],translation:exact(e[0])===null?e[1]:exact(e[0])};});}
+function gameMode(){return assist&&assist.getDisplayMode?assist.getDisplayMode():'translated';}
+function originalText(c){return typeof c._yuriOriginalText==='string'?c._yuriOriginalText:c.parameters[0];}
+function originalChoices(c){return Array.isArray(c._yuriOriginalChoices)?c._yuriOriginalChoices:(c.parameters[0]||[]);}
+function sourceSpeaker(c){return typeof c._yuriOriginalSpeaker==='string'?c._yuriOriginalSpeaker:c.parameters[4];}
+function applyManual(source,translated){
+ if(typeof source!=='string'||typeof translated!=='string')return false;
+ manual.set(source,translated);localCache.set(source,translated);localTargets.add(translated);
+ assist=window.TsumigeyaAssist||assist;
+ if(assist&&assist.enableTranslation)assist.enableTranslation('translated');
+ if(assist&&assist.mergeDictionary){var next=Object.create(null);next[source]=translated;assist.mergeDictionary(next);}
+ remember(source,translated);
+ try{
+  var gm=window.$gameMessage,scene=window.SceneManager&&SceneManager._scene,changed=false,choiceChanged=false;
+  if(gm&&gm.isBusy()){
+   activeTexts.forEach(function(t,i){if(t===source&&gm._texts&&i<gm._texts.length){gm._texts[i]=translated;changed=true;}});
+   activeChoices.forEach(function(t,i){if(t===source&&gm._choices&&i<gm._choices.length){gm._choices[i]=translated;choiceChanged=true;}});
+   if(activeSpeaker===source&&"_speakerName" in gm)gm._speakerName=translated;
+   var msg=scene&&scene._messageWindow;
+   // Restart only the currently displayed non-choice message; never advance the interpreter.
+   if(changed&&msg&&(msg._textState||msg.pause)&&!(gm.isChoice&&gm.isChoice())&&msg.startMessage)msg.startMessage();
+   var choice=scene&&(scene._choiceListWindow||(msg&&msg._choiceWindow));
+   if(choiceChanged&&choice&&choice.visible&&choice.refresh){var index=choice.index?choice.index():-1;choice.refresh();if(index>=0&&choice.select)choice.select(index);}
+  }
+ }catch(_){}
+ return true;
+}
 function schedule(){
  if(!enabled||running||timer||!queue.size)return;
  timer=setTimeout(function(){timer=0;pump();},90);
@@ -43,7 +77,7 @@ function pump(){
   if(!r.ok)throw new Error('HTTP '+r.status);return r.json();
  }).then(function(data){
   if(ticket!==generation)return;var found=data.translations||{};
-  Object.keys(found).forEach(function(key){if(typeof found[key]==="string"){localCache.set(key,found[key]);localTargets.add(found[key]);}});if(assist&&assist.mergeDictionary)assist.mergeDictionary(found);
+  Object.keys(found).forEach(function(key){if(typeof found[key]==="string"){if(manual.has(key))found[key]=manual.get(key);localCache.set(key,found[key]);localTargets.add(found[key]);}});if(assist&&assist.mergeDictionary)assist.mergeDictionary(found);
   items.forEach(function(item){if(!Object.prototype.hasOwnProperty.call(found,item.text))cooldown.set(item.text,Date.now());item.resolve(found[item.text]||item.text);queue.delete(item.text);});
   if(data.enabled===false){enabled=false;hud(data.error||'Dịch trực tiếp đã dừng',false);}
   else if(data.error)hud(data.error,false);
@@ -70,12 +104,33 @@ function wait(it,texts){
 function wrap(proto,name,handler){if(!proto||typeof proto[name]!=='function'||proto[name]._yuriLive)return;var original=proto[name];var fn=function(){return handler.call(this,original,arguments);};fn._yuriLive=true;proto[name]=fn;}
 function collect(it,kind){
  var list=it._list||[],idx=it._index,first=list[idx]||{},p=first.parameters||[],out=[],j=idx+1;
- if(kind===102)return p[0]||[];
- if(kind===101&&typeof p[4]==='string')out.push(p[4]);
+ if(kind===102)return originalChoices(first);
+ if(kind===101&&typeof sourceSpeaker(first)==='string')out.push(sourceSpeaker(first));
  var code=kind===105?405:401;
- while(list[j]&&list[j].code===code){if(list[j].parameters)out.push(list[j].parameters[0]);j++;}
- if(kind===101&&list[j]&&list[j].code===102)out=out.concat(list[j].parameters[0]||[]);
+ while(list[j]&&list[j].code===code){if(list[j].parameters)out.push(originalText(list[j]));j++;}
+ if(kind===101&&list[j]&&list[j].code===102)out=out.concat(originalChoices(list[j]));
  return out;
+}
+// DataManager may have localized command parameters before live.js runs.
+// Use exact original metadata, temporarily restoring the raw source for the existing message hooks.
+// Imported block translations remain a fallback when no exact per-line translation exists.
+function executeOriginal(it,kind,fn,args){
+ var list=it._list||[],idx=it._index,first=list[idx],changes=[],previous=executing;
+ if(!first||!first.parameters)return fn.apply(it,args);
+ var ctx={texts:[],pos:0,choices:null,speaker:""};
+ function set(p,i,value){changes.push([p,i,p[i]]);p[i]=value;}
+ function choices(command){if(!command||!command.parameters)return;ctx.choices=originalChoices(command).slice();set(command.parameters,0,ctx.choices.slice());}
+ if(kind===102)choices(first);
+ else{
+  if(kind===101&&typeof sourceSpeaker(first)==='string'){ctx.speaker=sourceSpeaker(first);if(ctx.speaker)set(first.parameters,4,ctx.speaker);}
+  var j=idx+1,code=kind===105?405:401,commands=[];
+  while(list[j]&&list[j].code===code&&list[j].parameters){commands.push(list[j]);ctx.texts.push(originalText(list[j++]));}
+  var block=ctx.texts.join('\n'),blockValue=gameMode()!=='original'&&exact(block),blockLines=typeof blockValue==='string'?blockValue.split('\n'):[];
+  commands.forEach(function(c,i){var source=ctx.texts[i],fallback=exact(source)===null&&blockLines.length===ctx.texts.length?blockLines[i]:source;set(c.parameters,0,fallback);});
+  if(kind===101&&list[j]&&list[j].code===102)choices(list[j]);
+ }
+ executing=ctx;
+ try{return fn.apply(it,args);}finally{executing=previous;changes.reverse().forEach(function(x){x[0][x[1]]=x[2];});}
 }
 function substitute(){
  if(!enabled||!window.$gameMessage)return;
@@ -85,10 +140,27 @@ function install(){
  if(!window.Game_Interpreter||!window.Window_Base||!window.Game_Message)return false;
  [101,102,105].forEach(function(kind){wrap(Game_Interpreter.prototype,'command'+kind,function(orig,args){
    try{if(enabled&&window.$gameMessage&&!$gameMessage.isBusy()&&wait(this,collect(this,kind)))return false;}catch(_){}
-   return orig.apply(this,args);
+   return executeOriginal(this,kind,orig,args);
  });});
- wrap(Game_Message.prototype,'add',function(orig,args){var a=Array.prototype.slice.call(args),t=a[0];if(enabled){var tr=known(t);if(tr!==null)a[0]=tr;else if(useful(t))enqueue(t,true);}return orig.apply(this,a);});
- wrap(Game_Message.prototype,'setSpeakerName',function(orig,args){var a=Array.prototype.slice.call(args);if(enabled){var t=a[0],tr=known(t);if(tr!==null)a[0]=tr;else if(useful(t))enqueue(t,true);}return orig.apply(this,a);});
+ wrap(Game_Message.prototype,'clear',function(orig,args){activeTexts=[];activeChoices=[];activeSpeaker='';return orig.apply(this,args);});
+ wrap(Game_Message.prototype,'add',function(orig,args){
+  var a=Array.prototype.slice.call(args),t=a[0],source=executing&&executing.pos<executing.texts.length?executing.texts[executing.pos++]:t;
+  if(gameMode()!=='original'&&manual.has(source))a[0]=manual.get(source);
+  else if(enabled){var tr=known(source);if(tr!==null)a[0]=tr;else if(useful(source))enqueue(source,true);}
+  var index=this._texts?this._texts.length:0,r=orig.apply(this,a);
+  activeTexts[index]=source;remember(source,this._texts&&this._texts.length>index&&this._texts[index]!==source?this._texts[index]:exact(source));return r;
+ });
+ wrap(Game_Message.prototype,'setChoices',function(orig,args){
+  var a=Array.prototype.slice.call(args);activeChoices=executing&&executing.choices?executing.choices.slice():(a[0]||[]).slice();
+  if(gameMode()!=='original')a[0]=(a[0]||[]).map(function(t,i){var key=activeChoices[i];return manual.has(key)?manual.get(key):enabled&&known(key)!==null?known(key):t;});
+  var r=orig.apply(this,a);activeChoices.forEach(function(t,i){var displayed=this._choices&&this._choices[i];remember(t,displayed===t?exact(t):displayed);},this);return r;
+ });
+ wrap(Game_Message.prototype,'setSpeakerName',function(orig,args){
+  var a=Array.prototype.slice.call(args),t=executing&&executing.speaker?executing.speaker:a[0];activeSpeaker=t;
+  if(gameMode()!=='original'&&manual.has(t))a[0]=manual.get(t);
+  else if(enabled){var tr=known(t);if(tr!==null)a[0]=tr;else if(useful(t))enqueue(t,true);}
+  var r=orig.apply(this,a);remember(t,a[0]===t?exact(t):a[0]);return r;
+ });
  if(window.Window_Message)wrap(Window_Message.prototype,'startMessage',function(orig,args){substitute();return orig.apply(this,args);});
  if(window.Window_ChoiceList)wrap(Window_ChoiceList.prototype,'start',function(orig,args){substitute();return orig.apply(this,args);});
  if(window.Window_ScrollText)wrap(Window_ScrollText.prototype,'startMessage',function(orig,args){substitute();return orig.apply(this,args);});
@@ -103,7 +175,7 @@ function setEnabled(on){
  if(enabled){assist=window.TsumigeyaAssist||assist;if(assist&&assist.enableTranslation)assist.enableTranslation('translated');install();hud('Dịch trực tiếp đã bật',false);}
  else hud('',false);
 }
-window.__YuriLive={setEnabled:setEnabled,isEnabled:function(){return enabled;},enqueue:enqueue};
+window.__YuriLive={setEnabled:setEnabled,isEnabled:function(){return enabled;},enqueue:enqueue,editingEntries:editable,applyManual:applyManual};
 if(assist&&assist.options&&assist.options.liveTranslation)setEnabled(true);
 var tries=0,interval=setInterval(function(){if(install()||++tries>300)clearInterval(interval);},100);
 })();

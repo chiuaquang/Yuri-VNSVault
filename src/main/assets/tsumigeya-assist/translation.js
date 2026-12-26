@@ -249,6 +249,7 @@
         assist.translate = translate;
         assist.replaceDictionary = function (next) { if (next && !Array.isArray(next) && typeof next === "object") addDictionary(next); };
         assist.dictionaryCount = function () { return Object.keys(dictionary).length; };
+        assist.exactText = function(text){return has.call(dictionary,text)&&typeof dictionary[text]==="string"?dictionary[text]:null;};
         assist.knownText = function(text) { if (has.call(dictionary,text) && typeof dictionary[text]==="string") return dictionary[text]; if(targets[text])return text;return null; };
         assist.mergeDictionary = function(next) { if(!next||typeof next!=="object")return;var merged=Object.assign(Object.create(null),dictionary,next);addDictionary(merged); };
         assist.flushMissing = function () { if(window.TsumigeyaIOSBridge) window.TsumigeyaIOSBridge.syncMissing(Object.keys(missing)); };
@@ -302,7 +303,8 @@
                 if (cmd.code === 401 || cmd.code === 405) {
                     var start = i, lines = [];
                     while (i < list.length && list[i] && list[i].code === cmd.code && list[i].parameters && typeof list[i].parameters[0] === 'string') {
-                        lines.push(list[i].parameters[0]);
+                        if(typeof list[i]._yuriOriginalText!=="string")list[i]._yuriOriginalText=list[i].parameters[0];
+                        lines.push(list[i]._yuriOriginalText);
                         i++;
                     }
                     var merged = lines.join('\n');
@@ -316,13 +318,13 @@
                         }
                     } else {
                         for (var j = start; j < i; j++) {
-                            list[j].parameters[0] = translate(list[j].parameters[0], true);
+                            list[j].parameters[0] = translate(list[j]._yuriOriginalText, true);
                         }
                     }
                     continue;
                 }
-                if (cmd.code === 102 && Array.isArray(p[0])) p[0] = p[0].map(function (c) { return translate(c, false); });
-                if (cmd.code === 101 && p.length > 4) p[4] = translate(p[4], false);
+                if (cmd.code === 102 && Array.isArray(p[0])) {if(!Array.isArray(cmd._yuriOriginalChoices))cmd._yuriOriginalChoices=p[0].slice();p[0]=cmd._yuriOriginalChoices.map(function(c){return translate(c,false);});}
+                if (cmd.code === 101 && p.length > 4) {if(typeof cmd._yuriOriginalSpeaker!=='string')cmd._yuriOriginalSpeaker=p[4];p[4]=translate(cmd._yuriOriginalSpeaker,false);}
                 if ([320, 324, 325].indexOf(cmd.code) >= 0) p[1] = translate(p[1], false);
                 i++;
             }

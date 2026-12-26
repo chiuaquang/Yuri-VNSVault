@@ -96,7 +96,8 @@
 - Ren’Py mặc định **English → Tiếng Việt**, bấm icon Yuri trong game → Việt hóa Ren’Py để đổi ngôn ngữ và model khi chơi: Index-Translate 2B/9B/35B-A3B, Google Free, ML Kit, AI/LLM, Google Cloud, DeepL và DeepLX.
 - **Cài đặt → Models:** chọn model trực tiếp mặc định, quản lý model ngoại tuyến và nhiều API key riêng cho từng dịch vụ; API key được mã hóa trên máy.
 - **Tải danh sách model AI:** dùng endpoint OpenAI-compatible và API key của nhà cung cấp để lấy tên model; không phải tải trọng số model AI về điện thoại.
-- **Trainer Ren’Py native:** trong màn chơi, bấm icon Yuri → Yuri Trainer, tìm và sửa biến hoặc khóa/bỏ khóa giá trị. Tùy cấu trúc từng game, chỉ dành cho game một người chơi; nên sao lưu save.
+- **Chỉnh bản dịch khi chơi:** Ren’Py → icon Yuri → Việt hóa trò chơi → Chỉnh sửa bản dịch trực tiếp; MV/MZ → menu → Dịch / Việt hóa → Chỉnh sửa bản dịch trực tiếp. Chọn câu gần đây, sửa và lưu tự động vào từ điển cùng cặp ngôn ngữ.
+- **Cheat Mod Ren’Py native:** trong màn chơi, bấm icon Yuri tròn → Cheat Mod • Trainer. Chọn nhóm tiền, vật phẩm, thiện cảm, chỉ số, tiến độ hoặc tìm biến nâng cao; sửa hoặc khóa/bỏ khóa giá trị đã nhận diện. Tùy cấu trúc từng game, chỉ dành cho game một người chơi; nên sao lưu save.
 - **Prompt dịch · AGENT.md:** nhập tay hoặc nhập file văn bản UTF-8, lưu quy tắc chung (xem [file mẫu AGENT.md](docs/AGENT.md.example)) cho AI/LLM và Index-Translate cả trong Xưởng và dịch trực tiếp. Các API MT như ML Kit, Google, DeepL không nhận prompt tùy chỉnh. Bản dịch đã lưu được giữ nguyên.
 - Ren’Py ưu tiên nguồn `game/tl/english` khi có localization tiếng Anh; tự xuất các file `.rpy` giữ cấu trúc thư mục gốc vào `game/tl/vietnamese`. Từ điển JSON vẫn lưu dự phòng.
 

@@ -23,5 +23,15 @@ return {ok:true,json:async()=>({translations:mapped,enabled:true,error:''})};},s
  assert.equal(new Base().drawText('Yes'),'Có');
  assert.equal(requests,1,'same dialogue and choice use one request');
  ctx.__YuriLive.setEnabled(false);gm._texts=[];assert.equal(gi.command101(),true);assert.equal(gm._texts[0],'Open the red door.');
+ // A map may already have localized event parameters; exact original metadata must survive and be used as dictionary key.
+ gi._list[1]._yuriOriginalText='Open the red door.';gi._list[1].parameters[0]='Bản dịch cũ';
+ gm._texts=[];assert.equal(gi.command101(),true);
+ const recent=ctx.__YuriLive.editingEntries();assert(recent.some(e=>e.source==='Open the red door.'),'editor sees exact original, not localized parameter');
+ assert(!recent.some(e=>e.source==='Bản dịch cũ'),'localized text is not substituted for original key');
+ gm.isBusy=()=>true;assert.equal(ctx.__YuriLive.applyManual('Open the red door.','Mở cửa đã sửa.'),true);
+ assert.equal(gm._texts[0],'Mở cửa đã sửa.','current message updates after manual edit');
+ gm.isBusy=()=>false;gm._texts=[];gi.command101();
+ assert.equal(gm._texts[0],'Mở cửa đã sửa.','future appearances use manual review even with live service disabled');
+ assert.equal(translations['Open the red door.'],'Mở cửa đã sửa.','manual edit merged into active dictionary');
  console.log('PASS live MV/MZ interpreter waits, batches dialogue/choices, displays result, caches, and stops');
 })().catch(e=>{console.error(e);process.exitCode=1;});

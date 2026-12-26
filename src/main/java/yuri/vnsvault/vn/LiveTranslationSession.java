@@ -40,6 +40,16 @@ final class LiveTranslationSession implements Closeable {
    return result(found,error,false);
   }catch(Exception e){if(!enabled)return result(found,"",false);error=ProviderFailure.reason(e);if((e instanceof ProviderFailure&&((ProviderFailure)e).stop)||++consecutiveFailures>=3)enabled=false;return result(found,error,false);}finally{lock.unlock();}
  }
+ /** Manual edits serialize with provider writes and overwrite one original key, even if live translation stopped. */
+ LinkedHashMap<String,String> edit(String original,String translated)throws Exception{
+  lock.lock();try{
+   LinkedHashMap<String,String> dict=ManualDictionary.update(file,original,translated);
+   cache.clear();translatedValues.clear();for(Map.Entry<String,String> entry:dict.entrySet())if(TranslationCore.valid(entry.getKey(),entry.getValue())){cache.put(entry.getKey(),entry.getValue());translatedValues.add(entry.getValue());}
+   if(backupFile!=null)try{yuri.vnsvault.shared.TranslationStorage.write(backupFile,new JSONObject(dict).toString());}catch(Exception ignored){}
+   if(patchGame!=null&&patchDirectory!=null)MvPatchWriter.request(patchGame,patchDirectory,dict);
+   return dict;
+  }finally{lock.unlock();}
+ }
  void configurePaid(ModelSettings.Profile profile)throws Exception{
   configuredEndpoint=profile.endpoint;configuredModel=profile.model;keyPool=ModelSettings.pool(provider,profile);
   if(!ModelSettings.validEndpoint(configuredEndpoint))throw new ProviderFailure("Cấu hình endpoint trong Cài đặt → Models",true);

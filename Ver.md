@@ -2,6 +2,13 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
+## 0.2.18 — Menu Ren’Py và Cheat Mod
+- Icon nổi hình tròn, viền mảnh; menu Ren’Py mới nền tối, bo góc, có biểu tượng, trạng thái dịch và Trainer, giữ các chức năng cũ.
+- Khai báo icon ảnh Yuri trực tiếp cho ứng dụng, plugin và launcher thay cho icon XML cũ; giao diện hệ thống có thể vẫn chịu ảnh hưởng của theme Android.
+- Cheat Mod nhóm tiền, vật phẩm, thiện cảm, chỉ số và tiến độ dựa trên biến thực tế nhận diện được. Hỗ trợ tìm kiếm, sửa, khóa/bỏ khóa, có mục biến nâng cao. Không phải mọi cách lưu vật phẩm của từng game đều có thể nhận diện tự động.
+- Chỉnh bản dịch trực tiếp ngay khi chơi Ren’Py và RPG Maker MV/MZ: chọn câu gần đây, sửa bản dịch, kiểm tra mã/biến và lưu vào đúng từ điển ngôn ngữ; bản dịch cũ được giữ lại.
+- Giữ versionCode 1 và chữ ký.
+
 ## 0.2.17 — Nhập game, Models và quy tắc dịch
 - Thư mục nhập/giải nén lấy đúng tên tệp bỏ phần mở rộng, chỉ thêm (2), (3)… khi trùng; không ghi đè game cũ.
 - Nhập RAR (RAR/RAR5) và trích xuất nội dung APK tương thích RPG Maker MV/MZ hoặc Ren’Py; không cài APK gốc, không chạy mã Android của APK, không hỗ trợ mọi APK hoặc RAR mã hóa.

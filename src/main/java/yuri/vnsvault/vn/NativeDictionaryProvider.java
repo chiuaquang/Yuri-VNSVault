@@ -16,12 +16,28 @@ public final class NativeDictionaryProvider extends ContentProvider {
   throw new FileNotFoundException("Không tìm thấy game Ren’Py");
  }
  @Override public Bundle call(String method,String arg,Bundle extras){
-  if(!"settings".equals(method)&&!"translate".equals(method)&&!"exportRpy".equals(method))return super.call(method,arg,extras);
+  if(!"settings".equals(method)&&!"translate".equals(method)&&!"exportRpy".equals(method)&&!"manualEdit".equals(method))return super.call(method,arg,extras);
   Bundle out=new Bundle();try{
    Game g=authorizedGame(arg);if(extras==null)throw new IOException("Thiếu cấu hình");
    String s=extras.getString("source","en"),t=extras.getString("target","vi"),choice=extras.getString("choice","mlkit");
    if(!s.equals(TranslationLanguage.normalize(s,true))||!t.equals(TranslationLanguage.normalize(t,false))||s.equals(t)||!yuri.vnsvault.shared.LiveChoices.valid(choice))throw new IOException("Cặp ngôn ngữ hoặc dịch vụ không hợp lệ");
    Context c=getContext();
+   if("manualEdit".equals(method)){
+    String original=extras.getString("text",""),translated=extras.getString("translation","");
+    synchronized(RenpyNative.class){
+     File dictFile=TranslationLanguage.dictionary(c.getFilesDir(),g.id,s,t);
+     if(s.equals(AssistConfig.source(c,g))&&t.equals(AssistConfig.target(c,g)))AssistConfig.restoreVisible(c,g);
+     ManualDictionary.requireValid(original,translated);
+     LinkedHashMap<String,String> dict=ManualDictionary.read(dictFile);
+     try{File visible=yuri.vnsvault.shared.TranslationStorage.renpy(g.root(),s,t);Map<String,String> runtime=new LinkedHashMap<>();RenpyLocalization.mergeJson(visible,runtime);runtime.forEach(dict::putIfAbsent);}catch(Exception ignored){}
+     try{File visible=yuri.vnsvault.shared.TranslationStorage.download(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS),g.title,g.id,s,t);Map<String,String> runtime=new LinkedHashMap<>();RenpyLocalization.mergeJson(visible,runtime);runtime.forEach(dict::putIfAbsent);}catch(Exception ignored){}
+     dict.put(original,translated);yuri.vnsvault.shared.TranslationStorage.write(dictFile,new JSONObject(dict).toString());
+     // Companion has its cache and public mirror; writing here makes this reviewed key authoritative in the workshop.
+     if(s.equals(AssistConfig.source(c,g))&&t.equals(AssistConfig.target(c,g)))try{AssistConfig.mirrorDictionary(c,g);}catch(Exception ignored){}
+     // Native flush exports merged visible and reviewed dictionaries; it requests RPY after persistence.
+    }
+    out.putBoolean("ok",true);return out;
+   }
    if("exportRpy".equals(method)){if(!"en".equals(s)||!"vi".equals(t))throw new IOException("Xuất RPY cần Anh → Việt");out.putString("status",RenpyLocalization.exportSaved(c,g));out.putBoolean("ok",true);return out;}
    if("settings".equals(method)){
     c.getSharedPreferences("translation",0).edit().putString(g.id+"-source-lang",s).putString(g.id+"-target-lang",t).putString(g.id+"-renpy-live-choice",choice).putBoolean(g.id,extras.getBoolean("enabled",false)).commit();
@@ -37,7 +53,7 @@ public final class NativeDictionaryProvider extends ContentProvider {
     if(!TranslationCore.valid(original,translated))throw new IOException("Dịch vụ không giữ đúng mã game");
     out.putBoolean("ok",true);out.putString("text",translated);
    }
-  }catch(SecurityException e){throw e;}catch(Exception e){out.putString("error","exportRpy".equals(method)&&e instanceof IOException?e.getMessage():ProviderFailure.reason(e));out.putBoolean("stop",e instanceof ProviderFailure&&((ProviderFailure)e).stop);}
+  }catch(SecurityException e){throw e;}catch(Exception e){out.putString("error",("exportRpy".equals(method)||"manualEdit".equals(method))&&e instanceof IOException?e.getMessage():ProviderFailure.reason(e));out.putBoolean("stop",e instanceof ProviderFailure&&((ProviderFailure)e).stop);}
   return out;
  }
  @Override public String getType(Uri u){return "application/json";}

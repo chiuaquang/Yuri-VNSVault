@@ -1,6 +1,11 @@
 package org.renpy.android;
 
 import org.libsdl.app.SDLActivity;
+import yuri.vnsvault.renpy.RenpyOverlay;
+import yuri.vnsvault.renpy.NativeTrainerBridge;
+import yuri.vnsvault.renpy.NativeTrainerUi;
+import yuri.vnsvault.renpy.NativeTranslationBridge;
+import yuri.vnsvault.shared.LiveChoices;
 
 import android.app.Activity;
 import android.content.Context;
@@ -162,7 +167,7 @@ public class PythonSDLActivity extends SDLActivity {
         new File(target, "main.pyo").delete();
 
         boolean shouldUnpack = false;
-        String data_version = "extracted_yuri5_" + archivePath.hashCode();
+        String data_version = "extracted_yuri6_" + archivePath.hashCode();
         String disk_version = null;
         String disk_version_fn = target.getAbsolutePath() + "/.version";
 
@@ -401,35 +406,52 @@ public class PythonSDLActivity extends SDLActivity {
         }
 
         createLoadingCard();
-        int size=(int)(48*getResources().getDisplayMetrics().density);
-        ImageView tr=new ImageView(this);tr.setImageResource(yuri.vnsvault.renpy.R.drawable.plugin_brand);tr.setScaleType(ImageView.ScaleType.CENTER_CROP);tr.setContentDescription("Menu Yuri • Việt hóa, Trainer và thoát game");
+        int size=RenpyOverlay.dp(this,48);
+        FrameLayout tr=RenpyOverlay.avatar(this,48,()->gameMenu());
         FrameLayout.LayoutParams tp=new FrameLayout.LayoutParams(size,size,Gravity.TOP|Gravity.RIGHT);
-        mFrameLayout.addView(tr,tp);tr.setOnClickListener(v->gameMenu());
+        tp.topMargin=RenpyOverlay.dp(this,8);tp.rightMargin=RenpyOverlay.dp(this,10);
+        mFrameLayout.addView(tr,tp);
     }
 
     private void gameMenu(){
-        boolean trainer=yuri.vnsvault.renpy.NativeTrainerBridge.isEnabled();
-        String[] items={"Yuri Trainer • Tìm và sửa biến",trainer?"Tắt Trainer":"Bật Trainer","Việt hóa Ren’Py","Thoát game"};
-        new android.app.AlertDialog.Builder(this).setTitle("Yuri Ren’Py").setItems(items,(d,w)->{
-            if(w==0){if(!yuri.vnsvault.renpy.NativeTrainerBridge.isEnabled())new android.app.AlertDialog.Builder(this).setTitle("Bật Trainer?").setMessage("Trainer dành cho game một người chơi. Sao lưu save trước khi sửa.").setNegativeButton("Hủy",null).setPositiveButton("Bật",(x,k)->{yuri.vnsvault.renpy.NativeTrainerBridge.setEnabled(true);yuri.vnsvault.renpy.NativeTrainerUi.show(this);}).show();else yuri.vnsvault.renpy.NativeTrainerUi.show(this);}
-            else if(w==1){yuri.vnsvault.renpy.NativeTrainerBridge.setEnabled(!trainer);Toast.makeText(this,trainer?"Đã tắt Trainer và xóa khóa":"Đã bật Trainer",Toast.LENGTH_SHORT).show();}
-            else if(w==2)translationMenu();
-            else new android.app.AlertDialog.Builder(this).setTitle("Thoát game?").setMessage("Hãy lưu tiến trình trong game trước khi thoát.").setNegativeButton("Tiếp tục",null).setPositiveButton("Thoát game",(x,k)->finish()).show();
-        }).setNegativeButton("Đóng",null).show();
+        boolean trainer=NativeTrainerBridge.isEnabled();
+        boolean live=NativeTranslationBridge.isEnabled();
+        RenpyOverlay.menu(this,"Yuri VNSVault","Ren’Py "+mEngineVersion+" • Trợ giúp trò chơi",
+            new RenpyOverlay.Action("translate","Việt hóa trò chơi",live?"Đang dịch trực tiếp • "+NativeTranslationBridge.choiceLabel():"Dịch trực tiếp đang tắt",this::translationMenu),
+            new RenpyOverlay.Action("trainer","Cheat Mod • Trainer","Tiền, vật phẩm, thiện cảm và chỉ số",()->{
+                if(!NativeTrainerBridge.isEnabled())RenpyOverlay.confirm(this,"Bật Cheat Mod?","Dành cho game một người chơi. Hãy sao lưu save trước khi thay đổi dữ liệu.", "Bật Cheat Mod",()->{NativeTrainerBridge.setEnabled(true);NativeTrainerUi.show(this);});
+                else NativeTrainerUi.show(this);
+            }),
+            new RenpyOverlay.Action("switch",trainer?"Tắt Cheat Mod":"Bật Cheat Mod",trainer?"Đang bật • bỏ khóa khi tắt":"Đang tắt",trainer?RenpyOverlay.GREEN:RenpyOverlay.TEXT,()->{
+                NativeTrainerBridge.setEnabled(!trainer);Toast.makeText(this,trainer?"Đã tắt Trainer và xóa khóa":"Đã bật Trainer",Toast.LENGTH_SHORT).show();gameMenu();
+            }),
+            new RenpyOverlay.Action("exit","Thoát về thư viện","Lưu tiến trình trước khi thoát",RenpyOverlay.RED,()->RenpyOverlay.confirm(this,"Thoát game?","Hãy lưu tiến trình trong game trước khi thoát.","Thoát game",this::finish)));
     }
 
     private void translationMenu(){
-        final boolean on=yuri.vnsvault.renpy.NativeTranslationBridge.isEnabled();
-        String[] items={on?"Tắt dịch trực tiếp":"Bật dịch trực tiếp", "Dịch vụ / Model: "+yuri.vnsvault.renpy.NativeTranslationBridge.choiceLabel(),"Ngôn ngữ gốc: "+yuri.vnsvault.renpy.NativeTranslationBridge.label(yuri.vnsvault.renpy.NativeTranslationBridge.source()),"Ngôn ngữ đích: "+yuri.vnsvault.renpy.NativeTranslationBridge.label(yuri.vnsvault.renpy.NativeTranslationBridge.target()),"Xuất file .rpy ngay","Trạng thái / thử lại"};
-        new android.app.AlertDialog.Builder(this).setTitle("Việt hóa Ren’Py").setItems(items,(d,w)->{
-            if(w==0){yuri.vnsvault.renpy.NativeTranslationBridge.setEnabled(!on);Toast.makeText(this,on?"Đã tắt dịch":"Đã bật "+yuri.vnsvault.renpy.NativeTranslationBridge.choiceLabel()+". Chữ gốc vẫn hiển thị khi chờ.",Toast.LENGTH_LONG).show();}
-            else if(w==1){
-                new android.app.AlertDialog.Builder(this).setTitle("Chọn dịch vụ / Model").setSingleChoiceItems(yuri.vnsvault.shared.LiveChoices.LABELS,yuri.vnsvault.shared.LiveChoices.index(yuri.vnsvault.renpy.NativeTranslationBridge.choice()),(a,index)->{String id=yuri.vnsvault.shared.LiveChoices.IDS[index];a.dismiss();Runnable change=()->{boolean ok=yuri.vnsvault.renpy.NativeTranslationBridge.setChoice(id);Toast.makeText(this,ok?"Đã chọn "+yuri.vnsvault.shared.LiveChoices.label(id)+"; câu đã dịch được giữ lại.":"Cặp ngôn ngữ chưa hỗ trợ dịch vụ.",Toast.LENGTH_LONG).show();};if(yuri.vnsvault.shared.LiveChoices.online(id))new android.app.AlertDialog.Builder(this).setTitle(yuri.vnsvault.shared.LiveChoices.label(id)).setMessage("Chỉ văn bản cần dịch gửi tới dịch vụ đã chọn. Không gửi save hay file game.").setNegativeButton("Hủy",null).setPositiveButton("Chọn",(di,k)->change.run()).show();else change.run();}).setNegativeButton("Đóng",null).show();
-            }
-            else if(w==2||w==3){boolean from=w==2;String[] choices=yuri.vnsvault.renpy.NativeTranslationBridge.languages(from);int selected=yuri.vnsvault.renpy.NativeTranslationBridge.indexOf(from?yuri.vnsvault.renpy.NativeTranslationBridge.source():yuri.vnsvault.renpy.NativeTranslationBridge.target(),from);new android.app.AlertDialog.Builder(this).setTitle(from?"Ngôn ngữ gốc":"Ngôn ngữ đích").setSingleChoiceItems(choices,selected,(a,index)->{String c=yuri.vnsvault.renpy.NativeTranslationBridge.codeAt(index,from);yuri.vnsvault.renpy.NativeTranslationBridge.setLanguages(from?c:yuri.vnsvault.renpy.NativeTranslationBridge.source(),from?yuri.vnsvault.renpy.NativeTranslationBridge.target():c);a.dismiss();}).setNegativeButton("Đóng",null).show();}
-            else if(w==4){yuri.vnsvault.renpy.NativeTranslationBridge.exportRpyNow();Toast.makeText(this,"Đang xuất .rpy từ bản dịch đã lưu. Xem Trạng thái.",Toast.LENGTH_LONG).show();}
-            else new android.app.AlertDialog.Builder(this).setTitle("Trạng thái dịch").setMessage(yuri.vnsvault.renpy.NativeTranslationBridge.status()).setPositiveButton("Thử lại",(a,b)->yuri.vnsvault.renpy.NativeTranslationBridge.retry()).setNegativeButton("Đóng",null).show();
-        }).setNegativeButton("Đóng",null).show();
+        boolean on=NativeTranslationBridge.isEnabled();
+        RenpyOverlay.menu(this,"Việt hóa Ren’Py",NativeTranslationBridge.label(NativeTranslationBridge.source())+" → "+NativeTranslationBridge.label(NativeTranslationBridge.target()),
+            new RenpyOverlay.Action("switch",on?"Tắt dịch trực tiếp":"Bật dịch trực tiếp",on?"Đang bật":"Đang tắt",on?RenpyOverlay.GREEN:RenpyOverlay.TEXT,()->{
+                NativeTranslationBridge.setEnabled(!on);
+                Toast.makeText(this,on?"Đã tắt dịch":"Đã bật "+NativeTranslationBridge.choiceLabel()+". Chữ gốc vẫn hiển thị khi chờ.",Toast.LENGTH_LONG).show();translationMenu();
+            }),
+            new RenpyOverlay.Action("chip","Dịch vụ / Model",NativeTranslationBridge.choiceLabel(),this::chooseTranslationModel),
+            new RenpyOverlay.Action("translate","Ngôn ngữ gốc",NativeTranslationBridge.label(NativeTranslationBridge.source()),()->chooseTranslationLanguage(true)),
+            new RenpyOverlay.Action("translate","Ngôn ngữ đích",NativeTranslationBridge.label(NativeTranslationBridge.target()),()->chooseTranslationLanguage(false)),
+            new RenpyOverlay.Action("edit","Chỉnh sửa bản dịch trực tiếp","Sửa câu vừa dịch và lưu vào từ điển",()->NativeTranslationBridge.openEditor(this)),
+            new RenpyOverlay.Action("save","Xuất file .rpy ngay","Lưu bản dịch đã hoàn thành",()->{NativeTranslationBridge.exportRpyNow();Toast.makeText(this,"Đang xuất .rpy. Xem Trạng thái.",Toast.LENGTH_LONG).show();}),
+            new RenpyOverlay.Action("status","Trạng thái / thử lại","Xem tiến độ và lỗi dịch",()->RenpyOverlay.confirm(this,"Trạng thái dịch",NativeTranslationBridge.status(),"Thử lại",()->NativeTranslationBridge.retry())));
+    }
+
+    private void chooseTranslationModel(){
+        RenpyOverlay.select(this,"Chọn dịch vụ / Model",LiveChoices.LABELS,LiveChoices.index(NativeTranslationBridge.choice()),index->{
+            String id=LiveChoices.IDS[index];Runnable change=()->{boolean ok=NativeTranslationBridge.setChoice(id);Toast.makeText(this,ok?"Đã chọn "+LiveChoices.label(id)+"; câu đã dịch được giữ lại.":"Cặp ngôn ngữ chưa hỗ trợ dịch vụ.",Toast.LENGTH_LONG).show();translationMenu();};
+            if(LiveChoices.online(id))RenpyOverlay.confirm(this,LiveChoices.label(id),"Chỉ văn bản cần dịch gửi tới dịch vụ đã chọn. Không gửi save hay file game.","Chọn model",change);else change.run();
+        });
+    }
+    private void chooseTranslationLanguage(boolean from){
+        String[] choices=NativeTranslationBridge.languages(from);int selected=NativeTranslationBridge.indexOf(from?NativeTranslationBridge.source():NativeTranslationBridge.target(),from);
+        RenpyOverlay.select(this,from?"Ngôn ngữ gốc":"Ngôn ngữ đích",choices,selected,index->{String code=NativeTranslationBridge.codeAt(index,from);NativeTranslationBridge.setLanguages(from?code:NativeTranslationBridge.source(),from?NativeTranslationBridge.target():code);translationMenu();});
     }
 
     private void createLoadingCard() {

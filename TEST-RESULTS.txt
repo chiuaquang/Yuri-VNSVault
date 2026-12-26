@@ -109,3 +109,10 @@ PASS Native Ren'Py translation hook regression and 8 bundled ARM64 engine packs.
 Android game launch, RAR JNI, real-game Trainer, icon and Settings UI remain unverified on physical device.
 PASS ImportNamesTest: 11 assertions; exact archive basename without random suffix, Vietnamese names, collision handling and existing save preservation.
 PASS Android release packaging compiled both app and Ren'Py plugin; final APK identity verification required before publishing.
+
+v0.2.18 — verified on build host, not a physical Android device
+PASS Integrated tests/run-jvm.sh; 15 TrainerCatalog cases and 8 manual translation cases added.
+PASS Native Ren'Py Trainer: nested inventory/relationship fields, typed edits and locks, safe stale command rejection, cycle protection and lock reset; six test groups.
+PASS Native translation hook regression; exact updated hook verified in all eight ARM64 engine packs.
+PASS RPG Maker JS live translation, manual review of exact source/current dialogue and future appearances, dictionary update with live translation stopped, plus existing runtime-translation test.
+PASS Native rounded overlay Java compilation; actual Android phone presentation and per-game cheats require device testing.

@@ -1,5 +1,5 @@
 package yuri.vnsvault.renpy;
-import android.content.*;import android.os.Bundle;import android.net.Uri;import yuri.vnsvault.shared.LiveChoices;import yuri.vnsvault.shared.TranslationStorage;
+import android.content.*;import android.os.Bundle;import android.net.Uri;import yuri.vnsvault.shared.LiveChoices;import yuri.vnsvault.shared.ManualTranslation;import yuri.vnsvault.shared.InGameEditor;import yuri.vnsvault.shared.TranslationStorage;
 import com.google.android.gms.tasks.Tasks;
 import com.google.mlkit.common.model.DownloadConditions;
 import com.google.mlkit.nl.translate.*;
@@ -19,6 +19,7 @@ public final class NativeTranslationBridge {
  private static volatile boolean enabled,networkPaused;private static volatile int consecutiveFailures;
  private static volatile String gameId="",source="en",target="vi",choice="mlkit",status="Đã tắt",backupStatus="";private static volatile File gameRoot; private static volatile String gameTitle="Game";
  private static volatile int epoch=0,dirty=0;private static volatile long cooldown=0,lastFlush=0,lastRpyRequest=0;private static boolean rpyQueued=false,rpyAgain=false;private static volatile String rpyStatus="";
+ private static final ManualTranslation.Recent recent = new ManualTranslation.Recent(40);
  private static volatile Map<String,String> cache=new ConcurrentHashMap<>();
  private static Translator client;private static String clientPair="",latinAuto="";private static boolean mlkitReady=false;
  private NativeTranslationBridge(){}
@@ -42,7 +43,7 @@ public final class NativeTranslationBridge {
   boolean appEnabled=i.getBooleanExtra("USE_TRANSLATION",false);boolean hasApp=i.getBooleanExtra("HAS_TRANSLATION_PREF",false);
   if(hasApp&&(!p.contains(gameId+".mainEnabled")||p.getBoolean(gameId+".mainEnabled",false)!=appEnabled))enabled=appEnabled;else enabled=p.getBoolean(gameId+".enabled",appEnabled);
   p.edit().putBoolean(gameId+".mainEnabled",appEnabled).putBoolean(gameId+".enabled",enabled).apply();
-  epoch++;pending.clear();retries.clear();cooldown=0;latinAuto="";networkPaused=false;consecutiveFailures=0;cache=new ConcurrentHashMap<>();
+  epoch++;pending.clear();retries.clear();recent.clear();cooldown=0;latinAuto="";networkPaused=false;consecutiveFailures=0;cache=new ConcurrentHashMap<>();
   load(cacheFile(gameId,source,target),cache,false);
   try{load(TranslationStorage.renpy(gameRoot,source,target),cache,true);}catch(Exception ignored){}try{load(TranslationStorage.download(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS),gameTitle,gameId,source,target),cache,false);}catch(Exception ignored){}
   if(i.getBooleanExtra("USE_DICTIONARY",false)&&source.equals(mainS)&&target.equals(mainT))load(new File(context.getFilesDir(),"active-dictionary.json"),cache,true);
@@ -80,7 +81,7 @@ public final class NativeTranslationBridge {
  public static synchronized void setEnabled(boolean value){if(!value)flush();epoch++;pending.clear();enabled=value;if(context!=null)context.getSharedPreferences("native_translate",0).edit().putBoolean(gameId+".enabled",value).apply();status=value?"Sẵn sàng • "+choiceLabel():"Đã tắt";cooldown=0;networkPaused=false;consecutiveFailures=0;generation.incrementAndGet();pushSettings();}
  public static synchronized void setLanguages(String s,String t){
   if(!allowedPair(s,t)||s.equals(t)||("mlkit".equals(choice)&&(modelCode(s).equals(modelCode(t))||"zh-TW".equals(t)))){status="Dịch vụ không hỗ trợ cặp ngôn ngữ";return;}
-  flush();epoch++;pending.clear();retries.clear();cooldown=0;source=s;target=t;latinAuto="";cache=new ConcurrentHashMap<>();load(cacheFile(gameId,s,t),cache,false);try{load(TranslationStorage.renpy(gameRoot,s,t),cache,true);}catch(Exception ignored){}dirty=cache.isEmpty()?0:1;backupStatus="";
+  flush();epoch++;pending.clear();retries.clear();recent.clear();cooldown=0;source=s;target=t;latinAuto="";cache=new ConcurrentHashMap<>();load(cacheFile(gameId,s,t),cache,false);try{load(TranslationStorage.renpy(gameRoot,s,t),cache,true);}catch(Exception ignored){}dirty=cache.isEmpty()?0:1;backupStatus="";
   context.getSharedPreferences("native_translate",0).edit().putString(gameId+".source",s).putString(gameId+".target",t).apply();status=enabled?"Sẵn sàng • ngôn ngữ đã đổi":"Đã tắt";generation.incrementAndGet();pushSettings();
  }
  public static boolean isEnabled(){return enabled;}
@@ -88,6 +89,31 @@ public final class NativeTranslationBridge {
  public static String status(){long translated=0;for(Map.Entry<String,String> e:cache.entrySet())if(!e.getKey().equals(e.getValue()))translated++;return status+" • "+translated+" bản dịch lưu • "+pending.size()+" hàng chờ"+(backupStatus.isEmpty()?"":"\n"+backupStatus)+(rpyStatus.isEmpty()?"":"\n"+rpyStatus);}
  public static long generation(){return generation.get();}
  public static void retry(){cooldown=0;networkPaused=false;consecutiveFailures=0;retries.clear();status="Sẵn sàng";generation.incrementAndGet();}
+ /** Native hook records true source on Text.set_text, not asynchronous repaint. */
+ public static void captureOriginal(String original){if(enabled&&NativeText.useful(original))recent.add(original);}
+ public static void openEditor(android.app.Activity activity){
+  final String id=gameId,s=source,t=target;final int run=epoch;
+  ArrayList<InGameEditor.Entry> entries=new ArrayList<>();
+  for(String original:recent.newest())entries.add(new InGameEditor.Entry(original,cache.getOrDefault(original,"")));
+  InGameEditor.open(activity,entries,(original,translated,callback)->{
+   if(!NativeText.compatible(original,translated)||!ManualTranslation.valid(original,translated)){callback.finish("Mã hoặc biến Ren’Py bị thay đổi.");return;}
+   configWorker.execute(()->{
+    try{
+     if(run!=epoch||!id.equals(gameId)||!s.equals(source)||!t.equals(target))throw new IOException("Trò chơi hoặc cặp ngôn ngữ đã thay đổi.");
+     Bundle args=new Bundle();args.putString("source",s);args.putString("target",t);args.putString("choice",choice);args.putString("text",original);args.putString("translation",translated);
+     Bundle result=context.getContentResolver().call(BROKER,"manualEdit",id,args);
+     if(result==null||!result.getBoolean("ok"))throw new IOException(result==null?"Cần cập nhật ứng dụng Yuri chính.":result.getString("error","Không lưu được bản dịch."));
+     synchronized(NativeTranslationBridge.class){
+      if(run!=epoch||!id.equals(gameId)||!s.equals(source)||!t.equals(target))throw new IOException("Đã lưu vào xưởng Việt hóa; mở lại game để áp dụng cặp ngôn ngữ cũ.");
+      cache.put(original,translated);dirty++;generation.incrementAndGet();
+      if(!enabled){enabled=true;context.getSharedPreferences("native_translate",0).edit().putBoolean(gameId+".enabled",true).apply();pushSettings();}
+      status="Đã chỉnh sửa bản dịch";flush();requestRpy(true);
+     }
+     callback.finish(null);
+    }catch(Exception e){callback.finish(e.getMessage()==null?"Không lưu được bản dịch.":e.getMessage());}
+   });
+  });
+ }
  public static String translateText(String original){
   if(!enabled||!NativeText.useful(original))return original;
   String existing=cache.get(original);if(existing!=null)return existing;

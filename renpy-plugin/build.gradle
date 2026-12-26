@@ -8,7 +8,7 @@ android {
   minSdk 26
   targetSdk 34
   versionCode 1
-  versionName '0.2.17'
+  versionName '0.2.18'
   ndk { abiFilters 'arm64-v8a' }
  }
  signingConfigs { release {
@@ -37,4 +37,19 @@ tasks.named('preBuild').configure {
 // ML Kit and AndroidX resolve different Kotlin versions; keep the merged stdlib aligned.
 configurations.configureEach {
  resolutionStrategy.force 'org.jetbrains.kotlin:kotlin-stdlib:1.8.22','org.jetbrains.kotlin:kotlin-stdlib-jdk7:1.8.22','org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.8.22'
+}
+
+// Verify the actual native overlay without starting SDL or loading a commercial game.
+android.testOptions.unitTests.includeAndroidResources = true
+dependencies { testImplementation 'junit:junit:4.13.2'; testImplementation 'org.robolectric:robolectric:4.14.1' }
+tasks.withType(Test).configureEach {
+ maxHeapSize = '1536m'
+ def testHome = layout.buildDirectory.dir('robolectric-home').get().asFile
+ systemProperty 'user.home', testHome.absolutePath
+ doFirst { testHome.mkdirs() }
+ systemProperty 'robolectric.dependency.repo.url', 'https://repo.maven.apache.org/maven2'
+ if (System.getProperty('https.proxyHost')) {
+  systemProperty 'https.proxyHost', System.getProperty('https.proxyHost')
+  systemProperty 'https.proxyPort', System.getProperty('https.proxyPort')
+ }
 }

@@ -4,6 +4,7 @@
 # while asynchronous on-device translation is pending.
 from __future__ import print_function
 import weakref
+import itertools
 import json
 import time
 import math
@@ -52,45 +53,91 @@ def _trainer_name(name):
     return isinstance(name, string_types) and len(name) <= 200 and bool(re.match(r"^[A-Za-z][A-Za-z0-9_]*$", name)) and name not in _trainer_reserved
 
 def _trainer_rows(store, limit=3000):
-    # Stable structured IDs, never evaluated as Python source. Rebuild against
-    # the current store on each tick, so stale paths cannot create new variables.
+    # Stable, typed paths (never evaluated as code). Traverse game-defined
+    # containers/objects only, bound both depth and total work, and stop cycles.
     rows = {}
+    visited_nodes = [0]
+
     def add(path, label, container, key, kind, value):
         typ = _trainer_type(value)
         if not typ or len(rows) >= limit:
             return
         ident = json.dumps(path, ensure_ascii=True, separators=(",", ":"))
         rows[ident] = (label, typ, container, key, kind, value)
+
+    def safe_key(key):
+        if type(key) in int_types:
+            return abs(key) <= 10**12
+        return isinstance(key, string_types) and len(key) <= 200 and not key.startswith("_") and key not in _trainer_reserved
+
+    def game_fields(value):
+        module = getattr(type(value), "__module__", "")
+        if module == "store" or module.startswith("store."):
+            return vars(value)
+        return None
+
+    def display_hint(value):
+        # A direct scalar name field is useful for item or character objects;
+        # no properties, descriptors, callable display methods or eval.
+        try:
+            fields = value if isinstance(value, dict) else game_fields(value)
+            if fields:
+                for key in ("name", "display_name", "title", "item_name", "character_name"):
+                    hint = fields.get(key)
+                    if isinstance(hint, string_types) and 0 < len(hint) <= 80 and not any(x in hint for x in '\r\n'):
+                        return " (" + _string(hint) + ")"
+        except Exception:
+            pass
+        return ""
+
+    def walk(path, label, container, key, kind, value, depth, ancestors):
+        if len(rows) >= limit or visited_nodes[0] >= 12000 or len(label) > 600:
+            return
+        visited_nodes[0] += 1
+        if _trainer_type(value):
+            add(path, label, container, key, kind, value)
+            return
+        if depth >= 3 or id(value) in ancestors:
+            return
+        stack = ancestors | set((id(value),))
+        try:
+            if isinstance(value, dict):
+                for subkey, item in itertools.islice(value.items() if not hasattr(value, "iteritems") else value.iteritems(), 200):
+                    if safe_key(subkey):
+                        walk(path + [["dict", subkey]], _string(label) + "[" + _string(subkey) + "]"+display_hint(item),
+                             value, subkey, "item", item, depth + 1, stack)
+            elif isinstance(value, list):
+                for index, item in enumerate(itertools.islice(value, 200)):
+                    walk(path + [["list", index]], u"%s[%d]%s" % (label, index, display_hint(item)),
+                         value, index, "item", item, depth + 1, stack)
+            else:
+                fields = game_fields(value)
+                if fields is not None:
+                    for subkey, item in itertools.islice(fields.items() if not hasattr(fields, "iteritems") else fields.iteritems(), 200):
+                        if _trainer_name(subkey):
+                            walk(path + [["object", subkey]], u"%s.%s" % (label, subkey),
+                                 value, subkey, "attr", item, depth + 1, stack)
+        except Exception:
+            pass
+
     try:
         names = sorted(vars(store).keys())
     except Exception:
         return rows
-    for name in names:
-        if len(rows) >= limit:
-            break
-        if not _trainer_name(name):
-            continue
-        try:
-            value = vars(store)[name]
-            if _trainer_type(value):
-                add(["store", name], name, store, name, "attr", value)
-            elif isinstance(value, dict):
-                for key, item in list(value.items())[:200]:
-                    if type(key) in int_types or (isinstance(key, string_types) and len(key) <= 200):
-                        add(["dict", name, key], _string(name) + "[" + _string(key) + "]", value, key, "item", item)
-            elif isinstance(value, list):
-                for index, item in enumerate(value[:200]):
-                    add(["list", name, index], "%s[%d]" % (name, index), value, index, "item", item)
-            else:
-                # Only game-defined object fields, not engine, module, class or
-                # persistent objects. Do not traverse properties or call getters.
-                module = getattr(type(value), "__module__", "")
-                if module == "store" or module.startswith("store."):
-                    for key, item in list(vars(value).items())[:200]:
-                        if _trainer_name(key):
-                            add(["object", name, key], "%s.%s" % (name, key), value, key, "attr", item)
-        except Exception:
-            continue
+    # Scan top-level scalars first so very large inventories do not hide basic
+    # gold/health/quest values. Then traverse complex game containers.
+    for phase in (0, 1):
+        for name in names:
+            if len(rows) >= limit or visited_nodes[0] >= 12000:
+                break
+            if not _trainer_name(name):
+                continue
+            try:
+                value = vars(store)[name]
+                if bool(_trainer_type(value)) == (phase == 0):
+                    walk([["store", name]], name, store, name, "attr", value, 0, set((id(store),)))
+            except Exception:
+                continue
     return rows
 
 def _trainer_set(row, value):
@@ -336,6 +383,17 @@ def _patched(self, *args, **kwargs):
         if not isinstance(self.text, (list, tuple)):
             return result
         values = list(self.text)
+        # Capture recent actual source text once when the game creates/updates
+        # a Text object. Do not capture while switching to the selected English
+        # localization, and never feed our asynchronous redraw into this history.
+        selected, current = _english_selection()
+        if _bridge is not None and (selected is None or current == selected):
+            for item in values:
+                if isinstance(item, string_types) and item.strip():
+                    try:
+                        _bridge.captureOriginal(_string(item))
+                    except Exception:
+                        pass
         _ensure_callback()
         try:
             _observed[self] = values
