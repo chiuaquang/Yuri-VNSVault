@@ -4,9 +4,14 @@ import android.content.*;import android.database.Cursor;import android.net.Uri;i
 public final class NativeDictionaryProvider extends ContentProvider {
  @Override public boolean onCreate(){return true;}
  @Override public ParcelFileDescriptor openFile(Uri uri,String mode)throws FileNotFoundException{
-  if(!"r".equals(mode)||uri.getPathSegments().size()!=1)throw new FileNotFoundException();
-  String id=uri.getLastPathSegment();try{UUID.fromString(id);Context c=getContext();JSONArray arr=new JSONArray(c.getSharedPreferences("library",0).getString("games","[]"));for(int n=0;n<arr.length();n++){Game g=new Game(arr.getJSONObject(n));if(id.equals(g.id)&&g.engine.equals("Ren'Py")){File f=AssistConfig.dictionaryFile(c,g);if(f.isFile())return ParcelFileDescriptor.open(f,ParcelFileDescriptor.MODE_READ_ONLY);}}}catch(Exception e){throw new FileNotFoundException("Dictionary unavailable");}throw new FileNotFoundException("Dictionary unavailable");
+  List<String> parts=uri.getPathSegments();if(!"r".equals(mode)||(parts.size()!=1&&parts.size()!=3))throw new FileNotFoundException();
+  try{Game g=authorizedGame(parts.get(0));Context c=getContext();File f;
+   if(parts.size()==1)f=AssistConfig.dictionaryFile(c,g);
+   else{String from=parts.get(1),to=parts.get(2);PortableTranslation.checkPair(from,to);f=TranslationLanguage.dictionary(c.getFilesDir(),g.id,from,to);}
+   if(f.isFile())return ParcelFileDescriptor.open(f,ParcelFileDescriptor.MODE_READ_ONLY);
+  }catch(SecurityException e){throw e;}catch(Exception e){throw new FileNotFoundException("Dictionary unavailable");}throw new FileNotFoundException("Dictionary unavailable");
  }
+
  /** ContentProvider.call does not rely on URI permissions alone. No credentials or game files are exposed. */
  private Game authorizedGame(String id)throws Exception{
   Context c=getContext();c.enforceCallingPermission(RenpyNative.PERMISSION,"RenPy companion only");String caller=getCallingPackage();
@@ -16,43 +21,55 @@ public final class NativeDictionaryProvider extends ContentProvider {
   throw new FileNotFoundException("Không tìm thấy game Ren’Py");
  }
  @Override public Bundle call(String method,String arg,Bundle extras){
-  if(!"settings".equals(method)&&!"translate".equals(method)&&!"exportRpy".equals(method)&&!"manualEdit".equals(method))return super.call(method,arg,extras);
+  if(!"settings".equals(method)&&!"translate".equals(method)&&!"exportRpy".equals(method)&&!"manualEdit".equals(method)&&!"dictionaryState".equals(method))return super.call(method,arg,extras);
   Bundle out=new Bundle();try{
    Game g=authorizedGame(arg);if(extras==null)throw new IOException("Thiếu cấu hình");
    String s=extras.getString("source","en"),t=extras.getString("target","vi"),choice=extras.getString("choice","mlkit");
    if(!s.equals(TranslationLanguage.normalize(s,true))||!t.equals(TranslationLanguage.normalize(t,false))||s.equals(t)||!yuri.vnsvault.shared.LiveChoices.valid(choice))throw new IOException("Cặp ngôn ngữ hoặc dịch vụ không hợp lệ");
    Context c=getContext();
+   if("dictionaryState".equals(method)){
+    SharedPreferences state=c.getSharedPreferences("translation",0);out.putBoolean("ok",true);out.putBoolean("pairMatches",s.equals(AssistConfig.source(c,g))&&t.equals(AssistConfig.target(c,g)));out.putBoolean("dictionaryOnly",state.getBoolean(g.id+"-dictionary-only",false));out.putBoolean("enabled",state.getBoolean(g.id,false));File dictionary=TranslationLanguage.dictionary(c.getFilesDir(),g.id,s,t);out.putString("revision",dictionary.lastModified()+":"+dictionary.length());out.putBoolean("auto",AutoTranslationService.runningFor(g,s,t));return out;
+   }
    if("manualEdit".equals(method)){
     String original=extras.getString("text",""),translated=extras.getString("translation","");
-    synchronized(RenpyNative.class){
+    synchronized(RenpyNative.class){synchronized(ManualDictionary.class){
      File dictFile=TranslationLanguage.dictionary(c.getFilesDir(),g.id,s,t);
      if(s.equals(AssistConfig.source(c,g))&&t.equals(AssistConfig.target(c,g)))AssistConfig.restoreVisible(c,g);
      ManualDictionary.requireValid(original,translated);
      LinkedHashMap<String,String> dict=ManualDictionary.read(dictFile);
      try{File visible=yuri.vnsvault.shared.TranslationStorage.renpy(g.root(),s,t);Map<String,String> runtime=new LinkedHashMap<>();RenpyLocalization.mergeJson(visible,runtime);runtime.forEach(dict::putIfAbsent);}catch(Exception ignored){}
      try{File visible=yuri.vnsvault.shared.TranslationStorage.download(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS),g.title,g.id,s,t);Map<String,String> runtime=new LinkedHashMap<>();RenpyLocalization.mergeJson(visible,runtime);runtime.forEach(dict::putIfAbsent);}catch(Exception ignored){}
-     dict.put(original,translated);yuri.vnsvault.shared.TranslationStorage.write(dictFile,new JSONObject(dict).toString());
+     dict.put(original,translated);ManualDictionary.replace(dictFile,dict);
      // Companion has its cache and public mirror; writing here makes this reviewed key authoritative in the workshop.
      if(s.equals(AssistConfig.source(c,g))&&t.equals(AssistConfig.target(c,g)))try{AssistConfig.mirrorDictionary(c,g);}catch(Exception ignored){}
      // Native flush exports merged visible and reviewed dictionaries; it requests RPY after persistence.
-    }
+    }}
     out.putBoolean("ok",true);return out;
    }
    if("exportRpy".equals(method)){if(!"en".equals(s)||!"vi".equals(t))throw new IOException("Xuất RPY cần Anh → Việt");out.putString("status",RenpyLocalization.exportSaved(c,g));out.putBoolean("ok",true);return out;}
    if("settings".equals(method)){
-    c.getSharedPreferences("translation",0).edit().putString(g.id+"-source-lang",s).putString(g.id+"-target-lang",t).putString(g.id+"-renpy-live-choice",choice).putBoolean(g.id,extras.getBoolean("enabled",false)).commit();
+    android.content.SharedPreferences.Editor edit=c.getSharedPreferences("translation",0).edit().putString(g.id+"-source-lang",s).putString(g.id+"-target-lang",t).putString(g.id+"-renpy-live-choice",choice).putBoolean(g.id,extras.getBoolean("enabled",false));if(extras.containsKey("dictionaryOnly"))edit.putBoolean(g.id+"-dictionary-only",extras.getBoolean("dictionaryOnly"));edit.commit();
     out.putBoolean("ok",true);return out;
    }
    if(!yuri.vnsvault.shared.LiveChoices.online(choice))throw new IOException("Dịch vụ trực tuyến không hợp lệ");
    String original=extras.getString("text","");if(original.isEmpty()||original.length()>8192)throw new IOException("Văn bản quá dài hoặc rỗng");
+   File dictionary=TranslationLanguage.dictionary(c.getFilesDir(),g.id,s,t);
+   String existing=ManualDictionary.lookup(dictionary,original);if(existing==null)existing=TranslationReservation.value(dictionary,original);
+   if(existing!=null&&TranslationCore.valid(original,existing)){out.putBoolean("ok",true);out.putString("text",existing);return out;}
+   Object claim=new Object();List<String> keys=Collections.singletonList(original);
+   if(!TranslationReservation.claim(dictionary,keys,claim,0)){out.putBoolean("pending",true);out.putString("error","Câu đang được tự động dịch");return out;}
+   try{
+   existing=ManualDictionary.lookup(dictionary,original);if(existing==null)existing=TranslationReservation.value(dictionary,original);
+   if(existing!=null&&TranslationCore.valid(original,existing)){out.putBoolean("ok",true);out.putString("text",existing);return out;}
    SharedPreferences prefs=c.getSharedPreferences("translate_settings",0);
    String provider=yuri.vnsvault.shared.LiveChoices.provider(choice),model=yuri.vnsvault.shared.LiveChoices.model(choice);
    // Same bounded, no-redirect HTTP route and Index request protocol as RPG Maker live translation.
    try(LiveTranslationSession x=new LiveTranslationSession(null,s,t,provider,model,TranslationPrompt.combine(c,prefs.getString(g.id+"-prompt","Xưng hô tự nhiên, giữ mã game.")),prefs.getString(g.id+"-glossary",""))){
     if(yuri.vnsvault.shared.LiveChoices.configuredService(provider))x.configurePaid(ModelSettings.get(c,provider));String translated=provider.equals("index")?IndexTranslate.parse(x.http(IndexTranslate.ENDPOINT,IndexTranslate.request(Collections.singletonList(original),s,t,model,x.style,x.glossary).toString()),1).get(0):provider.equals("ai")?x.translateAi(Collections.singletonList(original)).get(0):ProtectedTranslation.translate(original,x::translateOne);
     if(!TranslationCore.valid(original,translated))throw new IOException("Dịch vụ không giữ đúng mã game");
-    out.putBoolean("ok",true);out.putString("text",translated);
-   }
+    Map<String,String> saved=ManualDictionary.mergeMissing(dictionary,Collections.singletonMap(original,translated));
+    out.putBoolean("ok",true);out.putString("text",saved.getOrDefault(original,translated));
+   }}finally{TranslationReservation.release(dictionary,keys,claim);}
   }catch(SecurityException e){throw e;}catch(Exception e){out.putString("error",("exportRpy".equals(method)||"manualEdit".equals(method))&&e instanceof IOException?e.getMessage():ProviderFailure.reason(e));out.putBoolean("stop",e instanceof ProviderFailure&&((ProviderFailure)e).stop);}
   return out;
  }

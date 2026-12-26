@@ -52,6 +52,57 @@ def _trainer_type(value):
 def _trainer_name(name):
     return isinstance(name, string_types) and len(name) <= 200 and bool(re.match(r"^[A-Za-z][A-Za-z0-9_]*$", name)) and name not in _trainer_reserved
 
+# Only predictable game values are exposed. Name-based recognition is deliberately
+# conservative: unknown strings, UI/layout data, IDs and script state stay hidden.
+def _trainer_words(text):
+    text = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", _string(text))
+    text = re.sub(r"([A-Z])([A-Z][a-z])", r"\1 \2", text)
+    return set(re.split(r"[^A-Za-z0-9]+", text.lower()))
+
+def _trainer_setwords(s):
+    return frozenset(s.split())
+
+_trainer_money = _trainer_setwords("gold cash money coin coins wallet currency credits credit dollar dollars gems gem bank balance savings yen euro rupee rupees funds income tien vang ruby rubies")
+_trainer_items = _trainer_setwords("inventory item items inv bag backpack stock supplies consumables equipment potion potions materials loot warehouse storage weapons armour armor items_owned owned_items vatpham")
+_trainer_containers = _trainer_setwords("inventory items inv bag backpack stock supplies consumables equipment materials loot warehouse storage weapons resources possessions counts quantities itemcounts")
+_trainer_material = _trainer_setwords("potion potions herb herbs wood stone food water medicine ammo ammunition resource resources ticket tickets key keys gift gifts")
+_trainer_relation = _trainer_setwords("aff affections affection relationship relationships relation relations love romance favor favour friendship trust loyalty liking like hearts heart bond fondness intimacy reputation attraction affectionpoints likability respect thiencam quanhe")
+_trainer_stats = _trainer_setwords("hp mp sp ep ap xp exp health hitpoints mana magic energy stamina hunger thirst fatigue sleep strength str dexterity dex intelligence int agility agi vitality vit charisma luck courage defense defence armor attack atk speed level rank experience skill skills score points power endurance stat stats attribute attributes chiso")
+_trainer_progress = _trainer_setwords("day days week weeks month months hour hours minute minutes chapter chapters route quest quests mission missions progression progress unlocked unlock flag flags event events scene scenes stage step completed complete achievement achievements")
+_trainer_ui = _trainer_setwords("screen widget button textbox label text font color colour texture image width height alpha opacity selected selection select scroll position xoffset yoffset xpos ypos padding margin index cursor page visible visibility animation icon tooltip")
+_trainer_internal = _trainer_setwords("renpy config persistent preferences gui mainmenu mouse overlay style build layout theme im audio sound music python script code function callable callback callbacks file filename filepath path paths package module modules import imports debug developer class classes cache screen screens widget widgets text font image sprite animation cursor color colour coordinate coordinates keyboard input save saves menu menuitem log version traceback eventhandler registry descriptor descriptors temp")
+_trainer_count = _trainer_setwords("count counts quantity quantities qty amount stack stacks owned possession have number num total")
+_trainer_ident = _trainer_setwords("id ids identifier type name title description icon price cost pricelevel")
+_trainer_itemmeta = _trainer_setwords("price cost weight durability healing heal effect effects damage attack defense description rarity cooldown speed")
+_trainer_flags = _trainer_setwords("completed complete unlocked owned have possession")
+
+def _trainer_editable(path, typ):
+    if typ not in ("integer", "number", "boolean") or not path or len(path) > 4:
+        return False
+    leaf = _trainer_words(path[-1][1])
+    all_words = set()
+    for step in path:
+        if len(step) != 2:
+            return False
+        all_words.update(_trainer_words(step[1]))
+    if all_words & (_trainer_internal | _trainer_ui):
+        return False
+    if leaf & _trainer_ident and not leaf & _trainer_count:
+        return False
+    numeric = typ in ("integer", "number")
+    parent = _trainer_words(path[-2][1]) if len(path)>1 else set()
+    direct_inventory = len(path)>1 and ((path[-1][0]=="dict" and bool(parent & _trainer_containers)) or (path[-1][0]=="list" and bool(parent & _trainer_count)))
+    item_context = bool(all_words & _trainer_containers or leaf & _trainer_material or all_words & _trainer_items and not leaf & _trainer_stats)
+    if item_context:
+        return not bool(leaf & _trainer_itemmeta) and bool(direct_inventory or leaf & (_trainer_count | _trainer_material) or typ=="boolean" and leaf & _trainer_flags)
+    if numeric and (leaf & _trainer_money or leaf & _trainer_count and all_words & _trainer_money):
+        return True
+    if numeric and (leaf & _trainer_relation or len(path)>1 and path[-1][0]=="dict" and parent & _trainer_relation):
+        return True
+    if numeric and leaf & _trainer_stats:
+        return True
+    return typ=="boolean" and bool(leaf & _trainer_flags and all_words & _trainer_progress)
+
 def _trainer_rows(store, limit=3000):
     # Stable, typed paths (never evaluated as code). Traverse game-defined
     # containers/objects only, bound both depth and total work, and stop cycles.
@@ -60,7 +111,7 @@ def _trainer_rows(store, limit=3000):
 
     def add(path, label, container, key, kind, value):
         typ = _trainer_type(value)
-        if not typ or len(rows) >= limit:
+        if not typ or not _trainer_editable(path, typ) or len(rows) >= limit:
             return
         ident = json.dumps(path, ensure_ascii=True, separators=(",", ":"))
         rows[ident] = (label, typ, container, key, kind, value)
@@ -73,7 +124,7 @@ def _trainer_rows(store, limit=3000):
     def game_fields(value):
         module = getattr(type(value), "__module__", "")
         if module == "store" or module.startswith("store."):
-            return vars(value)
+            return object.__getattribute__(value, "__dict__")
         return None
 
     def display_hint(value):
@@ -91,7 +142,7 @@ def _trainer_rows(store, limit=3000):
         return ""
 
     def walk(path, label, container, key, kind, value, depth, ancestors):
-        if len(rows) >= limit or visited_nodes[0] >= 12000 or len(label) > 600:
+        if len(rows) >= limit or visited_nodes[0] >= 12000 or len(label) > 600 or callable(value) or _trainer_words(key) & (_trainer_internal | _trainer_ui):
             return
         visited_nodes[0] += 1
         if _trainer_type(value):

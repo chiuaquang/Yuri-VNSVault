@@ -35,8 +35,8 @@ public final class NativeTrainerUi {
  private static Dialog dialog(Activity a,View panel,boolean edit){
   Dialog d=new Dialog(a);d.requestWindowFeature(Window.FEATURE_NO_TITLE);d.setContentView(panel);d.show();Window w=d.getWindow();if(w!=null){
    w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);WindowManager.LayoutParams p=w.getAttributes();p.dimAmount=.45f;w.setAttributes(p);
-   int width=Math.min(a.getResources().getDisplayMetrics().widthPixels-dp(a,24),dp(a,edit?650:860));
-   int height=edit?WindowManager.LayoutParams.WRAP_CONTENT:Math.min(a.getResources().getDisplayMetrics().heightPixels-dp(a,22),dp(a,550));
+   int width=Math.min(a.getResources().getDisplayMetrics().widthPixels-dp(a,24),dp(a,edit?460:560));
+   int height=edit?WindowManager.LayoutParams.WRAP_CONTENT:Math.min(a.getResources().getDisplayMetrics().heightPixels-dp(a,22),dp(a,425));
    w.setLayout(width,height);w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
   }return d;
  }
@@ -48,28 +48,28 @@ public final class NativeTrainerUi {
   if(a.isFinishing())return;
   try{JSONObject state=NativeTrainerBridge.snapshot();if(state.optBoolean("ready")){list(a,state);return;}if(attempt>=15){toast(a,"Vào màn chơi hoặc tải save trước khi mở Trainer");return;}}
   catch(Exception e){if(attempt>=15){toast(a,"Trainer chưa nhận được dữ liệu engine. Vào game rồi thử lại.");return;}}
-  if(attempt==0)toast(a,"Đang đọc biến từ engine…");
+  if(attempt==0)toast(a,"Đang tìm giá trị trong game…");
   h.postDelayed(()->waitSnapshot(a,h,attempt+1),250);
  }
  private static final class Entry {
   final JSONObject value;final String name,category,friendly,search,current;
-  Entry(JSONObject r){value=r;name=r.optString("name");category=TrainerCatalog.category(r);friendly=TrainerCatalog.friendly(r);current=r.optString("value");search=TrainerCatalog.normalize(name+" "+TrainerCatalog.rawPath(r)+" "+current+" "+friendly+" "+TrainerCatalog.label(category));}
+  Entry(JSONObject r){value=r;name=r.optString("name");category=TrainerCatalog.category(r);friendly=TrainerCatalog.displayLabel(r);current=r.optString("value");search=TrainerCatalog.normalize(name+" "+TrainerCatalog.rawPath(r)+" "+current+" "+friendly+" "+TrainerCatalog.label(category));}
   boolean matches(String cat,String q){return (TrainerCatalog.ALL.equals(cat)||TrainerCatalog.LOCKED.equals(cat)&&value.optBoolean("locked")||category.equals(cat))&&(q.isEmpty()||search.contains(q));}
  }
  private static void list(Activity a,JSONObject state){
   JSONArray rows=state.optJSONArray("variables");ArrayList<Entry> all=new ArrayList<>();LinkedHashMap<String,Integer> counts=new LinkedHashMap<>();for(String id:TrainerCatalog.IDS)counts.put(id,0);
-  if(rows!=null)for(int i=0;i<rows.length();i++){JSONObject r=rows.optJSONObject(i);if(r==null)continue;Entry e=new Entry(r);all.add(e);counts.put(e.category,counts.get(e.category)+1);if(r.optBoolean("locked"))counts.put(TrainerCatalog.LOCKED,counts.get(TrainerCatalog.LOCKED)+1);}
+  if(rows!=null)for(int i=0;i<rows.length();i++){JSONObject r=rows.optJSONObject(i);if(r==null||!TrainerCatalog.allowed(r))continue;Entry e=new Entry(r);all.add(e);counts.put(e.category,counts.get(e.category)+1);if(r.optBoolean("locked"))counts.put(TrainerCatalog.LOCKED,counts.get(TrainerCatalog.LOCKED)+1);}
   counts.put(TrainerCatalog.ALL,all.size());
-  final List<String> order=Arrays.asList(TrainerCatalog.MONEY,TrainerCatalog.ITEMS,TrainerCatalog.RELATION,TrainerCatalog.STATS,TrainerCatalog.PROGRESS,TrainerCatalog.OTHER);
+  final List<String> order=Arrays.asList(TrainerCatalog.MONEY,TrainerCatalog.ITEMS,TrainerCatalog.RELATION,TrainerCatalog.STATS,TrainerCatalog.PROGRESS);
   Collections.sort(all,(x,y)->{int c=Integer.compare(order.indexOf(x.category),order.indexOf(y.category));return c!=0?c:x.name.compareToIgnoreCase(y.name);});
   LinearLayout box=content(a);box.setFocusableInTouchMode(true);
-  LinearLayout head=row(a);LinearLayout heading=column(a);heading.addView(text(a,"YURI CHEAT MOD  •  REN’PY",17,TEXT,true));
-  TextView caption=text(a,all.size()+" biến thực tế · Chọn nhóm để chỉnh",12,MUTED,false);heading.addView(caption);head.addView(heading,weighted());
-  TextView live=text(a,"●  ĐANG CHƠI",11,GREEN,true);live.setBackground(round(a,FILL,25,0));live.setPadding(dp(a,10),dp(a,6),dp(a,10),dp(a,6));head.addView(live);box.addView(head);
+  LinearLayout head=row(a);LinearLayout heading=column(a);heading.addView(text(a,"Cheat Mod",17,TEXT,true));
+  TextView caption=text(a,all.size()+" mục có thể chỉnh · Chọn nhóm",12,MUTED,false);heading.addView(caption);head.addView(heading,weighted());
+  TextView live=text(a,"●  Đang chơi",11,GREEN,true);live.setBackground(round(a,FILL,25,0));live.setPadding(dp(a,10),dp(a,6),dp(a,10),dp(a,6));head.addView(live);box.addView(head);
   gap(a,box,7);
   HorizontalScrollView categories=new HorizontalScrollView(a);categories.setHorizontalScrollBarEnabled(false);categories.setFillViewport(false);LinearLayout chips=row(a);categories.addView(chips);box.addView(categories);
   gap(a,box,6);
-  EditText query=editText(a,"","Tìm tên, số tiền, vật phẩm hoặc giá trị…");box.addView(query,new LinearLayout.LayoutParams(-1,dp(a,38)));
+  EditText query=editText(a,"","Tìm vật phẩm, chỉ số, tiền…");box.addView(query,new LinearLayout.LayoutParams(-1,dp(a,38)));
   gap(a,box,6);
   TextView status=text(a,"",11,MUTED,false);box.addView(status);
   FrameLayout holder=new FrameLayout(a);box.addView(holder,new LinearLayout.LayoutParams(-1,0,1));ListView lv=new ListView(a);lv.setDivider(new ColorDrawable(BG));lv.setDividerHeight(dp(a,5));lv.setCacheColorHint(Color.TRANSPARENT);holder.addView(lv,new FrameLayout.LayoutParams(-1,-1));
@@ -79,9 +79,9 @@ public final class NativeTrainerUi {
    public int getCount(){return filtered.size();}public Object getItem(int i){return filtered.get(i);}public long getItemId(int i){return i;}
    public View getView(int i,View previous,ViewGroup group){
     Entry e=filtered.get(i);LinearLayout tile=row(a);tile.setPadding(dp(a,10),dp(a,7),dp(a,10),dp(a,7));tile.setBackground(round(a,PANEL,10,0));
-    LinearLayout names=column(a);TextView title=text(a,e.friendly,14,TEXT,true);title.setMaxLines(1);title.setEllipsize(TextUtils.TruncateAt.END);names.addView(title);
-    TextView raw=text(a,e.name,11,MUTED,false);raw.setMaxLines(1);raw.setEllipsize(TextUtils.TruncateAt.END);names.addView(raw);tile.addView(names,weighted());gap(a,tile,8);
-    String val=e.current.length()>35?e.current.substring(0,35)+"…":e.current;TextView badge=text(a,val+(e.value.optBoolean("locked")?"  🔒":""),14,GREEN,true);badge.setSingleLine(true);badge.setMaxWidth(dp(a,180));badge.setEllipsize(TextUtils.TruncateAt.END);badge.setGravity(Gravity.CENTER);badge.setPadding(dp(a,8),dp(a,6),dp(a,8),dp(a,6));badge.setBackground(round(a,FILL,9,0));tile.addView(badge);
+    LinearLayout names=column(a);TextView title=text(a,e.friendly,14,TEXT,true);title.setMaxLines(2);title.setEllipsize(TextUtils.TruncateAt.END);names.addView(title);
+    tile.addView(names,weighted());gap(a,tile,8);
+    String val="boolean".equals(e.value.optString("type"))?e.value.optBoolean("value")?"Bật":"Tắt":e.current;TextView badge=text(a,val+(e.value.optBoolean("locked")?"  🔒":""),14,GREEN,true);badge.setSingleLine(true);badge.setMaxWidth(dp(a,180));badge.setEllipsize(TextUtils.TruncateAt.END);badge.setGravity(Gravity.CENTER);badge.setPadding(dp(a,8),dp(a,6),dp(a,8),dp(a,6));badge.setBackground(round(a,FILL,9,0));tile.addView(badge);
     TextView arrow=text(a,"  ›",20,MUTED,true);tile.addView(arrow);return tile;
    }
   };lv.setAdapter(adapter);
@@ -90,8 +90,8 @@ public final class NativeTrainerUi {
    String q=TrainerCatalog.normalize(query.getText().toString()).trim();filtered.clear();int matching=0;
    for(Entry e:all)if(e.matches(selected[0],q)){matching++;if(filtered.size()<500)filtered.add(e);}
    for(Map.Entry<String,TextView> v:views.entrySet()){boolean on=v.getKey().equals(selected[0]);v.getValue().setTextColor(on?BG:counts.get(v.getKey())>0?TEXT:MUTED);v.getValue().setBackground(round(a,on?GREEN:FILL,12,on?0:EDGE));}
-   adapter.notifyDataSetChanged();status.setText(TrainerCatalog.label(selected[0])+"  ·  "+matching+" biến"+(matching>500?" (hiện 500, thu hẹp tìm kiếm)":""));
-   empty.setText("Không tìm thấy biến trong nhóm này.\nThử “Tất cả” hoặc tìm theo tên gốc.");empty.setVisibility(filtered.isEmpty()?View.VISIBLE:View.GONE);lv.setVisibility(filtered.isEmpty()?View.INVISIBLE:View.VISIBLE);if(!filtered.isEmpty())lv.setSelection(0);
+   adapter.notifyDataSetChanged();status.setText(TrainerCatalog.label(selected[0])+"  ·  "+matching+" mục"+(matching>500?" (hiện 500, thu hẹp tìm kiếm)":""));
+   empty.setText("Không có mục phù hợp.\nGame có thể không cung cấp giá trị nhận diện được.");empty.setVisibility(filtered.isEmpty()?View.VISIBLE:View.GONE);lv.setVisibility(filtered.isEmpty()?View.INVISIBLE:View.VISIBLE);if(!filtered.isEmpty())lv.setSelection(0);
   };
   for(String id:TrainerCatalog.IDS){
    String symbol=TrainerCatalog.MONEY.equals(id)?"₫  ":TrainerCatalog.ITEMS.equals(id)?"▣  ":TrainerCatalog.RELATION.equals(id)?"♥  ":TrainerCatalog.STATS.equals(id)?"✦  ":"";
@@ -99,7 +99,7 @@ public final class NativeTrainerUi {
   }
   query.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int after){}public void onTextChanged(CharSequence s,int st,int before,int count){refresh.run();}public void afterTextChanged(Editable e){}});
   gap(a,box,5);
-  TextView note=text(a,"Nhóm được nhận diện theo tên biến. Chỉ chơi đơn; không có cheat giả nếu game không cung cấp biến tương ứng.",11,MUTED,false);note.setMaxLines(2);box.addView(note);
+  TextView note=text(a,"Chỉ hiện giá trị game nhận diện được. Hãy sao lưu save trước khi chỉnh.",11,MUTED,false);note.setMaxLines(2);box.addView(note);
   gap(a,box,6);LinearLayout footer=row(a);box.addView(footer);
   Dialog[] dlg={null};footer.addView(action(a,"Đóng",TEXT,PANEL,()->dlg[0].dismiss()),weighted());gap(a,footer,6);
   footer.addView(action(a,"Bỏ khóa ("+counts.get(TrainerCatalog.LOCKED)+")",DANGER,PANEL,()->{dlg[0].dismiss();submit(a,state,"reset","",null);}),weighted());gap(a,footer,6);
@@ -117,11 +117,11 @@ public final class NativeTrainerUi {
   try{BigDecimal base=new BigDecimal(input.getText().toString().trim());BigDecimal next=base.add(BigDecimal.valueOf(delta));String result=type.equals("integer")?next.toBigIntegerExact().toString():next.stripTrailingZeros().toPlainString();parse(type,result);input.setText(result);input.setSelection(input.length());}catch(Exception e){input.setError("Giá trị không hợp lệ hoặc vượt giới hạn");}
  }
  private static void edit(Activity a,JSONObject state,Entry entry){
-  JSONObject row=entry.value;String type=row.optString("type"),key=row.optString("key");
+  JSONObject row=entry.value;if(!TrainerCatalog.allowed(row)){toast(a,"Giá trị không còn hỗ trợ");return;}String type=row.optString("type"),key=row.optString("key");
   LinearLayout panel=content(a);panel.setFocusableInTouchMode(true);panel.addView(text(a,entry.friendly,18,TEXT,true));
-  panel.addView(text(a,entry.name+"  ·  "+TrainerCatalog.label(entry.category),12,MUTED,false));gap(a,panel,6);
-  panel.addView(text(a,"Giá trị hiện tại: "+entry.current+(row.optBoolean("locked")?"  🔒":"")+"  ·  "+type,13,GREEN,true));gap(a,panel,7);
-  EditText input=editText(a,entry.current,type.equals("boolean")?"true hoặc false":"Nhập giá trị mới");
+  panel.addView(text(a,TrainerCatalog.label(entry.category),12,MUTED,false));gap(a,panel,6);
+  panel.addView(text(a,"Giá trị hiện tại: "+("boolean".equals(type)?row.optBoolean("value")?"Bật":"Tắt":entry.current)+(row.optBoolean("locked")?"  🔒":""),13,GREEN,true));gap(a,panel,7);
+  EditText input=editText(a,entry.current,type.equals("boolean")?"Chọn Bật hoặc Tắt":"Nhập giá trị mới");
   if(type.equals("integer"))input.setInputType(InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_SIGNED);
   else if(type.equals("number"))input.setInputType(InputType.TYPE_CLASS_NUMBER|InputType.TYPE_NUMBER_FLAG_DECIMAL|InputType.TYPE_NUMBER_FLAG_SIGNED);
   panel.addView(input,new LinearLayout.LayoutParams(-1,dp(a,43)));gap(a,panel,6);
@@ -130,7 +130,7 @@ public final class NativeTrainerUi {
    quick.addView(action(a,"−"+steps[0],MUTED,FILL,()->increment(input,type,-steps[0])),weighted());gap(a,quick,5);
    for(long step:steps){quick.addView(action(a,"+"+step,GREEN,FILL,()->increment(input,type,step)),weighted());gap(a,quick,5);}panel.addView(quick);
   }else if(type.equals("boolean")){
-   LinearLayout quick=row(a);quick.addView(action(a,"Tắt / false",MUTED,FILL,()->input.setText("false")),weighted());gap(a,quick,6);quick.addView(action(a,"Bật / true",GREEN,FILL,()->input.setText("true")),weighted());panel.addView(quick);
+   LinearLayout quick=row(a);input.setVisibility(View.GONE);TextView selection=text(a,row.optBoolean("value")?"Đã chọn: Bật":"Đã chọn: Tắt",13,TEXT,true);panel.addView(selection);quick.addView(action(a,"Tắt",MUTED,FILL,()->{input.setText("false");selection.setText("Đã chọn: Tắt");}),weighted());gap(a,quick,6);quick.addView(action(a,"Bật",GREEN,FILL,()->{input.setText("true");selection.setText("Đã chọn: Bật");}),weighted());panel.addView(quick);
   }
   gap(a,panel,6);panel.addView(text(a,"Khóa giữ giá trị trong phiên chơi. Mở khóa không phục hồi giá trị cũ.",11,MUTED,false));
   gap(a,panel,7);LinearLayout controls=row(a);panel.addView(controls);Dialog[] dlg={null};

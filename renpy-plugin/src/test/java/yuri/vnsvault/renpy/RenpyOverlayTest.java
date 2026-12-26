@@ -10,6 +10,9 @@ import android.os.Looper;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
+import android.widget.ListView;
+import org.json.JSONArray;
+import org.json.JSONObject;
 import android.widget.TextView;
 import java.io.File;
 import java.io.FileOutputStream;
@@ -42,8 +45,9 @@ public class RenpyOverlayTest {
    new RenpyOverlay.Action("exit","Thoát về thư viện","Lưu tiến trình trước khi thoát",()->calls.incrementAndGet()));
   Shadows.shadowOf(Looper.getMainLooper()).idle();
   Dialog d=ShadowDialog.getLatestDialog();assertNotNull(d);assertTrue(d.isShowing());
-  View root=d.findViewById(android.R.id.content);assertNotNull(find(root,"Cheat Mod • Trainer"));assertNotNull(find(root,"Đóng • Tiếp tục chơi"));
-  int width=RenpyOverlay.dp(a,510),height=RenpyOverlay.dp(a,370);
+  View root=d.findViewById(android.R.id.content);assertNotNull(find(root,"Cheat Mod • Trainer"));assertNotNull(find(root,"Tiếp tục chơi"));
+  assertTrue(d.getWindow().getAttributes().width<=RenpyOverlay.dp(a,350));
+  int width=RenpyOverlay.dp(a,350),height=RenpyOverlay.dp(a,370);
   root.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(height,View.MeasureSpec.AT_MOST));root.layout(0,0,width,root.getMeasuredHeight());
   assertTrue(root.getMeasuredHeight()>RenpyOverlay.dp(a,150));assertTrue(root.getMeasuredHeight()<=height);
   Bitmap bitmap=Bitmap.createBitmap(width,root.getMeasuredHeight(),Bitmap.Config.ARGB_8888);Canvas canvas=new Canvas(bitmap);canvas.drawColor(Color.BLACK);root.draw(canvas);
@@ -51,4 +55,27 @@ public class RenpyOverlayTest {
   View row=find(root,"Cheat Mod • Trainer");while(row!=null&&!row.isClickable())row=(View)row.getParent();assertNotNull(row);assertTrue(row.performClick());assertEquals(2,calls.get());assertFalse(d.isShowing());
   a.finish();
  }
+ private ListView list(View v){if(v instanceof ListView)return (ListView)v;if(v instanceof ViewGroup){ViewGroup g=(ViewGroup)v;for(int i=0;i<g.getChildCount();i++){ListView result=list(g.getChildAt(i));if(result!=null)return result;}}return null;}
+ @Test public void trainerOpeningOnlyShowsSafeTranslationFriendlyValues() throws Exception{
+  Activity a=Robolectric.buildActivity(Activity.class).setup().get();
+  NativeTrainerBridge.configure(true);
+  try{
+   JSONArray rows=new JSONArray()
+    .put(new JSONObject().put("key","[[\"store\",\"playerGold\"]]").put("name","playerGold").put("type","integer").put("value",100))
+    .put(new JSONObject().put("key","[[\"store\",\"guiGold\"]]").put("name","guiGold").put("type","integer").put("value",5))
+    .put(new JSONObject().put("key","[[\"store\",\"route\"]]").put("name","route").put("type","string").put("value","chapter1"));
+   NativeTrainerBridge.publish(new JSONObject().put("epoch",NativeTrainerBridge.epoch()).put("session","ui-test").put("ready",true).put("variables",rows).toString());
+   NativeTrainerUi.show(a);Shadows.shadowOf(Looper.getMainLooper()).idle();
+   Dialog d=ShadowDialog.getLatestDialog();assertTrue(d.isShowing());
+   View root=d.findViewById(android.R.id.content);assertNotNull(find(root,"Cheat Mod"));
+   ListView lv=list(root);assertNotNull(lv);assertEquals(1,lv.getAdapter().getCount());
+   View row=lv.getAdapter().getView(0,null,lv);assertNotNull(find(row,"Vàng"));assertNotNull(find(row,"100"));
+   assertNull(find(row,"playerGold"));assertNull(find(root,"guiGold"));assertNull(find(root,"chapter1"));
+   lv.performItemClick(row,0,0);Shadows.shadowOf(Looper.getMainLooper()).idle();
+   Dialog edit=ShadowDialog.getLatestDialog();assertTrue(edit.isShowing());View editRoot=edit.findViewById(android.R.id.content);
+   assertNotNull(find(editRoot,"Giá trị hiện tại: 100"));assertNull(find(editRoot,"playerGold"));assertNotNull(find(editRoot,"Áp dụng"));
+   edit.dismiss();
+  }finally{NativeTrainerBridge.configure(false);a.finish();}
+ }
+
 }

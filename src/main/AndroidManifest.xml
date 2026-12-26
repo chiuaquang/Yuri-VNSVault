@@ -1,7 +1,10 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="yuri.vnsvault.vn" android:versionCode="1" android:versionName="0.2.19">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="yuri.vnsvault.vn" android:versionCode="1" android:versionName="0.2.20">
 <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34"/>
 <uses-permission android:name="android.permission.INTERNET"/>
 <uses-permission android:name="android.permission.WAKE_LOCK"/>
+<uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+<uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
+<uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
 <!-- Optional user-granted direct game-folder access, used only for selected game paths. -->
 <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"/>
 <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="29"/>
@@ -11,6 +14,7 @@
 <queries><package android:name="yuri.vnsvault.renpy"/><package android:name="com.onscripter.plus"/><package android:name="jp.ogapee.onscripter"/><package android:name="org.easyrpg.player"/></queries>
 <application android:label="Yuri VNSVault" android:icon="@drawable/yuri_brand" android:roundIcon="@drawable/yuri_brand" android:theme="@style/YuriLight" android:usesCleartextTraffic="true" android:allowBackup="false" android:hardwareAccelerated="true" android:requestLegacyExternalStorage="true">
 <activity android:name=".MainActivity" android:icon="@drawable/yuri_brand" android:roundIcon="@drawable/yuri_brand" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden" android:screenOrientation="unspecified"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity>
+<service android:name=".AutoTranslationService" android:exported="false" android:foregroundServiceType="dataSync"/>
 <activity android:name=".TranslatorActivity" android:exported="false" android:configChanges="orientation|screenSize|keyboardHidden"/>
 <activity android:name=".ONSActivity" android:process=":ons" android:exported="false" android:screenOrientation="landscape" android:configChanges="orientation|screenSize|keyboardHidden"/>
 <activity android:name=".PlayerActivity" android:exported="false" android:configChanges="orientation|screenSize|keyboardHidden" android:screenOrientation="landscape"/>

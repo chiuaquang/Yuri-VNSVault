@@ -37,7 +37,7 @@ class Player:
         self.relations={"Alice":{"affection":3}}
         self.cycle=self
 renpy=types.ModuleType("renpy")
-renpy.store=types.SimpleNamespace(gold=1, courage=2.5, route="intro", flag=False,
+renpy.store=types.SimpleNamespace(gold=1, courage=2.5, route="intro", questCompleted=False, cashLabelWidth=8, scriptGold=55,
                                   bag={"apple":2,1:7,"1":8}, ranks=[1,2],
                                   hero=Hero(), player=Player(), main_menu=False, _secret=999, persistent=5)
 renpy.game=types.SimpleNamespace(context=lambda:types.SimpleNamespace(init_phase=False))
@@ -63,9 +63,10 @@ def command(action,name=None,value=None,**kw):
               action=action,key=r["key"],value=value)
     args.update(kw);Trainer.cmd=json.dumps(args);tick();return Trainer.state
 tick()
-assert "gold" in rows() and "hero.hp" in rows() and "bag[apple]" in rows() and "ranks[1]" in rows()
+assert "gold" in rows() and "hero.hp" in rows() and "bag[apple]" in rows() and "ranks[1]" not in rows()
 assert len([r for r in Trainer.state["variables"] if r["name"]=="bag[1]"])==2
-assert not any("secret" in name or name=="persistent" or name=="main_menu" for name in rows())
+assert not any("secret" in name or name in ("persistent","main_menu","route","cashLabelWidth","scriptGold") or name.endswith(".price") or name.endswith(".name") for name in rows())
+assert command("set", value=999, key=json.dumps([["store","scriptGold"]],separators=(",",":")))["error"] and renpy.store.scriptGold==55
 assert hook._trainer_each_tick in renpy.config.periodic_callbacks and hook._trainer_reset in renpy.config.after_load_callbacks
 print("PASS scalar and game object enumeration; no private or engine vars")
 assert "player.inventory[0] (Healing Potion).count" in rows()
@@ -80,10 +81,10 @@ command("unlock","player.relations[Alice][affection]")
 print("PASS nested item and relationship fields, display hint, lock and cycle safety")
 assert not command("set","gold",50)["error"] and renpy.store.gold==50
 assert not command("set","bag[apple]",19)["error"] and renpy.store.bag["apple"]==19
-assert not command("set","ranks[1]",11)["error"] and renpy.store.ranks[1]==11
+assert command("set","ranks[1]",11)["error"] and renpy.store.ranks[1]==2
 assert not command("set","hero.hp",100)["error"] and renpy.store.hero.hp==100
 assert not command("set","courage",3)["error"] and renpy.store.courage==3.0
-assert not command("set","flag",True)["error"] and renpy.store.flag is True
+assert not command("set","questCompleted",True)["error"] and renpy.store.questCompleted is True
 assert redraw
 print("PASS typed in-game variable updates and redraw")
 assert not command("lock","gold",999)["error"]

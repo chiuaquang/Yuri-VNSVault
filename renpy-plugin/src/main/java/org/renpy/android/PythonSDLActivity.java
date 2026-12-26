@@ -167,7 +167,7 @@ public class PythonSDLActivity extends SDLActivity {
         new File(target, "main.pyo").delete();
 
         boolean shouldUnpack = false;
-        String data_version = "extracted_yuri6_" + archivePath.hashCode();
+        String data_version = "extracted_yuri7_" + archivePath.hashCode();
         String disk_version = null;
         String disk_version_fn = target.getAbsolutePath() + "/.version";
 
@@ -417,7 +417,7 @@ public class PythonSDLActivity extends SDLActivity {
         boolean trainer=NativeTrainerBridge.isEnabled();
         boolean live=NativeTranslationBridge.isEnabled();
         RenpyOverlay.menu(this,"Yuri VNSVault","Ren’Py "+mEngineVersion+" • Trợ giúp trò chơi",
-            new RenpyOverlay.Action("translate","Việt hóa trò chơi",live?"Đang dịch trực tiếp • "+NativeTranslationBridge.choiceLabel():"Dịch trực tiếp đang tắt",this::translationMenu),
+            new RenpyOverlay.Action("translate","Việt hóa trò chơi",live?(NativeTranslationBridge.isDictionaryOnly()?"Bản dịch đã lưu (ngoại tuyến)":"Đang dịch trực tiếp • "+NativeTranslationBridge.choiceLabel()):"Việt hóa đang tắt",this::translationMenu),
             new RenpyOverlay.Action("trainer","Cheat Mod • Trainer","Tiền, vật phẩm, thiện cảm và chỉ số",()->{
                 if(!NativeTrainerBridge.isEnabled())RenpyOverlay.confirm(this,"Bật Cheat Mod?","Dành cho game một người chơi. Hãy sao lưu save trước khi thay đổi dữ liệu.", "Bật Cheat Mod",()->{NativeTrainerBridge.setEnabled(true);NativeTrainerUi.show(this);});
                 else NativeTrainerUi.show(this);
@@ -430,12 +430,14 @@ public class PythonSDLActivity extends SDLActivity {
 
     private void translationMenu(){
         boolean on=NativeTranslationBridge.isEnabled();
+        boolean only=NativeTranslationBridge.isDictionaryOnly();
         RenpyOverlay.menu(this,"Việt hóa Ren’Py",NativeTranslationBridge.label(NativeTranslationBridge.source())+" → "+NativeTranslationBridge.label(NativeTranslationBridge.target()),
-            new RenpyOverlay.Action("switch",on?"Tắt dịch trực tiếp":"Bật dịch trực tiếp",on?"Đang bật":"Đang tắt",on?RenpyOverlay.GREEN:RenpyOverlay.TEXT,()->{
+            new RenpyOverlay.Action("switch",on?(only?"Tắt bản dịch đã lưu":"Tắt dịch trực tiếp"):(only?"Bật bản dịch đã lưu":"Bật dịch trực tiếp"),on?(only?"Bản dịch ngoại tuyến":"Đang bật"):"Đang tắt",on?RenpyOverlay.GREEN:RenpyOverlay.TEXT,()->{
                 NativeTranslationBridge.setEnabled(!on);
-                Toast.makeText(this,on?"Đã tắt dịch":"Đã bật "+NativeTranslationBridge.choiceLabel()+". Chữ gốc vẫn hiển thị khi chờ.",Toast.LENGTH_LONG).show();translationMenu();
+                Toast.makeText(this,on?"Đã tắt dịch":only?"Đã bật bản dịch đã lưu. Câu chưa dịch giữ nguyên văn bản gốc.":"Đã bật "+NativeTranslationBridge.choiceLabel()+". Chữ gốc vẫn hiển thị khi chờ.",Toast.LENGTH_LONG).show();translationMenu();
             }),
-            new RenpyOverlay.Action("chip","Dịch vụ / Model",NativeTranslationBridge.choiceLabel(),this::chooseTranslationModel),
+            new RenpyOverlay.Action("chip",only?"Chuyển sang dịch trực tiếp":"Dịch vụ / Model",only?"Chọn model để dịch thêm câu mới (có thể dùng mạng/API)":NativeTranslationBridge.choiceLabel(),this::chooseTranslationModel),
+            new RenpyOverlay.Action("save","Chỉ dùng bản dịch đã lưu",only?"Đang dùng • không gọi dịch vụ/model":"Ngoại tuyến • câu thiếu giữ nguyên",()->{NativeTranslationBridge.setDictionaryOnly();Toast.makeText(this,"Đã bật bản dịch đã lưu (ngoại tuyến)",Toast.LENGTH_SHORT).show();translationMenu();}),
             new RenpyOverlay.Action("translate","Ngôn ngữ gốc",NativeTranslationBridge.label(NativeTranslationBridge.source()),()->chooseTranslationLanguage(true)),
             new RenpyOverlay.Action("translate","Ngôn ngữ đích",NativeTranslationBridge.label(NativeTranslationBridge.target()),()->chooseTranslationLanguage(false)),
             new RenpyOverlay.Action("edit","Chỉnh sửa bản dịch trực tiếp","Sửa câu vừa dịch và lưu vào từ điển",()->NativeTranslationBridge.openEditor(this)),
@@ -444,9 +446,10 @@ public class PythonSDLActivity extends SDLActivity {
     }
 
     private void chooseTranslationModel(){
-        RenpyOverlay.select(this,"Chọn dịch vụ / Model",LiveChoices.LABELS,LiveChoices.index(NativeTranslationBridge.choice()),index->{
-            String id=LiveChoices.IDS[index];Runnable change=()->{boolean ok=NativeTranslationBridge.setChoice(id);Toast.makeText(this,ok?"Đã chọn "+LiveChoices.label(id)+"; câu đã dịch được giữ lại.":"Cặp ngôn ngữ chưa hỗ trợ dịch vụ.",Toast.LENGTH_LONG).show();translationMenu();};
-            if(LiveChoices.online(id))RenpyOverlay.confirm(this,LiveChoices.label(id),"Chỉ văn bản cần dịch gửi tới dịch vụ đã chọn. Không gửi save hay file game.","Chọn model",change);else change.run();
+        boolean wasOnly=NativeTranslationBridge.isDictionaryOnly();
+        RenpyOverlay.select(this,wasOnly?"Chọn model để bật dịch trực tiếp":"Chọn dịch vụ / Model",LiveChoices.LABELS,wasOnly?-1:LiveChoices.index(NativeTranslationBridge.choice()),index->{
+            String id=LiveChoices.IDS[index];Runnable change=()->{boolean ok=NativeTranslationBridge.setChoice(id);if(ok&&wasOnly)NativeTranslationBridge.setEnabled(true);Toast.makeText(this,ok?(wasOnly?"Đã chuyển sang dịch trực tiếp • ":"Đã chọn ")+LiveChoices.label(id)+"; câu đã dịch được giữ lại.":"Cặp ngôn ngữ chưa hỗ trợ dịch vụ.",Toast.LENGTH_LONG).show();translationMenu();};
+            if(LiveChoices.online(id))RenpyOverlay.confirm(this,LiveChoices.label(id),"Chỉ văn bản cần dịch gửi tới dịch vụ đã chọn. Không gửi save hay file game.",wasOnly?"Bật dịch trực tiếp":"Chọn model",change);else if(wasOnly)RenpyOverlay.confirm(this,LiveChoices.label(id),"Model có thể cần tải lần đầu. Từ điển đã lưu được giữ lại.","Bật dịch trực tiếp",change);else change.run();
         });
     }
     private void chooseTranslationLanguage(boolean from){
@@ -517,6 +520,7 @@ public class PythonSDLActivity extends SDLActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        yuri.vnsvault.renpy.NativeTranslationBridge.reloadReviewedDictionary();
         if (mGamePath != null && !mGamePath.isEmpty()) {
             sessionStartTime = System.currentTimeMillis();
         }

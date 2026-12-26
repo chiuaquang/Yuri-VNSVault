@@ -2,6 +2,14 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
+## 0.2.20 — Dịch tự động toàn game và chia sẻ bản Việt hóa
+- Xưởng Việt hóa có chế độ Tự động dịch hết game, tiếp tục khi chuyển sang chơi game; trạng thái, số câu/tổng, phần trăm và lỗi hiển thị trong xưởng và thông báo Android.
+- Lưu tiến độ theo game và cặp ngôn ngữ; tự thử lại lỗi tạm thời có giới hạn. Nếu mất kết nối kéo dài, hết hạn mức, hệ thống dừng tiến trình hoặc không trích xuất được mọi tệp, thông báo chưa hoàn tất và cho tiếp tục từ phần còn thiếu. Không đánh dấu câu lỗi là đã dịch.
+- Giữ nguyên dịch trực tiếp khi chơi và bản dịch chỉnh sửa thủ công.
+- Xuất / chia sẻ gói .yuri-translation.zip cho RPG Maker MV/MZ và Ren’Py. Người nhận có bản game tương thích có thể nhập và áp dụng các câu đã dịch không cần API key hoặc dịch lại; giữ bản dịch đã có, kiểm tra cặp ngôn ngữ và dữ liệu nguồn. Gói không chứa game, save hay API key. Vẫn giữ xuất .rpy / data JSON riêng.
+- Menu Ren’Py nhỏ gọn hơn; Cheat Mod chỉ hiển thị giá trị số/boolean có thể nhận diện (tiền, vật phẩm, thiện cảm, chỉ số, tiến độ), không hiện code hoặc đối tượng hệ thống. Sao lưu save trước khi chỉnh; khả năng nhận diện tùy game.
+- Cập nhật APK chính và plugin Ren’Py; giữ versionCode 1 và cùng chữ ký.
+
 ## 0.2.19 — Quét game và ẩn ảnh game
 - Quét thư mục Games của ứng dụng bao gồm thư mục nhập hiện tại Download/Yuri VNSVault; chế độ quét chung tìm thêm thư mục Games trên bộ nhớ trong/thẻ SD.
 - Tránh kết quả trùng do đường dẫn Games/games, thư mục chồng lặp; loại trừ thư mục Translations và bản giải nén chưa hoàn tất. Giữ nguyên từng bản game ở vị trí khác nhau, không xóa hay sao chép tự động.

@@ -1,0 +1,188 @@
+package yuri.vnsvault.vn;
+import android.app.*;
+import android.content.*;
+import android.os.*;
+import java.io.*;
+import java.util.*;
+import org.json.*;
+import yuri.vnsvault.shared.TranslationStorage;
+
+/** Explicit user-started foreground job; dictionary is the durable resume checkpoint. */
+public final class AutoTranslationService extends Service {
+ static final String CHANNEL="yuri-full-translation", START="yuri.auto.START", TOGGLE="yuri.auto.TOGGLE", STOP="yuri.auto.STOP";
+ static final int NOTIFICATION=8172;
+ private static volatile Job active;
+ static final class Snapshot {
+  final String key,state,reason;final int done,total,retries,failed,scanErrors,unchanged;final long revision;
+  Snapshot(String key,String state,String reason,int done,int total,int retries,int failed,int scanErrors,int unchanged,long revision){this.key=key;this.state=state;this.reason=reason;this.done=done;this.total=total;this.retries=retries;this.failed=failed;this.scanErrors=scanErrors;this.unchanged=unchanged;this.revision=revision;}
+  boolean running(){return state.equals("running")||state.equals("paused")||state.equals("retry")||state.equals("preparing")||state.equals("stopping");}
+  String label(){
+   switch(state){case "preparing":return "Đang chuẩn bị";case "paused":return "Tạm dừng";case "retry":return "Chờ tự thử lại";case "stopping":return "Đang dừng";case "running":return "Đang tự động dịch";case "complete":return "Đã xử lý hết văn bản trích xuất";case "stopped":return "Đã dừng · Có thể tiếp tục";case "interrupted":return "Đã gián đoạn · Có thể tiếp tục";default:return "Chưa dịch hết · Có thể tiếp tục";}
+  }
+  String text(){return done+" / "+total+" câu · "+String.format(Locale.US,"%.1f%%",total==0?0:100.0*done/total)+" • "+label()+(retries>0?" • "+retries+" lần thử lại":"")+(failed>0?" • "+failed+" câu chưa xử lý":"")+(unchanged>0?" • "+unchanged+" giữ nguyên":"")+(scanErrors>0?" • "+scanErrors+" lỗi trích xuất":"")+(reason.isEmpty()?"":"\n"+reason);}
+  JSONObject json()throws Exception{return new JSONObject().put("state",state).put("reason",reason).put("done",done).put("total",total).put("retries",retries).put("failed",failed).put("scanErrors",scanErrors).put("unchanged",unchanged).put("revision",revision);}
+  static Snapshot from(String key,JSONObject o){return new Snapshot(key,o.optString("state","interrupted"),o.optString("reason"),o.optInt("done"),o.optInt("total"),o.optInt("retries"),o.optInt("failed"),o.optInt("scanErrors"),o.optInt("unchanged"),o.optLong("revision"));}
+ }
+ static String key(Game game,String source,String target){return game.id+"--"+source+"--"+target;}
+ static Snapshot status(Context c,Game game,String source,String target){
+  String key=key(game,source,target);Job job=active;if(job!=null&&job.key.equals(key))return job.snapshot;
+  try{String saved=c.getSharedPreferences("auto_translation_jobs",0).getString(key,"");if(saved.isEmpty())return null;Snapshot s=Snapshot.from(key,new JSONObject(saved));if(s.running())return new Snapshot(key,"interrupted","Android đã ngắt tiến trình; bấm tự động dịch để tiếp tục các câu còn thiếu.",s.done,s.total,s.retries,s.failed,s.scanErrors,s.unchanged,s.revision);return s;}catch(Exception ignored){return null;}
+ }
+ static boolean busy(){Job j=active;return j!=null;}
+ static boolean runningFor(Game game,String source,String target){Job j=active;return j!=null&&j.key.equals(key(game,source,target));}
+ static boolean runningGame(Game game){Job j=active;return j!=null&&j.game.id.equals(game.id);}
+ static Map<String,String> currentCatalog(Game game,String source,String target){Job j=active;return j!=null&&j.key.equals(key(game,source,target))?j.catalog:null;}
+ static Map<String,String> currentDictionary(Game game,String source,String target){Job j=active;return j!=null&&j.key.equals(key(game,source,target))?j.visibleDictionary:null;}
+ static void toggle(Game game,String source,String target){Job j=active;if(j!=null&&j.key.equals(key(game,source,target)))j.toggle();}
+ static void stop(Game game,String source,String target){Job j=active;if(j!=null&&j.key.equals(key(game,source,target)))j.stop();}
+ static synchronized void launch(Context context,Game game,String source,String target,String provider,String indexModel,int batch,Map<String,String> catalog,int scanErrors,boolean privacy)throws Exception{
+  if(active!=null)throw new IOException("Đang có tác vụ tự động; hãy dừng trước khi bắt đầu tác vụ khác.");
+  if(catalog==null||catalog.isEmpty())throw new IOException("Chưa trích xuất được văn bản");
+  Context app=context.getApplicationContext();Job job=new Job(app,game,source,target,provider,indexModel,batch,catalog,scanErrors,privacy);
+  active=job;AutoTranslationRegistry.gameId=game.id;job.persist();
+  try{app.startForegroundService(new Intent(app,AutoTranslationService.class).setAction(START));app.getSharedPreferences("translation",0).edit().putBoolean(game.id,true).apply();}
+  catch(Exception e){active=null;AutoTranslationRegistry.gameId="";job.finish("interrupted","Không thể bắt đầu dịch nền: "+ProviderFailure.reason(e));throw e;}
+ }
+ NotificationManager manager(){return (NotificationManager)getSystemService(NOTIFICATION_SERVICE);}
+ void channel(){manager().createNotificationChannel(new NotificationChannel(CHANNEL,"Dịch tự động Yuri",NotificationManager.IMPORTANCE_LOW));}
+ Notification notification(Job job){
+  Snapshot s=job.snapshot;
+  Intent open=new Intent(this,TranslatorActivity.class).putExtra("game",job.gameJson).putExtra("privacy",job.privacy).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_SINGLE_TOP);
+  PendingIntent content=PendingIntent.getActivity(this,NOTIFICATION,open,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+  PendingIntent toggle=PendingIntent.getService(this,NOTIFICATION+1,new Intent(this,AutoTranslationService.class).setAction(TOGGLE),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+  PendingIntent stop=PendingIntent.getService(this,NOTIFICATION+2,new Intent(this,AutoTranslationService.class).setAction(STOP),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+  Notification.Builder b=new Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle(job.privacy?"Yuri • Dịch tự động":job.game.title).setContentText(s.done+" / "+s.total+" • "+s.label()).setStyle(new Notification.BigTextStyle().bigText(s.text())).setContentIntent(content).setOnlyAlertOnce(true).setVisibility(Notification.VISIBILITY_PRIVATE).setOngoing(s.running()).setShowWhen(false);
+  if(s.running())b.setProgress(Math.max(1,s.total),s.done,s.state.equals("preparing")).addAction(new Notification.Action.Builder(null,s.state.equals("paused")?"Tiếp tục":"Tạm dừng",toggle).build()).addAction(new Notification.Action.Builder(null,"Dừng",stop).build());
+  else b.setAutoCancel(true);
+  return b.build();
+ }
+ @Override public int onStartCommand(Intent intent,int flags,int startId){
+  Job job=active;if(job==null){stopSelf(startId);return START_NOT_STICKY;}String action=intent==null?"":intent.getAction();
+  if(TOGGLE.equals(action)){job.toggle();return START_NOT_STICKY;}if(STOP.equals(action)){job.stop();return START_NOT_STICKY;}
+  if(START.equals(action)&&job.worker==null){
+   channel();startForeground(NOTIFICATION,notification(job));job.owner=this;job.worker=new Thread(job::run,"yuri-auto-translation");job.worker.start();
+  }return START_NOT_STICKY;
+ }
+ @Override public IBinder onBind(Intent i){return null;}
+ @Override public void onDestroy(){Job job=active;if(job!=null&&job.owner==this&&!job.finished)job.stop();super.onDestroy();}
+ static final class Job {
+  final Context c;final Game game;final String gameJson,key,source,target,provider,indexModel;final int size,scanErrors;
+  final boolean privacy;final Map<String,String> catalog;
+  final File file;final LinkedHashMap<String,String> dictionary=new LinkedHashMap<>(),pending=new LinkedHashMap<>();
+  volatile Map<String,String> visibleDictionary=Collections.emptyMap();
+  volatile Snapshot snapshot;volatile AutoTranslationService owner;volatile Thread worker;volatile LiveTranslationSession session;
+  volatile boolean stopped=false,paused=false,finished=false;volatile long revision=0;long lastSave=0,lastCheck=0,lastNotification=0,lastNativeMerge=0,diskStamp=-1,diskLength=-1;int retries=0,failed=0,doneCount=0,unchangedCount=0;
+  PowerManager.WakeLock wake;
+  Job(Context c,Game game,String source,String target,String provider,String indexModel,int batch,Map<String,String> catalog,int scanErrors,boolean privacy)throws Exception{
+   this.c=c;this.game=game;gameJson=game.json().toString();key=key(game,source,target);this.source=source;this.target=target;this.provider=provider;this.indexModel=indexModel;this.scanErrors=scanErrors;this.privacy=privacy;
+   this.catalog=Collections.unmodifiableMap(new LinkedHashMap<>(catalog));
+   size=provider.equals("index")?Math.min(indexModel.equals(IndexTranslate.MODELS[2])?3:indexModel.equals(IndexTranslate.MODELS[1])?10:20,Math.max(1,batch)):provider.equals("ai")?Math.max(1,Math.min(100,batch)):1;
+   file=TranslationLanguage.dictionary(c.getFilesDir(),game.id,source,target);
+   snapshot=new Snapshot(key,"preparing","",0,this.catalog.size(),0,0,scanErrors,0,0);
+  }
+  void persist(){try{c.getSharedPreferences("auto_translation_jobs",0).edit().putString(key,snapshot.json().toString()).apply();}catch(Exception ignored){}
+   AutoTranslationService service=owner;if(service!=null){long now=System.currentTimeMillis();if(finished||now-lastNotification>=1000){lastNotification=now;try{service.manager().notify(NOTIFICATION,service.notification(this));}catch(Exception ignored){}}}
+  }
+  synchronized void recount(){int done=0,same=0;for(String s:catalog.keySet()){String v=dictionary.get(s);if(v!=null&&TranslationCore.valid(s,v)){done++;if(s.equals(v))same++;}}doneCount=done;unchangedCount=same;}
+  synchronized void update(String state,String reason){snapshot=new Snapshot(key,state,reason,doneCount,catalog.size(),retries,failed,scanErrors,unchangedCount,revision);persist();}
+  synchronized void toggle(){if(stopped||finished)return;paused=!paused;update(paused?"paused":"running","");notifyAll();}
+  synchronized void stop(){if(stopped||finished)return;stopped=true;paused=false;update("stopping","");notifyAll();LiveTranslationSession s=session;if(s!=null)s.close();Thread t=worker;if(t!=null)t.interrupt();}
+  synchronized void await()throws InterruptedException{while(paused&&!stopped){checkpoint(true);update("paused","");wait(500);}if(stopped||Thread.currentThread().isInterrupted())throw new InterruptedException("Đã dừng");}
+  synchronized void reload()throws Exception{
+   if(game.engine.equals("Ren'Py")&&source.equals(AssistConfig.source(c,game))&&target.equals(AssistConfig.target(c,game))&&System.currentTimeMillis()-lastNativeMerge>=15000){lastNativeMerge=System.currentTimeMillis();RenpyNative.mergeCached(c,game);}
+   LinkedHashMap<String,String> disk=ManualDictionary.read(file);
+   dictionary.clear();for(Map.Entry<String,String> e:disk.entrySet())if(TranslationCore.valid(e.getKey(),e.getValue()))dictionary.put(e.getKey(),e.getValue());
+   pending.forEach(dictionary::putIfAbsent);diskStamp=file.lastModified();diskLength=file.length();lastCheck=System.currentTimeMillis();recount();visibleDictionary=Collections.unmodifiableMap(new LinkedHashMap<>(dictionary));revision++;
+  }
+  synchronized boolean has(String text)throws Exception{if(System.currentTimeMillis()-lastCheck>=2000)reload();return dictionary.containsKey(text);}
+  synchronized void accept(Map<String,String> values)throws Exception{
+   for(Map.Entry<String,String> e:values.entrySet())if(!dictionary.containsKey(e.getKey())){dictionary.put(e.getKey(),e.getValue());pending.put(e.getKey(),e.getValue());if(catalog.containsKey(e.getKey())){doneCount++;if(e.getKey().equals(e.getValue()))unchangedCount++;}}
+   checkpoint(false);
+  }
+  synchronized void checkpoint(boolean force){
+   long now=System.currentTimeMillis();if(!force&&now-lastSave<1000&&pending.size()<24)return;
+   if(!pending.isEmpty())try{
+    synchronized(ManualDictionary.class){
+     LinkedHashMap<String,String> merged=ManualDictionary.mergeMissing(file,pending);TranslationReservation.committed(file,pending.keySet(),this);pending.clear();dictionary.clear();for(Map.Entry<String,String> e:merged.entrySet())if(TranslationCore.valid(e.getKey(),e.getValue()))dictionary.put(e.getKey(),e.getValue());
+     // Automatic job is pinned to source/target. Only update visible mirrors/patches for that same current pair.
+     if(source.equals(AssistConfig.source(c,game))&&target.equals(AssistConfig.target(c,game))){
+      try{AssistConfig.mirrorDictionary(c,game);}catch(Exception ignored){}
+      AssistConfig.scheduleMv(c,game,dictionary);
+      if(game.engine.equals("Ren'Py")&&"en".equals(source)&&"vi".equals(target))RenpyLocalization.schedule(game,dictionary);
+
+     }
+    }
+    diskStamp=file.lastModified();diskLength=file.length();recount();visibleDictionary=Collections.unmodifiableMap(new LinkedHashMap<>(dictionary));revision++;lastSave=now;
+   }catch(Exception e){throw new IllegalStateException("Không lưu được tiến độ: "+ProviderFailure.reason(e),e);}
+  }
+  void backoff(long millis,String reason)throws InterruptedException{
+   long end=System.currentTimeMillis()+millis;while(!stopped){await();long left=end-System.currentTimeMillis();if(left<=0)return;update("retry",reason+" • thử lại sau "+((left+999)/1000)+" giây");Thread.sleep(Math.min(1000,left));}throw new InterruptedException();
+  }
+  void prepareProvider()throws Exception{
+   SharedPreferences p=c.getSharedPreferences("translate_settings",0);
+   session=new LiveTranslationSession(null,source,target,provider,indexModel,TranslationPrompt.combine(c,p.getString(game.id+"-prompt","")),p.getString(game.id+"-glossary",""));
+   if(yuri.vnsvault.shared.LiveChoices.configuredService(provider))session.configurePaid(ModelSettings.get(c,provider));
+   if(provider.equals("mlkit")){
+    String from=source;
+    if(TranslationLanguage.AUTO.equals(source)){
+     StringBuilder sample=new StringBuilder();for(String t:catalog.keySet()){if(dictionary.containsKey(t))continue;sample.append(TranslationCore.PROTECTED.matcher(t).replaceAll("")).append('\n');if(sample.length()>=2500)break;}
+     String detect=(String)Class.forName("yuri.vnsvault.vn.MlKitBridge").getMethod("detect",String.class).invoke(null,sample.toString());from=TranslationLanguage.detectedCode(detect);if(from==null)throw new ProviderFailure("Chọn ngôn ngữ gốc cụ thể cho ML Kit",true);
+    }
+    if(!TranslationLanguage.mlKitCompatible(from,target))throw new ProviderFailure("ML Kit không hỗ trợ cặp ngôn ngữ",true);
+    session.effectiveSource=from;update("preparing","Đang kiểm tra / tải model ML Kit lần đầu");
+    Class.forName("yuri.vnsvault.vn.MlKitBridge").getMethod("prepare",String.class,String.class,boolean.class).invoke(null,TranslationLanguage.mlKitCode(from),TranslationLanguage.mlKitCode(target),true);
+   }
+  }
+  List<String> translate(List<String> batch)throws Exception{
+   while(!TranslationReservation.claim(file,batch,this,500))await();
+   try{
+    await();
+    // Another live job may have completed a source while the auto worker waited.
+    if(file.lastModified()!=diskStamp||file.length()!=diskLength)reload();
+    ArrayList<String> missing=new ArrayList<>();LinkedHashMap<String,String> resolved=new LinkedHashMap<>();
+    for(String original:batch){String value=dictionary.get(original);if(value==null)value=TranslationReservation.value(file,original);if(TranslationCore.valid(original,value))resolved.put(original,value);else missing.add(original);}
+    LiveTranslationSession s=session;List<String> out=Collections.emptyList();
+    if(!missing.isEmpty()){
+     if(provider.equals("index"))out=IndexTranslate.parse(s.http(IndexTranslate.ENDPOINT,IndexTranslate.request(missing,source,target,indexModel,s.style,s.glossary).toString()),missing.size());
+     else if(provider.equals("ai"))out=s.translateAi(missing,catalog);
+     else out=Collections.singletonList(ProtectedTranslation.translate(missing.get(0),s::translateOne));
+    }
+    if(out.size()!=missing.size())throw new IOException("API trả sai số câu");
+    for(int i=0;i<missing.size();i++)resolved.put(missing.get(i),out.get(i));
+    LinkedHashMap<String,String> accepted=new LinkedHashMap<>();for(String text:batch)if(TranslationCore.valid(text,resolved.get(text)))accepted.put(text,resolved.get(text));
+    // Share valid uncheckpointed lines with live requests so they never rebill the same text.
+    LinkedHashMap<String,String> newValues=new LinkedHashMap<>();for(String text:missing)if(accepted.containsKey(text))newValues.put(text,accepted.get(text));TranslationReservation.stage(file,newValues,this);accept(accepted);
+    ArrayList<String> ordered=new ArrayList<>();for(String text:batch)ordered.add(resolved.get(text));return ordered;
+   }finally{TranslationReservation.release(file,batch,this);}
+  }
+
+  void run(){
+   String state="incomplete",reason="";
+   try{
+    PowerManager pm=(PowerManager)c.getSystemService(Context.POWER_SERVICE);wake=pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"Yuri:AutomaticTranslation");wake.acquire(6*60*60*1000L);
+    reload();update("preparing","");
+    if(doneCount<catalog.size()){
+     prepareProvider();await();update("running","");
+     AutoTranslationQueue.Result result=AutoTranslationQueue.run(catalog.keySet(),size,this::translate,new AutoTranslationQueue.Store(){public boolean has(String s)throws Exception{return Job.this.has(s);}public void accept(Map<String,String> values)throws Exception{Job.this.accept(values);}},new AutoTranslationQueue.Control(){
+      public void await()throws InterruptedException{Job.this.await();}
+      public void backoff(long millis,String reason)throws InterruptedException{Job.this.backoff(millis,reason);}
+      public void report(int retried,int invalid,String issue){retries=retried;failed=invalid;update(paused?"paused":"running",issue);}
+     });
+     retries=result.retries;reason=result.error;state=result.remaining==0?"complete":"incomplete";
+    }else state="complete";
+   }catch(InterruptedException e){state="stopped";}
+   catch(Exception e){state=stopped?"stopped":"incomplete";reason=ProviderFailure.reason(e);}
+   finally{
+    if(stopped)state="stopped";
+    try{checkpoint(true);reload();}catch(Exception e){state="incomplete";reason=ProviderFailure.reason(e);pending.clear();try{reload();}catch(Exception ignored){}}
+    if(doneCount==catalog.size()&&!state.equals("stopped")&&pending.isEmpty()){state="complete";reason=scanErrors>0?"Đã xử lý văn bản trích xuất được; vẫn có tệp chưa đọc được.":"";}
+    else if(state.equals("complete"))state="incomplete";
+    failed=Math.max(0,catalog.size()-doneCount);
+    if(session!=null)session.close();TranslationReservation.clear(this);if(wake!=null&&wake.isHeld())wake.release();finish(state,reason);
+    synchronized(AutoTranslationService.class){if(active==this){active=null;AutoTranslationRegistry.gameId="";}}
+    AutoTranslationService service=owner;if(service!=null){service.stopForeground(Service.STOP_FOREGROUND_DETACH);service.stopSelf();}
+   }
+  }
+  synchronized void finish(String state,String reason){finished=true;update(state,reason);}
+ }
+}

@@ -32,11 +32,18 @@ public final class TrainerCatalogTest {
   JSONObject unrelated=row("string","money","name","store","name");
   ok(TrainerCatalog.OTHER.equals(TrainerCatalog.category(ui))&&TrainerCatalog.OTHER.equals(TrainerCatalog.category(unrelated)),"String and UI metadata aren't numeric cheats");
   JSONArray rows=new JSONArray().put(money).put(bank).put(item).put(countItem).put(itemPrice).put(itemHealing).put(affection).put(relation).put(stat).put(progress).put(ui).put(unrelated);
-  ok(TrainerCatalog.count(rows,TrainerCatalog.LOCKED)==1&&TrainerCatalog.count(rows,TrainerCatalog.ALL)==12,"Category and lock counts use real rows");
+  ok(TrainerCatalog.count(rows,TrainerCatalog.LOCKED)==1&&TrainerCatalog.count(rows,TrainerCatalog.ALL)==8,"Category and lock counts use real rows");
   ok(TrainerCatalog.filter(rows,TrainerCatalog.MONEY,"vang",10).get(0)==money,"Vietnamese accent-insensitive matching");
   ok(TrainerCatalog.filter(rows,TrainerCatalog.ITEMS,"Potion",10).size()==2,"Search actual inventory names");
   ok(TrainerCatalog.filter(rows,TrainerCatalog.RELATION,"Alice",10).size()==1,"Search character name");
   ok(TrainerCatalog.filter(rows,TrainerCatalog.ALL,"",3).size()==3&&TrainerCatalog.filter(rows,TrainerCatalog.STATS,"nonexistent",10).isEmpty(),"Search cap and empty results");
+  JSONObject forbidden=row("integer",4,"script.gold","store","script","object","gold");
+  JSONObject currencyUi=row("integer",4,"screen.player.gold","store","screen","object","player","object","gold");
+  JSONObject arbitrary=row("integer",23,"counter","store","counter");
+  ok(!TrainerCatalog.allowed(forbidden)&&!TrainerCatalog.allowed(currencyUi)&&!TrainerCatalog.allowed(arbitrary)&&!TrainerCatalog.allowed(unrelated),"Hide code, framework, arbitrary counters, strings");
+  ok(TrainerCatalog.displayLabel(affection).contains("Alice")&&!TrainerCatalog.displayLabel(affection).contains("[")&&!TrainerCatalog.displayLabel(affection).contains("."),"Human-readable character name only");
+  ok(TrainerCatalog.displayLabel(countItem).contains("Potion")&&!TrainerCatalog.displayLabel(countItem).contains("["),"Human-readable item hint without code");
+  ok(!TrainerCatalog.allowed(row("integer",5,"gold","store","gold").put("value","bad")),"Reject incompatible snapshot types");
   ok(TrainerCatalog.increments(TrainerCatalog.MONEY)[2]==1000&&TrainerCatalog.increments(TrainerCatalog.RELATION)[1]==5,"Category-specific numeric increments");
   System.out.println("TOTAL TRAINER CATALOG PASS: "+count);
  }

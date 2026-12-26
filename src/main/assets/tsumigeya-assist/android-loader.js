@@ -17,5 +17,15 @@ assist.enableTranslation=function(mode){try{
  return true;
  }catch(e){assist.errors.push(String(e));return false;}
 };
+// Small revision poll; pull the full translation dictionary only when it changes.
+let revision=null,refreshing=false;
+setInterval(function(){if(refreshing||!String(assist.options.engine||'').startsWith('RPG Maker M'))return;refreshing=true;
+ fetch(base+'dictionary-state.json',{cache:'no-store'}).then(r=>r.json()).then(st=>{
+  if(!st.enabled)return;
+  if(!assist.translate){if(!st.auto)return;assist.enableTranslation("translated");}
+  if(st.revision===revision)return;
+  return fetch(base+'translations.json',{cache:'no-store'}).then(r=>r.json()).then(next=>{if(assist.replaceDictionary)assist.replaceDictionary(next);revision=st.revision;});
+ }).catch(()=>{}).finally(()=>refreshing=false);
+},2500);
 try{assist.options=assist.read('config.json');const e=assist.options.engine;if(assist.options.translation||assist.options.liveTranslation)assist.enableTranslation(assist.options.liveTranslation?"translated":assist.options.displayMode);if(e==='TyranoScript'){if(assist.options.cheats){load('tyrano-cheats.js');load('tyrano-panel.js')}}else if(e==='HTML5'){if(assist.options.cheats){load('web-cheats.js');load('web-panel.js')}}else{if(assist.options.cheats){load('cheats.js');load('panel.js')}}}catch(e){assist.errors.push(String(e));console.warn('[Yuri]',e)}
 })();

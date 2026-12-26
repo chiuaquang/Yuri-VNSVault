@@ -122,3 +122,14 @@ PASS APK system and launcher icons are real PNG resources; decoded pixels match 
 v0.2.19 scan/storage regression (JVM, not a physical Android device):
 - GameFoldersTest: 10 checks passed. Managed/public roots, Games/games alias and duplicate volume paths, overlapping roots, independent genuine copies, nested MV/MZ/Ren'Py, translation/incomplete import exclusions, marker creation/recreation, preserved original files.
 - Full existing JVM regression suite passed.
+
+v0.2.20 — build host and Android-view simulation, not a physical phone:
+- Integrated JVM suite: 234 PASS lines, including 14 automatic queue/reservation checks, 14 portable package checks, and the updated TrainerCatalog checks.
+- Automatic queue: resume missing only, preserve partial/manual results, bounded retries and 429 backoff, fatal-provider stop, cancel, no duplicate billed in-flight requests, cached dictionary lookup invalidation.
+- Portable package: path/ID independence, exact compatible-source matching, partial version match, preserved existing translations, rejects unrelated/incorrect engine, malformed checksum/version, traversal and executable entries. No game assets or credentials in package.
+- RPG JS live, runtime translation, automatic revision refresh (including final checkpoint) and audio regression checks passed using local fixtures.
+- Native Ren'Py translation hook and six trainer groups passed; eight ARM64 engine packs repacked and checked.
+- Compact Ren'Py menu + safe-value trainer Android views passed Robolectric.
+- Real Android foreground service, network/provider quota behavior, and commercial game compatibility still need physical-device testing. Offline ML Kit may perform redundant local computation across the main and companion processes; online broker reservations avoid duplicate requests from the same app state.
+- Robolectric workshop: imported portable ZIP into a separately identified matching MV game through the document picker and confirmation, persisted the Vietnamese dictionary, enabled offline-only playback, retained disabled live requests. Foreground service fixture with a completed catalog finished with 1/1 without invoking a provider.
+- Both signed final ARM64 APKs: versionName 0.2.20, versionCode 1; certificate SHA-256 matches the prior releases.
