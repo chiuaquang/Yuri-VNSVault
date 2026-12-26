@@ -9,3 +9,11 @@ local.properties
 **/__pycache__/
 *.pyc
 .idea/
+# Native offline translator runtime restored by tools/prepare-offline-runtime.sh.
+src/main/lib/arm64-v8a/libyuri_llama_server.so
+src/main/lib/arm64-v8a/libllama*.so
+src/main/lib/arm64-v8a/libggml*.so
+src/main/lib/arm64-v8a/libmtmd.so
+
+# Prepared generic Inno Setup reader (tools/prepare-rtp-inno.py).
+src/main/lib/arm64-v8a/libyrtp_*.so

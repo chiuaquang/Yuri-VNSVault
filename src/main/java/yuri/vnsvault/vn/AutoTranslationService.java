@@ -121,7 +121,7 @@ public final class AutoTranslationService extends Service {
   void prepareProvider()throws Exception{
    SharedPreferences p=c.getSharedPreferences("translate_settings",0);
    session=new LiveTranslationSession(null,source,target,provider,indexModel,TranslationPrompt.combine(c,p.getString(game.id+"-prompt","")),p.getString(game.id+"-glossary",""));
-   if(yuri.vnsvault.shared.LiveChoices.configuredService(provider))session.configurePaid(ModelSettings.get(c,provider));
+   session.configureOffline(c);if(yuri.vnsvault.shared.LiveChoices.configuredService(provider))session.configurePaid(ModelSettings.get(c,provider));
    if(provider.equals("mlkit")){
     String from=source;
     if(TranslationLanguage.AUTO.equals(source)){
@@ -145,7 +145,7 @@ public final class AutoTranslationService extends Service {
     if(!missing.isEmpty()){
      if(provider.equals("index"))out=IndexTranslate.parse(s.http(IndexTranslate.ENDPOINT,IndexTranslate.request(missing,source,target,indexModel,s.style,s.glossary).toString()),missing.size());
      else if(provider.equals("ai"))out=s.translateAi(missing,catalog);
-     else out=Collections.singletonList(ProtectedTranslation.translate(missing.get(0),s::translateOne));
+     else out=Collections.singletonList(s.translateGameText(missing.get(0)));
     }
     if(out.size()!=missing.size())throw new IOException("API trả sai số câu");
     for(int i=0;i<missing.size();i++)resolved.put(missing.get(i),out.get(i));

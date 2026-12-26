@@ -20,3 +20,9 @@ Image supplied by the project owner; resized for all app and plugin brand resour
 
 ## RAR import
 [libarchive-android v1.1.6](https://github.com/zhanghai/libarchive-android/tree/v1.1.6) (Apache-2.0 wrapper, bundled [libarchive](https://github.com/libarchive/libarchive) 3.8.1 and its dependencies retain their own licenses) is used to extract compatible RAR/RAR5 game archives. No package from the APK is installed or executed.
+
+### Offline translation runtime and optional models
+
+- [llama.cpp](https://github.com/ggml-org/llama.cpp) official CPU-only Android ARM64 release `b13368`, MIT. The APK includes the MIT notice and runtime libraries. Runtime requires Android 9+; source restoration: `tools/prepare-offline-runtime.sh` (SHA-256 pinned).
+- [Zhiyi Translator 0.5B](https://huggingface.co/zhiyi-ime/zhiyi-ime-translator-0.5B), publisher declares Apache-2.0; V5-1209 Q4_K_M.
+- [Lingva Buslik 0.8B](https://huggingface.co/alekringtonnn-ai/lingva-buslik-0.8b), publisher declares Apache-2.0; Q4_0, PLaMo lineage as described by publisher. Model weights are **not redistributed** by Yuri or bundled in the APK; optional downloads come directly from the respective model repository and are checked against published SHA-256 hashes. Consult upstream terms/provenance before redistributing weights.

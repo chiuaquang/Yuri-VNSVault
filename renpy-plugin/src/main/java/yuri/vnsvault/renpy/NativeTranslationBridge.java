@@ -117,7 +117,7 @@ public final class NativeTranslationBridge {
  }
  private static final class AutoPending extends IOException{}
  private static final class RemoteFailure extends IOException {final boolean stop;RemoteFailure(String s,boolean stop){super(s);this.stop=stop;}}
- private static String onlineTranslate(String original,String s,String t,String selected)throws IOException{
+ private static String brokerTranslate(String original,String s,String t,String selected)throws IOException{
   Bundle args=new Bundle();args.putString("source",s);args.putString("target",t);args.putString("choice",selected);args.putString("text",original);
   Bundle reply=context.getContentResolver().call(BROKER,"translate",gameId,args);
   if(reply==null)throw new IOException("Cần cập nhật ứng dụng Yuri VNSVault chính");
@@ -183,7 +183,7 @@ public final class NativeTranslationBridge {
      translated=NativeText.translate(original,text->Tasks.await(translator.translate(text),40,TimeUnit.SECONDS));
     }else{
      // Index receives the full sentence/context and must preserve every Ren'Py token.
-     translated=service.equals("google")?NativeText.translate(original,text->onlineTranslate(text,s,t,service)):onlineTranslate(original,s,t,service);
+     translated=service.equals("google")?NativeText.translate(original,text->brokerTranslate(text,s,t,service)):brokerTranslate(original,s,t,service);
     }
     if(run==epoch&&enabled&&NativeText.compatible(original,translated)&&cache.size()<200000){cache.putIfAbsent(original,translated);dirty++;consecutiveFailures=0;status="Đang dịch • "+LiveChoices.label(service)+" • "+label(from)+" → "+label(t);generation.incrementAndGet();if(dirty>=8||System.currentTimeMillis()-lastFlush>2500)flush();}
     else if(run==epoch&&enabled)throw new IOException("Dịch vụ trả bản dịch không giữ mã game");

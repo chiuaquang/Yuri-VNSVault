@@ -40,10 +40,38 @@ public class RtpImporterTest {
     RtpImporter.Result xp=RtpImporter.install(tree.root,base,0,session());
     ok(xp.files==2&&new File(base,"Standard/Graphics/Characters/Actor1.png").isFile(),"ZIP RTP recognized and installed with resource paths");
    }
+   File wrap=new File(temp,"nested-pack.zip");
+   try(ZipOutputStream z=new ZipOutputStream(new FileOutputStream(wrap))){
+    z.putNextEntry(new ZipEntry("extra/wrapped/XP_RTP.zip"));Files.copy(archive.toPath(),z);z.closeEntry();
+   }
+   ok(RtpImporter.installArchive(wrap,"nested-pack.zip",base,0,session()).files==2,"Nested ZIP resource pack installs");
+   File nestedWrong=new File(temp,"wrongparent");
+   write(new File(nestedWrong,"RPGVX/Shared/Deep/Graphics/A.png"),"fixture");
+   reject(()->RtpImporter.install(RtpImporter.local(nestedWrong),base,2,session()),"Wrong edition in ancestor wrapper is rejected");
+   File installerZip=zip(new File(temp,"setup.zip"),"RTP100/Setup.exe","RTP100/setup-1.bin");
+   try{RtpImporter.installArchive(installerZip,"RPGVXAce_RTP.zip",base,2,session());throw new AssertionError("Setup should not execute");}
+   catch(IOException e){ok(e.getMessage().contains("Windows")&&e.getMessage().contains("Graphics và Audio"),"Installer ZIP detected with actionable instructions");}
+   File exe=new File(temp,"xp_rtp104e.exe");write(exe,"MZ fixture");
+   try{RtpImporter.installArchive(exe,"xp_rtp104e.exe",base,0,session());throw new AssertionError("Setup should not execute");}
+   catch(IOException e){ok(e.getMessage().contains("Windows"),"Standalone Windows installer detected");}
+   ok(new File(target,"Graphics/Characters/Hero.png").isFile(),"Installer rejection preserves previously installed RTP");
+   File runtimeFixture=new File(temp,"rpgvx/RTP100");
+   write(new File(runtimeFixture,"Setup.exe"),"MZ fake installer");write(new File(runtimeFixture,"Setup-1.bin"),"neutral archive part");
+   RtpImporter.Result installerResult=RtpImporter.install(RtpImporter.local(runtimeFixture),base,1,session(),(setup,out,status)->{
+    ok(setup.isFile()&&new File(setup.getParentFile(),"Setup-1.bin").isFile(),"Multipart installer staged together without executing");
+    write(new File(out,"app/Graphics/Characters/Hero.png"),"fixture");
+    write(new File(out,"app/Audio/BGM/Theme.ogg"),"fixture");
+   });
+   ok(installerResult.files==2&&new File(base,"RPGVX/Graphics/Characters/Hero.png").isFile(),"Extracted installer resources are validated and installed");
+   ok(base.listFiles(f->f.getName().startsWith(".rtp-extract-")).length==0,"Installer staging removed after commit");
+   reject(()->RtpImporter.install(RtpImporter.local(runtimeFixture),base,1,session(),(setup,out,status)->{
+    write(new File(out,"Graphics/partial.png"),"partial");throw new IOException("broken extractor");
+   }),"Extractor failure does not commit partial resources");
+   ok(new File(base,"RPGVX/Graphics/Characters/Hero.png").isFile(),"Extractor failure preserves previous edition");
    File attack=zip(new File(temp,"bad.zip"),"RPGVX/Graphics/A.png","../outside.txt");
    reject(()->{try(RtpImporter.ZipTree ignored=new RtpImporter.ZipTree(attack,session())){}},"ZIP traversal rejected without extracting");
    ok(!new File(temp,"outside.txt").exists(),"No archive write outside staging");
-   File previous=new File(base,".RPGVX.previous-abcd");write(new File(previous,"Graphics/Recovered.png"),"prior");RtpImporter.recover(base,1);
+   FilesUtil.remove(new File(base,"RPGVX"));File previous=new File(base,".RPGVX.previous-abcd");write(new File(previous,"Graphics/Recovered.png"),"prior");RtpImporter.recover(base,1);
    ok(new File(base,"RPGVX/Graphics/Recovered.png").isFile(),"Interrupted install recovers prior RTP");
    reject(()->RtpImporter.commit(new File(temp,"missing"),target,new File(base,"backup")),"Bad staging denied at commit");
    ok(new File(target,"Graphics/Characters/Hero.png").isFile(),"Failed commit does not delete previous RTP");

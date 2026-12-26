@@ -9,14 +9,22 @@ import java.util.zip.*;
 final class RtpImporter {
  static final String[] LABELS={"RPG Maker XP","RPG Maker VX","RPG Maker VX Ace"};
  static final String[] DIRS={"Standard","RPGVX","RPGVXAce"};
- private static final int MAX_FILES=60000,MAX_DEPTH=24,MAX_SCAN=100;
- private static final long MAX_BYTES=8L*1024*1024*1024,MAX_FILE=2L*1024*1024*1024;
+ static final String OFFICIAL_PAGE="https://www.rpgmakerweb.com/run-time-package";
+ static final String[] DOWNLOAD_URLS={
+  "https://assets.rpgmakerweb.com/xp_rtp104e.exe",
+  "https://assets.rpgmakerweb.com/vx_rtp102e.zip",
+  "https://assets.rpgmakerweb.com/RPGVXAce_RTP.zip"
+ };
+ static final String[] DOWNLOAD_NAMES={"xp_rtp104e.exe","vx_rtp102e.zip","RPGVXAce_RTP.zip"};
+ static final int MAX_FILES=60000,MAX_DEPTH=24,MAX_SCAN=100;
+ static final long MAX_BYTES=8L*1024*1024*1024,MAX_FILE=2L*1024*1024*1024;
  private static final Set<String> IMAGE=new HashSet<>(Arrays.asList("png","jpg","jpeg","bmp","gif","webp","tga"));
  private static final Set<String> AUDIO=new HashSet<>(Arrays.asList("ogg","wav","mp3","mid","midi","wma","m4a","aac","flac","opus"));
  private static final Set<String> FONT=new HashSet<>(Arrays.asList("ttf","otf","ttc"));
  private static final Set<String> MOVIE=new HashSet<>(Arrays.asList("ogv","mp4","avi","webm","mpeg"));
  private RtpImporter(){}
  interface Listener{void progress(String message,int percent);}
+ interface InstallerExtractor{void extract(File exe, File dest,Session session)throws IOException;}
  static final class Session {
   final Listener listener;volatile boolean cancelled,committed;volatile long lastActivity=System.nanoTime();
   private volatile Closeable active;private volatile Runnable cancelProvider;
@@ -55,8 +63,9 @@ final class RtpImporter {
  }
  static final class ZipTree implements Closeable {
   final ZipFile zip;final ZipNode root;
-  ZipTree(File archive,Session s)throws IOException{
-   zip=new ZipFile(archive);root=new ZipNode(zip,"RTP",true,null);int count=0;
+  ZipTree(File archive,Session s)throws IOException{this(archive,archive.getName(),s);}
+  ZipTree(File archive,String sourceName,Session s)throws IOException{
+   zip=new ZipFile(archive);root=new ZipNode(zip,sourceName,true,null);int count=0;
    try{
     for(Enumeration<? extends ZipEntry> it=zip.entries();it.hasMoreElements();){
      s.check();s.activity();ZipEntry entry=it.nextElement();if(++count>MAX_FILES)throw new IOException("ZIP có quá nhiều tệp.");
@@ -84,34 +93,54 @@ final class RtpImporter {
   Result(File path,int files,long bytes,boolean hasAudio){this.path=path;this.files=files;this.bytes=bytes;this.hasAudio=hasAudio;}
  }
  private static int typeHint(String name){
-  String n=name.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]","");
+  String n=name.toLowerCase(Locale.ROOT).replaceAll("\\.(zip|exe|7z|rar)$","").replaceAll("[^a-z0-9]","");
   if(n.contains("vxace")||n.equals("ace")||n.equals("rtp3"))return 2;
-  if(n.equals("rpgvx")||n.contains("rpgmakervx")||n.equals("vx")||n.equals("vxrtp")||n.equals("rtp2"))return 1;
-  if(n.equals("standard")||n.contains("rpgmakerxp")||n.equals("rpgxp")||n.equals("xp")||n.equals("xprtp")||n.equals("rtp1"))return 0;
+  if(n.equals("rpgvx")||n.contains("rpgmakervx")||n.equals("vx")||n.startsWith("vxrtp")||n.equals("rtp2"))return 1;
+  if(n.equals("standard")||n.contains("rpgmakerxp")||n.equals("rpgxp")||n.equals("xp")||n.startsWith("xprtp")||n.equals("rtp1"))return 0;
   return -1;
  }
  private static boolean named(Node n,String name){return n.directory&&n.name.equalsIgnoreCase(name);}
  private static Node dir(List<Node> list,String name)throws IOException{
   Node found=null;for(Node n:list)if(named(n,name)){if(found!=null)throw new IOException("Có nhiều thư mục "+name+" trùng tên.");found=n;}return found;
  }
- private static final class Root{final Node node;final List<Node> children;final int hint;Root(Node n,List<Node> c){node=n;children=c;hint=typeHint(n.name);}}
+ private static final class Root{final Node node;final List<Node> children;final int hint;Root(Node n,List<Node> c,int h){node=n;children=c;hint=h;}}
+ private static final class NoResources extends IOException{
+  final List<Node> archives;final List<Installer> installers;final boolean installer;
+  NoResources(List<Node> archives,List<Installer> installers,boolean installer){super("Không tìm thấy tài nguyên Graphics trong nguồn đã chọn.");this.archives=archives;this.installers=installers;this.installer=installer;}
+ }
+ private static final class Installer{
+  final Node exe;final List<Node> parts;
+  Installer(Node exe,List<Node> siblings){this.exe=exe;parts=new ArrayList<>();
+   String stem=exe.name.substring(0,exe.name.length()-4).toLowerCase(Locale.ROOT);
+   for(Node n:siblings){String name=n.name.toLowerCase(Locale.ROOT);if(!n.directory&&name.startsWith(stem+"-")&&name.endsWith(".bin"))parts.add(n);}
+  }
+ }
+ static boolean installerName(String filename){
+  String n=filename.toLowerCase(Locale.ROOT);
+  return n.endsWith(".exe")||n.endsWith(".msi")||n.endsWith(".cab")||n.matches("setup[-.]?.*\\.bin");
+ }
+ static String installerMessage(int edition){
+  return "Nguồn này là bộ cài Windows "+LABELS[edition]+", chưa phải thư mục tài nguyên RTP. Không trích xuất được bằng bộ đọc Inno Setup. Yuri không chạy Setup.exe/Setup.msi.\n"
+   +"Trên Windows: mở gói RTP chính thức, chạy bộ cài và chọn thư mục đích. Sao chép thư mục RTP đã cài (có Graphics và Audio) sang điện thoại. Trong Yuri vào Engine → Nhập RTP → "+LABELS[edition]+" → Chọn thư mục (hoặc ZIP nén thư mục đó).";
+ }
  /** Search only shallow wrappers, skip assets. Avoid blindly copying every file from Download/SD. */
  private static Root find(Node start,int edition,Session s)throws IOException{
-  ArrayDeque<Node> queue=new ArrayDeque<>();ArrayDeque<Integer> depth=new ArrayDeque<>();queue.add(start);depth.add(0);
-  List<Root> candidates=new ArrayList<>();int visited=0;
+  ArrayDeque<Node> queue=new ArrayDeque<>();ArrayDeque<Integer> depth=new ArrayDeque<>(),hints=new ArrayDeque<>();queue.add(start);depth.add(0);hints.add(typeHint(start.name));
+  List<Root> candidates=new ArrayList<>();List<Node> archives=new ArrayList<>();List<Installer> installers=new ArrayList<>();boolean installer=false;int visited=0;
   while(!queue.isEmpty()){
-   s.check();Node n=queue.remove();int d=depth.remove();if(++visited>MAX_SCAN)throw new IOException("Thư mục quá rộng. Hãy chọn đúng thư mục RTP chứa Graphics và Audio.");
+   s.check();Node n=queue.remove();int d=depth.remove(),hint=hints.remove();if(++visited>MAX_SCAN)throw new IOException("Thư mục quá rộng. Hãy chọn đúng thư mục RTP chứa Graphics và Audio.");
    s.report("Đang tìm đúng thư mục RTP • "+visited+" thư mục\n"+n.name,-1,false);s.activity();
    List<Node> children=new ArrayList<>(n.children());s.activity();if(dir(children,"Graphics")!=null){
     for(Node child:children)if(!child.directory&&(child.name.equalsIgnoreCase("Game.ini")||child.name.toLowerCase(Locale.ROOT).endsWith(".rgssad")||child.name.toLowerCase(Locale.ROOT).endsWith(".rgss2a")||child.name.toLowerCase(Locale.ROOT).endsWith(".rgss3a")))throw new IOException("Đây là thư mục game, không phải bộ RTP riêng.");
-    Root candidate=new Root(n,children);
+    Root candidate=new Root(n,children,hint);
     if(d==0){if(candidate.hint>=0&&candidate.hint!=edition)throw new IOException("Đã chọn sai loại RTP: "+LABELS[candidate.hint]+".");return candidate;}
     candidates.add(candidate);continue;
    }
-   if(d>=4)continue;
+   for(Node child:children)if(!child.directory){if(installerName(child.name))installer=true;String lower=child.name.toLowerCase(Locale.ROOT);if(lower.endsWith(".exe"))installers.add(new Installer(child,children));if(lower.endsWith(".zip"))archives.add(child);}
+   if(d>=8)continue;
    children.sort(Comparator.comparingInt(child->typeHint(child.name)==edition?0:1));
    for(Node child:children)if(child.directory&&!child.name.startsWith(".")&&!Arrays.asList("graphics","audio","fonts","movies","save","saves","cache","data","images").contains(child.name.toLowerCase(Locale.ROOT))){
-    if(queue.size()+visited>=MAX_SCAN)throw new IOException("Thư mục quá rộng. Hãy chọn riêng thư mục RTP đã giải nén.");queue.add(child);depth.add(d+1);
+    if(queue.size()+visited>=MAX_SCAN)throw new IOException("Thư mục quá rộng. Hãy chọn riêng thư mục RTP đã giải nén.");queue.add(child);depth.add(d+1);int h=typeHint(child.name);hints.add(h>=0?h:hint);
    }
   }
   List<Root> preferred=new ArrayList<>(),generic=new ArrayList<>();
@@ -119,7 +148,7 @@ final class RtpImporter {
   if(preferred.size()==1)return preferred.get(0);
   if(preferred.isEmpty()&&generic.size()==1)return generic.get(0);
   if(!candidates.isEmpty())throw new IOException("Không xác định duy nhất RTP "+LABELS[edition]+". Chọn đúng thư mục chứa Graphics và Audio của loại này.");
-  throw new IOException("Không tìm thấy thư mục Graphics của RTP. Hãy giải nén/cài bộ RTP hợp pháp trước; file Setup.exe không chạy trong Yuri.");
+  throw new NoResources(archives,installers,installer);
  }
  private static final class Item {final Node node;final String path;Item(Node n,String p){node=n;path=p;}}
  private static final class Plan {final List<Item> files=new ArrayList<>();final HashSet<String> paths=new HashSet<>();long bytes;boolean known=true;int graphics,audio,dirs;}
@@ -159,8 +188,64 @@ final class RtpImporter {
   s.check();if(total==0||size>0&&total!=size)throw new IOException("ZIP RTP rỗng hoặc chưa tải xong.");
  }
  static Result install(Node start,File base,int edition,Session s)throws IOException{
+  return install(start,base,edition,s,null);
+ }
+ static Result install(Node start,File base,int edition,Session s,InstallerExtractor extractor)throws IOException{
+  return install(start,base,edition,s,0,extractor);
+ }
+ static Result installArchive(File archive,String name,File base,int edition,Session s)throws IOException{return installArchive(archive,name,base,edition,s,null);}
+ static Result installArchive(File archive,String name,File base,int edition,Session s,InstallerExtractor extractor)throws IOException{
+  // ZipFile checks the central directory and supports ZIP regardless of file extension.
+  // An EXE that is not a resource ZIP must not be executed.
+  try(ZipTree tree=new ZipTree(archive,name,s)){return install(tree.root,base,edition,s,0,extractor);}
+  catch(ZipException e){
+   if(installerName(name)){
+    if(extractor!=null&&name.toLowerCase(Locale.ROOT).endsWith(".exe")){
+     File stage=newInstallerStage(base);try{return extractInstall(archive,stage,base,edition,s,extractor);}finally{FilesUtil.remove(stage);}
+    }
+    throw new IOException(installerMessage(edition),e);
+   }
+   throw new IOException("Không đọc được ZIP RTP. Chọn ZIP đã giải nén từ bộ cài và chứa Graphics/Audio hợp lệ.",e);
+  }
+ }
+ private static File newInstallerStage(File base)throws IOException{
+  ArchivePath.ensureDirectory(base);File stage=new File(base,".rtp-extract-"+UUID.randomUUID());ArchivePath.ensureDirectory(stage);return stage;
+ }
+ private static Result extractInstall(File exe,File stage,File base,int edition,Session s,InstallerExtractor extractor)throws IOException{
+  File out=new File(stage,"extracted");ArchivePath.ensureDirectory(out);
+  try{extractor.extract(exe,out,s);}catch(InterruptedIOException ex){throw ex;}catch(IOException ex){throw new IOException(installerMessage(edition)+"\n"+ex.getMessage(),ex);}
+  return install(local(out),base,edition,s,0,null);
+ }
+ private static Result install(Node start,File base,int edition,Session s,int archiveDepth,InstallerExtractor extractor)throws IOException{
   if(edition<0||edition>=DIRS.length)throw new IOException("Loại RTP không hợp lệ.");
-  s.check();Root root=find(start,edition,s);
+  s.check();Root root;
+  try{root=find(start,edition,s);}
+  catch(NoResources missing){
+   if(!missing.archives.isEmpty()&&archiveDepth<2){
+    if(missing.archives.size()!=1)throw new IOException("Nguồn có nhiều ZIP lồng nhau. Hãy chọn riêng ZIP RTP "+LABELS[edition]+".");
+    Node nested=missing.archives.get(0);ArchivePath.ensureDirectory(base);
+    File tmp=File.createTempFile(".rtp-nested-", ".zip",base);
+    try{
+     spool(nested.open(),tmp,nested.size,s);
+     try(ZipTree tree=new ZipTree(tmp,nested.name,s)){return install(tree.root,base,edition,s,archiveDepth+1,extractor);}
+     catch(ZipException e){throw new IOException("ZIP RTP lồng nhau không hợp lệ.",e);}
+    }finally{tmp.delete();}
+   }
+   if(extractor!=null&&!missing.installers.isEmpty()){
+    if(missing.installers.size()!=1)throw new IOException("Nguồn có nhiều bộ cài EXE; hãy chọn riêng bộ RTP của "+LABELS[edition]+".");
+    Installer installer=missing.installers.get(0);File stage=newInstallerStage(base);
+    try{
+     File exe=ArchivePath.newOutput(stage,component(installer.exe.name));spool(installer.exe.open(),exe,installer.exe.size,s);
+     long total=exe.length();for(Node part:installer.parts){
+      if(part.size>MAX_BYTES-total)throw new IOException("Bộ cài RTP quá lớn.");
+      File f=ArchivePath.newOutput(stage,component(part.name));spool(part.open(),f,part.size,s);total+=f.length();if(total>MAX_BYTES)throw new IOException("Bộ cài RTP quá lớn.");
+     }
+     return extractInstall(exe,stage,base,edition,s,extractor);
+    }finally{FilesUtil.remove(stage);}
+   }
+   if(missing.installer)throw new IOException(installerMessage(edition));
+   throw new IOException("Không tìm thấy thư mục Graphics của RTP. Chọn đúng thư mục chứa Graphics và Audio hoặc ZIP chứa các thư mục đó.");
+  }
   s.report("Đang thống kê tài nguyên RTP…",-1,true);
   Plan p=new Plan();for(String category:new String[]{"Graphics","Audio","Fonts","Movies"}){Node n=dir(root.children,category);if(n!=null)plan(n,category,category,p,s,0);}
   if(p.graphics==0)throw new IOException("Thư mục Graphics không có ảnh RTP hợp lệ. Hãy chọn bộ RTP đã giải nén.");

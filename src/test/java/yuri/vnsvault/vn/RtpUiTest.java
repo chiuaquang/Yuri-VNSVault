@@ -45,6 +45,23 @@ public class RtpUiTest {
   assertTrue(new File(a.getFilesDir(),"RTP/Standard/Audio/BGM/Theme.ogg").isFile());
  }
 
+ @Test public void officialDownloadShowsCorrectEditionAndOpensVendorLink()throws Exception{
+  MainActivity a=Robolectric.buildActivity(MainActivity.class).setup().get();
+  a.introShowing=false;a.introFirst=false;
+  a.chooseRtpDownload();
+  AlertDialog editions=ShadowAlertDialog.getLatestAlertDialog();assertNotNull(editions);
+  assertEquals(3,editions.getListView().getAdapter().getCount());
+  editions.getListView().performItemClick(editions.getListView().getAdapter().getView(2,null,editions.getListView()),2,2);
+  Shadows.shadowOf(Looper.getMainLooper()).idle();
+  AlertDialog download=ShadowAlertDialog.getLatestAlertDialog();assertNotNull(download);
+  assertEquals("Tải từ nhà phát hành",download.getButton(AlertDialog.BUTTON_POSITIVE).getText().toString());
+  assertEquals("Trang hướng dẫn / EULA",download.getButton(AlertDialog.BUTTON_NEUTRAL).getText().toString());
+  download.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+  Intent intent=Shadows.shadowOf(a).getNextStartedActivity();
+  assertNotNull(intent);assertEquals(Intent.ACTION_VIEW,intent.getAction());
+  assertEquals(RtpImporter.DOWNLOAD_URLS[2],intent.getDataString());
+ }
+
  private static boolean hasText(android.view.View view,String expected){
   if(view instanceof android.widget.TextView&&expected.contentEquals(((android.widget.TextView)view).getText()))return true;
   if(view instanceof android.view.ViewGroup){android.view.ViewGroup group=(android.view.ViewGroup)view;for(int i=0;i<group.getChildCount();i++)if(hasText(group.getChildAt(i),expected))return true;}

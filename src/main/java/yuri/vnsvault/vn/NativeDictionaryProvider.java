@@ -51,7 +51,7 @@ public final class NativeDictionaryProvider extends ContentProvider {
     android.content.SharedPreferences.Editor edit=c.getSharedPreferences("translation",0).edit().putString(g.id+"-source-lang",s).putString(g.id+"-target-lang",t).putString(g.id+"-renpy-live-choice",choice).putBoolean(g.id,extras.getBoolean("enabled",false));if(extras.containsKey("dictionaryOnly"))edit.putBoolean(g.id+"-dictionary-only",extras.getBoolean("dictionaryOnly"));edit.commit();
     out.putBoolean("ok",true);return out;
    }
-   if(!yuri.vnsvault.shared.LiveChoices.online(choice))throw new IOException("Dịch vụ trực tuyến không hợp lệ");
+   if(!yuri.vnsvault.shared.LiveChoices.online(choice)&&!yuri.vnsvault.shared.LiveChoices.localModel(choice))throw new IOException("Dịch vụ trực tuyến không hợp lệ");
    String original=extras.getString("text","");if(original.isEmpty()||original.length()>8192)throw new IOException("Văn bản quá dài hoặc rỗng");
    File dictionary=TranslationLanguage.dictionary(c.getFilesDir(),g.id,s,t);
    String existing=ManualDictionary.lookup(dictionary,original);if(existing==null)existing=TranslationReservation.value(dictionary,original);
@@ -65,7 +65,7 @@ public final class NativeDictionaryProvider extends ContentProvider {
    String provider=yuri.vnsvault.shared.LiveChoices.provider(choice),model=yuri.vnsvault.shared.LiveChoices.model(choice);
    // Same bounded, no-redirect HTTP route and Index request protocol as RPG Maker live translation.
    try(LiveTranslationSession x=new LiveTranslationSession(null,s,t,provider,model,TranslationPrompt.combine(c,prefs.getString(g.id+"-prompt","Xưng hô tự nhiên, giữ mã game.")),prefs.getString(g.id+"-glossary",""))){
-    if(yuri.vnsvault.shared.LiveChoices.configuredService(provider))x.configurePaid(ModelSettings.get(c,provider));String translated=provider.equals("index")?IndexTranslate.parse(x.http(IndexTranslate.ENDPOINT,IndexTranslate.request(Collections.singletonList(original),s,t,model,x.style,x.glossary).toString()),1).get(0):provider.equals("ai")?x.translateAi(Collections.singletonList(original)).get(0):ProtectedTranslation.translate(original,x::translateOne);
+    x.configureOffline(c);if(yuri.vnsvault.shared.LiveChoices.configuredService(provider))x.configurePaid(ModelSettings.get(c,provider));String translated=provider.equals("index")?IndexTranslate.parse(x.http(IndexTranslate.ENDPOINT,IndexTranslate.request(Collections.singletonList(original),s,t,model,x.style,x.glossary).toString()),1).get(0):provider.equals("ai")?x.translateAi(Collections.singletonList(original)).get(0):x.translateGameText(original);
     if(!TranslationCore.valid(original,translated))throw new IOException("Dịch vụ không giữ đúng mã game");
     Map<String,String> saved=ManualDictionary.mergeMissing(dictionary,Collections.singletonMap(original,translated));
     out.putBoolean("ok",true);out.putString("text",saved.getOrDefault(original,translated));

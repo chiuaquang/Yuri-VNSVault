@@ -56,7 +56,7 @@ final class GameFolders {
         String name = folder.getName().toLowerCase(Locale.ROOT);
         File parent = folder.getParentFile();
         return name.equals("__macosx")
-            || (name.equals("translations") && parent != null && parent.getName().equalsIgnoreCase("Yuri VNSVault"));
+            || ((name.equals("translations")||name.equals("offline models")) && parent != null && parent.getName().equalsIgnoreCase("Yuri VNSVault"));
     }
 
     /** Create both markers before importing assets; never overwrite existing marker data. */

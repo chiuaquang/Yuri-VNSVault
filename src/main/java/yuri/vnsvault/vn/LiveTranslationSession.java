@@ -8,7 +8,7 @@ import org.json.*;
 
 /** Explicitly enabled per game, one bounded provider request at a time. */
 final class LiveTranslationSession implements Closeable {
- final File file;File backupFile,patchDirectory;Game patchGame;final String source,target,provider,model,style,glossary;
+ android.content.Context offlineContext;final File file;File backupFile,patchDirectory;Game patchGame;final String source,target,provider,model,style,glossary;
  final ReentrantLock lock=new ReentrantLock();
  volatile boolean enabled=true;volatile String error="";volatile HttpURLConnection connection;String effectiveSource="";
  final LinkedHashMap<String,String> cache=new LinkedHashMap<>();
@@ -46,7 +46,7 @@ final class LiveTranslationSession implements Closeable {
    if(provider.equals("mlkit")&&effectiveSource.isEmpty()&&TranslationLanguage.AUTO.equals(source)){String sample=TranslationCore.PROTECTED.matcher(String.join("\n",missing)).replaceAll("");String raw=(String)Class.forName("yuri.vnsvault.vn.MlKitBridge").getMethod("detect",String.class).invoke(null,sample);effectiveSource=TranslationLanguage.detectedCode(raw);if(effectiveSource==null){effectiveSource="";throw new ProviderFailure("ML Kit: chưa nhận diện được nguồn; chọn thủ công trong Việt hóa",true);}}
    if(provider.equals("index"))translations=IndexTranslate.parse(http(IndexTranslate.ENDPOINT,IndexTranslate.request(missing,source,target,model,style,glossary).toString()),missing.size());
    else if(provider.equals("ai"))translations=translateAi(missing);
-   else for(String t:missing){if(!enabled)break;translations.add(ProtectedTranslation.translate(t,this::translateOne));}
+   else for(String t:missing){if(!enabled)break;translations.add(translateGameText(t));}
    if(!enabled)return result(found,"",false);
    LinkedHashMap<String,String> accepted=new LinkedHashMap<>();
    for(int i=0;i<Math.min(missing.size(),translations.size());i++){String raw=missing.get(i),tr=translations.get(i);if(TranslationCore.valid(raw,tr)){found.put(raw,tr);cache.put(raw,tr);translatedValues.add(tr);accepted.put(raw,tr);}}
@@ -77,7 +77,10 @@ final class LiveTranslationSession implements Closeable {
   String url=configuredEndpoint.replaceAll("/+$","");if(!url.endsWith("/chat/completions"))url+="/chat/completions";final String targetUrl=url;String payload=new JSONObject().put("model",configuredModel).put("messages",messages).put("temperature",0.1).toString();
   String raw=keyPool.run(key->http(targetUrl,payload,key.isEmpty()?"":"Bearer "+key));String ans=new JSONObject(raw).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content").trim();if(ans.startsWith("```"))ans=ans.replaceFirst("^```(?:json)?\\s*","").replaceFirst("\\s*```$","");JSONArray a=new JSONArray(ans);if(a.length()!=lines.size())throw new IOException("AI trả sai số dòng");ArrayList<String> out=new ArrayList<>();for(int i=0;i<a.length();i++)out.add(a.getString(i));return out;
  }
+ void configureOffline(android.content.Context c)throws Exception{if(yuri.vnsvault.shared.LiveChoices.localModel(provider)){offlineContext=c.getApplicationContext();OfflineModels.Spec spec=OfflineModels.get(provider);OfflineModels.checkPair(spec,source,target);if(android.os.Build.VERSION.SDK_INT<28)throw new ProviderFailure("Model GGUF cần Android 9 trở lên.",true);if(!OfflineModels.present(spec))throw new ProviderFailure("Tải model trong Cài đặt → Models trước khi dịch.",true);}}
+ String translateGameText(String text)throws Exception{if(yuri.vnsvault.shared.LiveChoices.localModel(provider))return OfflineTranslator.gameText(offlineContext,provider,source,target,text,()->!enabled);return ProtectedTranslation.translate(text,this::translateOne);}
  String translateOne(String text)throws Exception{
+  if(yuri.vnsvault.shared.LiveChoices.localModel(provider)){if(offlineContext==null)throw new ProviderFailure("Thiếu cấu hình model offline",true);return OfflineTranslator.request(offlineContext,provider,source,target,text,()->!enabled);}
   if(provider.equals("mlkit")){
    if(effectiveSource.isEmpty()){effectiveSource=source;if(TranslationLanguage.AUTO.equals(source)){String raw=(String)Class.forName("yuri.vnsvault.vn.MlKitBridge").getMethod("detect",String.class).invoke(null,text);effectiveSource=TranslationLanguage.detectedCode(raw);if(effectiveSource==null){effectiveSource="";throw new ProviderFailure("ML Kit: hãy chọn ngôn ngữ gốc cụ thể",true);}}if(!TranslationLanguage.mlKitCompatible(effectiveSource,target))throw new ProviderFailure("ML Kit: cặp ngôn ngữ không hỗ trợ",true);}
    if(!TranslationLanguage.mlKitCompatible(effectiveSource,target))throw new ProviderFailure("ML Kit: cặp ngôn ngữ không hỗ trợ",true);return (String)Class.forName("yuri.vnsvault.vn.MlKitBridge").getMethod("translateReady",String.class,String.class,String.class,boolean.class).invoke(null,text,TranslationLanguage.mlKitCode(effectiveSource),TranslationLanguage.mlKitCode(target),true);
@@ -85,8 +88,8 @@ final class LiveTranslationSession implements Closeable {
   if(provider.equals("cloud")){JSONObject req=new JSONObject().put("q",new JSONArray().put(text)).put("target",target).put("format","text");if(!TranslationLanguage.AUTO.equals(source))req.put("source",source);String raw=keyPool.run(key->http(configuredEndpoint+(configuredEndpoint.contains("?")?"&":"?")+"key="+URLEncoder.encode(key,"UTF-8"),req.toString(),null));return new JSONObject(raw).getJSONObject("data").getJSONArray("translations").getJSONObject(0).getString("translatedText");}
   if(provider.equals("deepl")){JSONObject req=new JSONObject().put("text",new JSONArray().put(text)).put("target_lang",TranslationLanguage.deeplCode(target,false));if(!TranslationLanguage.AUTO.equals(source))req.put("source_lang",TranslationLanguage.deeplCode(source,true));String raw=keyPool.run(key->http(configuredEndpoint,req.toString(),"DeepL-Auth-Key "+key));return new JSONObject(raw).getJSONArray("translations").getJSONObject(0).getString("text");}
   if(provider.equals("deeplx")){String request=new JSONObject().put("text",text).put("source_lang",TranslationLanguage.deeplCode(source,true)).put("target_lang",TranslationLanguage.deeplCode(target,false)).toString();String raw=keyPool.run(key->http(configuredEndpoint,request,key.isEmpty()?null:"Bearer "+key));return new JSONObject(raw).getString("data");}
-  String raw=http("https://translate.googleapis.com/translate_a/single?client=gtx&sl="+source+"&tl="+target+"&dt=t&q="+URLEncoder.encode(text,"UTF-8"),null);
-  JSONArray a=new JSONArray(raw).getJSONArray(0);StringBuilder out=new StringBuilder();for(int i=0;i<a.length();i++)out.append(a.getJSONArray(i).optString(0));return out.toString();
+  if(provider.equals("google"))return GoogleFree.translate(text,source,target,url->http(url,null),()->!enabled);
+  throw new ProviderFailure("Dịch vụ dịch không hỗ trợ: "+provider,true);
  }
  String http(String url,String body)throws Exception{return http(url,body,null);}
  String http(String url,String body,String auth)throws Exception{
@@ -94,7 +97,7 @@ final class LiveTranslationSession implements Closeable {
   URL endpoint=new URL(url);if(!"https".equals(endpoint.getProtocol())&&!("http".equals(endpoint.getProtocol())&&(endpoint.getHost().equals("127.0.0.1")||endpoint.getHost().equals("localhost"))))throw new ProviderFailure("Chỉ HTTPS hoặc localhost",true);HttpURLConnection h=(HttpURLConnection)endpoint.openConnection();connection=h;
   try{h.setInstanceFollowRedirects(false);h.setConnectTimeout(8000);h.setReadTimeout(provider.equals("ai")?60000:25000);h.setRequestProperty("Accept","application/json");if(auth!=null&&!auth.isEmpty())h.setRequestProperty("Authorization",auth);
    if(body!=null){h.setRequestMethod("POST");h.setDoOutput(true);h.setRequestProperty("User-Agent","Index-Translate-Client/1.0");h.setRequestProperty("Content-Type","application/json; charset=utf-8");try(OutputStream out=h.getOutputStream()){out.write(body.getBytes(StandardCharsets.UTF_8));}}
-   int status=h.getResponseCode();if(status<200||status>=300){String error="";try(InputStream in=h.getErrorStream()){if(in!=null){ByteArrayOutputStream b=new ByteArrayOutputStream();byte[] block=new byte[4096];int n;while((n=in.read(block))!=-1&&b.size()<16384)b.write(block,0,n);error=b.toString("UTF-8");}}catch(Exception ignored){}throw ProviderFailure.http(status,h.getHeaderField("Location"),error);}
+   int status=h.getResponseCode();if(status<200||status>=300){String error="";try(InputStream in=h.getErrorStream()){if(in!=null){ByteArrayOutputStream b=new ByteArrayOutputStream();byte[] block=new byte[4096];int n;while((n=in.read(block))!=-1&&b.size()<16384)b.write(block,0,n);error=b.toString("UTF-8");}}catch(Exception ignored){}throw provider.equals("google")?GoogleFree.httpError(status,h.getHeaderField("Location"),error):ProviderFailure.http(status,h.getHeaderField("Location"),error);}
    try(InputStream in=h.getInputStream();ByteArrayOutputStream b=new ByteArrayOutputStream()){byte[] block=new byte[8192];int n,total=0;while((n=in.read(block))!=-1){total+=n;if(total>2*1024*1024)throw new IOException("Dữ liệu dịch vụ quá lớn");b.write(block,0,n);}return b.toString("UTF-8");}
   }finally{connection=null;h.disconnect();}
  }

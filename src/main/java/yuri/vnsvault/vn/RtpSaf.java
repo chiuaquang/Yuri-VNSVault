@@ -50,6 +50,11 @@ final class RtpSaf {
   }
   @Override InputStream open()throws IOException{return RtpSaf.this.open(DocumentsContract.buildDocumentUriUsingTree(selected,id));}
  }
+ String archiveName()throws IOException{
+  try(Cursor cur=query(selected,new String[]{OpenableColumns.DISPLAY_NAME})){if(cur.moveToFirst()&&!cur.isNull(0))return cur.getString(0);}
+  catch(InterruptedIOException e){throw e;}catch(Exception ignored){}
+  return "RTP";
+ }
  long archiveSize()throws IOException{
   try(Cursor cur=query(selected,new String[]{OpenableColumns.SIZE})){if(cur.moveToFirst()&&!cur.isNull(0))return cur.getLong(0);}
   catch(InterruptedIOException e){throw e;}catch(Exception ignored){}

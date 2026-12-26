@@ -2,6 +2,14 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
+## 0.2.22 — Model AI offline, sửa Google Free và RTP
+- Thêm **Zhiyi Translator 0.5B Q4_K_M (322 MB)** và **Lingva Buslik 0.8B Q4_0 (548 MB)** cho dịch trực tiếp, Xưởng Việt hóa và Tự động dịch hết game. Model chạy CPU ARM64 qua llama.cpp trên Android 9+, không cần API key, chỉ một model nạp vào RAM mỗi lúc. ML Kit và các dịch vụ cũ vẫn được giữ.
+- Tải GGUF từ nguồn đã ghim phiên bản, hiển thị tiến độ MB/% thực và hỗ trợ hủy; xác minh SHA-256 trước khi sử dụng. Chấp nhận file GGUF đúng tên đã đặt sẵn tại `Download/Yuri VNSVault/Offline Models`, dùng lại không cần tải model. Không nhúng trọng số vào APK.
+- Kiểm tra biến, tag, mã game; nếu model làm hỏng placeholder, dịch từng đoạn văn bản và giữ nguyên các mã. Dịch tiếng lóng vẫn cần hiệu đính; không hứa mọi câu đều chính xác.
+- Google Free: dùng cùng cơ chế cho Xưởng, live RPG, Ren’Py và tự động dịch; giảm song song, chia chuỗi dài đúng Unicode, xác minh phản hồi JSON, báo lỗi mạng/giới hạn truy cập và dừng đúng cách. Đây là API không chính thức nên có thể bị từ chối theo mạng/máy chủ.
+- Engine → Tải RTP chính thức: chọn XP/VX/VX Ace, mở nguồn nhà phát hành có giấy phép. Nhập RTP hỗ trợ thư mục/ZIP tài nguyên lồng nhiều lớp và đọc bộ cài Inno Setup tương thích bằng bộ giải nén ARM64, không chạy Setup.exe. Kiểm tra đường dẫn, dung lượng và giữ RTP cũ nếu lỗi. Bộ cài format khác cần giải nén trên máy tính; không nhúng tài nguyên RTP thương mại.
+- Cập nhật APK chính và Ren’Py Plugin cùng versionName 0.2.22; versionCode luôn 1, chữ ký giữ nguyên. Cần kiểm tra thực tế trên Android ARM64 cho runtime GGUF và RTP.
+
 ## 0.2.21 — Sửa tải model ML Kit và nhập RTP
 - Model ML Kit: kiểm tra model thật, hiển thị số model sẵn sàng/tổng, thời gian chờ, trạng thái kiểm tra/tải/xác nhận/lỗi; hỗ trợ ngừng chờ và thử lại. Google SDK không cung cấp phần trăm byte, nên không hiển thị % giả.
 - Tải nhanh Anh → Việt, chọn nhiều model, tải tất cả ngôn ngữ trong app hoặc toàn bộ danh sách SDK ML Kit. Xác nhận dung lượng tải ước tính, lựa chọn Wi-Fi hoặc cho phép dữ liệu di động. Model đã có được bỏ qua; cần tải lần đầu qua SDK chính thức.
