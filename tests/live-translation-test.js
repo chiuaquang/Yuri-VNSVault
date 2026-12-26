@@ -1,0 +1,27 @@
+const fs=require('fs'),vm=require('vm'),assert=require('assert');
+const translations={};
+const assist={options:{liveTranslation:false},knownText(t){
+  if(Object.prototype.hasOwnProperty.call(translations,t))return translations[t];
+  return Object.values(translations).includes(t)?t:null;
+},mergeDictionary(next){Object.assign(translations,next);},enableTranslation(){return true;}};
+class GameMessage {constructor(){this._texts=[];this._choices=[];}isBusy(){return false;}add(t){this._texts.push(t);}setSpeakerName(t){this.name=t;}}
+const gm=new GameMessage();
+class Interpreter {constructor(){this._index=0;this._list=[{code:101,parameters:['',0,0,0,'']},{code:401,parameters:['Open the red door.']},{code:102,parameters:[['Yes','No']]}];}command101(){gm.add(this._list[1].parameters[0]);return true;}command102(){return true;}command105(){return true;}}
+class Base {drawText(t){return t;}drawTextEx(t){return t;}}
+class MsgWindow extends Base {startMessage(){return gm._texts[0];}}
+let requests=0;const ctx={TsumigeyaAssist:assist,Game_Interpreter:Interpreter,Game_Message:GameMessage,Window_Base:Base,Window_Message:MsgWindow,$gameMessage:gm,__TSUMIGEYA_TOKEN__:'test',
+fetch:async(url,options)=>{requests++;assert.equal(url,'/__yuri_assist__/live');assert.equal(options.headers['X-Tsumigeya-Token'],'test');const body=JSON.parse(options.body);const mapped={};for(const t of body.texts)mapped[t]={'Open the red door.':'Mở cánh cửa đỏ.','Yes':'Có','No':'Không'}[t]||'Bản dịch thử';
+return {ok:true,json:async()=>({translations:mapped,enabled:true,error:''})};},setTimeout,clearTimeout,setInterval,clearInterval,Map,Set,Promise,Date,console};ctx.window=ctx;
+(async()=>{vm.runInNewContext(fs.readFileSync('src/main/assets/tsumigeya-assist/live.js','utf8'),ctx);
+ const gi=new Interpreter();
+ assert.equal(gi.command101(),true);assert.equal(requests,0);gm._texts=[];
+ ctx.__YuriLive.setEnabled(true);
+ assert.equal(gi.command101(),false,'interpreter yields before untranslated dialogue');
+ await new Promise(r=>setTimeout(r,180));
+ assert.equal(gi.command101(),true,'interpreter resumes after translation');
+ assert.equal(gm._texts[0],'Mở cánh cửa đỏ.');
+ assert.equal(new Base().drawText('Yes'),'Có');
+ assert.equal(requests,1,'same dialogue and choice use one request');
+ ctx.__YuriLive.setEnabled(false);gm._texts=[];assert.equal(gi.command101(),true);assert.equal(gm._texts[0],'Open the red door.');
+ console.log('PASS live MV/MZ interpreter waits, batches dialogue/choices, displays result, caches, and stops');
+})().catch(e=>{console.error(e);process.exitCode=1;});

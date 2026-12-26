@@ -1,0 +1,9 @@
+plugins { id 'com.android.library' }
+android {
+ namespace 'com.hatkid.mkxpz'
+ compileSdk 35
+ buildToolsVersion '35.0.0'
+ defaultConfig { minSdk 26 }
+ compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
+}
+dependencies { implementation 'com.intuit.sdp:sdp-android:1.1.0' }

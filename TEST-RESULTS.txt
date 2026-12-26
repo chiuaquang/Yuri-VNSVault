@@ -1,0 +1,60 @@
+PASS MV detection
+PASS MV dialogue/choice only, script excluded
+PASS control code guard
+PASS MV patch preserves script
+PASS RenPy detection
+PASS RenPy text/choice extraction
+PASS RenPy preserved syntax
+PASS VX Ace Marshal event extraction
+PASS VX Ace Marshal reparse patched UTF-8
+PASS ZIP traversal blocked
+PASS MZ detection
+PASS Tyrano detection
+PASS EasyRPG detection
+PASS NScripter detection
+PASS VX Ace detection
+PASS Tyrano ASAR extraction and detection
+PASS Tyrano dialogue and choice extraction excludes scripts
+PASS NScripter quoted dialogue extraction
+PASS XP detection
+PASS VX detection
+PASS Local metadata/title and auto category
+PASS EasyRPG save gold read
+PASS EasyRPG save round-trip preserves unknown chunk and backup
+PASS NScripter global numeric read
+PASS NScripter global save round-trip
+PASS Fast direct scan of 5000-file RPG; game stays in selected folder
+Direct scan fixture elapsed: 0 ms (desktop filesystem; not phone benchmark)
+PASS Direct path restricted to selected subtree
+PASS Direct mode persists in library JSON
+PASS Import cancel stops stream copy
+PASS Partial import omitted from scan
+PASS RPG alternate audio extension and case
+PASS Audio fallback scoped to RPG MV/MZ
+PASS Alternate encrypted RPG audio extension
+PASS launch HTML injected with audio and realtime hook
+PASS non-session requests blocked
+PASS HTTP byte range
+PASS save write
+PASS save round-trip
+PASS Batch runtime capture accepted
+PASS All captured lines persisted
+PASS Language picker auto only for source
+PASS Legacy Vietnamese dictionary remains intact
+PASS Separate dictionaries by language pair
+PASS Provider language codes
+PASS Offline language constraints including auto detection
+PASS AI uses selected source and target
+PASS Index-Translate uses canonical model, target and disabled thinking
+PASS Index JSON IDs restore source order
+PASS Blocked and rate-limited API errors stop queue
+PASS Single-line provider preserves control codes and line breaks
+PASS Extraction interruption cancels promptly
+PASS ML Kit detected language mapping
+PASS Live cache hit avoids network
+PASS Live session stop prevents requests
+TOTAL PASS: 54
+PASS JS live MV/MZ interpreter waits, batches dialogue/choices, renders translated text, caches and stops.
+PASS JS previous MV/MZ dictionary message/choice hooks and audio bridge fixtures.
+PASS APK build and signing.
+Realtime MV/MZ remains unverified with a real commercial game and phone. ML Kit download and authenticated Google Cloud remain unverified on device.

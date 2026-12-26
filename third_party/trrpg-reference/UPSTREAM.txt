@@ -1,0 +1,4 @@
+https://github.com/chiuaquang/TrRPG
+Commit dad4f3099c684d85193ebebb50703946907243a4 (MIT, Dex Bill)
+Yuri runtime adopts interpreter wait, render-hook and cache patterns.
+The original plugin is reference source; it is not injected into games.

@@ -1,0 +1,6 @@
+(function(){'use strict';if(window.__YuriRenpyBridge)return;window.__YuriRenpyBridge=true;var last = Object.create(null),busy=false;
+function fs(){try{if(typeof FS!=='undefined'&&FS.readFile)return FS;if(window.Module&&Module.FS&&Module.FS.readFile)return Module.FS;}catch(e){}return null;}
+function dir(f){var paths=['/game/.tsumigeya-assist','/renpy/game/.tsumigeya-assist','/home/web_user/game/.tsumigeya-assist'];for(var i=0;i<paths.length;i++){try{if(f.stat(paths[i]))return paths[i]}catch(e){}}return null;}
+async function sync(){if(busy)return;var f=fs();if(!f)return;var d=dir(f);if(!d)return;busy=true;try{for(var n of ['missing.json','extracted.json','state.json']){try{var t=f.readFile(d+'/'+n,{encoding:'utf8'});if(t&&last[n]!==t&&t.length<16*1024*1024){last[n]=t;await fetch('/__yuri_assist__/runtime/'+n,{method:'PUT',headers:{'X-Tsumigeya-Token':window.__TSUMIGEYA_TOKEN__,'Content-Type':'application/json'},body:t});}}catch(e){}}try{var r=await fetch('/__yuri_assist__/runtime/command.json',{headers:{'X-Tsumigeya-Token':window.__TSUMIGEYA_TOKEN__}});if(r.ok){var a=await r.text();if(a&&last.command!==a){last.command=a;f.writeFile(d+'/command.json',a);}}}catch(e){} }finally{busy=false;}}
+setInterval(sync,1500);
+})();

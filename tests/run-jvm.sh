@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+: "${ANDROID_JAR:?}"; : "${ECJ_JAR:?}"; : "${JSON_JAR:?}"
+mkdir -p build/test
+python3 - "$ANDROID_JAR" build/android-stubs.jar <<'PY2'
+import sys, zipfile
+with zipfile.ZipFile(sys.argv[1]) as i, zipfile.ZipFile(sys.argv[2],'w',zipfile.ZIP_DEFLATED) as o:
+ for n in i.namelist():
+  if n.startswith('android/') and n.endswith('.class'): o.writestr(n,i.read(n))
+PY2
+java -jar "$ECJ_JAR" -source 17 -target 17 -encoding UTF-8 -nowarn -cp "$JSON_JAR:build/android-stubs.jar" -d build/test $(find tests/jvm -name '*.java') src/main/java/yuri/vnsvault/vn/{Game,TranslationCore,MarshalScanner,FilesUtil,RuntimeManager,LocalServer,Asar,AssistConfig,TranslationLanguage,IndexTranslate,ProviderFailure,ProtectedTranslation,LiveTranslationSession,OfflineSave,DirectFolder,ImportProgress}.java mkxp-runtime/src/main/java/com/hatkid/mkxpz/analyzer/RgssArchive.java
+java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.CoreTest

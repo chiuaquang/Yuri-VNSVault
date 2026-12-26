@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>EasyRPG Player</title>
+<style>
+  html, body {
+    margin: 0; padding: 0; width: 100%; height: 100%;
+    background: #000; overflow: hidden; touch-action: none;
+    display: flex; align-items: center; justify-content: center;
+  }
+  #canvas {
+    width: 100%; height: 100%; object-fit: contain;
+    image-rendering: pixelated;
+  }
+  #status {
+    position: fixed; top: 12px; left: 50%; transform: translateX(-50%);
+    color: #fff; font: 13px -apple-system, sans-serif;
+    background: rgba(0,0,0,0.6); padding: 6px 12px; border-radius: 999px;
+  }
+</style>
+</head>
+<body>
+<canvas id="canvas" tabindex="-1"></canvas>
+<div id="status">Đang tải EasyRPG…</div>
+<script src="/__tsumigeya__/easyrpg/index.js"></script>
+<script>
+  window.addEventListener('load', function () {
+    var canvas = document.getElementById('canvas');
+    var statusEl = document.getElementById('status');
+    if (typeof createEasyRpgPlayer !== 'function') {
+      if (statusEl) statusEl.textContent = 'Không tải được engine EasyRPG.';
+      return;
+    }
+    createEasyRpgPlayer({
+      canvas: canvas,
+      game: 'default',
+      saveFs: undefined
+    }).then(function (Module) {
+      window.easyrpgPlayer = Module;
+      if (typeof Module.initApi === 'function') {
+        Module.initApi();
+      }
+      if (statusEl) statusEl.style.display = 'none';
+      if (canvas) canvas.focus();
+    }).catch(function (err) {
+      if (statusEl) statusEl.textContent = 'Lỗi EasyRPG: ' + (err && err.message ? err.message : err);
+    });
+  });
+</script>
+</body>
+</html>

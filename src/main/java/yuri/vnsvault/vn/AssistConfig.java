@@ -1,0 +1,12 @@
+package yuri.vnsvault.vn;
+import android.content.*;import java.io.*;import java.nio.charset.StandardCharsets;import org.json.*;
+final class AssistConfig {
+ static File directory(Context c,Game g){return new File(c.getFilesDir(),"assist/"+g.id);}
+ static JSONObject config(Context c,Game g)throws Exception{SharedPreferences p=c.getSharedPreferences("translation",0);return new JSONObject().put("identity",g.id).put("edition",g.engine.equals("RPG Maker XP")?"XP":g.engine.equals("RPG Maker VX")?"VX":"VX Ace").put("engine",g.engine).put("sourceLanguage",source(c,g)).put("targetLanguage",target(c,g)).put("translation",p.getBoolean(g.id,false)).put("cheats",p.getBoolean(g.id+"-trainer",false)).put("fontScale",p.getFloat(g.id+"-font",.92f)).put("fontFamily",p.getString(g.id+"-family","sans-serif")).put("wordWrap",p.getBoolean(g.id+"-wrap",true)).put("displayMode",p.getString(g.id+"-display","translated"));}
+ static String source(Context c,Game g){return TranslationLanguage.normalize(c.getSharedPreferences("translation",0).getString(g.id+"-source-lang",TranslationLanguage.AUTO),true);}
+ static String target(Context c,Game g){return TranslationLanguage.normalize(c.getSharedPreferences("translation",0).getString(g.id+"-target-lang",TranslationLanguage.DEFAULT_TARGET),false);}
+ static File dictionaryFile(Context c,Game g){return TranslationLanguage.dictionary(c.getFilesDir(),g.id,source(c,g),target(c,g));}
+ static JSONObject dictionary(Context c,Game g)throws Exception{File f=dictionaryFile(c,g);return f.isFile()?new JSONObject(TranslationCore.read(f)):new JSONObject();}
+ static void write(File f,String s)throws Exception{f.getParentFile().mkdirs();try(OutputStream o=new FileOutputStream(f)){o.write(s.getBytes(StandardCharsets.UTF_8));}}
+ static File prepareRgss(Context c,Game g)throws Exception{JSONObject conf=config(c,g);if(!conf.getBoolean("translation")&&!conf.getBoolean("cheats"))return null;File dir=directory(c,g);dir.mkdirs();write(new File(dir,"config.json"),conf.toString());write(new File(dir,"translations.json"),dictionary(c,g).toString());File script=new File(dir,"rgss.rb");try(InputStream in=c.getAssets().open("tsumigeya-assist/rgss.rb");OutputStream out=new FileOutputStream(script)){FilesUtil.copy(in,out);}File wrapper=new File(dir,"yuri-preload.rb");write(wrapper,"begin\n  load File.join(File.dirname(__FILE__), 'rgss.rb')\nrescue Exception => e\n  print 'Yuri assist unavailable: ' + e.to_s\nend\n");return wrapper;}
+}
