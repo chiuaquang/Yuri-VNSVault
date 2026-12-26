@@ -39,6 +39,7 @@ public class RenpyLocalizationTest {
   mixed.put("Hello world","Xin chào thế giới");mixed.put("Exit","Thoát");RenpyLocalization.write(sg,mixed);
   String good=TranslationCore.read(oldScript);
   ok(good.contains("# n \"Hello world\"")&&good.contains("n \"Xin chào thế giới\"")&&!good.contains("Hola mundo")&&!good.contains("Sai nguồn"),"Export English comment and translate only English key");
+  ok(good.contains("old: khóa gốc Ren’Py")&&good.contains("KHÔNG phải nguồn")&&good.contains("new: bản tiếng Việt"),"Generated RPY clearly explains the original key and English translation source");
   ok(good.contains("# English: \"Exit\"")&&good.contains("old \"Salir\"")&&good.contains("new \"Thoát\""),"Keep engine original string lookup ID but display English source");
   // MV has native www/data and MZ has root data; verify portable actual database.
   File mv=new File(root,"mv");put(new File(mv,"www/index.html"),"<html/>");put(new File(mv,"www/js/rpg_core.js"),"// RPG Maker MV");put(new File(mv,"www/data/Actors.json"),"[null,{\"name\":\"Hero\"}]");

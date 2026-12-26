@@ -2,6 +2,10 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
+## 0.2.15 — Giải thích nguồn bản dịch Ren’Py
+- Xưởng Việt hóa và file RPY xuất ra có chú thích tiếng Việt giải thích # English là nguồn dịch, old là khóa gốc bắt buộc của Ren’Py, new là bản dịch để hiệu đính.
+- README có ví dụ minh họa. Giữ nguyên cơ chế dịch Anh → Việt, dữ liệu game, versionCode 1 và chữ ký.
+
 ## 0.2.14 — Ren’Py lấy đúng nguồn tiếng Anh
 - Xưởng và xuất RPY dùng câu thoại/giá trị new trong tl/english, không lấy chú thích tiếng gốc hay khóa old để dịch. Chú thích thoại xuất ra là tiếng Anh; khóa old của Ren’Py vẫn giữ nguyên để engine nhận đúng.
 - Không dùng cache ngôn ngữ gốc để gán nhầm vào ID tiếng Anh. RPY do bản cũ tạo được lưu bản sao .yuri-legacy.bak trước khi tái tạo; JSON cũ giữ để tránh mất dữ liệu.
