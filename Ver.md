@@ -2,6 +2,12 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
+## 0.2.28 — Giảm độ trễ thoại VX Ace
+- Thay thanh “Đang dịch…” lớn giữa màn hình bằng chấm vàng nhỏ cạnh icon Yuri, không che ô thoại hay nút điều khiển.
+- Ưu tiên câu thoại đang đọc, áp kết quả dịch trực tiếp trước khi đồng bộ toàn bộ từ điển. Giảm thời gian chờ giữa các dòng ML Kit.
+- Google Free: xử lý chuyển hướng HTTPS hợp lệ trong cùng API, phân biệt lỗi kết nối/xác minh/giới hạn, không gửi văn bản đến máy chủ chuyển hướng khác.
+- Giữ nguyên chế độ dịch, bản dịch đã lưu, cấu hình MV/MZ và Ren’Py.
+
 ## 0.2.27 — Dịch thoại RGSS đúng thời điểm
 - Bắt toàn bộ lời thoại RPG Maker VX Ace tại đường dẫn process_all_text/all_text trước khi tách từng ký tự. Dùng câu đã dịch ngay khi hiển thị; ưu tiên câu đang đọc cho cả 11 model.
 - Chờ có giới hạn, không khóa game; nếu kết quả đến sau khi câu đã vẽ, hiển thị bản dịch thay vùng văn bản hiện tại mà không chạy lại sự kiện.

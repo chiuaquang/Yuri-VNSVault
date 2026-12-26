@@ -32,7 +32,9 @@ final class LiveTranslationSession implements Closeable {
   diskStamp=stamp;diskSize=size;
  }
  JSONObject result(JSONObject found,String reason,boolean working)throws JSONException{return new JSONObject().put("translations",found).put("error",reason).put("enabled",enabled).put("busy",working);}
- JSONObject translate(JSONArray lines)throws Exception{
+ interface CurrentResult {void ready(Map<String,String> values);}
+ JSONObject translate(JSONArray lines)throws Exception{return translate(lines,null);}
+ JSONObject translate(JSONArray lines,CurrentResult current)throws Exception{
   JSONObject found=new JSONObject();if(!enabled)return result(found,error.isEmpty()?"Dịch trực tiếp đang tắt":error,false);if(!lock.tryLock())return result(found,"",true);
   ArrayList<String> claimed=new ArrayList<>();
   try{
@@ -43,8 +45,15 @@ final class LiveTranslationSession implements Closeable {
    }
    if(missing.isEmpty())return result(found,"",false);
    if(file!=null){
-    if(!TranslationReservation.claim(file,missing,this,0))return result(found,"",true);
-    claimed.addAll(missing);refreshShared();
+    if(current==null){
+     if(!TranslationReservation.claim(file,missing,this,0))return result(found,"",true);
+     claimed.addAll(missing);
+    }else{
+     // Auto can already own one visible line; don't stall all other lines.
+     for(Iterator<String> pending=missing.iterator();pending.hasNext();){String t=pending.next();if(TranslationReservation.claim(file,Collections.singleton(t),this,0))claimed.add(t);else pending.remove();}
+     if(missing.isEmpty())return result(found,"",true);
+    }
+    refreshShared();
     Iterator<String> it=missing.iterator();while(it.hasNext()){String t=it.next();String value=cache.get(t);if(value==null)value=TranslationReservation.value(file,t);if(value!=null){found.put(t,value);it.remove();}}
     if(missing.isEmpty())return result(found,"",false);
    }
@@ -58,11 +67,11 @@ final class LiveTranslationSession implements Closeable {
     // Some providers perform a bounded single-sentence request. Keep earlier
     // valid results even when the next sentence must wait or fails.
     try{
-     for(String raw:missing){if(!enabled)break;String tr=translateGameText(raw);if(TranslationCore.valid(raw,tr))accepted.put(raw,tr);}
+     for(String raw:missing){if(!enabled)break;String tr=translateGameText(raw);if(TranslationCore.valid(raw,tr)){accepted.put(raw,tr);if(current!=null&&enabled)current.ready(Collections.unmodifiableMap(new LinkedHashMap<>(accepted)));}}
     }catch(Exception e){if(enabled&&!accepted.isEmpty())commitAccepted(found,accepted);throw e;}
    }
    if(!enabled)return result(found,"",false);
-   if(!accepted.isEmpty())commitAccepted(found,accepted);
+   if(!accepted.isEmpty()){if(current!=null&&(provider.equals("index")||provider.equals("ai")))current.ready(Collections.unmodifiableMap(accepted));commitAccepted(found,accepted);}
    else{error="Dịch vụ không giữ đúng mã game";if(++consecutiveFailures>=3)enabled=false;}
    return result(found,error,false);
   }catch(Exception e){if(!enabled)return result(found,"",false);Throwable cause=ProviderFailure.unwrap(e);error=ProviderFailure.reason(cause);

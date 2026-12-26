@@ -15,7 +15,7 @@ public class MainActivity extends Activity {
  Game find(String id){for(Game g:games)if(g.id.equals(id))return g;return null;}
  void saveView(){getPreferences(0).edit().putBoolean("grid",grid).putBoolean("privacy",privacy).putString("sort",sort).apply();}
  LinearLayout toolbar(String title,boolean back){LinearLayout header=row();header.setPadding(dp(16),dp(9),dp(16),dp(9));if(back){ImageButton b=ui.iconButton("back","Quay lại",()->{detailId=null;render();},false);header.addView(b);View gap=new View(this);header.addView(gap,new LinearLayout.LayoutParams(dp(10),1));}else{ImageView logo=new ImageView(this);logo.setImageResource(R.drawable.yuri_brand);logo.setBackground(ui.shape(CARD,9,true));logo.setClipToOutline(true);header.addView(logo,new LinearLayout.LayoutParams(dp(31),dp(31)));View gap=new View(this);header.addView(gap,new LinearLayout.LayoutParams(dp(9),1));}TextView brand=ui.label(title,back?17:19,TXT,true);brand.setSingleLine(true);brand.setEllipsize(android.text.TextUtils.TruncateAt.END);header.addView(brand,new LinearLayout.LayoutParams(0,-2,1));return header;}
- String versionName(){try{return getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(Exception ignored){return "0.2.27";}}
+ String versionName(){try{return getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(Exception ignored){return "0.2.28";}}
  void space(LinearLayout r,int w){View v=new View(this);r.addView(v,new LinearLayout.LayoutParams(dp(w),1));}
  void initialStoragePermission(boolean prompt){
   if(importAccess()){prepareGameStorage();repairMissingCovers();}

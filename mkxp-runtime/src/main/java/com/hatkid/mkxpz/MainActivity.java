@@ -196,8 +196,6 @@ public class MainActivity extends SDLActivity
         if (!mGamepadWanted || mGamepadInvisible)
             mTouch.setVisibility(android.view.View.GONE);
 
-        File captionDir=assistDirectory();
-        if(captionDir!=null&&mLayout instanceof RelativeLayout)mCaption=new RgssCaption(this,(RelativeLayout)mLayout,captionDir);
         buildOverlay();
         setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
         if (assistDirectory() != null) translationBridge("attach");
@@ -529,6 +527,8 @@ public class MainActivity extends SDLActivity
         lp.addRule(RelativeLayout.CENTER_HORIZONTAL);
         lp.setMargins(0, Ui.dp(this, 6), 0, 0);
         mLayout.addView(mMenuButton, lp);
+        File captionDir=assistDirectory();
+        if(captionDir!=null&&mLayout instanceof RelativeLayout)mCaption=new RgssCaption(this,(RelativeLayout)mLayout,captionDir,mMenuButton);
 
         mDrawer = new SideDrawer(this);
         mLayout.addView(mDrawer, new RelativeLayout.LayoutParams(

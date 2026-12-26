@@ -46,12 +46,16 @@ public final class RgssTranslationProvider extends ContentProvider {
  }
  /** Small pair-pinned reply for the waiting RGSS message fiber. The full
   * durable dictionary remains authoritative; this is a bounded fast path. */
- static void publishCurrent(Context c,Game g,String source,String target,Map<String,String> translations){
+ static synchronized void publishCurrent(Context c,Game g,String source,String target,Map<String,String> translations){
   if(!Game.rgss(g.engine))return;try{
+   if(!source.equals(AssistConfig.source(c,g))||!target.equals(AssistConfig.target(c,g)))return;
    List<String> keys=captured(c,g,"current.json",32);if(keys.isEmpty())return;
-   JSONObject reply=new JSONObject();for(String key:keys){String value=translations.get(key);if(value!=null&&TranslationCore.valid(key,value))reply.put(key,value);}
-   if(reply.length()==0)return;
    File dir=AssistConfig.directory(c,g);File f=RenpyLocalization.safe(dir,new File(dir,"dialogue-response.json"));
+   JSONObject previous=null;if(f.isFile())try{JSONObject old=new JSONObject(TranslationCore.read(f));if(source.equals(old.optString("source"))&&target.equals(old.optString("target")))previous=old.optJSONObject("translations");}catch(Exception ignored){}
+   // Auto/live may finish different active lines simultaneously. Keep the
+   // already-published lines for this message; never restore unrelated keys.
+   JSONObject reply=new JSONObject();for(String key:keys){String value=translations.get(key);if(value==null&&previous!=null)value=previous.optString(key,null);if(value!=null&&TranslationCore.valid(key,value))reply.put(key,value);}
+   if(reply.length()==0)return;
    String body=new JSONObject().put("source",source).put("target",target).put("translations",reply).toString();
    if(f.isFile()&&f.length()==body.getBytes(java.nio.charset.StandardCharsets.UTF_8).length&&TranslationCore.read(f).equals(body))return;
    TranslationStorage.write(f,body);
@@ -86,11 +90,11 @@ public final class RgssTranslationProvider extends ContentProvider {
     File config=new File(AssistConfig.directory(c,g),"config.json");
     JSONObject active=new JSONObject(TranslationCore.read(config));
     if(!source.equals(active.optString("sourceLanguage"))||!target.equals(active.optString("targetLanguage")))throw new IOException("Cặp ngôn ngữ đã đổi; mở lại trò chơi.");
-    List<String> current=captured(c,g,"current.json",32);LinkedHashSet<String> missing=new LinkedHashSet<>(current);missing.addAll(captured(c,g,"missing.json",5000));
+    List<String> current=captured(c,g,"current.json",32);out.putBoolean("current",!current.isEmpty());LinkedHashSet<String> missing=new LinkedHashSet<>(current);if(current.isEmpty())missing.addAll(captured(c,g,"missing.json",5000));
     if(missing.isEmpty()){out.putBoolean("ok",true);return out;}
     Session s=session(c,g,source,target,choice);
-    JSONArray lines=new JSONArray();boolean cached=false;LinkedHashMap<String,String> immediate=new LinkedHashMap<>();int cap=(s.live.provider.equals("index")||s.live.provider.equals("ai"))?4:1;
-    if(!s.live.lock.tryLock()){out.putBoolean("ok",true);return out;}
+    JSONArray lines=new JSONArray();boolean cached=false;LinkedHashMap<String,String> immediate=new LinkedHashMap<>();int cap=(s.live.provider.equals("index")||s.live.provider.equals("ai"))?4:s.live.provider.equals("mlkit")&&!current.isEmpty()?8:1;
+    if(!s.live.lock.tryLock()){out.putBoolean("ok",true);out.putBoolean("busy",true);return out;}
     try{
      s.live.refreshShared();
      // Skip prior translations (including staged auto work) before applying the batch cap.
@@ -100,7 +104,7 @@ public final class RgssTranslationProvider extends ContentProvider {
       if(!accepts(g,source,t)||!seen.add(t))continue;
       if(s.live.cache.containsKey(t)||s.live.translatedValues.contains(t)){cached=true;if(current.contains(t)&&s.live.cache.containsKey(t))immediate.put(t,s.live.cache.get(t));continue;}
       String staged=TranslationReservation.value(s.live.file,t);if(staged!=null){if(current.contains(t))immediate.put(t,staged);continue;}
-      if(lines.length()<cap)lines.put(t);else if(!current.contains(t))break;
+      if(lines.length()<cap)lines.put(t);else break;
      }
     }finally{s.live.lock.unlock();}
     publishCurrent(c,g,source,target,immediate);
@@ -108,8 +112,11 @@ public final class RgssTranslationProvider extends ContentProvider {
      if(cached&&(s.mirroredStamp!=s.live.file.lastModified()||s.mirroredSize!=s.live.file.length())){mirror(c,g);s.mirroredStamp=s.live.file.lastModified();s.mirroredSize=s.live.file.length();}
      out.putBoolean("ok",true);return out;
     }
-    JSONObject result=s.live.translate(lines);
-    if(result.getJSONObject("translations").length()>0){JSONObject accepted=result.getJSONObject("translations");for(Iterator<String> it=accepted.keys();it.hasNext();){String k=it.next();if(current.contains(k))immediate.put(k,accepted.optString(k));}publishCurrent(c,g,source,target,immediate);mirror(c,g);s.mirroredStamp=s.live.file.lastModified();s.mirroredSize=s.live.file.length();}
+    JSONObject result=s.live.translate(lines,values->{
+     for(Map.Entry<String,String> e:values.entrySet())if(current.contains(e.getKey()))immediate.put(e.getKey(),e.getValue());
+     if(s.live.enabled&&existing(g.id)==s&&source.equals(AssistConfig.source(c,g))&&target.equals(AssistConfig.target(c,g)))publishCurrent(c,g,source,target,immediate);
+    });
+    if(s.live.enabled&&existing(g.id)==s&&result.getJSONObject("translations").length()>0){JSONObject accepted=result.getJSONObject("translations");for(Iterator<String> it=accepted.keys();it.hasNext();){String k=it.next();if(current.contains(k))immediate.put(k,accepted.optString(k));}publishCurrent(c,g,source,target,immediate);mirror(c,g);s.mirroredStamp=s.live.file.lastModified();s.mirroredSize=s.live.file.length();}
     out.putBoolean("ok",true);out.putString("error",result.optString("error",""));out.putBoolean("stopped",!s.live.enabled);out.putBoolean("busy",result.optBoolean("busy"));return out;
    }
    if("trainer".equals(method)){if(extras==null||!extras.containsKey("enabled"))throw new IOException("Thiếu cấu hình Trainer");c.getSharedPreferences("translation",0).edit().putBoolean(g.id+"-trainer",extras.getBoolean("enabled")).commit();AssistConfig.syncRgss(c,g);return state(c,g);}
@@ -125,7 +132,7 @@ public final class RgssTranslationProvider extends ContentProvider {
     File file=TranslationLanguage.dictionary(c.getFilesDir(),g.id,source,target);
     String current=ManualDictionary.lookup(file,original);
     if(current==null&&!captured(c,g,"recent.json",15).contains(original))throw new IOException("Câu không còn trong lịch sử hiện tại");
-    if("edit".equals(method)){ManualDictionary.update(file,original,extras.getString("translation",""));mirror(c,g);current=ManualDictionary.lookup(file,original);}
+    if("edit".equals(method)){ManualDictionary.update(file,original,extras.getString("translation",""));close(g.id);mirror(c,g);current=ManualDictionary.lookup(file,original);publishCurrent(c,g,source,target,Collections.singletonMap(original,current));}
     out.putBoolean("ok",true);out.putString("translation",current==null?"":current);return out;
    }
    if("autoStart".equals(method)){

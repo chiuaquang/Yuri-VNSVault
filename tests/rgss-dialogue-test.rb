@@ -95,6 +95,18 @@ Dir.mktmpdir do |dir|
   check('Fast reply within message fiber substitutes in actual text box without replay',win.drawn=="Đã dịch ngay\n"&&win.renderer_calls==1&&!caption(dir)['active'])
   win.resume
   check('Clear removes current priority and caption immediately',JSON.parse(File.read(File.join(dir,'current.json'))).empty?&&!caption(dir)['active'])
+  $game_message.add('First new line');$game_message.add('Second new line')
+  win=Window_Message.new;win.start
+  reply(dir,{'First new line'=>'Dòng thứ nhất'});tick;win.resume
+  check('Partial fast response remains pending while second line is translating',win.drawn.empty?&&caption(dir)['pending'])
+  reply(dir,{'First new line'=>'Dòng thứ nhất','Second new line'=>'Dòng thứ hai'});tick;win.resume
+  check('All current lines resolve without full dictionary persistence',win.drawn=="Dòng thứ nhất\nDòng thứ hai\n")
+  win.resume
+  File.write(File.join(dir,'translations.json'),JSON.generate({'Reviewed text'=>'Bản đã sửa'}));tick
+  reply(dir,{'Reviewed text'=>'Bản máy cũ'})
+  $game_message.add('Reviewed text');win=Window_Message.new;win.start
+  check('Reviewed durable result wins over an old fast response',win.drawn=="Bản đã sửa\n")
+  win.resume
   $game_message.add('Late plain sentence')
   win=Window_Message.new;win.start;sleep 1.7;win.resume
   check('Bounded wait returns original when provider is late',win.drawn=="Late plain sentence\n"&&caption(dir)['pending'])

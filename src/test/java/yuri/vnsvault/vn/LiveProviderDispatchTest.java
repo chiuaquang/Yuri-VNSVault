@@ -75,6 +75,28 @@ public class LiveProviderDispatchTest {
    assertEquals(OUTPUT,r.getJSONObject("translations").getString(INPUT));assertFalse(r.getBoolean("enabled"));assertTrue(r.optString("error").contains("Chưa tải"));
   }
  }
+ @Test public void currentLinePublishedBeforeDurableMergeAndNextProviderCall()throws Exception{
+  File dir=java.nio.file.Files.createTempDirectory("current-fast").toFile(),file=new File(dir,"dict.json");
+  String next="Please open the door.";List<Map<String,String>> visible=new ArrayList<>();
+  Fixture fixture=new Fixture("mlkit"){
+   @Override public String mlkit(String text,String from,String to)throws Exception{
+    if(text.equals(next)){assertEquals(1,visible.size());assertEquals(OUTPUT,visible.get(0).get(INPUT));assertFalse(file.exists());}
+    return super.mlkit(text,from,to);
+   }
+  };
+  try(LiveTranslationSession session=new LiveTranslationSession(file,"en","vi","mlkit","","","",fixture)){
+   JSONObject r=session.translate(new JSONArray().put(INPUT).put(next),values->{assertFalse(file.exists());visible.add(new LinkedHashMap<>(values));});
+   assertEquals(2,visible.size());assertEquals(2,r.getJSONObject("translations").length());assertEquals(2,ManualDictionary.read(file).size());
+  }
+ }
+ @Test public void foregroundDoesNotWaitForOtherClaimedLine()throws Exception{
+  File dir=java.nio.file.Files.createTempDirectory("current-claim").toFile(),file=new File(dir,"dict.json");
+  String next="Please open the door.";Object auto=new Object();assertTrue(TranslationReservation.claim(file,Collections.singleton(INPUT),auto,0));
+  try(LiveTranslationSession session=new LiveTranslationSession(file,"en","vi","mlkit","","","",new Fixture("mlkit"))){
+   JSONObject r=session.translate(new JSONArray().put(INPUT).put(next),values->{assertEquals(OUTPUT,values.get(next));assertFalse(values.containsKey(INPUT));});
+   assertEquals(OUTPUT,r.getJSONObject("translations").getString(next));assertFalse(r.getJSONObject("translations").has(INPUT));
+  }finally{TranslationReservation.clear(auto);}
+ }
  @Test public void readinessExpiryDeletionAndStaleCompletion(){
   AtomicLong time=new AtomicLong(0);MlKitReadiness cache=new MlKitReadiness(time::get,300000);
   long gen=cache.epoch("vi");assertTrue(cache.record("vi",gen,true));time.set(31000);assertTrue(cache.ready("vi"));

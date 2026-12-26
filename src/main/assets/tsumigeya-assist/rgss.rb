@@ -504,7 +504,7 @@ module TsumigeyaRuntime
       return unless rows.is_a?(Hash)
       @current_dialogue[:keys].each do |key|
         value=rows[key]
-        if safe_translation?(key,value)
+        if !dictionary_value(key) && safe_translation?(key,value)
           @dictionary[key]=value
           @target_set[value]=true
         end
@@ -556,9 +556,8 @@ module TsumigeyaRuntime
       @current_dialogue={raw:raw.dup,keys:keys,sequence:YuriRgssJson.nonce,late:false,window:context[:window],pages:0,finished:false}
       @response_mtime=nil
       publish_current(keys)
-      # Send capture promptly from the real message fiber, before its first glyph.
-      if @recent_dirty; write('recent.json',@recent); @recent_dirty=false; end
-      if @missing_dirty; write('missing.json',@missing); @missing_dirty=false; end
+      # The tiny current.json above is sufficient for the foreground worker.
+      # Leave full history/missing queue I/O to the regular frame tick.
       reload_current_response
       result, complete, _ = current_translation
       # VX Ace stock Window_Message resumes @fiber once per frame. Only yield
@@ -922,6 +921,9 @@ module TsumigeyaRuntime
       if next_dictionary.is_a?(Hash) && next_dictionary.all? { |k,v| k.is_a?(String) && v.is_a?(String) }
         @visual_dirty = true if @recent && @recent.any? { |key| @dictionary[key] != next_dictionary[key] }
         @dictionary = next_dictionary
+        # A newer current-message response may arrive before the durable snapshot.
+        # Reapply it after replacing the full dictionary.
+        @response_mtime = nil
         @target_set = {}
         @dictionary.each_value { |v| @target_set[v] = true }
         @dict_mtime = stat.mtime
@@ -985,7 +987,13 @@ module TsumigeyaRuntime
       @last = now
       begin
         reload_config
-        reload_dictionary
+        # While the message fiber waits, consume the tiny response first. Avoid
+        # parsing a large dictionary on the render thread during the wait budget.
+        if @current_dialogue && !@current_dialogue[:late] && !@current_dialogue[:finished] && @message_render && !@message_render[:result]
+          reload_current_response
+        else
+          reload_dictionary
+        end
         hook_messages
         hook_rich_text
         update_caption
