@@ -913,6 +913,9 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
     public static native String nativeGetVersion();
     public static native int nativeSetupJNI();
     public static native int nativeRunMain(String library, String function, Object arguments);
+
+    /** Notification only; do not attempt to restart the native engine. */
+    protected void onNativeMainReturned(int status) {}
     public static native void nativeLowMemory();
     public static native void nativeSendQuit();
     public static native void nativeQuit();
@@ -1893,7 +1896,9 @@ class SDLMain implements Runnable {
 
         Log.v("SDL", "Running main function " + function + " from library " + library);
 
-        SDLActivity.nativeRunMain(library, function, arguments);
+        SDLActivity owner = SDLActivity.mSingleton;
+        int status = SDLActivity.nativeRunMain(library, function, arguments);
+        if (owner != null) owner.onNativeMainReturned(status);
 
         Log.v("SDL", "Finished main function");
 

@@ -306,9 +306,10 @@ public class MainActivity extends SDLActivity
             boolean compatibility = intent != null && intent.getBooleanExtra("yuri.rgss_compatibility", false);
             boolean wfcrypt = mAnalysis != null && mAnalysis.optJSONObject("features") != null
                     && mAnalysis.optJSONObject("features").optInt("wfcrypt") > 0;
-            // WF/TES titles may have thousands of loose resource files: avoid
-            // eagerly walking the entire shared storage tree at every launch.
-            if (compatibility || wfcrypt) conf.put("pathCache", false);
+            // Windows-origin resources are case-insensitive. Only an explicit
+            // fast-start preference or diagnostic launch may skip the full
+            // cache, and known filename mismatches override those choices.
+            conf.put("pathCache", true);
             if (compatibility) conf.put("enableBlitting", false);
             // Mobile GPU drivers often need these to draw tilemaps/text right.
             conf.put("subImageFix", !compatibility && Prefs.gpuFix(this));
@@ -322,6 +323,9 @@ public class MainActivity extends SDLActivity
                 conf.put("smoothScaling", false);
             }
             RgssRenderSettings.apply(this,id,conf,mIsOneShot,compatibility);
+            if (RgssRenderSettings.applyResourceCaseCompatibility(conf,new File(path))) {
+                Log.i(TAG,"RGSS resource case mismatch: enabling case-insensitive cache");
+            }
             try {preload.put(RgssRenderSettings.preload(this,conf).getAbsolutePath());}
             catch(java.io.IOException e){Log.w(TAG,"Renderer preload unavailable",e);}
             if (preload.length() > 0)
@@ -347,6 +351,7 @@ public class MainActivity extends SDLActivity
                 os.write(conf.toString(2).getBytes("UTF-8"));
             }
             CONFIG_PATH = out.getAbsolutePath();
+            RgssDiagnostics.config(this,mGameId,rgss,conf.optBoolean("pathCache",true),compatibility,wfcrypt,yuriAssist!=null);
             Log.i(TAG,"RGSS config prepared in "+(android.os.SystemClock.elapsedRealtime()-startupConfig)+" ms");
             Log.i(TAG, "RGSS startup config: "+rgss+"; scripts="+scripts+"; RTP directories="+rtp.length()+"; preload="+preload.length()+"; compatibility="+compatibility+"; wfcrypt="+wfcrypt+"; pathCache="+conf.optBoolean("pathCache",true));
         } catch (Exception e) {
@@ -716,7 +721,7 @@ public class MainActivity extends SDLActivity
             nativeRequestQuit();
             return;
         }
-        Ui.confirm(this, getString(R.string.quit), getString(R.string.quit_confirm), this::finish);
+        Ui.confirm(this, getString(R.string.quit), getString(R.string.quit_confirm), ()->{RgssDiagnostics.event(this,mGameId,"userQuit",0);finish();});
     }
 
     public static native void nativeRequestQuit();
@@ -778,8 +783,14 @@ public class MainActivity extends SDLActivity
     }
 
     @Override
+    protected void onNativeMainReturned(int status) {
+        RgssDiagnostics.event(this,mGameId,"nativeReturned",status);
+    }
+
+    @Override
     protected void onDestroy()
     {
+        RgssDiagnostics.event(this,mGameId,"activityDestroyed",isChangingConfigurations()?1:0);
         fpsHandler.removeCallbacks(fpsCheck);
         if(mCaption!=null){mCaption.close();mCaption=null;}
         if (assistDirectory() != null) translationBridge("detach");

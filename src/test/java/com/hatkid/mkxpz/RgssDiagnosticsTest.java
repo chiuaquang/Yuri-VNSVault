@@ -32,4 +32,27 @@ public class RgssDiagnosticsTest {
   assertNotNull(dialog);
   assertTrue(org.robolectric.Shadows.shadowOf(dialog).getMessage().toString().contains("Example fatal battle error"));
  }
+ @Test public void recordsExitWithoutScriptAndRetainsPriorSession()throws Exception{
+  Activity a=Robolectric.buildActivity(Activity.class).setup().get();
+  String id="battle-crash";
+  RgssDiagnostics.markGame(a,id);assertEquals(0,RgssDiagnostics.read(a,id).length);
+  RgssDiagnostics.config(a,id,3,true,false,true,true);
+  RgssDiagnostics.event(a,id,"nativeReturned",0);
+  RgssDiagnostics.event(a,id,"activityDestroyed",0);
+  String body=RgssDiagnostics.report(a,id);
+  assertTrue(body.contains("Engine kết thúc"));
+  assertTrue(body.contains("status=0"));assertTrue(body.contains("pathCache=true"));
+  assertTrue(body.contains("Không có lỗi script"));
+  assertFalse(body.contains("Người dùng yêu cầu thoát"));
+  RgssDiagnostics.markGame(a,id);
+  body=RgssDiagnostics.report(a,id);
+  assertTrue(body.contains("Phiên trước đó"));
+  assertTrue(body.contains("Engine kết thúc"));
+  assertEquals("",RgssDiagnostics.report(a,"not-my-game"));
+  RgssDiagnostics.event(a,id,"userQuit",0);
+  assertTrue(RgssDiagnostics.report(a,id).contains("Người dùng yêu cầu thoát"));
+  RgssDiagnostics.show(a,id);
+  android.app.AlertDialog dialog=org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
+  assertNotNull(dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE));
+ }
 }

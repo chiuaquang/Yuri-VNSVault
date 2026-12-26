@@ -2,6 +2,13 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
+## 0.2.31 — Tương thích tên tài nguyên Windows khi chiến đấu
+- Khôi phục bộ tra cứu tên file không phân biệt hoa/thường trên RGSS ở lần mở thông thường. Không tự tắt vì game sử dụng WFcrypt.
+- Kiểm tra tên tài nguyên hệ thống bằng tên thật trong thư mục; nếu phát hiện khác chữ hoa/thường, bật bộ tra cứu ngay cả khi đã chọn bỏ quét nhanh.
+- Sửa trường hợp script gọi Iconset/Window nhưng file có tên IconSet.png/window.png trên Android. Không đổi tên tài nguyên, không sửa game hoặc save. Game nhiều file có thể mở chậm hơn.
+- Nhật ký phiên RGSS tự lưu lúc khởi chạy, engine kết thúc, Activity đóng và người dùng yêu cầu thoát. Đọc nguyên nhân Android theo PID/phiên game chính xác nếu hệ điều hành có thông tin; giữ phiên trước và xuất trực tiếp từ thư viện dù không có lỗi script.
+- Kiểm tra thực tế trên điện thoại vẫn cần thiết.
+
 ## 0.2.30 — Khắc phục thoát game không hiện lỗi
 - Hiển thị cửa sổ lỗi Windows MessageBox một nút OK của RGSS thay vì lặng lẽ trả về mặc định.
 - Ghi lỗi Ruby gốc trước hàm báo lỗi của game, lưu riêng theo game; không sửa script game hay bỏ qua lỗi thực.
