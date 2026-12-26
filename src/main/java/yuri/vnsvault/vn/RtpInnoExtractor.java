@@ -12,9 +12,10 @@ import java.util.*;
  */
 final class RtpInnoExtractor implements RtpImporter.InstallerExtractor {
  private final File binDir;
- RtpInnoExtractor(Context c){this(new File(c.getApplicationInfo().nativeLibraryDir));}
+ RtpInnoExtractor(Context c){this(c.getApplicationInfo().nativeLibraryDir==null?null:new File(c.getApplicationInfo().nativeLibraryDir));}
  RtpInnoExtractor(File binDir){this.binDir=binDir;}
  @Override public void extract(File exe,File dest,RtpImporter.Session session)throws IOException{
+  if(binDir==null)throw new IOException("Thiếu bộ đọc Inno Setup ARM64.");
   File bin=new File(binDir,"libyrtp_inno.so");
   if(!bin.isFile()||!bin.canExecute())throw new IOException("Thiếu bộ đọc Inno Setup ARM64.");
   File root=dest.getCanonicalFile();

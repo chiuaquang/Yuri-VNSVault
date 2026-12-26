@@ -41,7 +41,7 @@ public class RtpUiTest {
   for(int i=0;i<300&&a.busy;i++){Shadows.shadowOf(Looper.getMainLooper()).idle();Thread.sleep(20);}
   Shadows.shadowOf(Looper.getMainLooper()).idle();
   assertFalse("Import should finish",a.busy);
-  assertTrue(new File(a.getFilesDir(),"RTP/Standard/Graphics/Characters/Hero.png").isFile());
+  assertTrue("RTP import dialog: "+ShadowAlertDialog.getLatestAlertDialog().getWindow().getDecorView().findViewById(android.R.id.message),new File(a.getFilesDir(),"RTP/Standard/Graphics/Characters/Hero.png").isFile());
   assertTrue(new File(a.getFilesDir(),"RTP/Standard/Audio/BGM/Theme.ogg").isFile());
  }
 
@@ -56,7 +56,7 @@ public class RtpUiTest {
   AlertDialog download=ShadowAlertDialog.getLatestAlertDialog();assertNotNull(download);
   assertEquals("Tải từ nhà phát hành",download.getButton(AlertDialog.BUTTON_POSITIVE).getText().toString());
   assertEquals("Trang hướng dẫn / EULA",download.getButton(AlertDialog.BUTTON_NEUTRAL).getText().toString());
-  download.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+  download.getButton(AlertDialog.BUTTON_POSITIVE).performClick();Shadows.shadowOf(Looper.getMainLooper()).idle();
   Intent intent=Shadows.shadowOf(a).getNextStartedActivity();
   assertNotNull(intent);assertEquals(Intent.ACTION_VIEW,intent.getAction());
   assertEquals(RtpImporter.DOWNLOAD_URLS[2],intent.getDataString());
