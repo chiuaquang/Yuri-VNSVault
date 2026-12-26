@@ -16,6 +16,29 @@
         var NO_LINE_START = /^[，。！？、；：）】》」』”’.,!?;:\)\]\}\-—…]/;
         var ESCAPE_RE = /^(\\[A-Za-z]+(?:\[[^\]\r\n]*\])?|\\[{}.!|><^$\\])/;
 
+        // Keep only linguistic game text; never feed editor IDs, comments,
+        // paths or standalone control placeholders to translation providers.
+        var SAFE_TOKEN = /\\(?:[A-Za-z]+(?:\[[^\]\r\n]*\])?|[^\r\n])|\{[^{}\r\n]*\}|\[[^\[\]\r\n]*\]|<[/!?]?[A-Za-z_][^<>\r\n]*>|%(?:\([^)]+\))?(?:\d+\$)?[#0 +\-]*[0-9]*(?:\.[0-9]+)?[sdifoxXegc%]|%\d+|\$[A-Za-z_][A-Za-z_0-9]*(?:\.[A-Za-z_][A-Za-z_0-9]*)*|【[A-Z]{1,8}[-_]?\d{1,8}[A-Z]*】|[①-⑳◆◇■□]|\b(?:[A-Za-z]{1,8}\d{1,8}[A-Za-z]{0,5}|B?\d{1,4}F|[A-Za-z]{1,8}[-_]\d{1,8}|[A-Za-z0-9]+(?:_[A-Za-z0-9-]+)+)\b|(?:https?:\/\/|file:\/\/)[^\s<>]+|(?:img|audio|Graphics|Audio|Data|Scripts|game|www|assets|plugins|tl)\/[\w.\/-]+|\b[\w-]+\.(?:png|jpe?g|webp|gif|bmp|ogg|m4a|wav|mp3|js|json|rb|rpyc?|rpa|rvdata2?|rxdata|exe|dll|ini|zip|rar)\b/g;
+        function safeText(text) {
+            if (typeof text!=='string'||!text.trim()||text.length>8192) return false;
+            var t=text.trim();
+            if (/^(?:\/\/|#|@|\/\*|\$[A-Za-z_]|[A-Za-z_$][\w.$\[\]']*\s*(?:=|\+=|-=|==|=>)\s*.+|[A-Za-z_][\w.:]*\s*\([^)]*\)\s*;?)$/s.test(t) ||
+                /^(?:\/\/|[#@]|\/\*)/.test(t)||/^(?:[-—]{2,}|[◆◇■□①-⑳]).*(?:[-—]{2,}|[◆◇■□①-⑳])$/s.test(t)||
+                /^\S*[_$]\S*$/.test(t)||/^(?:battlebacks?[12]?|autotiles|tilesets)$/i.test(t)||
+                /^\S+\.(?:png|jpg|ogg|wav|json|js|rvdata2?)$/i.test(t))return false;
+            var rest=t.replace(SAFE_TOKEN,' ').trim();
+            return /\p{L}/u.test(rest)&&!/^\S*[_$]\S*$/.test(rest);
+        }
+        function safePair(src,dst) {
+            if(!safeText(src)||typeof dst!=='string'||!dst.trim()||dst.length>16384)return false;
+            return JSON.stringify(src.match(SAFE_TOKEN)||[])===JSON.stringify(dst.match(SAFE_TOKEN)||[]) &&
+                JSON.stringify(src.match(/\r\n|\r|\n/g)||[])===JSON.stringify(dst.match(/\r\n|\r|\n/g)||[]);
+        }
+        function cleanDictionary(next){
+            var clean=Object.create(null);Object.keys(next).forEach(function(key){if(safePair(key,next[key]))clean[key]=next[key];});return clean;
+        }
+        assist.safeText=safeText;assist.safePair=safePair;
+        dictionary=cleanDictionary(dictionary);
         function reindex() {
             targets = Object.create(null);
             templates = [];
@@ -49,14 +72,14 @@
                 if (fileSystem.existsSync(prior) && !fileSystem.lstatSync(prior).isSymbolicLink()) {
                     var previous = JSON.parse(fileSystem.readFileSync(prior, 'utf8'));
                     if (Array.isArray(previous)) previous.slice(0, MISSING_LIMIT).forEach(function (text) {
-                        if (typeof text === 'string' && text.length <= 4096 && !missing[text]) { missing[text] = true; missingOrder.push(text); }
+                        if (safeText(text) && text.length <= 4096 && !missing[text]) { missing[text] = true; missingOrder.push(text); }
                     });
                 }
             }
         } catch (ignored) { fileSystem = null; }
 
         function capture(text) {
-            if (captureSuppressed || missing[text] || targets[text] || !text.length || text.length > 4096 ||
+            if (captureSuppressed || !safeText(text) || missing[text] || targets[text] || !text.length || text.length > 4096 ||
                 !/[\u3040-\u30ff\u3400-\u9fffA-Za-z]/.test(text)) return;
             if (missingOrder.length - missingHead >= MISSING_LIMIT) {
                 delete missing[missingOrder[missingHead]];
@@ -119,7 +142,7 @@
         }, 1500);
 
         function addDictionary(next) {
-            dictionary = next; reindex();
+            dictionary = cleanDictionary(next); reindex();
             var compact = false;
             Object.keys(missing).forEach(function (text) {
                 if (has.call(dictionary, text) || targets[text]) { delete missing[text]; compact = true; dirty = true; }
@@ -144,7 +167,7 @@
         }
 
         function lookup(text) {
-            if (typeof text !== 'string') return text;
+            if (!safeText(text)) return text;
             if (has.call(dictionary, text) && typeof dictionary[text] === 'string') return dictionary[text];
             if (text.indexOf('\n') >= 0) {
                 var lines = text.split('\n');
@@ -263,7 +286,7 @@
             try { translateDatabase(object); } finally { captureSuppressed--; }
         }
         function translateDatabase(object) {
-            var knownDatabase = ['$dataActors', '$dataClasses', '$dataSkills', '$dataItems', '$dataWeapons', '$dataArmors', '$dataEnemies', '$dataStates', '$dataMapInfos'].some(function (name) { return window[name] === object; });
+            var knownDatabase = ['$dataActors', '$dataClasses', '$dataSkills', '$dataItems', '$dataWeapons', '$dataArmors', '$dataEnemies', '$dataStates'].some(function (name) { return window[name] === object; });
             if (knownDatabase && Array.isArray(object)) object.forEach(function (row) {
                 if (!row || typeof row !== 'object') return;
                 fields.forEach(function (key) { if (typeof row[key] === 'string') row[key] = translate(row[key], false); });
@@ -289,7 +312,6 @@
             if (object === window.$dataTroops) {
                 (object || []).forEach(function (t) {
                     if (!t) return;
-                    if (typeof t.name === 'string') t.name = translate(t.name, false);
                     (t.pages || []).forEach(function (p) { commands(p.list); });
                 });
             }

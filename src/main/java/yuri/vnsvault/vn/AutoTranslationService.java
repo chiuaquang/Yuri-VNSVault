@@ -67,11 +67,12 @@ public final class AutoTranslationService extends Service {
  @Override public void onDestroy(){Job job=active;if(job!=null&&job.owner==this&&!job.finished)job.stop();super.onDestroy();}
  static final class Job {
   final Context c;final Game game;final String gameJson,key,source,target,provider,indexModel;final int size,scanErrors;
-  final boolean privacy;final Map<String,String> catalog;
+  final boolean privacy;volatile Map<String,String> catalog;
   final File file;final LinkedHashMap<String,String> dictionary=new LinkedHashMap<>(),pending=new LinkedHashMap<>();
   volatile Map<String,String> visibleDictionary=Collections.emptyMap();
   volatile Snapshot snapshot;volatile AutoTranslationService owner;volatile Thread worker;volatile LiveTranslationSession session;
   volatile boolean stopped=false,paused=false,finished=false;volatile long revision=0;long lastSave=0,lastCheck=0,lastNotification=0,lastNativeMerge=0,diskStamp=-1,diskLength=-1;int retries=0,failed=0,doneCount=0,unchangedCount=0;
+  long runtimeCheck=0;int runtimeAdded=0;final Set<String> prioritySeen=new HashSet<>();
   PowerManager.WakeLock wake;
   Job(Context c,Game game,String source,String target,String provider,String indexModel,int batch,Map<String,String> catalog,int scanErrors,boolean privacy)throws Exception{
    this.c=c;this.game=game;gameJson=game.json().toString();key=key(game,source,target);this.source=source;this.target=target;this.provider=provider;this.indexModel=indexModel;this.scanErrors=scanErrors;this.privacy=privacy;
@@ -118,6 +119,24 @@ public final class AutoTranslationService extends Service {
   void backoff(long millis,String reason)throws InterruptedException{
    long end=System.currentTimeMillis()+millis;while(!stopped){await();long left=end-System.currentTimeMillis();if(left<=0)return;update("retry",reason+" • thử lại sau "+((left+999)/1000)+" giây");Thread.sleep(Math.min(1000,left));}throw new InterruptedException();
   }
+  Collection<String> runtimePriorities()throws Exception{
+   if(!Game.rgss(game.engine)||stopped||paused)return Collections.emptyList();
+   long now=android.os.SystemClock.elapsedRealtime();if(now-runtimeCheck<1000)return Collections.emptyList();runtimeCheck=now;
+   LinkedHashSet<String> visible=new LinkedHashSet<>();
+   try{visible.addAll(RgssTranslationProvider.captured(c,game,"recent.json",15));visible.addAll(RgssTranslationProvider.captured(c,game,"missing.json",5000));}catch(java.util.concurrent.CancellationException e){throw e;}catch(Exception ignored){}
+   ArrayList<String> priority=new ArrayList<>();LinkedHashMap<String,String> expanded=null;
+   for(String text:visible){
+    if(prioritySeen.contains(text)||!RgssTranslationProvider.accepts(game,source,text)||has(text))continue;
+    if(!catalog.containsKey(text)){
+     if(runtimeAdded>=2000)continue;
+     if(expanded==null)expanded=new LinkedHashMap<>(catalog);
+     expanded.put(text,"RGSS • Văn bản đang hiển thị");runtimeAdded++;
+    }
+    prioritySeen.add(text);priority.add(text);if(priority.size()>=16)break;
+   }
+   if(expanded!=null){catalog=Collections.unmodifiableMap(expanded);revision++;}
+   return priority;
+  }
   void prepareProvider()throws Exception{
    SharedPreferences p=c.getSharedPreferences("translate_settings",0);
    session=new LiveTranslationSession(null,source,target,provider,indexModel,TranslationPrompt.combine(c,p.getString(game.id+"-prompt","")),p.getString(game.id+"-glossary",""));
@@ -143,7 +162,7 @@ public final class AutoTranslationService extends Service {
     for(String original:batch){String value=dictionary.get(original);if(value==null)value=TranslationReservation.value(file,original);if(TranslationCore.valid(original,value))resolved.put(original,value);else missing.add(original);}
     LiveTranslationSession s=session;List<String> out=Collections.emptyList();
     if(!missing.isEmpty()){
-     if(provider.equals("index"))out=IndexTranslate.parse(s.http(IndexTranslate.ENDPOINT,IndexTranslate.request(missing,source,target,indexModel,s.style,s.glossary).toString()),missing.size());
+     if(provider.equals("index"))out=s.translateIndex(missing);
      else if(provider.equals("ai"))out=s.translateAi(missing,catalog);
      else out=Collections.singletonList(s.translateGameText(missing.get(0)));
     }
@@ -161,12 +180,13 @@ public final class AutoTranslationService extends Service {
    try{
     PowerManager pm=(PowerManager)c.getSystemService(Context.POWER_SERVICE);wake=pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"Yuri:AutomaticTranslation");wake.acquire(6*60*60*1000L);
     reload();update("preparing","");
-    if(doneCount<catalog.size()){
+    if(doneCount<catalog.size()||!runtimePriorities().isEmpty()){
      prepareProvider();await();update("running","");
      AutoTranslationQueue.Result result=AutoTranslationQueue.run(catalog.keySet(),size,this::translate,new AutoTranslationQueue.Store(){public boolean has(String s)throws Exception{return Job.this.has(s);}public void accept(Map<String,String> values)throws Exception{Job.this.accept(values);}},new AutoTranslationQueue.Control(){
       public void await()throws InterruptedException{Job.this.await();}
       public void backoff(long millis,String reason)throws InterruptedException{Job.this.backoff(millis,reason);}
       public void report(int retried,int invalid,String issue){retries=retried;failed=invalid;update(paused?"paused":"running",issue);}
+      public Collection<String> priorities()throws Exception{return Job.this.runtimePriorities();}
      });
      retries=result.retries;reason=result.error;state=result.remaining==0?"complete":"incomplete";
     }else state="complete";

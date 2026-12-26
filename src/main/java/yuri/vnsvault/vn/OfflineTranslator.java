@@ -23,10 +23,21 @@ final class OfflineTranslator {
   return original.trim().equalsIgnoreCase(output.trim())&&clean.matches("(?s).*[A-Za-z].*")&&clean.split("\\s+").length>=5&&clean.matches("(?s).*(?i:\\b(the|and|is|was|are|were|he|she|you|they|that|it|to|of|his|her|my|this|with|can't)\\b).*");
  }
  static String gameText(Context c,String id,String from,String to,String original,BooleanSupplier stop)throws Exception{
-  // Send full context first. Accept it only if all ordered placeholders and line breaks match.
-  String output=request(c,id,from,to,original,stop);
-  if(TranslationCore.valid(original,output))return output;
-  // Fall back to translating natural-language spans only. Game control tokens remain byte-exact.
+  // Never send real inline engine tokens to a model. Keep full sentence
+  // context for plain text; for mixed dialogue mask tokens first and restore
+  // only exact markers. Small models that alter markers fall back to natural spans.
+  if(!TranslationCore.useful(original))throw new ProviderFailure("Bỏ qua mã game, không có văn bản để dịch.",false);
+  if(!TranslationCore.PROTECTED.matcher(original).find()&&!original.contains("\n")&&!original.contains("\r")){
+   String output=request(c,id,from,to,original,stop);
+   if(TranslationCore.valid(original,output))return output;
+   throw new ProviderFailure("Model không giữ đúng văn bản.",false);
+  }
+  ProtectedTranslation.Batch masked=ProtectedTranslation.mask(Collections.singletonList(original));
+  try{
+   String output=request(c,id,from,to,masked.inputs.get(0),stop);
+   String restored=masked.restore(Collections.singletonList(output)).get(0);
+   if(TranslationCore.valid(original,restored)&&!obviousUntranslated(from,to,original,restored))return restored;
+  }catch(ProviderFailure ex){if(ex.stop)throw ex;}
   String safe=ProtectedTranslation.translate(original,text->request(c,id,from,to,text,stop));
   if(!TranslationCore.valid(original,safe)||obviousUntranslated(from,to,original,safe))throw new ProviderFailure("Model không giữ đúng mã game hoặc chưa dịch.",false);
   return safe;

@@ -53,7 +53,7 @@ public final class RgssTranslationProvider extends ContentProvider {
  private static int mode(Context c,Game g){SharedPreferences p=c.getSharedPreferences("translation",0);return !p.getBoolean(g.id,false)?0:!p.getBoolean(g.id+"-rgss-live",false)?1:2;}
  private static void mirror(Context c,Game g)throws Exception{if(AssistConfig.dictionaryFile(c,g).isFile())try{AssistConfig.mirrorDictionary(c,g);}catch(Exception ignored){}else AssistConfig.syncRgss(c,g);}
  private static Bundle state(Context c,Game g)throws Exception{
-  String source=AssistConfig.source(c,g),target=AssistConfig.target(c,g);Bundle out=new Bundle();out.putBoolean("ok",true);out.putString("game",g.json().toString());out.putString("source",source);out.putString("target",target);out.putString("choice",choice(c,g));out.putInt("mode",mode(c,g));
+  String source=AssistConfig.source(c,g),target=AssistConfig.target(c,g);Bundle out=new Bundle();out.putBoolean("ok",true);out.putString("game",g.json().toString());out.putString("source",source);out.putString("target",target);out.putString("choice",choice(c,g));out.putInt("mode",mode(c,g));out.putBoolean("trainer",c.getSharedPreferences("translation",0).getBoolean(g.id+"-trainer",false));
   AutoTranslationService.Snapshot auto=AutoTranslationService.status(c,g,source,target);
   boolean running=AutoTranslationService.runningFor(g,source,target);
   out.putBoolean("auto",running);out.putBoolean("paused",auto!=null&&"paused".equals(auto.state));out.putString("progress",auto==null?"Chưa bắt đầu tự động dịch":auto.text());if(auto!=null){out.putInt("done",auto.done);out.putInt("total",auto.total);}
@@ -98,6 +98,7 @@ public final class RgssTranslationProvider extends ContentProvider {
     if(result.getJSONObject("translations").length()>0){mirror(c,g);s.mirroredStamp=s.live.file.lastModified();s.mirroredSize=s.live.file.length();}
     out.putBoolean("ok",true);out.putString("error",result.optString("error",""));out.putBoolean("stopped",!s.live.enabled);return out;
    }
+   if("trainer".equals(method)){if(extras==null||!extras.containsKey("enabled"))throw new IOException("Thiếu cấu hình Trainer");c.getSharedPreferences("translation",0).edit().putBoolean(g.id+"-trainer",extras.getBoolean("enabled")).commit();AssistConfig.syncRgss(c,g);return state(c,g);}
    if("settings".equals(method)){
     if(extras==null)throw new IOException("Thiếu cấu hình");int m=extras.getInt("mode",-1);String next=extras.getString("choice","");
     if(m<0||m>2||!LiveChoices.valid(next))throw new IOException("Cấu hình không hợp lệ");

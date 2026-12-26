@@ -44,7 +44,7 @@ final class LiveTranslationSession implements Closeable {
    }
    List<String> translations=new ArrayList<>();
    if(provider.equals("mlkit")&&effectiveSource.isEmpty()&&TranslationLanguage.AUTO.equals(source)){String sample=TranslationCore.PROTECTED.matcher(String.join("\n",missing)).replaceAll("");String raw=(String)Class.forName("yuri.vnsvault.vn.MlKitBridge").getMethod("detect",String.class).invoke(null,sample);effectiveSource=TranslationLanguage.detectedCode(raw);if(effectiveSource==null){effectiveSource="";throw new ProviderFailure("ML Kit: chưa nhận diện được nguồn; chọn thủ công trong Việt hóa",true);}}
-   if(provider.equals("index"))translations=IndexTranslate.parse(http(IndexTranslate.ENDPOINT,IndexTranslate.request(missing,source,target,model,style,glossary).toString()),missing.size());
+   if(provider.equals("index"))translations=translateIndex(missing);
    else if(provider.equals("ai"))translations=translateAi(missing);
    else for(String t:missing){if(!enabled)break;translations.add(translateGameText(t));}
    if(!enabled)return result(found,"",false);
@@ -70,12 +70,25 @@ final class LiveTranslationSession implements Closeable {
   if((provider.equals("cloud")||provider.equals("deepl"))&&profile.keys.isEmpty())throw new ProviderFailure("Nhập API key trong Cài đặt → Models",true);
   if(provider.equals("ai")&&configuredModel.trim().isEmpty())throw new ProviderFailure("Nhập tên model trong Cài đặt → Models",true);
  }
+ List<String> translateIndex(List<String> lines)throws Exception{
+  ProtectedTranslation.Batch masked=ProtectedTranslation.mask(lines);
+  String raw=http(IndexTranslate.ENDPOINT,IndexTranslate.request(masked.inputs,source,target,model,style,glossary).toString());
+  return masked.restore(IndexTranslate.parse(raw,lines.size()));
+ }
+ static String languageContext(String raw){
+  String c=raw==null?"":raw.toLowerCase(Locale.ROOT);
+  if(c.contains("choice")||c.contains("event 102")||c.contains("event 402"))return "Player choice";
+  if(c.contains("event 401")||c.contains("event 405")||c.contains("event 101"))return "Dialogue";
+  if(c.endsWith("description")||c.endsWith("profile"))return "Description";
+  if(c.endsWith("name")||c.endsWith("nickname"))return "Displayed name";
+  return "Game text";
+ }
  List<String> translateAi(List<String> lines)throws Exception{return translateAi(lines,Collections.emptyMap());}
  List<String> translateAi(List<String> lines,Map<String,String> contexts)throws Exception{
-  JSONArray input=new JSONArray();for(int i=0;i<lines.size();i++)input.put(new JSONObject().put("id",i).put("text",lines.get(i)).put("context",contexts.getOrDefault(lines.get(i),"")));
+  ProtectedTranslation.Batch masked=ProtectedTranslation.mask(lines);JSONArray input=new JSONArray();for(int i=0;i<lines.size();i++)input.put(new JSONObject().put("id",i).put("text",masked.inputs.get(i)).put("context",languageContext(contexts.get(lines.get(i)))));
   JSONArray messages=new JSONArray().put(new JSONObject().put("role","system").put("content",TranslationPrompt.system(source,target,style,glossary))).put(new JSONObject().put("role","user").put("content",input.toString()));
   String url=configuredEndpoint.replaceAll("/+$","");if(!url.endsWith("/chat/completions"))url+="/chat/completions";final String targetUrl=url;String payload=new JSONObject().put("model",configuredModel).put("messages",messages).put("temperature",0.1).toString();
-  String raw=keyPool.run(key->http(targetUrl,payload,key.isEmpty()?"":"Bearer "+key));String ans=new JSONObject(raw).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content").trim();if(ans.startsWith("```"))ans=ans.replaceFirst("^```(?:json)?\\s*","").replaceFirst("\\s*```$","");JSONArray a=new JSONArray(ans);if(a.length()!=lines.size())throw new IOException("AI trả sai số dòng");ArrayList<String> out=new ArrayList<>();for(int i=0;i<a.length();i++)out.add(a.getString(i));return out;
+  String raw=keyPool.run(key->http(targetUrl,payload,key.isEmpty()?"":"Bearer "+key));String ans=new JSONObject(raw).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content").trim();if(ans.startsWith("```"))ans=ans.replaceFirst("^```(?:json)?\\s*","").replaceFirst("\\s*```$","");JSONArray a=new JSONArray(ans);if(a.length()!=lines.size())throw new IOException("AI trả sai số dòng");ArrayList<String> out=new ArrayList<>();for(int i=0;i<a.length();i++)out.add(a.getString(i));return masked.restore(out);
  }
  void configureOffline(android.content.Context c)throws Exception{if(yuri.vnsvault.shared.LiveChoices.localModel(provider)){offlineContext=c.getApplicationContext();OfflineModels.Spec spec=OfflineModels.get(provider);OfflineModels.checkPair(spec,source,target);if(android.os.Build.VERSION.SDK_INT<28)throw new ProviderFailure("Model GGUF cần Android 9 trở lên.",true);if(!OfflineModels.present(spec))throw new ProviderFailure("Tải model trong Cài đặt → Models trước khi dịch.",true);}}
  String translateGameText(String text)throws Exception{if(yuri.vnsvault.shared.LiveChoices.localModel(provider))return OfflineTranslator.gameText(offlineContext,provider,source,target,text,()->!enabled);return ProtectedTranslation.translate(text,this::translateOne);}

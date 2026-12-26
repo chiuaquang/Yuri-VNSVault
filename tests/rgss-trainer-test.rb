@@ -4,6 +4,7 @@
 require 'tmpdir'
 require 'fileutils'
 require 'json'
+require_relative 'rgss-native-json-fixture'
 class Bitmap
   def draw_text(*args); end
   def text_size(*args); end
@@ -87,7 +88,7 @@ def state(dir)
 end
 def cmd(dir,action,key='',value=nil,override={})
   before=state(dir)
-  id=SecureRandom.hex(8)
+  id=Random.new.bytes(8).unpack('H*')[0]
   command={'id'=>id,'action'=>action,'key'=>key,'value'=>value,'identity'=>before['identity'],'session'=>before['session'],'expires'=>Time.now.to_f+8}.merge(override)
   File.write(File.join(dir,'command.json'),JSON.generate(command))
   tick

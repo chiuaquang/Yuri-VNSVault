@@ -1,0 +1,50 @@
+package yuri.vnsvault.shared;
+
+import java.util.*;
+import java.util.regex.*;
+
+/** Conservative, engine-independent guard for standalone game code and exact inline placeholders.
+ * Context-aware engine readers must additionally exclude internal fields. */
+public final class GameTextSafety {
+    private GameTextSafety() {}
+    private static final String EXT = "(?:png|jpe?g|webp|gif|bmp|ogg|m4a|wav|mp3|mid|avi|mp4|webm|ttf|otf|js|json|rb|rpyc?|rpa|rvdata2?|rxdata|rgss[23]?a|rpgm[vom]|exe|dll|ini|dat|zip|7z|rar)";
+    private static final String MARKER = "(?:【[A-Z]{1,8}[-_]?\\d{1,8}[A-Z]*】|\\[[A-Z]{1,8}[-_]?\\d{1,8}[A-Z]*\\]|[①-⑳◆◇■□])";
+    private static final String ID = "(?:[A-Za-z]{1,8}\\d{1,8}[A-Za-z]{0,5}|(?:B?\\d{1,4}F)|[A-Za-z]{1,8}[-_]\\d{1,8})";
+    public static final Pattern PROTECTED = Pattern.compile(
+            "\\\\(?:[A-Za-z]+(?:\\[[^\\]\\r\\n]*\\])?|[^\\r\\n])"+
+            "|\\{[^{}\\r\\n]*\\}|\\[[^\\[\\]\\r\\n]*\\]|<[/!?]?[A-Za-z_][^<>\\r\\n]*>"+
+            "|%(?:\\([^)]+\\))?(?:\\d+\\$)?[#0 +\\-]*[0-9]*(?:\\.[0-9]+)?[sdifoxXegc%]|%\\d+"+
+            "|\\$[A-Za-z_][A-Za-z_0-9]*(?:\\.[A-Za-z_][A-Za-z_0-9]*)*"+
+            "|"+MARKER+
+            "|(?<![\\p{L}\\p{N}_])(?:[\\p{L}\\p{N}]+(?:_[\\p{L}\\p{N}-]+)+|"+ID+")(?![\\p{L}\\p{N}_])"+
+            "|(?i:(?:https?://|file://)[^\\s<>]+|(?:[A-Za-z]:)?(?:[\\p{L}\\p{N}_-]+\\\\)+[\\p{L}\\p{N}_.-]+|(?:img|audio|Graphics|Audio|Data|Scripts|game|www|assets|plugins|tl)/[\\p{L}\\p{N}_.\\/-]+|(?:[\\p{L}\\p{N}_-]+/){2,}[\\p{L}\\p{N}_.-]+|[\\p{L}\\p{N}_-]+\\."+EXT+")(?![\\p{L}\\p{N}_])");
+    private static final Pattern STANDALONE_ID = Pattern.compile("(?i)(?:"+ID+"|battlebacks?[12]?|autotiles|tilesets|[a-z][a-z0-9]*_[a-z0-9_-]+)");
+    private static final Pattern FILE_NAME = Pattern.compile("(?i)\\S+\\."+EXT+"(?:\\s*)$");
+    private static final Pattern SCRIPT = Pattern.compile(
+            "(?is)^(?:[@#]|//|/\\*|\\*/|<!--|\\$[A-Za-z_]|(?:function|def|class)\\s+[A-Za-z_][\\w.]*\\s*[(:]|(?:var|let|const)\\s+[A-Za-z_][\\w.]*\\s*[=;]|(?:if|while|for|switch|eval)\\s*\\(|[A-Za-z_][\\w.:]*\\s*\\([^)]*\\)\\s*;?|[A-Za-z_$][\\w.$\\[\\]']*\\s*(?:=|\\+=|-=|==|===|=>)\\s*.+|(?:return|yield|require|import|include)\\s+['\"]).*");
+    private static final Pattern DECORATED = Pattern.compile("(?s)^(?:[-—]{2,}|[◆◇■□①-⑳]).*(?:[-—]{2,}|[◆◇■□①-⑳])$");
+    private static final Pattern SINGLE_CODE = Pattern.compile("(?s)^(?:\\S*[_$]\\S*|[A-Za-z0-9]+[-:][A-Za-z0-9_-]*\\d[A-Za-z0-9_-]*|\\S*\\d[-_]\\S*|\\S*[_-](?:[\\p{IsHan}\\p{IsHiragana}\\p{IsKatakana}][\\S]*)|[\\p{IsHan}\\p{IsHiragana}\\p{IsKatakana}]+[-_]\\S*)$");
+    public static boolean useful(String source){
+        if(source==null||source.length()>8192)return false;
+        String t=source.trim();
+        if(t.isEmpty()||SCRIPT.matcher(t).matches()||DECORATED.matcher(t).matches()||FILE_NAME.matcher(t).matches()||
+                STANDALONE_ID.matcher(t).matches()||SINGLE_CODE.matcher(t).matches())return false;
+        // Strip all inline engine tokens. If nothing linguistic remains, this is
+        // code, floor/map ID, a file path, placeholders or a decorative marker.
+        String residue=PROTECTED.matcher(t).replaceAll(" ").trim();
+        if(residue.isEmpty()||STANDALONE_ID.matcher(residue).matches()||SINGLE_CODE.matcher(residue).matches())return false;
+        return residue.codePoints().anyMatch(Character::isLetter);
+    }
+    public static List<String> tokens(String text){
+        ArrayList<String> result=new ArrayList<>();
+        Matcher m=PROTECTED.matcher(text);while(m.find())result.add(m.group());
+        return result;
+    }
+    public static boolean valid(String original,String translated){
+        return useful(original)&&translated!=null&&!translated.trim().isEmpty()&&translated.length()<=16384&&
+                lineBreaks(original).equals(lineBreaks(translated))&&tokens(original).equals(tokens(translated));
+    }
+    private static List<String> lineBreaks(String s){
+        ArrayList<String> out=new ArrayList<>();Matcher m=Pattern.compile("\\r\\n|\\r|\\n").matcher(s);while(m.find())out.add(m.group());return out;
+    }
+}

@@ -16,8 +16,11 @@ function hud(text,keep){
  overlay.textContent=text;overlay.style.display=text?'block':'none';clearTimeout(overlay._timer);
  if(text&&!keep)overlay._timer=setTimeout(function(){overlay.style.display='none';},3200);
 }
-function known(t){if(manual.has(t))return manual.get(t);if(localCache.has(t))return localCache.get(t);if(localTargets.has(t))return t;return assist&&assist.knownText?assist.knownText(t):null;}
-function useful(t){return typeof t==='string'&&t.length>=2&&t.length<=4096&&/\p{L}/u.test(t.replace(/\\[A-Za-z]+(?:\[[^\]]*\])?|\{[^}]+\}|\[[^\]]+\]/g,''))&&!/^\s*(?:\/\/|#)/.test(t)&&!/^\S*[_$-]\S*$/.test(t)&&!(/\.(?:png|jpg|ogg|wav|json|js)$/i.test(t));}
+function useful(t){
+ if(assist&&assist.safeText)return assist.safeText(t);
+ return typeof t==='string'&&t.length<=4096&&/\p{L}/u.test(t.replace(/\\[A-Za-z]+(?:\[[^\]]*\])?|\{[^}]+\}|\[[^\]]+\]|【[A-Z]{1,8}\d{1,8}[A-Z]*】|\b(?:[A-Za-z]{1,8}\d{1,8}[A-Za-z]{0,5}|B?\d{1,4}F)\b/g,''))&&!/^\s*(?:\/\/|#|@)/.test(t)&&!/^\S*[_$]\S*$/.test(t)&&!(/\.(?:png|jpg|ogg|wav|json|js|rvdata2?)$/i.test(t));
+}
+function known(t){if(!useful(t))return null;if(manual.has(t))return manual.get(t);if(localCache.has(t))return localCache.get(t);if(localTargets.has(t))return t;return assist&&assist.knownText?assist.knownText(t):null;}
 function remember(t,value){
  if(typeof t!=='string'||!useful(t))return;
  recent.delete(t);recent.set(t,typeof value==='string'?value:'');
@@ -30,7 +33,7 @@ function originalText(c){return typeof c._yuriOriginalText==='string'?c._yuriOri
 function originalChoices(c){return Array.isArray(c._yuriOriginalChoices)?c._yuriOriginalChoices:(c.parameters[0]||[]);}
 function sourceSpeaker(c){return typeof c._yuriOriginalSpeaker==='string'?c._yuriOriginalSpeaker:c.parameters[4];}
 function applyManual(source,translated){
- if(typeof source!=='string'||typeof translated!=='string')return false;
+ if(!useful(source)||typeof translated!=='string'||(assist&&assist.safePair&&!assist.safePair(source,translated)))return false;
  manual.set(source,translated);localCache.set(source,translated);localTargets.add(translated);
  assist=window.TsumigeyaAssist||assist;
  if(assist&&assist.enableTranslation)assist.enableTranslation('translated');

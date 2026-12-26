@@ -3,6 +3,7 @@
 require 'tmpdir'
 require 'fileutils'
 require 'json'
+require_relative 'rgss-native-json-fixture'
 class Rect; end
 class Bitmap
   attr_reader :drawn
@@ -15,6 +16,21 @@ end
 class Window_Base
   attr_reader :rendered
   def draw_text_ex(x,y,text); @rendered=text; end
+end
+class Window_Command < Window_Base
+  attr_reader :index,:refresh_count,:text_image
+  def initialize; @index=1; @refresh_count=0; @text_image=Bitmap.new;refresh;end
+  def visible; true; end
+  def disposed?; false; end
+  def select(i); @index=i;end
+  def refresh; @refresh_count+=1; @text_image.draw_text(0,0,100,20,'Start journey'); end
+end
+class Scene_Title
+  attr_reader :command_window
+  def initialize; @command_window=Window_Command.new;end
+end
+module SceneManager
+  class << self; attr_accessor :scene;end
 end
 class Window_Message < Window_Base
   def start_message; $game_message.texts.dup; end
@@ -39,6 +55,14 @@ Dir.mktmpdir do |dir|
   File.write(File.join(dir,'translations.json'),JSON.generate({'Hello world'=>'Xin chào','Choose a weapon'=>'Chọn vũ khí','Dialogue [name]'=>'Hội thoại [name]'}))
   load File.join(dir,'rgss.rb')
   tick
+  health=JSON.parse(File.read(File.join(dir,'health.json')))
+  check('Preload and first frame run with no loadable Ruby stdlib',health['state']=='ready'&&health['stage']=='frame'&&health['backend']=='mkxp-json')
+  payload={a:[true,false,nil,3,2.5,"Tiếng Việt\n\t\\\"\u0001"]}
+  check('Strict JSON encoder preserves controls, Unicode, numbers and symbols',JSON.parse(YuriRgssJson.generate(payload))=={'a'=>payload[:a]})
+  check('Native float integral values normalized for Trainer',YuriRgssJson.parse('{"value":3}')['value'].is_a?(Integer))
+  SceneManager.scene=Scene_Title.new
+  tick
+  check('Title command text captured before any game party',JSON.parse(File.read(File.join(dir,'missing.json'))).include?('Start journey'))
   bmp=Bitmap.new
   bmp.draw_text(0,0,100,20,'Hello world')
   check('RGSS bitmap uses exact translated string',bmp.drawn=='Xin chào')
@@ -50,10 +74,12 @@ Dir.mktmpdir do |dir|
   tick
   check('Visible missing string captured',JSON.parse(File.read(File.join(dir,'missing.json'))).include?('New runtime sentence'))
   check('Original recent history includes translated and missing text',JSON.parse(File.read(File.join(dir,'recent.json'))).include?('Hello world'))
-  File.write(File.join(dir,'translations.json'),JSON.generate({'Hello world'=>'Bản sửa','New runtime sentence'=>'Câu mới'}))
+  File.write(File.join(dir,'translations.json'),JSON.generate({'Hello world'=>'Bản sửa','New runtime sentence'=>'Câu mới','Start journey'=>'Bắt đầu hành trình'}))
   tick
   bmp.draw_text(0,0,100,20,'New runtime sentence')
   check('Live dictionary hot reload',bmp.drawn=='Câu mới')
+  title=SceneManager.scene.command_window
+  check('Visible title command redraws after dictionary revision and keeps selection',title.text_image.drawn=='Bắt đầu hành trình'&&title.index==1&&title.refresh_count==2)
   check('Completed line removed from missing queue',!JSON.parse(File.read(File.join(dir,'missing.json'))).include?('New runtime sentence'))
   Bitmap.class_eval do
     alias_method :game_original_draw_text, :draw_text

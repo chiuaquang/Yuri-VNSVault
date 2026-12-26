@@ -68,7 +68,7 @@ final class ModelProbe {
     }
     x.configureOffline(context);checkCancelled();
     String out;
-    if("index".equals(provider))out=IndexTranslate.parse(x.http(IndexTranslate.ENDPOINT,IndexTranslate.request(Collections.singletonList(text),source,target,model,x.style,x.glossary).toString()),1).get(0);
+    if("index".equals(provider))out=x.translateIndex(Collections.singletonList(text)).get(0);
     else if("ai".equals(provider))out=x.translateAi(Collections.singletonList(text)).get(0);
     else out=x.translateGameText(text);
     checkCancelled();

@@ -375,13 +375,15 @@ public class MainActivity extends SDLActivity
             File dir=assistDirectory();
             if(dir!=null){
                 File f=new File(dir,"fps.json");
+                JSONObject health=RgssHealth.read(dir);String issue=RgssHealth.error(health);
+                if(!issue.isEmpty()&&"failed".equals(health.optString("state"))){mFpsView.setText("Lỗi trợ giúp RGSS");fpsHandler.postDelayed(this,1000);return;}
                 try{
                     if(f.isFile()&&f.length()<=512){
                         JSONObject value=new JSONObject(new String(java.nio.file.Files.readAllBytes(f.toPath()),java.nio.charset.StandardCharsets.UTF_8));
                         double fps=value.optDouble("fps",-1),age=System.currentTimeMillis()/1000.0-value.optDouble("updated",0);
                         mFpsView.setText(age>=-1&&age<=3&&fps>=0&&fps<=1000?Math.round(fps)+" FPS":"Đang đo FPS…");
-                    }else mFpsView.setText("Đang đo FPS…");
-                }catch(Exception ignored){mFpsView.setText("Đang đo FPS…");}
+                    }else mFpsView.setText(RgssHealth.waiting(health));
+                }catch(Exception ignored){mFpsView.setText(RgssHealth.waiting(health));}
             }else if(!mIsOneShot)mFpsView.setText("FPS không có trong chế độ tương thích");
             fpsHandler.postDelayed(this,1000);
         }
@@ -546,6 +548,13 @@ public class MainActivity extends SDLActivity
         if (assist != null) {
             mDrawer.addItem(R.drawable.ic_book,"Dịch / Việt hóa trực tiếp",()->translationBridge("show"));
             mDrawer.addItem(R.drawable.ic_settings,"Trainer / Cheat mod",()->YuriTrainer.show(this,assist));
+            mDrawer.addItem(R.drawable.ic_info,"Trạng thái trợ giúp RGSS",()->{
+                JSONObject health=RgssHealth.read(assist);String issue=RgssHealth.error(health);
+                String status=!issue.isEmpty()?issue:"ready".equals(health.optString("state"))?
+                    ("Ruby đã nạp cầu nối • "+health.optString("backend","mkxp-z")+
+                     "\nTrạng thái: "+("frame".equals(health.optString("stage"))?"Đã nhận khung hình":"Chờ khung hình đầu")):RgssHealth.waiting(health);
+                Ui.dialog(this).setTitle("Kiểm tra dịch / Trainer").setMessage(status).setPositiveButton("OK",null).show();
+            });
         } else {
             mDrawer.addItem(R.drawable.ic_info,"Trợ giúp đang tắt (tương thích)",()->Toast.makeText(this,"Thoát game rồi mở chế độ bình thường để sử dụng.",Toast.LENGTH_LONG).show());
         }

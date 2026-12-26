@@ -40,6 +40,14 @@ public final class AutoTranslationQueueTest {
   s=new Store();c=new Control();c.stopped=true;
   boolean canceled=false;try{AutoTranslationQueue.run(Collections.singletonList("A"),1,b->{throw new AssertionError("Canceled job sent network request");},s,c);}catch(InterruptedException expected){canceled=true;}
   ok(canceled&&s.values.isEmpty(),"Stop prevents new translation requests");
+  s=new Store();batches.clear();
+  Control priority=new Control(){public Collection<String> priorities(){return Arrays.asList("Title menu","Third line");}};
+  r=AutoTranslationQueue.run(Arrays.asList("First line","Second line","Third line"),1,b->{batches.add(new ArrayList<>(b));return new ArrayList<>(b);},s,priority);
+  ok(r.remaining==0&&batches.size()==4&&batches.get(0).equals(Collections.singletonList("Title menu"))&&batches.get(1).equals(Collections.singletonList("Third line")),"Dynamic title text and existing visible lines use one prioritized auto queue");
+  s=new Store();attempt[0]=0;
+  Control repeating=new Control(){public Collection<String> priorities(){return Collections.singletonList("Visible [id]");}};
+  r=AutoTranslationQueue.run(Collections.singletonList("Visible [id]"),1,b->{attempt[0]++;return Collections.singletonList("Invalid");},s,repeating);
+  ok(r.remaining==1&&attempt[0]==4,"Repeated visible priorities do not bypass retry limit or keep a completed job alive");
   File temp=File.createTempFile("auto-dict-test-",".json");temp.delete();
   try{
    ManualDictionary.mergeMissing(temp,Collections.singletonMap("A","Bản đã duyệt"));

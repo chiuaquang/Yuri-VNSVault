@@ -43,15 +43,25 @@ public class ModelProbeTest {
  }
  @Test public void productionAiProbeReallyCallsEndpointAndDoesNotPersistDictionary()throws Exception{
   Context c=RuntimeEnvironment.getApplication();String source="[mc_name] says hello.",translation="[mc_name] nói xin chào.";
-  try(Fixture endpoint=new Fixture(translation,false)){
+  try(Fixture endpoint=new Fixture("⟦YURI_PH0_0⟧ nói xin chào.",false)){
    ModelSettings.save(c,"ai",endpoint.url(),"fixture-model","",false);
    ModelProbe.Result r=new ModelProbe(c,"ai","en","vi",source).execute();assertTrue(r.message,r.translated);assertEquals(translation,r.text);
    JSONObject request=endpoint.request();assertEquals("fixture-model",request.getString("model"));
    JSONArray messages=request.getJSONArray("messages");assertEquals("system",messages.getJSONObject(0).getString("role"));
    assertTrue(messages.getJSONObject(0).getString("content").contains("Vietnamese"));
-   JSONArray items=new JSONArray(messages.getJSONObject(1).getString("content"));assertEquals(source,items.getJSONObject(0).getString("text"));
+   JSONArray items=new JSONArray(messages.getJSONObject(1).getString("content"));assertEquals("⟦YURI_PH0_0⟧ says hello.",items.getJSONObject(0).getString("text"));assertFalse(items.getJSONObject(0).getString("text").contains("[mc_name]"));
    assertEquals("/v1/chat/completions",endpoint.path.get());
    assertFalse(new File(c.getFilesDir(),"dict").exists());assertFalse(new File(c.getFilesDir(),"translations").exists());
+  }
+ }
+ @Test public void probeRejectsProviderThatDiscardsMaskedToken()throws Exception{
+  Context c=RuntimeEnvironment.getApplication();
+  try(Fixture endpoint=new Fixture("nói xin chào.",false)){
+   ModelSettings.save(c,"ai",endpoint.url(),"fixture-model","",false);
+   ModelProbe.Result r=new ModelProbe(c,"ai","en","vi","[mc_name] says hello.").execute();
+   assertFalse(r.translated);
+   JSONArray items=new JSONArray(endpoint.request().getJSONArray("messages").getJSONObject(1).getString("content"));
+   assertTrue(items.getJSONObject(0).getString("text").contains("⟦YURI_PH0_0⟧"));
   }
  }
  @Test public void endpointErrorAndUnchangedAreNeverSuccessful()throws Exception{

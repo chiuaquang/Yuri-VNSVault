@@ -50,3 +50,5 @@ java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.RtpImpo
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.GoogleFreeTest
 
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.TesEnglishTest
+
+java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.GameTextSafetyTest

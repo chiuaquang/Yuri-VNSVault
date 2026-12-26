@@ -13,6 +13,7 @@ final class AutoTranslationQueue {
   void await()throws InterruptedException;
   void backoff(long milliseconds,String reason)throws InterruptedException;
   void report(int retries,int failed,String reason);
+  default Collection<String> priorities()throws Exception{return Collections.emptyList();}
  }
  static final int MAX_ATTEMPTS=4;
  static final long[] DELAYS={0,3000,12000,45000};
@@ -29,11 +30,18 @@ final class AutoTranslationQueue {
  }
  static int remaining(Collection<String> all,Store store)throws Exception{int n=0;for(String s:all)if(!store.has(s))n++;return n;}
  static Result run(Collection<String> catalog,int batchSize,Request request,Store store,Control control)throws Exception{
-  ArrayList<String> all=new ArrayList<>(new LinkedHashSet<>(catalog));ArrayDeque<String> queue=new ArrayDeque<>();Map<String,Integer> attempts=new HashMap<>();
+  LinkedHashSet<String> all=new LinkedHashSet<>(catalog);ArrayDeque<String> queue=new ArrayDeque<>();Map<String,Integer> attempts=new HashMap<>();Set<String> prioritized=new HashSet<>();
   for(String s:all)if(!store.has(s))queue.add(s);
   int retries=0,failed=0,networkStreak=0,noProgress=0;String lastError="";
-  while(!queue.isEmpty()){
-   control.await();ArrayList<String> batch=new ArrayList<>();int cap=Math.max(1,Math.min(100,batchSize));boolean retry=false;
+  while(true){
+   control.await();
+   // Visible game text can jump ahead of the static backlog, but only once
+   // per key; retries and provider backoff remain in this single worker.
+   ArrayList<String> priority=new ArrayList<>();
+   for(String s:control.priorities())if(s!=null&&prioritized.add(s)&&attempts.getOrDefault(s,0)<MAX_ATTEMPTS){all.add(s);if(!store.has(s)){queue.remove(s);priority.add(s);}}
+   for(int i=priority.size()-1;i>=0;i--)queue.addFirst(priority.get(i));
+   if(queue.isEmpty())break;
+   ArrayList<String> batch=new ArrayList<>();int cap=Math.max(1,Math.min(100,batchSize));boolean retry=false;
    while(!queue.isEmpty()&&batch.size()<cap){
     String s=queue.remove();if(store.has(s))continue;int attempt=attempts.getOrDefault(s,0);
     if(attempt>=MAX_ATTEMPTS){failed++;continue;}

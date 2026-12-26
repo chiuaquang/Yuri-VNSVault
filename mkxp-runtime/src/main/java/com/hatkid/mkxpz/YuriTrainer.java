@@ -36,7 +36,9 @@ public final class YuriTrainer {
         }
     }
     private static JSONObject state(File dir)throws Exception{
-        JSONObject s=read(new File(dir,"state.json"));long now=System.currentTimeMillis()/1000;
+        JSONObject health=RgssHealth.read(dir);String issue=RgssHealth.error(health);if(!issue.isEmpty())throw new IOException(issue);
+        File stateFile=new File(dir,"state.json");if(!stateFile.isFile())throw new IOException("ready".equals(health.optString("state"))?"Cầu nối đã nạp. Hãy vào game hoặc tải save rồi mở Trainer.":RgssHealth.waiting(health));
+        JSONObject s=read(stateFile);long now=System.currentTimeMillis()/1000;
         if(!s.optBoolean("ready")||Math.abs(now-s.optLong("updated"))>10)
             throw new IOException("Vào game hoặc tải save trước khi dùng Trainer. Nếu đã vào game, kiểm tra bật Trainer và mở lại game.");
         return s;
@@ -90,10 +92,28 @@ public final class YuriTrainer {
     private static AlertDialog.Builder dialog(Activity a){return new AlertDialog.Builder(a,AlertDialog.THEME_DEVICE_DEFAULT_DARK);}
     private static void confirm(Activity a,String title,Runnable fn){dialog(a).setTitle(title).setMessage("Thao tác thay đổi trạng thái game. Nên lưu game ở một ô dự phòng trước.").setPositiveButton("Áp dụng",(d,w)->fn.run()).setNegativeButton("Hủy",null).show();}
 
+    private static boolean isRgss(File dir){
+        try{String engine=read(new File(dir,"config.json")).optString("engine");return engine.equals("RPG Maker XP")||engine.equals("RPG Maker VX")||engine.equals("RPG Maker VX Ace");}catch(Exception ignored){return false;}
+    }
+    private static void enableTrainer(Activity a,File dir,boolean enabled,Runnable finished){
+        new Thread(()->{
+            String error="";
+            try{
+                android.os.Bundle request=new android.os.Bundle();request.putBoolean("enabled",enabled);
+                android.os.Bundle reply=a.getContentResolver().call(android.net.Uri.parse("content://"+a.getPackageName()+".rgssTranslation"),"trainer",dir.getName(),request);
+                if(reply==null||!reply.getBoolean("ok"))error=reply==null?"Không kết nối được cầu nối":reply.getString("error","Không bật được Trainer");
+            }catch(Exception ex){error="Không kết nối được dịch vụ Yuri";}
+            String problem=error;a.runOnUiThread(()->{if(a.isDestroyed()||a.isFinishing())return;if(!problem.isEmpty()){dialog(a).setTitle("Trainer").setMessage(problem).setPositiveButton("OK",null).show();return;}toast(a,enabled?"Đã bật Trainer":"Đã tắt Trainer",true);if(finished!=null)new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(finished,1200);});
+        },"yuri-trainer-toggle").start();
+    }
+
     public static void show(Activity a,File dir){
         try{
             File config=new File(dir,"config.json");JSONObject cfg=config.isFile()?read(config):new JSONObject();
-            if(cfg.has("cheats")&&!cfg.optBoolean("cheats"))throw new IOException("Trainer đang tắt. Vào cấu hình game ở Yuri VNSVault, bật Trainer rồi mở lại game.");
+            if(cfg.has("cheats")&&!cfg.optBoolean("cheats")){
+                if(isRgss(dir)){dialog(a).setTitle("Bật Trainer / Cheat mod?").setMessage("Bật ngay trong phiên chơi. Chỉ chỉnh các giá trị được engine hỗ trợ, không chạy mã tùy ý.").setNegativeButton("Hủy",null).setPositiveButton("Bật",(d,w)->enableTrainer(a,dir,true,()->show(a,dir))).show();return;}
+                throw new IOException("Trainer đang tắt. Vào cấu hình game ở Yuri VNSVault, bật Trainer rồi mở lại game.");
+            }
             JSONObject s=state(dir);
             new Screen(a,dir,s).show();
         }catch(Exception e){dialog(a).setTitle("Trainer chưa sẵn sàng").setMessage(e.getMessage()==null?"Mở game và bật Trainer trong Yuri VNSVault.":e.getMessage()).setPositiveButton("OK",null).show();}
@@ -109,7 +129,7 @@ public final class YuriTrainer {
             window=new Dialog(a);window.requestWindowFeature(Window.FEATURE_NO_TITLE);
             shell=vertical(a);shell.setPadding(dp(a,12),dp(a,10),dp(a,12),dp(a,10));shell.setBackground(rounded(BG,BORDER,16,a));
             LinearLayout header=horizontal(a);TextView title=label(a,"Yuri Trainer",20,FG,true);header.addView(title,new LinearLayout.LayoutParams(0,-2,1));
-            addCompact(a,header,button(a,"Làm mới",false,this::refresh));addCompact(a,header,button(a,"Đóng",true,window::dismiss));shell.addView(header);
+            addCompact(a,header,button(a,"Làm mới",false,this::refresh));if(isRgss(dir))addCompact(a,header,button(a,"Tắt",false,()->{window.dismiss();enableTrainer(a,dir,false,null);}));addCompact(a,header,button(a,"Đóng",true,window::dismiss));shell.addView(header);
             status=label(a,"",12,GREEN,false);shell.addView(status);
             HorizontalScrollView hs=new HorizontalScrollView(a);hs.setHorizontalScrollBarEnabled(false);tabs=horizontal(a);hs.addView(tabs);shell.addView(hs);
             content=vertical(a);shell.addView(content,new LinearLayout.LayoutParams(-1,0,1));window.setContentView(shell);

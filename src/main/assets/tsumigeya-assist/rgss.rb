@@ -1,6 +1,67 @@
 # encoding: UTF-8
-require 'json'
-require 'securerandom'
+# Android mkxp clears Ruby's load path and only ships the core interpreter.
+# HTTPLite::JSON is a native mkxp binding; no networking is used here.
+module YuriRgssJson
+  if defined?(HTTPLite::JSON) && HTTPLite::JSON.respond_to?(:parse)
+    PARSER = HTTPLite::JSON.method(:parse)
+    BACKEND = 'mkxp-json'
+  else
+    require 'json' unless defined?(JSON)
+    PARSER = JSON.method(:parse)
+    BACKEND = 'ruby-json'
+  end
+  ESCAPES = {"\""=>'\"', "\\"=>'\\\\', "\b"=>'\\b', "\f"=>'\\f', "\n"=>'\\n', "\r"=>'\\r', "\t"=>'\\t'}.freeze
+  class << self
+    def parse(raw)
+      normalize(PARSER.call(raw))
+    end
+    def normalize(value, depth=0)
+      raise 'JSON nesting limit' if depth > 64
+      case value
+      when Hash
+        value.each { |k,v| value[k] = normalize(v, depth+1) }
+      when Array
+        value.map! { |v| normalize(v, depth+1) }
+      when Float
+        return value.to_i if value.finite? && value.abs <= 2**53 && value == value.to_i
+      end
+      value
+    end
+    # HTTPLite's stringify uses JSON5 and does not support Symbol keys;
+    # generate strict JSON for Android's reader, using only Ruby core.
+    def quote(value)
+      '"' + value.to_s.encode('UTF-8', invalid: :replace, undef: :replace).gsub(/["\\\x00-\x1f]/) { |c| ESCAPES[c] || ('\\u%04x' % c.ord) } + '"'
+    end
+    def generate(value, depth=0)
+      raise 'JSON nesting limit' if depth > 64
+      case value
+      when String, Symbol then quote(value)
+      when Integer then value.to_s
+      when Float then value.finite? ? value.to_s : 'null'
+      when TrueClass then 'true'
+      when FalseClass then 'false'
+      when NilClass then 'null'
+      when Array then '[' + value.map { |v| generate(v, depth+1) }.join(',') + ']'
+      when Hash then '{' + value.map { |k,v| quote(k) + ':' + generate(v, depth+1) }.join(',') + '}'
+      else raise 'Unsupported JSON value'
+      end
+    end
+    def nonce
+      begin
+        bytes = Random.urandom(16) if Random.respond_to?(:urandom)
+        return bytes.unpack('H*')[0] if bytes && bytes.bytesize == 16
+      rescue StandardError, NotImplementedError
+        nil
+      end
+      # Local stale-command guard, not an authentication secret.
+      begin
+        Random.new.bytes(16).unpack('H*')[0]
+      rescue StandardError, NotImplementedError
+        '%016x%016x' % [(Time.now.to_f * 1000000).to_i & 0xffffffffffffffff, rand(2**63)]
+      end
+    end
+  end
+end
 
 module TsumigeyaRuntime
   DIRECTORY = File.dirname(__FILE__)
@@ -14,11 +75,11 @@ module TsumigeyaRuntime
     def read(name)
       file = path(name)
       raise 'Tệp trợ giúp quá lớn' if File.size(file) > 32 * 1024 * 1024
-      JSON.parse(File.binread(file))
+      YuriRgssJson.parse(File.binread(file))
     end
     def write(name, value)
       temp = path(name.sub('.json', '.tmp'))
-      File.binwrite(temp, JSON.generate(value))
+      File.binwrite(temp, YuriRgssJson.generate(value))
       File.rename(temp, path(name))
     end
     def clear_cheats
@@ -35,7 +96,7 @@ module TsumigeyaRuntime
     end
     def reset
       clear_cheats
-      @session = SecureRandom.hex(16); @ack = nil; @error = nil
+      @session = YuriRgssJson.nonce; @ack = nil; @error = nil
     end
     def clip?; !!@clip; end
     def skip_animation?; !!@skip_animation; end
@@ -557,7 +618,9 @@ module TsumigeyaRuntime
       next_config = read('config.json')
       return unless next_config.is_a?(Hash) && next_config['identity'] == @config['identity'] &&
         next_config['sourceLanguage'] == @config['sourceLanguage'] && next_config['targetLanguage'] == @config['targetLanguage']
+      clear_cheats if @config['cheats'] && !next_config['cheats']
       @extract_requested = true if next_config['translation'] && !@config['translation']
+      @visual_dirty = true if next_config['translation'] != @config['translation'] || next_config['displayMode'] != @config['displayMode']
       @config = next_config
       @config_mtime = stat.mtime; @config_size = stat.size
     rescue StandardError
@@ -569,6 +632,7 @@ module TsumigeyaRuntime
       return if @dict_mtime == stat.mtime && @dict_size == stat.size
       next_dictionary = read('translations.json')
       if next_dictionary.is_a?(Hash) && next_dictionary.all? { |k,v| k.is_a?(String) && v.is_a?(String) }
+        @visual_dirty = true if @recent && @recent.any? { |key| @dictionary[key] != next_dictionary[key] }
         @dictionary = next_dictionary
         @target_set = {}
         @dictionary.each_value { |v| @target_set[v] = true }
@@ -585,7 +649,36 @@ module TsumigeyaRuntime
     rescue StandardError
       # 译文损坏不阻断游戏或独立的状态编辑；保留已有字典，稍后重试。
     end
+    def health(stage, error_class=nil)
+      write('health.json',{state:'ready',stage:stage,backend:YuriRgssJson::BACKEND,updated:Time.now.to_f,errorClass:error_class})
+      YuriRgssBoot.note("Yuri assistance #{stage}") if defined?(YuriRgssBoot) && YuriRgssBoot.respond_to?(:note)
+    rescue StandardError
+      nil
+    end
+    def refresh_visible_commands
+      return unless @visual_dirty
+      @visual_dirty = false
+      scene = defined?(SceneManager) && SceneManager.respond_to?(:scene) ? SceneManager.scene : (defined?($scene) ? $scene : nil)
+      return unless scene && (scene.class.name.to_s.start_with?('Scene_Title') || scene.class.name.to_s.start_with?('Scene_Menu'))
+      return unless defined?(Window_Command)
+      scene.instance_variables.first(64).each do |name|
+        window = scene.instance_variable_get(name)
+        next unless window.is_a?(Window_Command) && window.respond_to?(:refresh)
+        next if window.respond_to?(:disposed?) && window.disposed?
+        next if window.respond_to?(:visible) && !window.visible
+        index = window.index if window.respond_to?(:index)
+        # Rebuild display only, never call handlers, update, or game-event methods.
+        window.refresh
+        window.select(index) if index.is_a?(Integer) && index >= 0 && window.respond_to?(:select)
+      end
+    rescue StandardError
+      nil
+    end
     def measure_fps(now)
+      unless @first_frame
+        @first_frame = true
+        health('frame')
+      end
       # Count actual Graphics.update calls, not requested frame_rate. Publish once
       # per second even if cheat panel is disabled; stale files are ignored by UI.
       @fps_start ||= now
@@ -607,6 +700,7 @@ module TsumigeyaRuntime
         reload_dictionary
         hook_messages
         hook_rich_text
+        refresh_visible_commands
         if @recent_dirty
           write('recent.json',@recent)
           @recent_dirty = false
@@ -662,6 +756,10 @@ module TsumigeyaRuntime
         end
       rescue StandardError => error
         @error = error.message
+        if @last_tick_error != error.class.name
+          @last_tick_error = error.class.name
+          health('tick-error',error.class.name)
+        end
       end
     end
     def install
@@ -713,3 +811,4 @@ module TsumigeyaGraphics
   end
 end
 Graphics.singleton_class.prepend(TsumigeyaGraphics)
+TsumigeyaRuntime.health('installed')

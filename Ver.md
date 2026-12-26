@@ -2,6 +2,13 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
+## 0.2.26 — Khắc phục cầu nối RGSS và lọc văn bản
+- Sửa lỗi nạp trợ giúp RGSS trên Android khi Ruby không có thư viện JSON/SecureRandom chuẩn. Khôi phục cầu nối dịch, Trainer và FPS, hiển thị trạng thái khởi tạo thật.
+- Bổ sung thu thập và làm mới văn bản menu/hội thoại được vẽ trong game; vẫn giữ nguyên script và dữ liệu gốc.
+- Bộ lọc Xưởng Việt hóa: loại mã bản đồ, tên kỹ thuật nội bộ, lệnh script và định danh; giữ nguyên biến, mã điều khiển và định dạng trong lời thoại. Tạo lại cache trích xuất và không dùng các mục cũ không hợp lệ; không tự xóa file từ điển người dùng.
+- Đồ họa & hiệu năng: tùy chọn tự qua hai xác nhận C ở logo sau khi hoàn tất khởi tạo, chỉ với đúng dữ liệu game được kiểm tra; mặc định tắt. Không sửa tệp game.
+- Tham khảo bộ trích xuất RGSS của Tsumigeya (GPL-3.0), triển khai tương thích mkxp-z Android.
+
 ## 0.2.25 — Nâng cấp RPG Maker XP / VX / VX Ace
 - Menu icon Yuri tròn, giao diện nhóm điều khiển/trợ giúp, mở Việt hóa và Trainer ngay khi chơi; chỉnh âm lượng và gửi F12 khởi động lại nếu game hỗ trợ.
 - Việt hóa trực tiếp chọn 11 model/dịch vụ; tự động dịch nội dung đã trích xuất, theo dõi tiến độ, tạm dừng/dừng, sửa câu mới và chia sẻ qua Xưởng Việt hóa. Không sửa mã game; câu đã vẽ được áp dụng lại khi vẽ tiếp.

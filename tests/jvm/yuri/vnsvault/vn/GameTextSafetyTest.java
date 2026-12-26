@@ -1,0 +1,75 @@
+package yuri.vnsvault.vn;
+
+import java.io.*;
+import java.nio.file.*;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+import org.json.*;
+
+public class GameTextSafetyTest {
+    private static void ok(boolean condition,String label){if(!condition)throw new AssertionError(label);System.out.println("PASS "+label);}
+    static void write(File file,String text)throws Exception{file.getParentFile().mkdirs();Files.write(file.toPath(),text.getBytes(StandardCharsets.UTF_8));}
+    static byte[] object(String cls,String name)throws Exception{
+        ByteArrayOutputStream b=new ByteArrayOutputStream();b.write(4);b.write(8);b.write('o');CoreTest.sym(b,cls);MarshalScanner.length(b,1);CoreTest.sym(b,"@name");CoreTest.str(b,name);return b.toByteArray();
+    }
+    public static void main(String[] args)throws Exception{
+        String[] denied={"【T01】 B1F","【T01】 2F","【D07】 B1F","A12","Map003","B2F","2F","x_code","hero_hp","立ち絵H(特定)_ハコ-","---開始1---","◆◆戦闘カットイン文章②◆◆","①Hイベント開始①","\\CE[148]","\\SE[ba__ガラスが割れる1]","foo.png","Graphics/Characters/Actor1","// marker","$game_variables[2] = 1","let x = 3","battlebacks2","<name>"};
+        for(int i=0;i<denied.length;i++)if(TranslationCore.useful(denied[i]))throw new AssertionError("Standalone code accepted at index "+i);
+        ok(true,"Reject standalone map IDs, paths, annotations and engine expressions");
+        String[] accepted={"Let me go.","Hello world","Yes","No","Well-being","Open the door, please.","Open Map003 now","Hi [player_name]","Use \\C[27] red text","Find the entrance to 【T01】 B1F."};
+        for(int i=0;i<accepted.length;i++)if(!TranslationCore.useful(accepted[i]))throw new AssertionError("Natural dialogue rejected at index "+i);
+        ok(true,"Keep ordinary dialogue and mixed inline tokens");
+        String source="Find 【T01】 B1F, [player_name].\\C[27]\r\nThen open img/pictures/door.png.";
+        String translated="Tìm 【T01】 B1F, [player_name].\\C[27]\r\nSau đó mở img/pictures/door.png.";
+        ok(TranslationCore.valid(source,translated),"Preserve map marker, floor, actor variable, control code, file path and exact newline");
+        ok(!TranslationCore.valid(source,translated.replace("B1F","Tầng 1"))&&!TranslationCore.valid(source,translated.replace("\r\n","\n"))&&!TranslationCore.valid(source,translated.replace("img/pictures/door.png","door.png")),"Reject mutation of protected tokens and newline");
+        ok(!TranslationCore.valid("【D07】 B1F","Mã đã dịch"),"Polluted standalone old dictionary key rejected");
+        ok(!TranslationCore.safeSource("Castle Entrance","MapInfos.rvdata2/10/@name")&&!TranslationCore.safeSource("Door event","Map003.rvdata2/@events/1/@name")&&TranslationCore.safeSource("Castle Entrance","Map003.rvdata2/@display_name")&&TranslationCore.safeSource("Castle Entrance",null),"Context rejects editor-only names but keeps visible map title");
+        ProtectedTranslation.Batch masked=ProtectedTranslation.mask(Collections.singletonList(source));
+        ok(!masked.inputs.get(0).contains("B1F")&&!masked.inputs.get(0).contains("player_name")&&!masked.inputs.get(0).contains("C[27]")&&!masked.inputs.get(0).contains("door.png"),"Model input receives placeholders, not actual inline game codes");
+        String translatedMask=masked.inputs.get(0).replace("Find","Tìm").replace("Then open","Sau đó mở");
+        ok(TranslationCore.valid(source,masked.restore(Collections.singletonList(translatedMask)).get(0)),"Ordered placeholder restore preserves exact game tokens");
+        ok(masked.restore(Collections.singletonList(translatedMask.replace("⟦YURI_PH0_0⟧",""))).get(0).isEmpty(),"Lost placeholder rejected");
+        ok(masked.restore(Collections.singletonList(translatedMask.replace("⟦YURI_PH0_0⟧","⟦YURI_PH0_1⟧"))).get(0).isEmpty(),"Duplicated/reordered placeholder rejected");
+        String span=ProtectedTranslation.translate(source,part->{for(String code:TranslationCore.codes(source))if(part.contains(code))throw new AssertionError("Real token sent");return part.toUpperCase(Locale.ROOT);});
+        ok(TranslationCore.valid(source,span),"Span fallback never sends actual game code and preserves layout");
+        File tmp=Files.createTempDirectory("yuri-filter-fixture").toFile();
+        try{
+            File mv=new File(tmp,"MV");write(new File(mv,"index.html"),"<html></html>");write(new File(mv,"js/rmmz_core.js"),"// fixture");
+            write(new File(mv,"data/MapInfos.json"),new JSONArray().put(JSONObject.NULL).put(new JSONObject().put("name","Castle Entrance")).toString());
+            JSONArray commands=new JSONArray()
+                .put(new JSONObject().put("code",401).put("parameters",new JSONArray().put("Natural dialogue")))
+                .put(new JSONObject().put("code",401).put("parameters",new JSONArray().put("【T01】 2F")))
+                .put(new JSONObject().put("code",108).put("parameters",new JSONArray().put("Internal comment")))
+                .put(new JSONObject().put("code",355).put("parameters",new JSONArray().put("Secret script")))
+                .put(new JSONObject().put("code",356).put("parameters",new JSONArray().put("Plugin command")));
+            JSONObject map=new JSONObject().put("displayName","Player map title").put("events",new JSONArray().put(new JSONObject().put("name","Internal event name").put("pages",new JSONArray().put(new JSONObject().put("list",commands)))));
+            write(new File(mv,"data/Map003.json"),map.toString());
+            Game g=Game.detect(mv);TranslationCore.Catalog cat=TranslationCore.extract(g);
+            ok(cat.context.keySet().equals(new LinkedHashSet<>(Arrays.asList("Player map title","Natural dialogue"))),"MZ extraction includes only visible map text and natural dialogue");
+            LinkedHashMap<String,String> dict=new LinkedHashMap<>();dict.put("Natural dialogue","Hội thoại");dict.put("Castle Entrance","Mã đã dịch");dict.put("Internal event name","Sai");dict.put("Internal comment","Sai");dict.put("Secret script","Sai");
+            File dest=TranslationCore.exportMvFiles(g,dict,new File(tmp,"patch"));
+            String patch=Files.readString(new File(dest,"data/Map003.json").toPath());
+            ok(patch.contains("Hội thoại")&&patch.contains("Internal event name")&&patch.contains("Internal comment")&&patch.contains("Secret script"),"MZ patch preserves event names/comments/scripts");
+            ok(Files.readString(new File(dest,"data/MapInfos.json").toPath()).contains("Castle Entrance"),"MapInfos unchanged in exported patch");
+            ok(Files.readString(new File(mv,"data/Map003.json").toPath()).contains("Natural dialogue"),"Original source JSON untouched");
+            ok(new MarshalScanner(object("RPG::MapInfo","Castle Entrance")).fields().isEmpty(),"RGSS MapInfo @name is editor metadata");
+            ok(new MarshalScanner(object("RPG::Event","Internal event name")).fields().isEmpty(),"RGSS event @name is editor metadata");
+            ok(new MarshalScanner(object("RPG::Actor","Alice Baker")).fields().size()==1,"RGSS actor visible name retained");
+            byte[] metadata=object("RPG::MapInfo","Castle Entrance");
+            ok(Arrays.equals(metadata,new MarshalScanner(metadata).patch(Collections.singletonMap("Castle Entrance","Mã đã dịch"))),"RGSS MapInfo patch leaves original bytes unchanged");
+            File raw=new File(tmp,"dict.json");write(raw,new JSONObject().put("【T01】 B1F","Mã sai").put("Natural dialogue","Hội thoại").toString());
+            ok(ManualDictionary.read(raw).size()==1,"Filtered dictionary hides polluted entries");
+            ManualDictionary.mergeMissing(raw,Collections.singletonMap("Another natural line","Một câu khác"));
+            JSONObject saved=new JSONObject(Files.readString(raw.toPath()));
+            ok(saved.has("【T01】 B1F")&&ManualDictionary.read(raw).size()==2,"Dictionary merge preserves hidden old entries on disk");
+        }finally{FilesUtil.remove(tmp);}
+        if(args.length==2){
+            byte[] maps=Files.readAllBytes(Path.of(args[0])),dialog=Files.readAllBytes(Path.of(args[1]));
+            List<MarshalScanner.Field> meta=new MarshalScanner(maps).fields(),texts=new MarshalScanner(dialog).fields();
+            ok(meta.isEmpty(),"Actual privately provided MapInfos: zero extracted rows");
+            for(MarshalScanner.Field f:texts)if(!TranslationCore.safeSource(f.text,"Map003.rvdata2"+f.context))throw new AssertionError("Unexpected unsafe actual row");
+            ok(true,"Actual privately provided Map003: "+texts.size()+" safe extracted rows");
+        }
+    }
+}
