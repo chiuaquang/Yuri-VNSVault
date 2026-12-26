@@ -68,6 +68,28 @@ Dir.mktmpdir("yuri-rgss-fixture") do |dir|
     check("WF native call cannot mutate caller key/IV",iv.getbyte(0)==105 && key.getbyte(0)==107)
     check("WF adapter rejects invalid length before native",wf.call(plain,8,8,iv,key,33)==0)
 
+    # The real game can handle a Ruby failure and call Windows MessageBox
+    # before exit. Confirm original exception survives and OK dialog is shown.
+    module Kernel
+      def self.msgbox(text);($test_dialogs ||= []) << text;nil;end
+    end
+    File.write(File.join(dir,"rgss_error_game"),"example-game")
+    module MessageBox
+      def self.fatalerror(error);$fatal_original_calls=($fatal_original_calls||0)+1;:handled;end
+    end
+    begin
+      raise ArgumentError,"synthetic battle error"
+    rescue ArgumentError=>error
+      check("Original fatal handler called exactly once",MessageBox.fatalerror(error)==:handled&&$fatal_original_calls==1)
+    end
+    errorfile=File.join(dir,"rgss-errors","example-game.txt")
+    check("Fatal exception recorded before handler",File.read(errorfile).include?("ArgumentError")&&File.read(errorfile).include?("synthetic battle error"))
+    msg=Win32API.new("user32","MessageBoxA","pppi","i")
+    body="テストエラー".encode("Windows-31J").b+"\0"
+    check("Fatal Windows OK dialog displayed with decoded message",msg.call(0,body,"Test\0",0x042010)==1&&$test_dialogs.last.include?("テストエラー"))
+    check("Fatal dialog text retained with stack report",File.read(errorfile).include?("Windows MessageBox")&&File.read(errorfile).include?("synthetic battle error"))
+    before=$test_dialogs.length
+    check("Multi-button dialog not misrepresented",msg.call(0,"Choose","Test",4)==7&&$test_dialogs.length==before)
     check("No repeat spam for fallback",File.read(File.join(dir,"rgss-boot.log")).scan(/WFExit/i).length==1)
     eval("1 + 1",binding,"001:Main")
     class << Graphics

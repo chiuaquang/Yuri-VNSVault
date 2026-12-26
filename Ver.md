@@ -2,6 +2,12 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
+## 0.2.30 — Khắc phục thoát game không hiện lỗi
+- Hiển thị cửa sổ lỗi Windows MessageBox một nút OK của RGSS thay vì lặng lẽ trả về mặc định.
+- Ghi lỗi Ruby gốc trước hàm báo lỗi của game, lưu riêng theo game; không sửa script game hay bỏ qua lỗi thực.
+- Chi tiết game → Cấu hình → Nhật ký lỗi lần trước: xem hoặc chia sẻ, không cần mở lại trò chơi.
+- Nhật ký phân biệt EXIT_SELF, PACKAGE_UPDATED và các nguyên nhân crash. Lỗi thực tế trong trận chiến cần nhật ký mới để xác định.
+
 ## 0.2.29 — Ổn định khi chiến đấu RGSS
 - Cầu nối dịch Bitmap xử lý an toàn dữ liệu chữ mã hóa không hỗ trợ và lỗi chọn font tùy chọn; giữ nguyên dữ liệu gốc khi cần.
 - Không gọi lại thao tác vẽ, không che lỗi thực của game, không thay đổi hệ thống chiến đấu hoặc save.

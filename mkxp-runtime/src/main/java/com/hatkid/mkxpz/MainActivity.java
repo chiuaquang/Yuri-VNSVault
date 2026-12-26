@@ -274,6 +274,9 @@ public class MainActivity extends SDLActivity
             // As in Tsumigeya's preload pipeline, install platform adapters
             // before game or assistance scripts. Only runtime-private files
             // are written; the user's original game scripts stay untouched.
+            // Associate a retained diagnostic with this exact game, not with
+            // the next game the user opens after a crash.
+            com.hatkid.mkxpz.RgssDiagnostics.markGame(this,mGameId);
             File bootLog = new File(AppPaths.runtime(this), "rgss-boot.log");
             try (FileOutputStream clear = new FileOutputStream(bootLog)) {
                 clear.write("Preparing RGSS runtime\n".getBytes("UTF-8"));
@@ -419,6 +422,8 @@ public class MainActivity extends SDLActivity
                 String time = new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.ROOT).format(new java.util.Date(record.getTimestamp()));
                 String reason;
                 switch (record.getReason()) {
+                    case android.app.ApplicationExitInfo.REASON_EXIT_SELF: reason="EXIT_SELF"; break;
+                    case android.app.ApplicationExitInfo.REASON_PACKAGE_UPDATED: reason="PACKAGE_UPDATED"; break;
                     case android.app.ApplicationExitInfo.REASON_CRASH: reason="JAVA_CRASH"; break;
                     case android.app.ApplicationExitInfo.REASON_CRASH_NATIVE: reason="NATIVE_CRASH"; break;
                     case android.app.ApplicationExitInfo.REASON_LOW_MEMORY: reason="LOW_MEMORY"; break;
@@ -450,6 +455,7 @@ public class MainActivity extends SDLActivity
                         + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")\nGame: " + GAME_PATH + "\n\n";
                     os.write(header.getBytes("UTF-8"));
                     appendPriorRgssExit(os);
+                    com.hatkid.mkxpz.RgssDiagnostics.append(this,mGameId,os);
                     byte[] buf = new byte[65536];
                     int r;
                     while ((r = in.read(buf)) > 0)

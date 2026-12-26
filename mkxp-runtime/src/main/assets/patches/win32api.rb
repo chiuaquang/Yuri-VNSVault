@@ -49,6 +49,37 @@ module YuriWin32
       ""
     end
 
+    def message_text(value,wide=false)
+      s=decode(value,wide)
+      if !wide
+        s=s.dup.force_encoding(Encoding::UTF_8)
+        s=s.dup.force_encoding('Windows-31J').encode('UTF-8',invalid: :replace,undef: :replace) unless s.valid_encoding?
+      end
+      s.encode('UTF-8',invalid: :replace,undef: :replace)[0,6000]
+    rescue StandardError
+      ''
+    end
+    def message_box(args,wide)
+      flags=args[3].to_i
+      title=message_text(args[2],wide)
+      body=message_text(args[1],wide)
+      fatal=(flags & 0xf0)==0x10
+      if fatal && defined?(YuriRgssBoot)
+        YuriRgssBoot.record_error('Windows MessageBox', "#{title}\n#{body}")
+      end
+      if (flags&0xf)==0 && !body.empty? && Kernel.respond_to?(:msgbox)
+        # A real native one-button dialog. Preserve IDOK and do not make
+        # choices on behalf of the user for multi-button Win32 dialogs.
+        Kernel.msgbox(title.empty? ? body : "#{title}\n\n#{body}")
+        return 1
+      end
+      note("Windows MessageBox button layout unavailable")
+      [3,4,5].include?(flags & 0xf) ? 7 : 1
+    rescue StandardError
+      note("Windows MessageBox unavailable; error retained")
+      1
+    end
+
     def ini(file)
       path = decode(file).tr("\\", "/")
       path = "Game.ini" if path.empty?
@@ -233,8 +264,7 @@ module YuriWin32
         when "mapvirtualkey", "mapvirtualkeya", "mapvirtualkeyw", "mapvirtualkeyex", "mapvirtualkeyexa", "mapvirtualkeyexw"
           return args[0].to_i
         when "messagebox", "messageboxa", "messageboxw"
-          note("Windows MessageBox replaced with default response")
-          return [3,4,5].include?(args[3].to_i & 0xf) ? 7 : 1
+          return message_box(args,f.end_with?("w"))
         when "getdc", "getwindowdc", "releasedc" then return 1
         when "getdevicecaps"
           return Graphics.width if args[1].to_i == 8
