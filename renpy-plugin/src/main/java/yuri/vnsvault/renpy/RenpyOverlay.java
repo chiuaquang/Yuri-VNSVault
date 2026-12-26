@@ -42,10 +42,17 @@ public final class RenpyOverlay {
  private static Drawable ripple(Context c,int color,float radius){return new RippleDrawable(ColorStateList.valueOf(0x30ffffff),shape(c,color,radius,true),null);}
  public static FrameLayout avatar(Context c,int size,Runnable click){
   FrameLayout outer=new FrameLayout(c);outer.setBackground(oval(c,EDGE,true));outer.setPadding(dp(c,2),dp(c,2),dp(c,2),dp(c,2));
-  ImageView picture=new ImageView(c);picture.setImageResource(R.drawable.plugin_brand);picture.setScaleType(ImageView.ScaleType.CENTER_CROP);picture.setBackground(oval(c,BG,false));picture.setClipToOutline(true);
+  ImageView picture=new CircleAvatar(c);picture.setImageResource(R.drawable.plugin_brand);picture.setScaleType(ImageView.ScaleType.CENTER_CROP);picture.setBackground(oval(c,BG,false));picture.setClipToOutline(true);
   outer.addView(picture,new FrameLayout.LayoutParams(-1,-1));outer.setLayoutParams(new ViewGroup.LayoutParams(dp(c,size),dp(c,size)));
   if(click!=null){outer.setContentDescription("Menu Yuri • Việt hóa, Cheat Mod và thoát game");outer.setFocusable(true);outer.setClickable(true);outer.setElevation(dp(c,3));outer.setOnClickListener(v->click.run());}
   return outer;
+ }
+ /** Clip the bitmap itself as well as the outline, including software rendering. */
+ private static final class CircleAvatar extends ImageView {
+  private final Path circle=new Path();
+  CircleAvatar(Context c){super(c);}
+  @Override protected void onSizeChanged(int w,int h,int oldw,int oldh){super.onSizeChanged(w,h,oldw,oldh);circle.reset();circle.addCircle(w*.5f,h*.5f,Math.min(w,h)*.5f,Path.Direction.CW);}
+  @Override protected void onDraw(Canvas canvas){int saved=canvas.save();canvas.clipPath(circle);super.onDraw(canvas);canvas.restoreToCount(saved);}
  }
  private static LinearLayout column(Context c){LinearLayout l=new LinearLayout(c);l.setOrientation(1);return l;}
  private static LinearLayout row(Context c){LinearLayout l=new LinearLayout(c);l.setOrientation(0);l.setGravity(Gravity.CENTER_VERTICAL);return l;}

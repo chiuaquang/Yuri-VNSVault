@@ -25,7 +25,7 @@ import org.robolectric.shadows.ShadowDialog;
 import static org.junit.Assert.*;
 
 @RunWith(RobolectricTestRunner.class)
-@Config(sdk=34,qualifiers="w852dp-h393dp-xhdpi-land")
+@Config(sdk=34,qualifiers="w852dp-h393dp-land-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 public class RenpyOverlayTest {
  private View find(View v,String text){if(v instanceof TextView&&text.contentEquals(((TextView)v).getText()))return v;if(v instanceof ViewGroup){ViewGroup g=(ViewGroup)v;for(int i=0;i<g.getChildCount();i++){View result=find(g.getChildAt(i),text);if(result!=null)return result;}}return null;}
