@@ -6,8 +6,9 @@ final class RenpyNative {
  static final String DOWNLOAD="https://github.com/chiuaquang/Yuri-VNSVault/releases/latest";
  static boolean installed(Context c){try{return c.getPackageManager().getApplicationInfo(PACKAGE,0).enabled&&c.getPackageManager().checkSignatures(c.getPackageName(),PACKAGE)==PackageManager.SIGNATURE_MATCH;}catch(Exception e){return false;}}
  static boolean shared(File f){try{String p=f.getCanonicalPath();return (p.startsWith("/storage/")||p.startsWith("/mnt/media_rw/")||p.startsWith("/sdcard/"))&&!p.contains("/Android/data/")&&!p.contains("/Android/obb/");}catch(IOException e){return false;}}
+ static String liveChoice(Context c,Game g){return yuri.vnsvault.shared.LiveChoices.normalize(c.getSharedPreferences("translation",0).getString(g.id+"-renpy-live-choice",ModelSettings.defaultChoice(c,true)));}
  static void launch(Activity c,Game g){
-  Intent i=new Intent().setClassName(PACKAGE,PACKAGE+".LaunchActivity").putExtra("GAME_PATH",g.path).putExtra("GAME_NAME",g.title).putExtra("GAME_ID",g.id).putExtra("SOURCE_LANG",AssistConfig.source(c,g)).putExtra("TARGET_LANG",AssistConfig.target(c,g)).putExtra("USE_TRANSLATION",c.getSharedPreferences("translation",0).getBoolean(g.id,false)).putExtra("HAS_TRANSLATION_PREF",c.getSharedPreferences("translation",0).contains(g.id));
+  Intent i=new Intent().setClassName(PACKAGE,PACKAGE+".LaunchActivity").putExtra("GAME_PATH",g.path).putExtra("GAME_NAME",g.title).putExtra("GAME_ID",g.id).putExtra("SOURCE_LANG",AssistConfig.source(c,g)).putExtra("TARGET_LANG",AssistConfig.target(c,g)).putExtra("LIVE_CHOICE",liveChoice(c,g)).putExtra("USE_TRANSLATION",c.getSharedPreferences("translation",0).getBoolean(g.id,false)).putExtra("HAS_TRANSLATION_PREF",c.getSharedPreferences("translation",0).contains(g.id));
   if(AssistConfig.dictionaryFile(c,g).isFile())i.putExtra("DICTIONARY_URI","content://yuri.vnsvault.renpy.dictionary/"+g.id);
   c.startActivity(i);
  }
@@ -21,7 +22,7 @@ final class RenpyNative {
     while(keys.hasNext()){String k=keys.next(),v=incoming.optString(k,"");if(!k.isEmpty()&&!v.isEmpty()&&!k.equals(v)&&!existing.has(k)&&TranslationCore.valid(k,v)){existing.put(k,v);added++;}}
     if(added==0)return 0;if(dest.lastModified()!=modified)continue;dest.getParentFile().mkdirs();File temp=new File(dest.getPath()+".native-"+UUID.randomUUID()+".tmp");
     try(FileOutputStream write=new FileOutputStream(temp)){write.write(existing.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));write.getFD().sync();}
-    if(dest.lastModified()!=modified){temp.delete();continue;}if(!temp.renameTo(dest)){temp.delete();return 0;}return added;
+    if(dest.lastModified()!=modified){temp.delete();continue;}if(!temp.renameTo(dest)){temp.delete();return 0;}try{AssistConfig.mirrorDictionary(c,g);}catch(Exception ignored){}return added;
    }
   }catch(Exception ignored){}return 0;
  }

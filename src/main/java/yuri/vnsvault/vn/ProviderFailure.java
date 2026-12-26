@@ -3,8 +3,10 @@ import java.io.IOException;
 import java.net.*;
 import javax.net.ssl.SSLException;
 final class ProviderFailure extends IOException {
- final boolean stop;
- ProviderFailure(String message,boolean stop){super(message);this.stop=stop;}
+ final boolean stop,quota;
+ ProviderFailure(String message,boolean stop){this(message,stop,false);}
+ ProviderFailure(String message,boolean stop,boolean quota){super(message);this.stop=stop;this.quota=quota;}
+ static ProviderFailure http(int status,String location,String body){String lower=body==null?"":body.toLowerCase(java.util.Locale.ROOT);if(status==456||status==402||((status==429||status==403)&&(lower.contains("insufficient_quota")||lower.contains("quota_exceeded")||lower.contains("dailylimitexceeded")||lower.contains("billing_hard_limit_reached"))))return new ProviderFailure("API key đã hết hạn mức (HTTP "+status+")",true,true);return http(status,location);}
  static ProviderFailure http(int status,String location){
   if(status>=300&&status<400)return new ProviderFailure(location!=null&&location.contains("google.com/sorry")?"Google giới hạn truy cập (HTTP "+status+"). Dùng ML Kit hoặc Index-Translate.":"Dịch vụ chuyển hướng (HTTP "+status+"); kiểm tra endpoint.",true);
   if(status==401||status==403)return new ProviderFailure("Dịch vụ từ chối truy cập (HTTP "+status+"); kiểm tra xác thực hoặc chọn dịch vụ khác.",true);

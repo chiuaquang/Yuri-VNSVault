@@ -1,0 +1,50 @@
+package yuri.vnsvault.vn;
+import android.content.*;
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyProperties;
+import android.util.Base64;
+import java.security.KeyStore;
+import javax.crypto.*;
+import javax.crypto.spec.GCMParameterSpec;
+import java.nio.charset.StandardCharsets;
+import java.net.URL;
+import java.util.*;
+import org.json.*;
+
+/** Per-provider model settings. Keys encrypted with Android Keystore and never logged, exported or shared. */
+final class ModelSettings {
+ private static final String PREF="translation_models", ALIAS="yuri_translation_keys_v1";
+ static final class Profile {
+  final String endpoint,model;final List<String> keys;
+  Profile(String url,String m,List<String> k){endpoint=url;model=m;keys=Collections.unmodifiableList(new ArrayList<>(k));}
+ }
+ private static final Map<String,Profile> profiles=new HashMap<>();private static final Map<String,KeyPool> pools=new HashMap<>();
+ static synchronized KeyPool pool(String provider,Profile profile){Profile old=profiles.get(provider);if(old==null||!old.keys.equals(profile.keys)||!old.endpoint.equals(profile.endpoint)||!old.model.equals(profile.model)){profiles.put(provider,profile);pools.put(provider,new KeyPool(profile.keys));}return pools.get(provider);}
+ static String defaultChoice(Context c,boolean renpy){return yuri.vnsvault.shared.LiveChoices.normalize(c.getSharedPreferences(PREF,0).getString(renpy?"renpy-default":"rpg-default",renpy?"mlkit":"index9"));}
+ static void setDefault(Context c,boolean renpy,String choice){if(yuri.vnsvault.shared.LiveChoices.valid(choice))c.getSharedPreferences(PREF,0).edit().putString(renpy?"renpy-default":"rpg-default",choice).apply();}
+ static String defaultEndpoint(String provider){switch(provider){case "ai":return "https://api.openai.com/v1";case "deepl":return "https://api-free.deepl.com/v2/translate";case "deeplx":return "http://127.0.0.1:1188/translate";case "cloud":return "https://translation.googleapis.com/language/translate/v2";default:return "";}}
+ static Profile get(Context c,String provider)throws Exception{
+  SharedPreferences p=c.getSharedPreferences(PREF,0);
+  String ep=p.getString(provider+".endpoint",defaultEndpoint(provider)),m=p.getString(provider+".model","ai".equals(provider)?"gpt-4o-mini":"");
+  String encoded=p.getString(provider+".keys","");List<String> keys=new ArrayList<>();
+  if(!encoded.isEmpty()){String[] parts=encoded.split(":",2);if(parts.length!=2)throw new IOException("Không đọc được API key đã lưu");Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");cipher.init(Cipher.DECRYPT_MODE,secret(),new GCMParameterSpec(128,Base64.decode(parts[0],Base64.NO_WRAP)));JSONArray array=new JSONArray(new String(cipher.doFinal(Base64.decode(parts[1],Base64.NO_WRAP)),StandardCharsets.UTF_8));for(int i=0;i<array.length();i++)keys.add(array.getString(i));}
+  return new Profile(ep,m,keys);
+ }
+ static java.util.List<String> parseKeys(String raw){
+  LinkedHashSet<String> result=new LinkedHashSet<>();if(raw!=null)for(String line:raw.split("\\r?\\n")){String k=line.trim();if(!k.isEmpty()&&k.length()<=4096){result.add(k);if(result.size()>=20)break;}}
+  return new ArrayList<>(result);
+ }
+ static boolean validEndpoint(String raw){try{URL u=new URL(raw);return u.getUserInfo()==null&&u.getHost()!=null&&!u.getHost().isEmpty()&&("https".equals(u.getProtocol())||"http".equals(u.getProtocol())&&(u.getHost().equals("127.0.0.1")||u.getHost().equals("localhost")));}catch(Exception e){return false;}}
+ static void save(Context c,String provider,String endpoint,String model,String rawKeys,boolean clear)throws Exception{
+  if(!yuri.vnsvault.shared.LiveChoices.configuredService(provider))throw new IllegalArgumentException("Dịch vụ không hợp lệ");
+  if(!validEndpoint(endpoint))throw new IllegalArgumentException("Chỉ cho phép HTTPS hoặc localhost; không chứa thông tin đăng nhập trong URL");
+  SharedPreferences saved=c.getSharedPreferences(PREF,0);if(!clear&&!saved.getString(provider+".keys","").isEmpty()&&!new URL(saved.getString(provider+".endpoint",defaultEndpoint(provider))).getHost().equalsIgnoreCase(new URL(endpoint).getHost())&&(rawKeys==null||rawKeys.trim().isEmpty()))throw new IllegalArgumentException("Đổi nhà cung cấp cần nhập lại API key");SharedPreferences.Editor e=saved.edit().putString(provider+".endpoint",endpoint.trim()).putString(provider+".model",model.trim());
+  if(clear)e.remove(provider+".keys");else if(rawKeys!=null&&!rawKeys.trim().isEmpty()){List<String> keys=parseKeys(rawKeys);if(keys.isEmpty())throw new IllegalArgumentException("Không có API key hợp lệ");Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");cipher.init(Cipher.ENCRYPT_MODE,secret());String encoded=Base64.encodeToString(cipher.getIV(),Base64.NO_WRAP)+":"+Base64.encodeToString(cipher.doFinal(new JSONArray(keys).toString().getBytes(StandardCharsets.UTF_8)),Base64.NO_WRAP);e.putString(provider+".keys",encoded);}
+  if(!e.commit())throw new IOException("Không lưu được cấu hình");synchronized(ModelSettings.class){profiles.remove(provider);pools.remove(provider);}
+ }
+ private static synchronized SecretKey secret()throws Exception{
+  KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);if(ks.containsAlias(ALIAS))return (SecretKey)ks.getKey(ALIAS,null);
+  KeyGenerator kg=KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES,"AndroidKeyStore");kg.init(new KeyGenParameterSpec.Builder(ALIAS,KeyProperties.PURPOSE_ENCRYPT|KeyProperties.PURPOSE_DECRYPT).setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).setKeySize(256).build());return kg.generateKey();
+ }
+ private static final class IOException extends java.io.IOException{IOException(String message){super(message);}}
+}

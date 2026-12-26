@@ -1,11 +1,43 @@
 package yuri.vnsvault.vn;
-import android.content.*;import android.database.Cursor;import android.net.Uri;import android.os.ParcelFileDescriptor;import java.io.*;import java.util.*;import org.json.*;
-/** Read-only dictionary bridge, restricted by the same release signing certificate. */
+import android.content.*;import android.database.Cursor;import android.net.Uri;import android.os.ParcelFileDescriptor;import android.os.Bundle;import android.content.pm.PackageManager;import java.io.*;import java.util.*;import org.json.*;
+/** Dictionary and online live-translation broker, restricted to the signed companion. */
 public final class NativeDictionaryProvider extends ContentProvider {
  @Override public boolean onCreate(){return true;}
  @Override public ParcelFileDescriptor openFile(Uri uri,String mode)throws FileNotFoundException{
   if(!"r".equals(mode)||uri.getPathSegments().size()!=1)throw new FileNotFoundException();
   String id=uri.getLastPathSegment();try{UUID.fromString(id);Context c=getContext();JSONArray arr=new JSONArray(c.getSharedPreferences("library",0).getString("games","[]"));for(int n=0;n<arr.length();n++){Game g=new Game(arr.getJSONObject(n));if(id.equals(g.id)&&g.engine.equals("Ren'Py")){File f=AssistConfig.dictionaryFile(c,g);if(f.isFile())return ParcelFileDescriptor.open(f,ParcelFileDescriptor.MODE_READ_ONLY);}}}catch(Exception e){throw new FileNotFoundException("Dictionary unavailable");}throw new FileNotFoundException("Dictionary unavailable");
+ }
+ /** ContentProvider.call does not rely on URI permissions alone. No credentials or game files are exposed. */
+ private Game authorizedGame(String id)throws Exception{
+  Context c=getContext();c.enforceCallingPermission(RenpyNative.PERMISSION,"RenPy companion only");String caller=getCallingPackage();
+  if(!RenpyNative.PACKAGE.equals(caller)||c.getPackageManager().checkSignatures(c.getPackageName(),caller)!=PackageManager.SIGNATURE_MATCH)throw new SecurityException("Companion signature required");
+  UUID.fromString(id);JSONArray a=new JSONArray(c.getSharedPreferences("library",0).getString("games","[]"));
+  for(int n=0;n<a.length();n++){Game g=new Game(a.getJSONObject(n));if(id.equals(g.id)&&g.engine.equals("Ren'Py"))return g;}
+  throw new FileNotFoundException("Không tìm thấy game Ren’Py");
+ }
+ @Override public Bundle call(String method,String arg,Bundle extras){
+  if(!"settings".equals(method)&&!"translate".equals(method))return super.call(method,arg,extras);
+  Bundle out=new Bundle();try{
+   Game g=authorizedGame(arg);if(extras==null)throw new IOException("Thiếu cấu hình");
+   String s=extras.getString("source","en"),t=extras.getString("target","vi"),choice=extras.getString("choice","mlkit");
+   if(!s.equals(TranslationLanguage.normalize(s,true))||!t.equals(TranslationLanguage.normalize(t,false))||s.equals(t)||!yuri.vnsvault.shared.LiveChoices.valid(choice))throw new IOException("Cặp ngôn ngữ hoặc dịch vụ không hợp lệ");
+   Context c=getContext();
+   if("settings".equals(method)){
+    c.getSharedPreferences("translation",0).edit().putString(g.id+"-source-lang",s).putString(g.id+"-target-lang",t).putString(g.id+"-renpy-live-choice",choice).putBoolean(g.id,extras.getBoolean("enabled",false)).commit();
+    out.putBoolean("ok",true);return out;
+   }
+   if(!yuri.vnsvault.shared.LiveChoices.online(choice))throw new IOException("Dịch vụ trực tuyến không hợp lệ");
+   String original=extras.getString("text","");if(original.isEmpty()||original.length()>8192)throw new IOException("Văn bản quá dài hoặc rỗng");
+   SharedPreferences prefs=c.getSharedPreferences("translate_settings",0);
+   String provider=yuri.vnsvault.shared.LiveChoices.provider(choice),model=yuri.vnsvault.shared.LiveChoices.model(choice);
+   // Same bounded, no-redirect HTTP route and Index request protocol as RPG Maker live translation.
+   try(LiveTranslationSession x=new LiveTranslationSession(null,s,t,provider,model,prefs.getString(g.id+"-prompt","Xưng hô tự nhiên, giữ mã game."),prefs.getString(g.id+"-glossary",""))){
+    if(yuri.vnsvault.shared.LiveChoices.configuredService(provider))x.configurePaid(ModelSettings.get(c,provider));String translated=provider.equals("index")?IndexTranslate.parse(x.http(IndexTranslate.ENDPOINT,IndexTranslate.request(Collections.singletonList(original),s,t,model,x.style,x.glossary).toString()),1).get(0):provider.equals("ai")?x.translateAi(Collections.singletonList(original)).get(0):ProtectedTranslation.translate(original,x::translateOne);
+    if(!TranslationCore.valid(original,translated))throw new IOException("Dịch vụ không giữ đúng mã game");
+    out.putBoolean("ok",true);out.putString("text",translated);
+   }
+  }catch(SecurityException e){throw e;}catch(Exception e){out.putString("error",ProviderFailure.reason(e));out.putBoolean("stop",e instanceof ProviderFailure&&((ProviderFailure)e).stop);}
+  return out;
  }
  @Override public String getType(Uri u){return "application/json";}
  @Override public Cursor query(Uri u,String[] p,String s,String[] a,String o){return null;}

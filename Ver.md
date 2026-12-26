@@ -2,6 +2,17 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
+## 0.2.11 — Models, giao diện Cài đặt và dịch đa engine
+- Ren’Py chọn trực tiếp Index-Translate 2B, 9B, 35B-A3B, Google Free, ML Kit, AI/LLM, Google Cloud, DeepL hoặc DeepLX giống RPG Maker; đổi trước khi mở hoặc qua nút Dịch trong game.
+- Bản dịch Ren’Py tự sao lưu tại game/tl/vietnamese/yuri-en-vi.json (hoặc tên file theo cặp ngôn ngữ); chỉ ghi JSON riêng, không thay script/bản dịch gốc. Nếu không ghi được, dùng Download.
+- RPG Maker MV/MZ sao lưu từ điển theo game trong Download/Yuri VNSVault/Translations; xuất patch ZIP vẫn có JSON database đã dịch.
+- Nút lưu JSON và nạp lại JSON đã chỉnh hiện ngay phần Áp dụng; chỉ thay câu hợp lệ và giữ bản sửa nếu có lỗi. Cảnh báo khi dịch vụ chuyển hướng/giới hạn, giữ kết quả cũ và cho thử lại.
+- Cài đặt mới theo nhóm, thiết kế tham khảo Tyranor-Next; màn hình Models riêng, chọn mặc định cho từng engine, quản lý model ML Kit đã tải trong app chính.
+- Key API lưu mã hóa Android Keystore, nhiều key theo từng dịch vụ: tự chuyển khi API báo hết quota, không chuyển để vượt rate limit; model/endpoint có thể tùy chỉnh.
+- Ren’Py mặc định English và lọc các script localization không phải tiếng Anh; có thể trích xuất bản English trong game/tl/english nếu có.
+- Kiểm thử JVM 106 mục, build release thành công. Chưa kiểm thử game thật hay API trả phí trên điện thoại.
+- Cả APK chính và plugin versionCode 1, versionName 0.2.11.
+
 ## 0.2.10 — Đồng bộ icon Yuri VNSVault
 - Thay tất cả ảnh nhận diện, icon launcher, màn giới thiệu và icon plugin Ren’Py bằng ảnh chủ dự án cung cấp.
 - Làm mới README, banner, bảng engine và ghi nguồn đầy đủ các runtime Ren’Py (RenPlay, MINE-SE, Ren’Py chính thức).

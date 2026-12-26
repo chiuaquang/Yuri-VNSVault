@@ -93,7 +93,9 @@
 | OpenAI-compatible | OpenAI, DeepSeek, Gemini và API tương thích |
 
 - Dịch trực tiếp RPG Maker MV/MZ và Ren’Py native trên engine hỗ trợ.
-- Ren’Py mặc định **English → Tiếng Việt**, có thể đổi ngôn ngữ.
+- Ren’Py mặc định **English → Tiếng Việt**, có thể đổi ngôn ngữ và model khi chơi: Index-Translate 2B/9B/35B-A3B, Google Free, ML Kit, AI/LLM, Google Cloud, DeepL và DeepLX.
+- **Cài đặt → Models:** chọn model trực tiếp mặc định, quản lý model ngoại tuyến và nhiều API key riêng cho từng dịch vụ; API key được mã hóa trên máy.
+- Ren’Py tự lưu JSON vào thư mục game/tl/vietnamese/ khi đích là Tiếng Việt. RPG Maker MV/MZ tự sao lưu JSON tại Download/Yuri VNSVault/Translations theo game/ngôn ngữ. Không ghi đè dữ liệu gốc.
 - Giữ biến, tag và ký tự điều khiển; từ điển lưu theo game/cặp ngôn ngữ.
 - Trích xuất, chỉnh sửa và nhập/xuất bản dịch. Không tuyên bố mọi plugin hoặc mọi kiểu chữ tùy biến đều tương thích.
 
@@ -128,6 +130,6 @@ Yuri VNSVault được phát hành theo [GPL-3.0](LICENSE). Các thành phần t
 | [EasyRPG Player](https://easyrpg.org/) | Runtime RPG Maker 2000/2003 |
 | [ONScripter Android](https://github.com/matthewn4444/onscripter-engine-android) | Runtime NScripter |
 
-Chi tiết phiên bản, tác giả và giấy phép: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Giao diện tài liệu tham khảo cách trình bày của [Tyranor-Next](https://github.com/SIRENA-Core/Tyranor-Next).
+Chi tiết phiên bản, tác giả và giấy phép: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). Giao diện Cài đặt và cách trình bày tài liệu tham khảo [Tyranor-Next](https://github.com/SIRENA-Core/Tyranor-Next).
 
 <p align="center">Yuri VNSVault · <a href="https://github.com/chiuaquang">chiuaquang</a></p>
