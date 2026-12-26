@@ -2,6 +2,14 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
+## 0.2.12 — Tệp dịch đúng định dạng Ren’Py và RPG Maker MV/MZ
+- Xưởng Ren’Py ưu tiên các block translate english / en trong game/tl/english, chỉ lấy hội thoại và giá trị new (không cộng cả old hoặc ngôn ngữ khác). Hiện đường dẫn nguồn ở tiến độ.
+- Xuất .rpy trong game/tl/vietnamese theo tên và thư mục nguồn, giữ ID translate, lời thoại, người nói, mã game, khóa old/new. Không ghi đè script gốc và tránh trùng ID với bản dịch Việt có sẵn; JSON vẫn là bản dự phòng và cache dịch trực tiếp.
+- Tự xuất khi áp dụng bản dịch hoặc đồng bộ dịch trực tiếp Ren’Py sau khi thoát game; có nút xuất lại .rpy, nạp các bản .rpy đã chỉnh, cùng tùy chọn patch ZIP. Nếu game không có tl/english, xuất string translations từ nguồn .rpy; hội thoại dùng hook.
+- MV/MZ: nút xuất từng file database JSON giữ nguyên cấu trúc data/ hoặc www/data/ trong thư mục patch riêng ở Download/Yuri VNSVault/Translations. Không thay đổi game gốc.
+- Các bản chỉ có .rpyc chưa được giải biên dịch tự động. Kiểm thử 124 mục JVM; chưa kiểm thử game cụ thể trên Android.
+- Giữ versionCode 1, chữ ký chiuaquang.
+
 ## 0.2.11 — Models, giao diện Cài đặt và dịch đa engine
 - Ren’Py chọn trực tiếp Index-Translate 2B, 9B, 35B-A3B, Google Free, ML Kit, AI/LLM, Google Cloud, DeepL hoặc DeepLX giống RPG Maker; đổi trước khi mở hoặc qua nút Dịch trong game.
 - Bản dịch Ren’Py tự sao lưu tại game/tl/vietnamese/yuri-en-vi.json (hoặc tên file theo cặp ngôn ngữ); chỉ ghi JSON riêng, không thay script/bản dịch gốc. Nếu không ghi được, dùng Download.

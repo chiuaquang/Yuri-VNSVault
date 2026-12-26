@@ -22,7 +22,7 @@ final class RenpyNative {
     while(keys.hasNext()){String k=keys.next(),v=incoming.optString(k,"");if(!k.isEmpty()&&!v.isEmpty()&&!k.equals(v)&&!existing.has(k)&&TranslationCore.valid(k,v)){existing.put(k,v);added++;}}
     if(added==0)return 0;if(dest.lastModified()!=modified)continue;dest.getParentFile().mkdirs();File temp=new File(dest.getPath()+".native-"+UUID.randomUUID()+".tmp");
     try(FileOutputStream write=new FileOutputStream(temp)){write.write(existing.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));write.getFD().sync();}
-    if(dest.lastModified()!=modified){temp.delete();continue;}if(!temp.renameTo(dest)){temp.delete();return 0;}try{AssistConfig.mirrorDictionary(c,g);}catch(Exception ignored){}return added;
+    if(dest.lastModified()!=modified){temp.delete();continue;}if(!temp.renameTo(dest)){temp.delete();return 0;}try{AssistConfig.mirrorDictionary(c,g);}catch(Exception ignored){}if("en".equals(source)&&"vi".equals(target))try{Map<String,String> dict=new LinkedHashMap<>();Iterator<String> it=existing.keys();while(it.hasNext()){String k=it.next();dict.put(k,existing.optString(k));}RenpyLocalization.write(g,dict);}catch(Exception ignored){}return added;
    }
   }catch(Exception ignored){}return 0;
  }
