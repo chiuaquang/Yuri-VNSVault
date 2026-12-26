@@ -121,6 +121,15 @@ Xem [định dạng bản dịch Ren’Py](https://www.renpy.org/doc/html/transl
 
 **Yêu cầu:** Android 8.0 trở lên, thiết bị ARM64; dung lượng lưu trữ đủ cho game và runtime. Tương thích phụ thuộc phiên bản engine, script, plugin và thiết bị. App không chứa game thương mại hoặc cung cấp tải game.
 
+## Hỗ trợ người dùng
+
+Vào **Cài đặt → Hướng dẫn sử dụng** để đọc hướng dẫn đầy đủ ngay trong ứng dụng: cài đặt, nhập file/thư mục, quét game, từng engine, Xưởng Việt hóa, dịch khi chơi, Models/API key, lưu và chỉnh bản dịch, save/Trainer và xử lý lỗi thường gặp.
+
+- **Gmail:** [chiuaquang@gmail.com](mailto:chiuaquang@gmail.com)
+- **YouTube:** [@kiyu-uq8xt](https://youtube.com/@kiyu-uq8xt?si=4qZOlAoR0ToFHGeh)
+- **GitHub:** [chiuaquang/Yuri-VNSVault](https://github.com/chiuaquang/Yuri-VNSVault)
+- **Báo lỗi:** [GitHub Issues](https://github.com/chiuaquang/Yuri-VNSVault/issues). Trong ứng dụng, chọn Cài đặt → Báo lỗi → Sao chép mẫu báo lỗi, điền thông tin phiên bản, engine, bước tái hiện và lỗi thực tế. Ảnh/log có thể giúp kiểm tra; không đăng API key, save, file game hoặc dữ liệu riêng tư.
+
 ## Phát triển &amp; tài liệu
 
 - [Hướng dẫn build và chuẩn bị runtime](BUILD.md)

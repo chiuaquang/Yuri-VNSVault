@@ -55,6 +55,9 @@ final class YuriUi {
    case "photo":rect(c,2,4,22,20,2);c.drawCircle(16,9,2,p);path(c,3,18,9,11,14,16,17,13,21,18);break;
    case "save":rect(c,3,3,21,21,2);rect(c,7,3,17,10,1);rect(c,7,14,17,21,1);break;
    case "eye":Path e=new Path();e.moveTo(2,12);e.quadTo(12,1,22,12);e.quadTo(12,23,2,12);c.drawPath(e,p);c.drawCircle(12,12,3,p);break;
+   case "mail":rect(c,2,5,22,19,2);path(c,3,6,12,13,21,6);break;
+   case "video":rect(c,2,5,22,19,3);path(c,10,8,16,12,10,16,10,8);break;
+   case "bug":c.drawOval(6,6,18,21,p);line(c,12,7,12,21);path(c,9,6,7,3);path(c,15,6,17,3);for(int y=9;y<=17;y+=4){line(c,3,y,6,y+1);line(c,18,y+1,21,y);}break;
    case "chevron":path(c,9,5,16,12,9,19);break;
    default:c.drawCircle(12,12,9,p);line(c,12,10,12,17);c.drawCircle(12,7,1,p);
   }c.restore();}

@@ -2,6 +2,11 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
+## 0.2.16 — Hướng dẫn sử dụng và hỗ trợ
+- Cài đặt có Hướng dẫn sử dụng gồm 12 chủ đề ngoại tuyến, từ cài APK, nhập game, engine, xưởng Việt hóa đến dịch trực tiếp, thiết lập Models/API key, xuất bản dịch và sao lưu.
+- Liên hệ tôi có Gmail, YouTube và GitHub; Báo lỗi hướng dẫn tạo issue, có mẫu báo lỗi sao chép được và mở GitHub Issues.
+- Giữ versionCode 1, chữ ký và các chức năng hiện có.
+
 ## 0.2.15 — Giải thích nguồn bản dịch Ren’Py
 - Xưởng Việt hóa và file RPY xuất ra có chú thích tiếng Việt giải thích # English là nguồn dịch, old là khóa gốc bắt buộc của Ren’Py, new là bản dịch để hiệu đính.
 - README có ví dụ minh họa. Giữ nguyên cơ chế dịch Anh → Việt, dữ liệu game, versionCode 1 và chữ ký.
