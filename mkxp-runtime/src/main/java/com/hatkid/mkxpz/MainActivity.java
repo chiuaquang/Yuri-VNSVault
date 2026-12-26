@@ -402,6 +402,39 @@ public class MainActivity extends SDLActivity
         runOnUiThread(() -> mFpsView.setText(fps + " FPS"));
     }
 
+    /** Exit metadata survives a native crash. Only include prior RGSS process
+     * records when the owner explicitly exports the game log. No raw traces,
+     * system-wide logs, saved text, or other applications' exit histories. */
+    private void appendPriorRgssExit(OutputStream out) {
+        if (Build.VERSION.SDK_INT < 30) return;
+        try {
+            android.app.ActivityManager am = (android.app.ActivityManager)getSystemService(ACTIVITY_SERVICE);
+            if (am == null) return;
+            java.util.List<android.app.ApplicationExitInfo> exits =
+                am.getHistoricalProcessExitReasons(getPackageName(), 0, 12);
+            int included=0;
+            for (android.app.ApplicationExitInfo record: exits) {
+                if (!(getPackageName()+":rgss").equals(record.getProcessName())) continue;
+                if (record.getPid()==android.os.Process.myPid() || included>=3) continue;
+                String time = new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.ROOT).format(new java.util.Date(record.getTimestamp()));
+                String reason;
+                switch (record.getReason()) {
+                    case android.app.ApplicationExitInfo.REASON_CRASH: reason="JAVA_CRASH"; break;
+                    case android.app.ApplicationExitInfo.REASON_CRASH_NATIVE: reason="NATIVE_CRASH"; break;
+                    case android.app.ApplicationExitInfo.REASON_LOW_MEMORY: reason="LOW_MEMORY"; break;
+                    case android.app.ApplicationExitInfo.REASON_SIGNALED: reason="SIGNAL"; break;
+                    case android.app.ApplicationExitInfo.REASON_ANR: reason="ANR"; break;
+                    default: reason="OTHER("+record.getReason()+")";
+                }
+                String line="Previous RGSS exit: "+time+" "+reason+" status="+record.getStatus()
+                    +" pssKB="+record.getPss()+" rssKB="+record.getRss()+"\n";
+                out.write(line.getBytes(java.nio.charset.StandardCharsets.UTF_8)); included++;
+            }
+        } catch (Exception ignored) {
+            // Log export must still work when Android denies or omits history.
+        }
+    }
+
     /** Saves this game's log (logcat) to Documents and offers to share it. */
     private void exportLog()
     {
@@ -416,6 +449,7 @@ public class MainActivity extends SDLActivity
                     String header = "mkxp-z " + Build.MANUFACTURER + " " + Build.MODEL + " Android "
                         + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")\nGame: " + GAME_PATH + "\n\n";
                     os.write(header.getBytes("UTF-8"));
+                    appendPriorRgssExit(os);
                     byte[] buf = new byte[65536];
                     int r;
                     while ((r = in.read(buf)) > 0)

@@ -66,6 +66,25 @@ Dir.mktmpdir do |dir|
   bmp=Bitmap.new
   bmp.draw_text(0,0,100,20,'Hello world')
   check('RGSS bitmap uses exact translated string',bmp.drawn=='Xin chào')
+  # Battle-effect plugins may pass bytes the Ruby wrapper can't transcode.
+  # The original API still receives exactly those bytes once.
+  bad="\xff".b
+  bmp.draw_text(0,0,100,20,bad)
+  check('Invalid battle text passes original bytes to draw',bmp.drawn==bad)
+  check('Invalid battle text measurement stays with original bitmap',bmp.text_size(bad)==bad.length)
+  module Font
+    def self.exist?(_);raise 'synthetic font lookup failure';end
+  end
+  def bmp.font;raise 'synthetic disposed font';end
+  bmp.draw_text(0,0,100,20,'Hello world')
+  check('Optional font failure cannot prevent battle bitmap draw',bmp.drawn=='Xin chào')
+  count=0
+  begin
+    TsumigeyaRuntime.with_font(bmp,'Xin chào'){count+=1;raise 'original battle draw error'}
+    raise 'expected draw error'
+  rescue RuntimeError=>e
+    check('Game exception propagates unchanged; native drawing never retried',count==1 && e.message=='original battle draw error')
+  end
   w=Window_Base.new;w.draw_text_ex(0,0,'Choose a weapon')
   check('Rich choice text translated before glyph splitting',w.rendered=='Chọn vũ khí')
   $game_message.texts=['Dialogue [name]']

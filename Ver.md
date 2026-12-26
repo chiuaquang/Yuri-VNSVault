@@ -2,6 +2,12 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
+## 0.2.29 — Ổn định khi chiến đấu RGSS
+- Cầu nối dịch Bitmap xử lý an toàn dữ liệu chữ mã hóa không hỗ trợ và lỗi chọn font tùy chọn; giữ nguyên dữ liệu gốc khi cần.
+- Không gọi lại thao tác vẽ, không che lỗi thực của game, không thay đổi hệ thống chiến đấu hoặc save.
+- Xuất nhật ký từ menu Yuri bao gồm nguyên nhân thoát tiến trình RGSS trước đó trên Android 11+, nếu hệ điều hành lưu thông tin. Không tự gửi nhật ký đi.
+- Lỗi mã hóa đã tái hiện và qua kiểm thử; vẫn cần kiểm tra trận thực tế trên thiết bị.
+
 ## 0.2.28 — Giảm độ trễ thoại VX Ace
 - Thay thanh “Đang dịch…” lớn giữa màn hình bằng chấm vàng nhỏ cạnh icon Yuri, không che ô thoại hay nút điều khiển.
 - Ưu tiên câu thoại đang đọc, áp kết quả dịch trực tiếp trước khi đồng bộ toàn bộ từ điển. Giảm thời gian chờ giữa các dòng ML Kit.

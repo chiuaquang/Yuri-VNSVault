@@ -360,28 +360,49 @@ module TsumigeyaRuntime
       value
     end
     def translate_drawn(value)
-      # 逐字窗口会绘制译文的单字；不要把这些碎片重新加入待翻译队列。
-      return value if value.is_a?(String) && text(value).length == 1
+      # Battle popup scripts can pass binary/custom-encoded text. Optional
+      # localization must never raise before the original bitmap call.
+      return value unless @config['translation'] && value.is_a?(String)
+      return value if text(value).length == 1
       translate(value)
+    rescue StandardError
+      value
     end
     def with_font(bitmap, value)
-      preferred = @config['fontFamily'].is_a?(String) && !@config['fontFamily'].strip.empty? ? @config['fontFamily'].strip : nil
-      chosen = if preferred && defined?(Font) && Font.exist?(preferred)
-        preferred
-      elsif defined?(Font) && Font.exist?('Arial Unicode MS')
-        'Arial Unicode MS'
-      end
-      if @config['translation'] && value.is_a?(String) && text(value).match?(/[^\u0000-\u007f]/) &&
-         chosen && bitmap.respond_to?(:font)
-        font = bitmap.font; prior = font.name
-        begin
-          font.name = chosen
-          yield
-        ensure
-          font.name = prior
+      # Only touch the font when a valid non-ASCII string needs it. Failure
+      # resolving or applying an optional font must not cancel a battle draw.
+      font = nil
+      prior = nil
+      changed = false
+      begin
+        if @config['translation'] && value.is_a?(String) && text(value).match?(/[^\u0000-\u007f]/) && bitmap.respond_to?(:font) && defined?(Font)
+          preferred = @config['fontFamily'].is_a?(String) && !@config['fontFamily'].strip.empty? ? @config['fontFamily'].strip : nil
+          chosen = if preferred && Font.exist?(preferred)
+            preferred
+          elsif Font.exist?('Arial Unicode MS')
+            'Arial Unicode MS'
+          end
+          if chosen
+            font = bitmap.font
+            prior = font.name
+            font.name = chosen
+            changed = true
+          end
         end
-      else
+      rescue StandardError
+        # Preserve the game's original draw if the optional translation font
+        # cannot be obtained, including objects disposed by battle scripts.
+        if font && prior
+          begin; font.name = prior; rescue StandardError; end
+        end
+      end
+      begin
         yield
+      ensure
+        # Do not mask a genuine game exception or repeat the original draw.
+        if changed
+          begin; font.name = prior; rescue StandardError; end
+        end
       end
     end
     def current_keys(raw)
