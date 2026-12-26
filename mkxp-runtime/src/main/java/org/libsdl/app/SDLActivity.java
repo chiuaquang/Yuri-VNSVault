@@ -309,6 +309,7 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
         mSDLThread = null;
         mIsResumedCalled = false;
         mHasFocus = true;
+        mFullscreenModeActive = false;
         mNextNativeState = NativeState.INIT;
         mCurrentNativeState = NativeState.INIT;
     }
@@ -413,9 +414,11 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
         } catch(Exception ignored) {
         }
 
+        // Apply immersive mode and cutout layout before the first SurfaceView
+        // buffer. Starting windowed and resizing immediately after SDL_main
+        // can leave Samsung/Mali's first buffer in the old orientation/size.
+        applyWindowStyle(getWindow(), true);
         setContentView(mLayout);
-
-        setWindowStyle(false);
 
         getWindow().getDecorView().setOnSystemUiVisibilityChangeListener(this);
 
@@ -703,7 +706,7 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
 
         // Try a transition to resumed state
         if (mNextNativeState == NativeState.RESUMED) {
-            if (mSurface.mIsSurfaceReady && mHasFocus && mIsResumedCalled) {
+            if (mSurface != null && mSurface.isReadyForNativeThread() && mHasFocus && mIsResumedCalled) {
                 if (mSDLThread == null) {
                     // This is the entry point to the C app.
                     // Start up the C app thread and enable sensor input for the first time
@@ -732,7 +735,32 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
 
     protected static final int COMMAND_USER = 0x8000;
 
-    protected static boolean mFullscreenModeActive;
+    protected static volatile boolean mFullscreenModeActive;
+
+    // Called on the UI thread (including before first layout); do not dispatch
+    // another resize when the native window requests the already-active mode.
+    static void applyWindowStyle(Window window, boolean fullscreen) {
+        if (Build.VERSION.SDK_INT >= 28) {
+            WindowManager.LayoutParams attrs = window.getAttributes();
+            if (attrs.layoutInDisplayCutoutMode != WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES) {
+                attrs.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                window.setAttributes(attrs);
+            }
+        }
+        final int flags = fullscreen
+                ? View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION |
+                  View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN |
+                  View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                : View.SYSTEM_UI_FLAG_LAYOUT_STABLE;
+        View decor = window.getDecorView();
+        if (decor.getSystemUiVisibility() != flags) decor.setSystemUiVisibility(flags);
+        int required = fullscreen ? WindowManager.LayoutParams.FLAG_FULLSCREEN : WindowManager.LayoutParams.FLAG_FORCE_NOT_FULLSCREEN;
+        int unwanted = fullscreen ? WindowManager.LayoutParams.FLAG_FORCE_NOT_FULLSCREEN : WindowManager.LayoutParams.FLAG_FULLSCREEN;
+        int current = window.getAttributes().flags;
+        if ((current & required) == 0) window.addFlags(required);
+        if ((current & unwanted) != 0) window.clearFlags(unwanted);
+        mFullscreenModeActive = fullscreen;
+    }
 
     /**
      * This method is called by SDL if SDL did not handle a message itself.
@@ -772,27 +800,7 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
                     if (context instanceof Activity) {
                         Window window = ((Activity) context).getWindow();
                         if (window != null) {
-                            if ((msg.obj instanceof Integer) && ((Integer) msg.obj != 0)) {
-                                int flags = View.SYSTEM_UI_FLAG_FULLSCREEN |
-                                        View.SYSTEM_UI_FLAG_HIDE_NAVIGATION |
-                                        View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY |
-                                        View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN |
-                                        View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION |
-                                        View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.INVISIBLE;
-                                window.getDecorView().setSystemUiVisibility(flags);
-                                window.addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
-                                window.clearFlags(WindowManager.LayoutParams.FLAG_FORCE_NOT_FULLSCREEN);
-                                SDLActivity.mFullscreenModeActive = true;
-                            } else {
-                                int flags = View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_VISIBLE;
-                                window.getDecorView().setSystemUiVisibility(flags);
-                                window.addFlags(WindowManager.LayoutParams.FLAG_FORCE_NOT_FULLSCREEN);
-                                window.clearFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN);
-                                SDLActivity.mFullscreenModeActive = false;
-                            }
-                            if (Build.VERSION.SDK_INT >= 28 /* Android 9 (Pie) */) {
-                                window.getAttributes().layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
-                            }
+                            applyWindowStyle(window, msg.obj instanceof Integer && ((Integer)msg.obj != 0));
                         }
                     } else {
                         Log.e(TAG, "error handling message, getContext() returned no Activity");
@@ -868,12 +876,12 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
                         // is right back in native code.  If we're already laid out fullscreen, though, we're
                         // not going to change size even if we change decor modes, so we shouldn't wait for
                         // surfaceChanged() -- which may not even happen -- and should return immediately.
-                        bShouldWait = !bFullscreenLayout;
+                        bShouldWait = !mFullscreenModeActive && !bFullscreenLayout;
                     } else {
                         // If we're laid out fullscreen (even if the status bar and nav bar are present),
                         // or are actively in fullscreen, we're going to change size and should wait for
                         // surfaceChanged before we return, so the size is right back in native code.
-                        bShouldWait = bFullscreenLayout;
+                        bShouldWait = mFullscreenModeActive && bFullscreenLayout;
                     }
                 }
 

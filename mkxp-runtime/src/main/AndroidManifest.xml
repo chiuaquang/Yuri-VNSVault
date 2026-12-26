@@ -1,7 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 <uses-permission android:name="android.permission.VIBRATE"/>
 <application>
- <activity android:name="com.hatkid.mkxpz.MainActivity" android:process=":rgss" android:exported="false" android:screenOrientation="sensorLandscape" android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|density|keyboard|keyboardHidden|navigation" android:theme="@android:style/Theme.Material.NoActionBar" android:resizeableActivity="true"><meta-data android:name="mkxp_debug" android:value="false"/></activity>
+ <activity android:name="com.hatkid.mkxpz.MainActivity" android:process=":rgss" android:exported="false" android:screenOrientation="sensorLandscape" android:configChanges="layoutDirection|locale|orientation|uiMode|screenLayout|screenSize|smallestScreenSize|density|keyboard|keyboardHidden|navigation" android:theme="@style/YuriRgssTheme" android:resizeableActivity="true"><meta-data android:name="mkxp_debug" android:value="false"/></activity>
  <activity android:name="com.hatkid.mkxpz.filemanager.FileManagerActivity" android:exported="false" android:theme="@android:style/Theme.Material.Light.NoActionBar"/>
  <provider android:name="com.hatkid.mkxpz.provider.FilesProvider" android:authorities="${applicationId}.documents" android:exported="true" android:grantUriPermissions="true" android:permission="android.permission.MANAGE_DOCUMENTS"><intent-filter><action android:name="android.content.action.DOCUMENTS_PROVIDER"/></intent-filter></provider>
 </application></manifest>

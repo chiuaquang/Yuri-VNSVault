@@ -39,6 +39,12 @@ public class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
 
     // Is SurfaceView ready for rendering
     public boolean mIsSurfaceReady;
+    private final StableSurfaceStart initialSurface = new StableSurfaceStart();
+
+    // Existing SDL threads continue to receive immediate resize/resume events.
+    boolean isReadyForNativeThread() {
+        return mIsSurfaceReady && (SDLActivity.mSDLThread != null || initialSurface.isStable());
+    }
 
     // Startup
     public SDLSurface(Context context) {
@@ -96,6 +102,7 @@ public class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
         SDLActivity.mNextNativeState = SDLActivity.NativeState.PAUSED;
         SDLActivity.handleNativeState();
 
+        initialSurface.reset();
         mIsSurfaceReady = false;
         SDLActivity.onNativeSurfaceDestroyed();
     }
@@ -112,6 +119,7 @@ public class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
 
         mWidth = width;
         mHeight = height;
+        if (SDLActivity.mSDLThread == null) initialSurface.reset();
         int nDeviceWidth = width;
         int nDeviceHeight = height;
         try
@@ -184,7 +192,17 @@ public class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
         mIsSurfaceReady = true;
 
         SDLActivity.mNextNativeState = SDLActivity.NativeState.RESUMED;
-        SDLActivity.handleNativeState();
+        if (SDLActivity.mSDLThread == null) {
+            initialSurface.afterResize(() -> {
+                // Surface callbacks or Activity teardown can invalidate the
+                // pending initial launch; never start a stale SDL surface.
+                if (SDLActivity.mSurface != this || !mIsSurfaceReady) return;
+                Log.i("SDL", "Initial game surface settled " + (int)mWidth + "x" + (int)mHeight);
+                SDLActivity.handleNativeState();
+            });
+        } else {
+            SDLActivity.handleNativeState();
+        }
     }
 
     // Key events

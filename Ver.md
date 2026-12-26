@@ -2,6 +2,12 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
+## 0.2.23 — Khởi động mkxp-z (XP/VX/VX Ace)
+- Sửa thứ tự tạo bề mặt hiển thị: vào toàn màn hình và bố trí vùng camera trước khi SDL tạo bộ đệm; đợi lần đổi kích thước đầu ổn định để hạn chế lỗi Android từ chối bộ đệm khi đổi kích thước.
+- Sửa đăng ký receiver USB/Bluetooth SDL trên Android 13+; USB permission chỉ nhận nội bộ ứng dụng.
+- Dựa trên nhật ký Galaxy A17: đã thấy lỗi bộ đệm và lỗi receiver; cần thử lại game thực tế để xác nhận màn hình đen đã hết. RTP và dữ liệu game không thay đổi.
+- Chỉ cập nhật APK chính. Plugin Ren’Py 0.2.22 vẫn tương thích; versionCode 1, chữ ký cũ.
+
 ## 0.2.22 — Model AI offline, sửa Google Free và RTP
 - Thêm **Zhiyi Translator 0.5B Q4_K_M (322 MB)** và **Lingva Buslik 0.8B Q4_0 (548 MB)** cho dịch trực tiếp, Xưởng Việt hóa và Tự động dịch hết game. Model chạy CPU ARM64 qua llama.cpp trên Android 9+, không cần API key, chỉ một model nạp vào RAM mỗi lúc. ML Kit và các dịch vụ cũ vẫn được giữ.
 - Tải GGUF từ nguồn đã ghim phiên bản, hiển thị tiến độ MB/% thực và hỗ trợ hủy; xác minh SHA-256 trước khi sử dụng. Chấp nhận file GGUF đúng tên đã đặt sẵn tại `Download/Yuri VNSVault/Offline Models`, dùng lại không cần tải model. Không nhúng trọng số vào APK.
