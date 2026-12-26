@@ -126,9 +126,44 @@ module YuriWin32
       (Time.now.to_f * 1000).to_i & 0xffffffff
     end
 
+    # The wfcrypt Windows DLL is a Rijndael-CBC adapter for some RGSS
+    # TES/save scripts. Delegate ONLY its two exact calls to our dependency-free
+    # ARM64 implementation; no Windows executable or game key is bundled.
+    def wfcrypt(function, args)
+      return 0 unless ["encrypt", "decrypt"].include?(function) && args.length == 6
+      data, nb, nk, iv, key, length = args
+      return 0 unless [4,6,8].include?(nb) && [4,6,8].include?(nk)
+      return 0 unless data.is_a?(String) && !data.frozen? && iv.is_a?(String) && key.is_a?(String) &&
+                      length.is_a?(Integer) && length >= 0 && length <= data.bytesize &&
+                      length <= 512*1024*1024 && length % (4*nb) == 0 &&
+                      iv.bytesize == 4*nb && key.bytesize == 4*nk
+      return 0 unless defined?(MiniFFI)
+      @wf_native ||= {}
+      native = @wf_native[function]
+      unless native
+        lib_path = File.binread(File.join(File.dirname(__FILE__), "rgss_wfcrypt.path"), 4096).strip
+        return 0 unless File.file?(lib_path) && File.basename(lib_path) == "libyuri_wfcrypt.so"
+        native = MiniFFI.new(lib_path, "yuri_wf_#{function}", "piippl", "i")
+        @wf_native[function] = native
+      end
+      data.force_encoding(Encoding::BINARY)
+      status = native.call(data, nb, nk, iv.b.dup, key.b.dup, length)
+      if status == 1
+        note("wfcrypt #{function} via native Rijndael compatibility")
+        return 1
+      end
+      note("wfcrypt #{function} did not succeed")
+      0
+    rescue StandardError => e
+      note("wfcrypt #{function} unavailable: #{e.class}")
+      0
+    end
+
     def dispatch(dll, function, args)
       f = function.downcase
       case dll
+      when "wfcrypt"
+        return wfcrypt(f,args)
       when "kernel32", "kernelbase", "profile"
         case f
         when "getprivateprofilestring", "getprivateprofilestringa", "getprivateprofilestringw"

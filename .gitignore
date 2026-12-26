@@ -17,3 +17,6 @@ src/main/lib/arm64-v8a/libmtmd.so
 
 # Prepared generic Inno Setup reader (tools/prepare-rtp-inno.py).
 src/main/lib/arm64-v8a/libyrtp_*.so
+
+# Reproducible native RGSS WF/Rijndael helper.
+src/main/lib/arm64-v8a/libyuri_wfcrypt.so

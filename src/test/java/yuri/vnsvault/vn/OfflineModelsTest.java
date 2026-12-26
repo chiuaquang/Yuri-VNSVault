@@ -38,6 +38,11 @@ public class OfflineModelsTest {
   try{OfflineModels.cancel(()->true);fail();}catch(java.io.InterruptedIOException expected){}
   OfflineModels.cancel(()->false);
  }
+ @Test public void deleteOnlyExactModelFile()throws Exception{
+  java.nio.file.Path dir=java.nio.file.Files.createTempDirectory("yuri-model-delete");
+  java.io.File model=dir.resolve("model.gguf").toFile(),other=dir.resolve("other.gguf").toFile();
+  try{java.nio.file.Files.write(model.toPath(),new byte[]{1});java.nio.file.Files.write(other.toPath(),new byte[]{2});OfflineModels.deleteFile(dir.toFile(),model);assertFalse(model.exists());assertTrue(other.exists());OfflineModels.deleteFile(dir.toFile(),model);java.nio.file.Files.createSymbolicLink(model.toPath(),other.toPath());try{OfflineModels.deleteFile(dir.toFile(),model);fail();}catch(java.io.IOException expected){}assertTrue(other.exists());}finally{java.nio.file.Files.deleteIfExists(model.toPath());java.nio.file.Files.deleteIfExists(other.toPath());java.nio.file.Files.deleteIfExists(dir);}
+ }
  @Test public void modelSizesAndHashesPinned(){
   assertEquals(321517856L,OfflineModels.ZHIYI.bytes);assertEquals(547543232L,OfflineModels.LINGVA.bytes);
   assertEquals(64,OfflineModels.ZHIYI.sha.length());assertEquals(64,OfflineModels.LINGVA.sha.length());

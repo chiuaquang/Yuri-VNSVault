@@ -32,6 +32,14 @@ final class OfflineModels {
  interface Progress {void update(String phase,long done,long total);}
  private static final Map<String,String> verified=new HashMap<>();
  private static String stamp(File f)throws IOException{return f.getCanonicalPath()+":"+f.lastModified()+":"+f.length();}
+ static boolean hasFile(Spec s){return file(s).isFile();}
+ static synchronized void delete(Spec s)throws IOException{
+  File f=file(s);deleteFile(directory(),f);verified.remove(s.id);
+ }
+ static void deleteFile(File directory,File file)throws IOException{
+  if(!directory.getCanonicalFile().equals(file.getCanonicalFile().getParentFile())||java.nio.file.Files.isSymbolicLink(file.toPath()))throw new IOException("Đường dẫn model không hợp lệ");
+  if(file.exists()&&(!file.isFile()||!file.delete()))throw new IOException("Không thể xóa file model");
+ }
  static boolean present(Spec s){return file(s).isFile()&&file(s).length()==s.bytes;}
  static synchronized void verify(Spec s,BooleanSupplier stop,Progress p)throws Exception{
   File f=file(s);if(!f.isFile()||f.length()!=s.bytes)throw new ProviderFailure("Thiếu hoặc sai kích thước "+s.name+". Tải/kiểm tra trong Cài đặt → Models.",true);

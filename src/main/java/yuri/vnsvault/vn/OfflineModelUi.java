@@ -20,10 +20,18 @@ final class OfflineModelUi {
   final AlertDialog[] parent={null};
   // Keep verify-only distinct from download, and expose a real translation test directly.
   ui.add(contents,ui.button("Kiểm tra file (SHA-256)","check",()->{if(parent[0]!=null)parent[0].dismiss();operation(a,s,false,done);},false),12);
+  if(OfflineModels.hasFile(s))ui.add(contents,ui.button("Xóa model đã tải · "+mb(OfflineModels.file(s).length()),"delete",()->confirmDelete(a,s,()->{parent[0].dismiss();done.run();}),false),8);
   ScrollView scroll=new ScrollView(a);scroll.addView(contents);
   parent[0]=new AlertDialog.Builder(a).setTitle(s.label).setView(scroll).setNegativeButton("Đóng",null)
    .setNeutralButton("Dịch thử",(d,w)->ModelProbeUi.show(a,s.id))
    .setPositiveButton(OfflineModels.present(s)?"Kiểm tra / tải lại":"Tải model",(d,w)->operation(a,s,true,done)).create();parent[0].show();
+ }
+ static void confirmDelete(Activity a,OfflineModels.Spec s,Runnable done){
+  new AlertDialog.Builder(a).setTitle("Xóa model đã tải?").setMessage(s.label+"\nGiải phóng "+mb(OfflineModels.file(s).length())+" bộ nhớ. Không xóa bản dịch, game hoặc API key. Dừng dịch trước khi xóa; có thể tải lại bất cứ lúc nào.")
+   .setNegativeButton("Hủy",null).setPositiveButton("Xóa model",(d,w)->new Thread(()->{
+    try{OfflineTranslator.deleteModel(s);a.runOnUiThread(()->{if(a.isDestroyed()||a.isFinishing())return;Toast.makeText(a,"Đã xóa model",Toast.LENGTH_SHORT).show();done.run();});}
+    catch(Exception e){a.runOnUiThread(()->{if(a.isDestroyed()||a.isFinishing())return;new AlertDialog.Builder(a).setTitle("Không thể xóa model").setMessage(ProviderFailure.reason(e)).setPositiveButton("OK",null).show();});}
+   },"yuri-offline-model-delete").start()).show();
  }
  static void operation(Activity a,OfflineModels.Spec s,boolean download,Runnable done){
   if(Build.VERSION.SDK_INT<28){Toast.makeText(a,"Runtime GGUF cần Android 9 trở lên",Toast.LENGTH_LONG).show();return;}

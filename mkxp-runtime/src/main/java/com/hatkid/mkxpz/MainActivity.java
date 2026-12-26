@@ -265,6 +265,13 @@ public class MainActivity extends SDLActivity
             try (FileOutputStream clear = new FileOutputStream(bootLog)) {
                 clear.write("Preparing RGSS runtime\n".getBytes("UTF-8"));
             }
+            if (getApplicationInfo().nativeLibraryDir != null) {
+                File crypto = new File(getApplicationInfo().nativeLibraryDir,"libyuri_wfcrypt.so");
+                File pathFile = new File(AppPaths.runtime(this),"rgss_wfcrypt.path");
+                try (FileOutputStream pathOut = new FileOutputStream(pathFile)) {
+                    if (crypto.isFile()) pathOut.write(crypto.getAbsolutePath().getBytes("UTF-8"));
+                }
+            }
             File boot = extractAsset("patches/rgss_boot.rb", "rgss_boot.rb");
             if (boot != null) preload.put(boot.getAbsolutePath());
             if (mAnalysis != null && GameAnalyzer.contains(mAnalysis.optJSONArray("patches"), "win32api")) {
@@ -278,10 +285,12 @@ public class MainActivity extends SDLActivity
             // Compatibility launch is a one-shot experiment (no whole-tree
             // PhysFS enumeration or game-assistance preload) for stuck games.
             boolean compatibility = intent != null && intent.getBooleanExtra("yuri.rgss_compatibility", false);
-            if (compatibility) {
-                conf.put("pathCache", false);
-                conf.put("enableBlitting", false);
-            }
+            boolean wfcrypt = mAnalysis != null && mAnalysis.optJSONObject("features") != null
+                    && mAnalysis.optJSONObject("features").optInt("wfcrypt") > 0;
+            // WF/TES titles may have thousands of loose resource files: avoid
+            // eagerly walking the entire shared storage tree at every launch.
+            if (compatibility || wfcrypt) conf.put("pathCache", false);
+            if (compatibility) conf.put("enableBlitting", false);
             // Mobile GPU drivers often need these to draw tilemaps/text right.
             conf.put("subImageFix", !compatibility && Prefs.gpuFix(this));
             if (mIsOneShot) {
@@ -316,7 +325,7 @@ public class MainActivity extends SDLActivity
                 os.write(conf.toString(2).getBytes("UTF-8"));
             }
             CONFIG_PATH = out.getAbsolutePath();
-            Log.i(TAG, "RGSS startup config: "+rgss+"; scripts="+scripts+"; RTP directories="+rtp.length()+"; preload="+preload.length()+"; compatibility="+compatibility);
+            Log.i(TAG, "RGSS startup config: "+rgss+"; scripts="+scripts+"; RTP directories="+rtp.length()+"; preload="+preload.length()+"; compatibility="+compatibility+"; wfcrypt="+wfcrypt+"; pathCache="+conf.optBoolean("pathCache",true));
         } catch (Exception e) {
             Log.e(TAG, "Cannot write launcher config", e);
             CONFIG_PATH = null;

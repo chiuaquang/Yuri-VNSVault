@@ -31,12 +31,13 @@ import java.util.zip.Inflater;
  */
 public final class GameAnalyzer
 {
-    public static final int VERSION = 2;
+    public static final int VERSION = 3;
 
     /** Feature id -> regex searched in the scripts. */
     private static final Map<String, Pattern> FEATURES = new LinkedHashMap<>();
     static {
         FEATURES.put("win32api", Pattern.compile("Win32API"));
+        FEATURES.put("wfcrypt", Pattern.compile("wfcrypt(?:\\.dll)?", Pattern.CASE_INSENSITIVE));
         FEATURES.put("oneshot_modules", Pattern.compile("\\b(Oneshot|Journal|Wallpaper|Niko)\\.[a-z_]+"));
         FEATURES.put("steam", Pattern.compile("\\bSteam\\.(unlock|lock|enabled)"));
         FEATURES.put("registry", Pattern.compile("RegOpenKey|RegQueryValue|RegSetValue"));
@@ -226,13 +227,15 @@ public final class GameAnalyzer
             if (oneshot) {
                 r.put("game", "oneshot");
                 patches.put("oneshot");
-            } else if (feats.has("win32api") || feats.has("ini_read") || feats.has("key_state")) {
+            } else if (feats.has("win32api") || feats.has("wfcrypt") || feats.has("ini_read") || feats.has("key_state")) {
                 patches.put("win32api");
             }
             if (feats.has("custom_resolution_dll"))
                 warnings.put("Uses a resolution DLL; mkxp-z resizes with Graphics.resize_screen instead");
+            if (feats.has("wfcrypt"))
+                warnings.put("WFcrypt/TES: native Android compatibility; fast startup skips full directory cache");
             if (feats.has("external_dll") && !oneshot)
-                warnings.put("Calls Windows DLLs; those calls get safe dummy results on Android");
+                warnings.put("Calls Windows DLLs; unsupported calls use safe dummy results on Android");
             if (feats.has("registry"))
                 warnings.put("Reads the Windows registry; dummy values are returned");
             if (feats.has("require"))

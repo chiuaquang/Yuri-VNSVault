@@ -5,7 +5,6 @@ module YuriRgssBoot
   PATH = File.join(File.dirname(__FILE__), "rgss-boot.log")
   @count = 0
   @seen = {}
-  @first_frame = false
   class << self
     def note(text)
       return if @count >= 360
@@ -43,26 +42,10 @@ module YuriRgssBoot
     rescue StandardError
       nil
     end
-    def first_frame
-      return if @first_frame
-      @first_frame = true
-      note("Graphics.update completed")
-      @trace.disable if @trace && @trace.enabled?
-    rescue StandardError
-      nil
-    end
   end
 end
 
 YuriRgssBoot.note("Ruby preload reached; RGSS scripts decoded")
 YuriRgssBoot.trace
-if defined?(Graphics) && Graphics.respond_to?(:update)
-  module YuriRgssBootGraphics
-    def update(*args, &block)
-      result = super(*args, &block)
-      YuriRgssBoot.first_frame
-      result
-    end
-  end
-  Graphics.singleton_class.prepend(YuriRgssBootGraphics)
-end
+# Do not prepend/alias Graphics.update. RGSS plugins commonly alias update
+# after preload; a prepended probe would then call itself recursively.

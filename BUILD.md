@@ -48,3 +48,7 @@ Run `tools/prepare-offline-runtime.sh` before building a release with Zhiyi and 
 ### Generic Inno Setup RTP reader (Android ARM64)
 
 To prepare the pinned, separately named native Inno Setup reader libraries, install Python 3, dpkg-deb and patchelf (tested with 0.19.3), then run `python3 tools/prepare-rtp-inno.py` before building the APK. `build.sh` runs it automatically when missing. For offline build caches, use `--cache /path/to/verified-debs`; the script checks SHA-256 for every package. It downloads open-source tools only, never RPG Maker RTP assets. The reader extracts resource paths from user-selected Inno Setup archives without launching Windows executables. Unsupported installer formats and encrypted packages need an already-extracted resource folder/ZIP. See `src/main/assets/notices/rtp-inno/` for licenses and corresponding source references.
+
+### RGSS WFcrypt helper
+
+Build the dependency-free, 16 KiB aligned ARM64 Rijndael-CBC adapter with `ANDROID_NDK_HOME=/path/to/ndk bash tools/prepare-wfcrypt.sh` (or set `AARCH64_CC`, `AARCH64_AS`, `AARCH64_LD` to the compatible cross toolchain). `build.sh` prepares the file if missing; direct Gradle builds must prepare it first. The shared object is generated into `src/main/lib/arm64-v8a`. Host synthetic tests: `python3 tests/wfcrypt-test.py`. No game key, data, or Windows DLL is included.

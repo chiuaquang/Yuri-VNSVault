@@ -84,5 +84,9 @@ final class OfflineTranslator {
   HttpURLConnection h=(HttpURLConnection)new URL(address+path).openConnection(Proxy.NO_PROXY);h.setConnectTimeout(Math.min(timeout,3000));h.setReadTimeout(timeout);h.setInstanceFollowRedirects(false);h.setRequestProperty("Authorization","Bearer "+token);h.setRequestProperty("Accept","application/json");activeHttp=h;
   try{if(payload!=null){h.setRequestMethod("POST");h.setDoOutput(true);h.setRequestProperty("Content-Type","application/json");try(OutputStream out=h.getOutputStream()){out.write(payload.toString().getBytes(StandardCharsets.UTF_8));}}if(h.getResponseCode()!=200)throw new IOException("Runtime offline chưa sẵn sàng");try(InputStream in=h.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] b=new byte[8192];int n;while((n=in.read(b))!=-1){if(out.size()+n>1048576)throw new IOException("Kết quả quá lớn");out.write(b,0,n);}return new JSONObject(out.toString("UTF-8"));}}finally{activeHttp=null;h.disconnect();}
  }
+ static void deleteModel(OfflineModels.Spec s)throws Exception{
+  if(!lock.tryLock())throw new IOException("Model đang hoạt động. Hãy dừng dịch rồi thử lại.");
+  try{if(s.id.equals(modelId)){if(expiry!=null)expiry.cancel(false);stopLocked();}OfflineModels.delete(s);}finally{lock.unlock();}
+ }
  private static void stopLocked(){Process child=process;process=null;modelId="";if(child!=null){child.destroy();try{if(!child.waitFor(2,TimeUnit.SECONDS)){child.destroyForcibly();child.waitFor(2,TimeUnit.SECONDS);}}catch(InterruptedException e){child.destroyForcibly();Thread.currentThread().interrupt();}}}
 }

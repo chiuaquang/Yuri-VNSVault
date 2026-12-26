@@ -2,6 +2,14 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
+## 0.2.24 — Tương thích WFcrypt/TES, tiếng Anh và nút dịch thử
+- Bổ sung lớp Android ARM64 thay thế hai hàm Rijndael-CBC trong WFcrypt (không chạy DLL Windows), sử dụng khóa do game truyền lúc chạy; không nhúng dữ liệu/khóa game. Đọc TES và save theo định dạng cũ. Đối chiếu dữ liệu TES thực do người dùng cung cấp: giải mã đúng CRC và mã hóa lại trùng khớp từng byte.
+- Xưởng Việt hóa nhận dữ liệu TES/WF có kịch bản tiếng Anh (_en) ở Arc/main.rvdata2 hoặc Data/main.rvdata2 khi định dạng hỗ trợ. Đọc kiểm tra CRC, trích lời thoại/lựa chọn tiếng Anh, không thực thi script game, không ghi đè dữ liệu TES mã hóa.
+- Game RGSS có WFcrypt tự bỏ bước cache toàn bộ đường dẫn khi khởi động. Sửa vòng lặp alias Graphics.update do bản ghi nhật ký v0.2.23; không thay đổi phương thức Graphics gốc.
+- Nút **Dịch thử** trực tiếp cho từng model/dịch vụ, gồm ML Kit, Google Free, Index 2B/9B/35B, Zhiyi/Lingva và AI/LLM, Google Cloud, DeepL, DeepLX. API tùy chỉnh sử dụng cấu hình đã lưu và nhắc lưu nếu vừa chỉnh.
+- Quản lý dung lượng: xóa từng model GGUF đã tải (Zhiyi/Lingva) và từng gói ngôn ngữ ML Kit, giữ nguyên game và bản dịch.
+- Chỉ cập nhật APK chính, versionCode = 1, chữ ký cũ; plugin Ren’Py 0.2.22 vẫn tương thích. Kiểm tra trên Android thật vẫn cần xác nhận.
+
 ## 0.2.23 — Dịch thử model và khởi động mkxp-z (XP/VX/VX Ace)
 - **Dịch thử / Kiểm tra model** trong Cài đặt → Models: chọn dịch vụ và cặp ngôn ngữ, nhập câu mẫu, xem bản dịch từ dịch vụ thật, tổng thời gian (gồm nạp model/kết nối) và lỗi, hủy khi cần. Không đổi từ điển/game; API trả phí có thể phát sinh phí. Zhiyi và Lingva có nút Dịch thử trực tiếp, vẫn giữ kiểm tra SHA-256.
 - Sửa thứ tự tạo bề mặt hiển thị: vào toàn màn hình và bố trí vùng camera trước khi SDL tạo bộ đệm; đợi lần đổi kích thước đầu ổn định để hạn chế lỗi Android từ chối bộ đệm khi đổi kích thước.

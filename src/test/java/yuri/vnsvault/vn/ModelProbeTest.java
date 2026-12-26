@@ -101,6 +101,74 @@ public class ModelProbeTest {
   }
   dialog.dismiss();
  }
+ @Test public void allProviderConfigurationDialogsHaveDirectProbe()throws Exception{
+  MainActivity a=openModels();
+  // Offline services and the Google Free information dialog.
+  clickProvider(a,"Google ML Kit");AlertDialog ml=latest();
+  assertEquals("Quản lý model",ml.getButton(AlertDialog.BUTTON_NEUTRAL).getText().toString());
+  assertEquals("Dịch thử",ml.getButton(AlertDialog.BUTTON_POSITIVE).getText().toString());ml.getButton(AlertDialog.BUTTON_POSITIVE).performClick();assertProbe("mlkit").dismiss();
+  a.showOfflineModelList(new String[]{"en","vi"});AlertDialog languages=latest();
+  assertEquals("Kiểm tra lại",languages.getButton(AlertDialog.BUTTON_NEUTRAL).getText().toString());
+  languages.getButton(AlertDialog.BUTTON_POSITIVE).performClick();assertProbe("mlkit").dismiss();
+  clickProvider(a,"Google Free");AlertDialog google=latest();google.getButton(AlertDialog.BUTTON_POSITIVE).performClick();assertProbe("google").dismiss();
+  // Every exact Index submodel, not merely the recommended default.
+  String before=ModelSettings.defaultChoice(a,false);
+  String[] ids={"index2","index9","index35"};
+  for(int i=0;i<ids.length;i++){
+   clickProvider(a,"Index-Translate");AlertDialog picker=latest();clickItem(picker,i);AlertDialog info=latest();
+   assertEquals("Đặt mặc định",info.getButton(AlertDialog.BUTTON_NEUTRAL).getText().toString());
+   info.getButton(AlertDialog.BUTTON_POSITIVE).performClick();assertProbe(ids[i]).dismiss();
+   assertEquals(before,ModelSettings.defaultChoice(a,false));
+  }
+  // Existing default-setting action is still available from the same model detail.
+  clickProvider(a,"Index-Translate");clickItem(latest(),2);latest().getButton(AlertDialog.BUTTON_NEUTRAL).performClick();clickItem(latest(),0);
+  assertEquals("index35",ModelSettings.defaultChoice(a,false));
+  // Direct buttons in both downloaded-model info pages.
+  String[] names={"Zhiyi Translator 0.5B Q4","Lingva Buslik 0.8B Q4"};String[] offline={"zhiyi","lingva"};
+  for(int i=0;i<names.length;i++){
+   clickProvider(a,names[i]);AlertDialog model=latest();assertNotNull(findText(model.getWindow().getDecorView(),"Kiểm tra file (SHA-256)"));
+   model.getButton(AlertDialog.BUTTON_NEUTRAL).performClick();assertProbe(offline[i]).dismiss();
+  }
+  // Paid/custom config forms remain open, retaining their save and delete actions.
+  String[] paidNames={"AI / LLM","Google Cloud Translation","DeepL API","DeepLX"};String[] paidIds={"ai","cloud","deepl","deeplx"};
+  for(int i=0;i<paidNames.length;i++){
+   clickProvider(a,paidNames[i]);AlertDialog config=latest();
+   assertEquals("Lưu",config.getButton(AlertDialog.BUTTON_POSITIVE).getText().toString());
+   assertEquals("Xóa key",config.getButton(AlertDialog.BUTTON_NEUTRAL).getText().toString());
+   View test=findText(config.getWindow().getDecorView(),"Dịch thử");assertNotNull(paidNames[i],test);clickRow(test);assertProbe(paidIds[i]).dismiss();
+   assertTrue(config.isShowing());config.dismiss();
+  }
+ }
+ @Test public void directPaidProbeWarnsAboutUnsavedDraftAndActuallyUsesSavedEndpoint()throws Exception{
+  MainActivity a=openModels();
+  try(Fixture endpoint=new Fixture("Hôm nay trời mưa nhiều quá.",false)){
+   ModelSettings.save(a,"ai",endpoint.url(),"saved-fixture","",false);a.showModels();clickProvider(a,"AI / LLM");
+   AlertDialog config=latest();ArrayList<EditText> fields=new ArrayList<>();allEdits(config.getWindow().getDecorView(),fields);assertEquals(3,fields.size());
+   fields.get(0).setText("http://127.0.0.1:1/v1");fields.get(1).setText("unsaved-model");fields.get(2).setText("unsaved-secret-fixture");
+   clickRow(findText(config.getWindow().getDecorView(),"Dịch thử"));AlertDialog warning=latest();
+   assertEquals("Thử bản đã lưu",warning.getButton(AlertDialog.BUTTON_POSITIVE).getText().toString());warning.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();assertTrue(config.isShowing());
+   clickRow(findText(config.getWindow().getDecorView(),"Dịch thử"));latest().getButton(AlertDialog.BUTTON_POSITIVE).performClick();AlertDialog probe=assertProbe("ai");
+   assertNull(findText(probe.getWindow().getDecorView(),"unsaved-secret-fixture"));
+   probe.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+   for(int i=0;i<150&&!probe.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled();i++){Thread.sleep(20);Shadows.shadowOf(Looper.getMainLooper()).idle();}
+   assertNotNull(findText(probe.getWindow().getDecorView(),"Hôm nay trời mưa nhiều quá."));
+   assertEquals("saved-fixture",endpoint.request().getString("model"));assertEquals(endpoint.url(),ModelSettings.get(a,"ai").endpoint);
+   assertEquals("saved-fixture",ModelSettings.get(a,"ai").model);assertTrue(ModelSettings.get(a,"ai").keys.isEmpty());probe.dismiss();
+   assertTrue(config.isShowing());assertEquals("unsaved-model",fields.get(1).getText().toString());config.dismiss();
+  }
+ }
+ private static MainActivity openModels(){
+  MainActivity a=Robolectric.buildActivity(MainActivity.class).setup().get();a.introShowing=false;a.introFirst=false;a.tab="Cài đặt";a.render();
+  clickRow(findText(a.body,"Models"));return a;
+ }
+ private static void clickProvider(MainActivity a,String name){View row=findText(a.body,name);assertNotNull(name,row);clickRow(row);Shadows.shadowOf(Looper.getMainLooper()).idle();}
+ private static AlertDialog latest(){Shadows.shadowOf(Looper.getMainLooper()).idle();AlertDialog d=ShadowAlertDialog.getLatestAlertDialog();assertNotNull(d);return d;}
+ private static AlertDialog assertProbe(String expected){
+  AlertDialog dialog=latest();ArrayList<Spinner> choices=new ArrayList<>();allSpinners(dialog.getWindow().getDecorView(),choices);
+  assertEquals(expected,3,choices.size());assertEquals(LiveChoices.label(expected),choices.get(0).getSelectedItem());return dialog;
+ }
+ private static void clickItem(AlertDialog d,int index){ListView list=d.getListView();list.performItemClick(list.getAdapter().getView(index,null,list),index,index);Shadows.shadowOf(Looper.getMainLooper()).idle();}
+ private static void allEdits(View v,List<EditText> out){if(v instanceof EditText)out.add((EditText)v);if(v instanceof ViewGroup){ViewGroup g=(ViewGroup)v;for(int i=0;i<g.getChildCount();i++)allEdits(g.getChildAt(i),out);}}
  private static void clickRow(View view){View clickable=view;while(clickable!=null&&!clickable.isClickable()){ViewParent parent=clickable.getParent();clickable=parent instanceof View?(View)parent:null;}assertNotNull(clickable);clickable.performClick();}
  private static View findText(View view,String text){
   if(view instanceof TextView&&text.contentEquals(((TextView)view).getText()))return view;
