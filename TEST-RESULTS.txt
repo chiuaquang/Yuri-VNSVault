@@ -83,3 +83,10 @@ PASS 7 native selection and safe-cleanup fixtures.
 PASS eight engine packages verified for ARM64 ELF, main.py, common files and absence of game files.
 PASS main and companion Android release builds and same certificate, versionCode 1.
 Native Android runtime startup and 7.x compatibility remain unverified on a physical device; do not claim every Ren'Py game works.
+
+0.2.9 — native Ren'Py translation, shared imports, cover recognition
+PASS 82 JVM fixture checks: previous 63, seven native engine, ten cover, one native text and one RenPy source language default.
+PASS eight patched native engine packages and native hook mock (translation updates, toggles off).
+PASS three JavaScript audio/dictionary/realtime fixtures.
+PASS main and native plugin Gradle release packages; same signing certificate, versionCode 1, versionName 0.2.9.
+Physical Android game/ML Kit inference, download and device-specific storage behavior require testing on a device.

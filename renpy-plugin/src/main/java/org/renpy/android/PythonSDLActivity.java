@@ -237,7 +237,8 @@ public class PythonSDLActivity extends SDLActivity {
         mActivity = this;
 
         android.content.SharedPreferences prefs = getSharedPreferences("RenPlayPrefs", Context.MODE_PRIVATE);
-        prefs.edit().putBoolean("enable_translation",!yuri.vnsvault.renpy.EnginePack.legacy(mEngineVersion)&&getIntent().getBooleanExtra("USE_DICTIONARY",false)).commit();
+        prefs.edit().putBoolean("enable_translation",false).commit();
+        yuri.vnsvault.renpy.NativeTranslationBridge.configure(this,getIntent());
         if (prefs.getBoolean("hw_video", true)) {
             nativeSetEnv("RENPY_HW_VIDEO", "1");
         } else {
@@ -403,7 +404,21 @@ public class PythonSDLActivity extends SDLActivity {
         int size=(int)(44*getResources().getDisplayMetrics().density);
         FrameLayout.LayoutParams mp=new FrameLayout.LayoutParams(size,size,Gravity.TOP|Gravity.RIGHT);
         mFrameLayout.addView(menu,mp);
+        TextView tr=new TextView(this);tr.setText("Dịch");tr.setTextSize(14);tr.setTextColor(0xffffffff);tr.setGravity(Gravity.CENTER);tr.setBackgroundColor(0xAA502A73);
+        FrameLayout.LayoutParams tp=new FrameLayout.LayoutParams(size*2,size,Gravity.TOP|Gravity.RIGHT);tp.rightMargin=size+6;
+        mFrameLayout.addView(tr,tp);tr.setOnClickListener(v->translationMenu());
+
         menu.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle("Yuri Ren’Py").setMessage("Hãy lưu tiến trình trong game trước khi thoát.").setNegativeButton("Tiếp tục",null).setPositiveButton("Thoát game",(d,w)->finish()).show());
+    }
+
+    private void translationMenu(){
+        final boolean on=yuri.vnsvault.renpy.NativeTranslationBridge.isEnabled();
+        String[] items={on?"Tắt dịch trực tiếp":"Bật dịch trực tiếp (Google ML Kit)","Ngôn ngữ gốc: "+yuri.vnsvault.renpy.NativeTranslationBridge.label(yuri.vnsvault.renpy.NativeTranslationBridge.source()),"Ngôn ngữ đích: "+yuri.vnsvault.renpy.NativeTranslationBridge.label(yuri.vnsvault.renpy.NativeTranslationBridge.target()),"Trạng thái / thử lại"};
+        new android.app.AlertDialog.Builder(this).setTitle("Việt hóa Ren’Py").setItems(items,(d,w)->{
+            if(w==0){yuri.vnsvault.renpy.NativeTranslationBridge.setEnabled(!on);Toast.makeText(this,on?"Đã tắt dịch":"Đã bật dịch ML Kit. Lần đầu tải model; chữ gốc vẫn hiển thị trong lúc chờ.",Toast.LENGTH_LONG).show();}
+            else if(w==1||w==2){boolean from=w==1;String[] choices=yuri.vnsvault.renpy.NativeTranslationBridge.languages(from);int selected=yuri.vnsvault.renpy.NativeTranslationBridge.indexOf(from?yuri.vnsvault.renpy.NativeTranslationBridge.source():yuri.vnsvault.renpy.NativeTranslationBridge.target(),from);new android.app.AlertDialog.Builder(this).setTitle(from?"Ngôn ngữ gốc":"Ngôn ngữ đích").setSingleChoiceItems(choices,selected,(a,index)->{String c=yuri.vnsvault.renpy.NativeTranslationBridge.codeAt(index,from);yuri.vnsvault.renpy.NativeTranslationBridge.setLanguages(from?c:yuri.vnsvault.renpy.NativeTranslationBridge.source(),from?yuri.vnsvault.renpy.NativeTranslationBridge.target():c);a.dismiss();}).setNegativeButton("Đóng",null).show();}
+            else new android.app.AlertDialog.Builder(this).setTitle("Trạng thái dịch").setMessage(yuri.vnsvault.renpy.NativeTranslationBridge.status()).setPositiveButton("Thử lại",(a,b)->yuri.vnsvault.renpy.NativeTranslationBridge.retry()).setNegativeButton("Đóng",null).show();
+        }).setNegativeButton("Đóng",null).show();
     }
 
     private void createLoadingCard() {
@@ -448,6 +463,7 @@ public class PythonSDLActivity extends SDLActivity {
     protected void onDestroy() {
         Log.v("python", "onDestroy()");
 
+        yuri.vnsvault.renpy.NativeTranslationBridge.flush();
         super.onDestroy();
 
         if (mStore != null) {
@@ -475,6 +491,7 @@ public class PythonSDLActivity extends SDLActivity {
 
     @Override
     protected void onPause() {
+        yuri.vnsvault.renpy.NativeTranslationBridge.flush();
         super.onPause();
         if (mGamePath != null && !mGamePath.isEmpty() && sessionStartTime > 0) {
             long sessionDuration = System.currentTimeMillis() - sessionStartTime;

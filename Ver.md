@@ -2,6 +2,15 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
+## 0.2.9 — Việt hóa Ren’Py trực tiếp và thư viện chung
+- Plugin native có nút **Dịch** trong màn chơi: chọn ngôn ngữ gốc/đích, bật/tắt ML Kit, xem trạng thái và thử lại. Model tải lần đầu; dịch tại máy, giữ văn bản gốc khi chờ và cập nhật khi có kết quả. Từ điển đã bật được ưu tiên, cache dịch được lưu theo game/cặp ngôn ngữ và hợp nhất khi trở lại Yuri.
+- Hook native đóng gói trong engine, không ghi đè script game; 7.4/7.8/8.0 vẫn là thử nghiệm. Giữ ký tự điều khiển, biến, tag, xuống dòng; không cam kết đầy đủ mọi custom UI.
+- Ren’Py mặc định ngôn ngữ nguồn English, đích Tiếng Việt; vẫn đổi thủ công được.
+- Mọi engine khi nhập hoặc giải nén ZIP/7z dùng `/storage/emulated/0/Download/Yuri VNSVault`; liên kết nhanh giữ đường dẫn gốc. Mở app giới thiệu chức năng và yêu cầu quyền bộ nhớ khi chưa cấp.
+- Tự nhận ảnh bìa game cục bộ, Ren’Py GUI/menu và RPA2/3 tương thích; không ghi đè ảnh đã chọn thủ công. Sửa nhận diện ảnh cho thư viện cũ.
+- Icon mới dùng tranh **Gray cyan hair anime girl** của HoshinoAomi03 (2021, CC BY-SA 4.0), cắt khung cho launcher, không tạo ảnh AI.
+- Cả app chính và plugin: versionCode 1, versionName 0.2.9, cùng chữ ký của dự án. Kiểm thử fixture và build; chưa xác minh dịch thật trên điện thoại.
+
 ## 0.2.8 — Yuri Ren’Py Plugin native ARM64
 - Bỏ luồng WebAssembly cho game Ren’Py PC: lỗi thiếu `main.py` không còn đi qua bộ đóng gói game.zip cũ. Game Ren’Py Web được phát hành riêng vẫn chạy WebView.
 - Plugin riêng cùng chữ ký với Yuri VNSVault, chứa tám engine native: 7.4.11, 7.8.4, 8.0.3, 8.1.3, 8.2.3, 8.3.7, 8.4.1, 8.5.3; tự nhận cùng nhánh major/minor từ script_version.txt hoặc chọn thủ công. Không tải engine qua mạng; chỉ giải nén engine cục bộ lần đầu. 7.4/7.8/8.0 là tích hợp thử nghiệm. Ren’Py 6.x và 8.6 cần runtime khác, chưa đóng gói; không tuyên bố tất cả game tương thích.

@@ -11,3 +11,6 @@
 
 ## Native Ren'Py companion (0.2.8)
 Java host adapted from [RenPlay](https://github.com/Reset171/RenPlay) (GPL-3.0), and legacy runtime assets derived from [MINE-SE](https://github.com/New-Traduction-Club/MINE-SE) (MIT wrapper; upstream engines retain their own licenses). Sources, pinned hashes, and instructions: [third_party/renplay-native/NOTICE.md](third_party/renplay-native/NOTICE.md). Ren'Py and its libraries include software under different licenses including LGPL; upstream source and terms: https://www.renpy.org/doc/html/license.html. No game files or key are distributed.
+
+## Icon (0.2.9)
+[Gray cyan hair anime girl](https://commons.wikimedia.org/wiki/File:Gray_cyan_hair_anime_girl.png) by HoshinoAomi03, July 2021, [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). The existing artwork is cropped and reframed for the launcher; the image adaptations retain the same license. No generative AI was used. Original and notice: third_party/yuri-avatar/.

@@ -1,5 +1,7 @@
 # Yuri VNSVault
 
+<img src="src/main/res/drawable-nodpi/yuri_brand.png" width="100" alt="Yuri VNSVault">
+
 **Ứng dụng chơi và Việt hóa game Visual Novel, RPG Maker trên Android.**
 
 Yuri VNSVault giúp quản lý thư viện trò chơi, khởi chạy game từ nhiều engine và dịch nội dung sang tiếng Việt ngay trong ứng dụng.
@@ -13,7 +15,7 @@ Yuri VNSVault giúp quản lý thư viện trò chơi, khởi chạy game từ n
 
 <table>
 <tr>
-<td width="50%" valign="top"><b>Nhập hàng loạt</b><br/>Nhận diện engine tự động từ thư mục game lồng nhau, liên kết trực tiếp, chọn game cần thêm, chỉnh tên và kiểm tra đường dẫn. Hỗ trợ thư mục, ZIP và 7z.<br/><img src="docs/features/02-batch-import.png" width="330" alt="Nhập hàng loạt"/></td>
+<td width="50%" valign="top"><b>Nhập hàng loạt</b><br/>Nhận diện engine tự động từ thư mục game lồng nhau, liên kết trực tiếp, chọn game cần thêm, chỉnh tên và kiểm tra đường dẫn. Hỗ trợ thư mục, ZIP và 7z. Game sao chép/giải nén nằm trong `/storage/emulated/0/Download/Yuri VNSVault`; liên kết nhanh không sao chép. Ảnh bìa lấy từ tài nguyên game nếu nhận diện được.<br/><img src="docs/features/02-batch-import.png" width="330" alt="Nhập hàng loạt"/></td>
 <td width="50%" valign="top"><b>Quản lý engine</b><br/>Trạng thái cài đặt, số game sử dụng và khả năng Việt hóa/trainer của mỗi runtime.<br/><img src="docs/features/03-engines.png" width="330" alt="Quản lý engine"/></td>
 </tr>
 <tr>
@@ -24,7 +26,7 @@ Yuri VNSVault giúp quản lý thư viện trò chơi, khởi chạy game từ n
 
 *Ảnh giao diện Android native được dựng bằng kiểm thử với dữ liệu mẫu; ảnh xưởng Việt hóa dùng khung dài để xem đầy đủ các bước.*
 
-Dịch trực tiếp hội thoại, lựa chọn và chữ cuộn trong **RPG Maker MV/MZ**, lưu kết quả để tái sử dụng. Hỗ trợ điều khiển cảm ứng, giao diện sáng/tối, trainer và sao lưu save trên các engine tương thích.
+Dịch trực tiếp hội thoại, lựa chọn và chữ cuộn trong **RPG Maker MV/MZ**, và dịch trực tiếp Ren’Py native với Google ML Kit (lần đầu tải model; sau đó chạy ngoại tuyến). Lưu kết quả để tái sử dụng. Hỗ trợ điều khiển cảm ứng, giao diện sáng/tối, trainer và sao lưu save trên các engine tương thích.
 
 ## 🕹️ Engine hỗ trợ
 

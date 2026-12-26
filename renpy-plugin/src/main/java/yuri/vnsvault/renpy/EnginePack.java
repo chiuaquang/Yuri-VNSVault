@@ -9,7 +9,7 @@ import java.util.zip.*;
 /** Native ARM64 engines bundled with this plugin. Extract the selected engine only once. */
 public final class EnginePack {
  public static final String[] VERSIONS={"7.4.11","7.8.4","8.0.3","8.1.3","8.2.3","8.3.7","8.4.1","8.5.3"};
- private static final String FORMAT="native-arm64-yuri-2";
+ private static final String FORMAT="native-arm64-yuri-3-live";
  private static final Pattern TUPLE=Pattern.compile("(?:\\(|\\[)\\s*(\\d+)\\s*,\\s*(\\d+)\\s*,\\s*(\\d+)"),DOTS=Pattern.compile("\\b([678])\\.(\\d+)\\.(\\d+)\\b");
  static String detect(File root){
   for(String rel:new String[]{"game/script_version.txt","renpy/vc_version.py","renpy/__init__.py","renpy/version.py"}){
@@ -28,7 +28,7 @@ public final class EnginePack {
   if(!Arrays.asList(VERSIONS).contains(version))throw new IOException("Engine không hợp lệ");
   File dest=dir(c,version);if(ready(dest))return dest;
   File base=dest.getParentFile();base.mkdirs();File stage=new File(base,".stage-"+UUID.randomUUID());stage.mkdirs();
-  Set<String> expected=new HashSet<>(Arrays.asList("private.mp3","plugin.zip","lib/librenpython.so","version.txt"));if("7.8.4".equals(version))expected.add("lib/librencompat.so");
+  Set<String> expected=new HashSet<>(Arrays.asList("private.mp3","plugin.zip","lib/librenpython.so","version.txt","yuri-live-v1"));if("7.8.4".equals(version))expected.add("lib/librencompat.so");
   try(ZipInputStream z=new ZipInputStream(new BufferedInputStream(c.getAssets().open("engines/"+version+".zip")))){
    ZipEntry e;byte[] buf=new byte[131072];long total=0;
    while((e=z.getNextEntry())!=null){String n=e.getName();if(e.isDirectory()||!expected.remove(n))throw new IOException("Gói runtime không hợp lệ");File f=new File(stage,n);f.getParentFile().mkdirs();try(FileOutputStream out=new FileOutputStream(f)){int count;while((count=z.read(buf))!=-1){total+=count;if(total>150L*1024*1024)throw new IOException("Gói runtime quá lớn");out.write(buf,0,count);}}z.closeEntry();}

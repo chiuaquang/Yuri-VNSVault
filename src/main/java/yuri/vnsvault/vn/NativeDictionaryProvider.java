@@ -5,7 +5,7 @@ public final class NativeDictionaryProvider extends ContentProvider {
  @Override public boolean onCreate(){return true;}
  @Override public ParcelFileDescriptor openFile(Uri uri,String mode)throws FileNotFoundException{
   if(!"r".equals(mode)||uri.getPathSegments().size()!=1)throw new FileNotFoundException();
-  String id=uri.getLastPathSegment();try{UUID.fromString(id);Context c=getContext();JSONArray arr=new JSONArray(c.getSharedPreferences("library",0).getString("games","[]"));for(int n=0;n<arr.length();n++){Game g=new Game(arr.getJSONObject(n));if(id.equals(g.id)&&g.engine.equals("Ren'Py")&&c.getSharedPreferences("translation",0).getBoolean(g.id,false)){File f=AssistConfig.dictionaryFile(c,g);if(f.isFile())return ParcelFileDescriptor.open(f,ParcelFileDescriptor.MODE_READ_ONLY);}}}catch(Exception e){throw new FileNotFoundException("Dictionary unavailable");}throw new FileNotFoundException("Dictionary unavailable");
+  String id=uri.getLastPathSegment();try{UUID.fromString(id);Context c=getContext();JSONArray arr=new JSONArray(c.getSharedPreferences("library",0).getString("games","[]"));for(int n=0;n<arr.length();n++){Game g=new Game(arr.getJSONObject(n));if(id.equals(g.id)&&g.engine.equals("Ren'Py")){File f=AssistConfig.dictionaryFile(c,g);if(f.isFile())return ParcelFileDescriptor.open(f,ParcelFileDescriptor.MODE_READ_ONLY);}}}catch(Exception e){throw new FileNotFoundException("Dictionary unavailable");}throw new FileNotFoundException("Dictionary unavailable");
  }
  @Override public String getType(Uri u){return "application/json";}
  @Override public Cursor query(Uri u,String[] p,String s,String[] a,String o){return null;}

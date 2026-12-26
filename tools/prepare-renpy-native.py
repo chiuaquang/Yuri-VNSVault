@@ -90,3 +90,5 @@ if __name__=="__main__":
  a.cache.mkdir(parents=True,exist_ok=True);out=ROOT/"build/renpy-native-assets/engines";out.mkdir(parents=True,exist_ok=True)
  for v in PINS: stage(v,a.cache,out)
  for v in LEGACY: stage_legacy(v,a.mine_cache,out)
+ import subprocess, sys
+ subprocess.run([sys.executable,str(ROOT/"tools/patch-renpy-translation.py"),"--assets",str(out)],check=True)
