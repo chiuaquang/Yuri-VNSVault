@@ -1,37 +1,159 @@
 package yuri.vnsvault.vn;
+import android.content.Context;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import com.google.mlkit.nl.translate.*;
 import com.google.mlkit.nl.languageid.LanguageIdentification;
 import com.google.mlkit.nl.languageid.LanguageIdentifier;
 import com.google.mlkit.nl.languageid.LanguageIdentificationOptions;
+import com.google.mlkit.common.MlKitException;
 import com.google.mlkit.common.model.DownloadConditions;
+import com.google.mlkit.common.model.RemoteModelManager;
+import com.google.android.gms.tasks.Task;
 import com.google.android.gms.tasks.Tasks;
-import java.util.concurrent.TimeUnit;
+import java.io.IOException;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Consumer;
+
+/** On-device translation with bounded verified model management and no lock held during downloads. */
 public final class MlKitBridge {
- public static String[] models()throws Exception{java.util.Set<TranslateRemoteModel> models=Tasks.await(com.google.mlkit.common.model.RemoteModelManager.getInstance().getDownloadedModels(TranslateRemoteModel.class),30,TimeUnit.SECONDS);java.util.ArrayList<String> out=new java.util.ArrayList<>();for(TranslateRemoteModel m:models)out.add(m.getLanguage());return out.toArray(new String[0]);}
- public static synchronized void manageModel(String code,boolean remove)throws Exception{TranslateRemoteModel model=new TranslateRemoteModel.Builder(code).build();com.google.mlkit.common.model.RemoteModelManager rm=com.google.mlkit.common.model.RemoteModelManager.getInstance();if(remove){if(client!=null){client.close();client=null;ready=false;}Tasks.await(rm.deleteDownloadedModel(model),60,TimeUnit.SECONDS);}else Tasks.await(rm.download(model,new DownloadConditions.Builder().requireWifi().build()),15,TimeUnit.MINUTES);}
- private static Translator client;
- private static String source,target;
- private static boolean ready;
- public static String detect(String text)throws Exception{LanguageIdentifier identifier=LanguageIdentification.getClient();try{return Tasks.await(identifier.identifyLanguage(text),30,TimeUnit.SECONDS);}finally{identifier.close();}}
- public static java.util.ArrayList<String> englishLines(java.util.List<String> lines)throws Exception{
-  java.util.ArrayList<String> accepted=new java.util.ArrayList<>();LanguageIdentifier identifier=LanguageIdentification.getClient(new LanguageIdentificationOptions.Builder().setConfidenceThreshold(.60f).build());
-  try{for(String line:lines){if(Thread.currentThread().isInterrupted())throw new InterruptedException();if(RenpySourceFilter.acceptEnglish(line,text->Tasks.await(identifier.identifyLanguage(text),4,TimeUnit.SECONDS)))accepted.add(line);}}finally{identifier.close();}return accepted;
+ private static volatile Context app;
+ private static final Object modelRequests=new Object();
+ private static final Map<String,Task<Void>> downloads=new HashMap<>();
+ private static final Set<String> deleting=new HashSet<>();
+ private static final ConcurrentHashMap<String,Long> readyUntil=new ConcurrentHashMap<>();
+ private static final long READY_TTL_MS=30000L;
+ private static final ReentrantLock clientLock=new ReentrantLock();
+ private static Translator client;private static String source="",target="";
+ private static volatile MlKitModelWorkflow.Progress pairStatus;
+ private MlKitBridge(){}
+ public static void initialize(Context c){if(c!=null)app=c.getApplicationContext();}
+ static String networkHint(){
+  Context c=app;if(c==null)return "Không xác định kết nối";
+  try{
+   ConnectivityManager cm=(ConnectivityManager)c.getSystemService(Context.CONNECTIVITY_SERVICE);
+   NetworkCapabilities active=cm.getNetworkCapabilities(cm.getActiveNetwork());
+   if(active==null||!active.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET))return "Chưa có kết nối Internet";
+   if(active.hasTransport(NetworkCapabilities.TRANSPORT_WIFI))return "Wi-Fi";
+   if(active.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR))return "Mạng di động";
+   if(active.hasTransport(NetworkCapabilities.TRANSPORT_VPN))return "VPN (kiểm tra kết nối nền)";
+   return "Kết nối khác";
+  }catch(Exception e){return "Không xác định kết nối";}
  }
- public static synchronized void prepare(String lang,String dest,boolean wifiOnly)throws Exception{
-  if(client==null||!lang.equals(source)||!dest.equals(target)){
-   if(client!=null)client.close();client=null;ready=false;
-   if(TranslateLanguage.fromLanguageTag(lang)==null||TranslateLanguage.fromLanguageTag(dest)==null)throw new IllegalArgumentException("ML Kit không hỗ trợ cặp ngôn ngữ này");
-   source=lang;target=dest;
-   client=Translation.getClient(new TranslatorOptions.Builder().setSourceLanguage(lang).setTargetLanguage(dest).build());
-  }
-  if(!ready){
-   DownloadConditions.Builder b=new DownloadConditions.Builder();if(wifiOnly)b.requireWifi();
-   Tasks.await(client.downloadModelIfNeeded(b.build()),15,TimeUnit.MINUTES);
-   ready=true;
-  }
+ private static void checkNetwork(boolean wifiOnly)throws IOException{
+  Context c=app;if(c==null)return; // SDK timeout remains a safety net when no Context is available.
+  ConnectivityManager cm;try{cm=(ConnectivityManager)c.getSystemService(Context.CONNECTIVITY_SERVICE);}catch(Exception e){return;}
+  if(cm==null)return;
+  try{
+   NetworkCapabilities caps=cm.getNetworkCapabilities(cm.getActiveNetwork());
+   if(caps==null||!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET))throw new IOException("Chưa có kết nối Internet để tải model");
+   if(wifiOnly&&!caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)){
+    boolean wifi=false;for(Network net:cm.getAllNetworks()){NetworkCapabilities n=cm.getNetworkCapabilities(net);if(n!=null&&n.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)&&n.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)){wifi=true;break;}}
+    if(!wifi&&!caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN))throw new IOException("Chưa thấy mạng Wi-Fi. Hãy kết nối Wi-Fi hoặc chọn cho phép mạng di động.");
+   }
+   // Validation may be temporarily missing on working networks; report status in the UI rather than falsely rejecting.
+  }catch(SecurityException ignored){}
  }
- public static synchronized String translate(String text,String lang,String dest,boolean wifiOnly)throws Exception{
-  prepare(lang,dest,wifiOnly);
-  return Tasks.await(client.translate(text),60,TimeUnit.SECONDS);
+ private static TranslateRemoteModel model(String code){String lang=TranslateLanguage.fromLanguageTag(code);if(lang==null)throw new IllegalArgumentException("ML Kit không hỗ trợ model "+code);return new TranslateRemoteModel.Builder(lang).build();}
+ private static RemoteModelManager manager(){return RemoteModelManager.getInstance();}
+ private static <T> T waitTask(Task<T> task,long ms)throws Exception{
+  try{return Tasks.await(task,ms,TimeUnit.MILLISECONDS);}
+  catch(ExecutionException e){Throwable cause=e.getCause();if(cause instanceof MlKitException){MlKitException kit=(MlKitException)cause;throw new IOException("ML Kit mã "+kit.getErrorCode()+": "+ProviderFailure.safe(String.valueOf(kit.getMessage())),kit);}if(cause instanceof Exception)throw (Exception)cause;throw e;}
+ }
+ private static boolean verified(String code,long timeout)throws Exception{
+  boolean ready=Boolean.TRUE.equals(waitTask(manager().isModelDownloaded(model(code)),timeout));
+  if(ready)readyUntil.put(code,System.currentTimeMillis()+READY_TTL_MS);else readyUntil.remove(code);
+  return ready;
+ }
+ public static String[] supportedModels(){TreeSet<String> codes=new TreeSet<>(TranslateLanguage.getAllLanguages());return codes.toArray(new String[0]);}
+ public static String[] models()throws Exception{
+  Set<TranslateRemoteModel> models=waitTask(manager().getDownloadedModels(TranslateRemoteModel.class),MlKitModelWorkflow.CHECK_MS);
+  TreeSet<String> result=new TreeSet<>();for(TranslateRemoteModel m:models)result.add(m.getLanguage());
+  // Some SDK versions report the built-in English model only via isModelDownloaded.
+  if(!result.contains(TranslateLanguage.ENGLISH))try{if(verified(TranslateLanguage.ENGLISH,MlKitModelWorkflow.CHECK_MS))result.add(TranslateLanguage.ENGLISH);}catch(InterruptedException e){throw e;}catch(Exception ignored){/* Keep verified downloaded languages; English remains unconfirmed. */}
+  return result.toArray(new String[0]);
+ }
+ private static boolean recentlyVerified(String code){return readyUntil.getOrDefault(code,0L)>System.currentTimeMillis();}
+ private static final MlKitModelWorkflow.Backend BACKEND=new MlKitModelWorkflow.Backend(){
+  public boolean installed(String code,long timeout)throws Exception{return verified(code,timeout);}
+  public void download(String code,boolean wifiOnly,long timeout)throws Exception{
+   checkNetwork(wifiOnly);
+   String key=code+"|"+wifiOnly;Task<Void> task;
+   synchronized(modelRequests){
+    if(deleting.contains(code))throw new IOException("Model đang được xóa; thử lại sau");
+    task=downloads.get(key);
+    if(task==null||task.isComplete()){
+     DownloadConditions.Builder conditions=new DownloadConditions.Builder();if(wifiOnly)conditions.requireWifi();
+     task=manager().download(model(code),conditions.build());downloads.put(key,task);
+    }
+   }
+   // The SDK Task has no cancellation or byte progress API. Interrupting only ends this wait.
+   try{waitTask(task,timeout);}finally{if(task.isComplete())synchronized(modelRequests){if(downloads.get(key)==task)downloads.remove(key);}}
+  }
+  public void delete(String code,long timeout)throws Exception{
+   if(TranslateLanguage.ENGLISH.equals(code))throw new IOException("Model tiếng Anh có thể được ML Kit tích hợp sẵn; không xóa.");
+   synchronized(modelRequests){
+    if(deleting.contains(code))throw new IOException("Model đang được xóa");
+    for(Map.Entry<String,Task<Void>> entry:downloads.entrySet())if(entry.getKey().startsWith(code+"|")&&!entry.getValue().isComplete())throw new IOException("SDK vẫn đang tải model này; kiểm tra lại sau");
+    deleting.add(code);readyUntil.remove(code);
+   }
+   boolean locked=false;
+   try{
+    locked=clientLock.tryLock(5000,TimeUnit.MILLISECONDS);if(!locked)throw new IOException("Model đang được dùng để dịch; hãy tạm dừng dịch trước khi xóa");
+    if(client!=null&&(code.equals(source)||code.equals(target))){client.close();client=null;source="";target="";}
+    // No lock held during the remote manager Task: other languages can continue.
+    clientLock.unlock();locked=false;
+    waitTask(manager().deleteDownloadedModel(model(code)),timeout);
+   }finally{if(locked)clientLock.unlock();synchronized(modelRequests){deleting.remove(code);}readyUntil.remove(code);}
+  }
+ };
+ public static String phaseName(MlKitModelWorkflow.Phase phase){switch(phase){
+  case CHECKING:return "Đang kiểm tra model";case DOWNLOADING:return "SDK đang tải / chờ điều kiện mạng";case VERIFYING:return "Đang xác nhận model cục bộ";case READY:return "Đã xác nhận sẵn sàng";case DELETING:return "Đang xóa model";case DELETED:return "Đã xác nhận xóa";case TIMEOUT:return "Quá thời gian chờ";case CANCELED:return "Đã ngừng chờ";default:return "Không hoàn tất";
+ }}
+ public static void downloadModels(String[] codes,boolean wifiOnly,Consumer<MlKitModelWorkflow.Progress> progress)throws Exception{
+  ArrayList<String> supported=new ArrayList<>();for(String code:codes){String lang=TranslateLanguage.fromLanguageTag(code);if(lang==null)throw new IllegalArgumentException("ML Kit không hỗ trợ "+code);supported.add(lang);}
+  MlKitModelWorkflow.install(supported,wifiOnly,BACKEND,progress==null?null:progress::accept);
+ }
+ public static void deleteModel(String code,Consumer<MlKitModelWorkflow.Progress> progress)throws Exception{MlKitModelWorkflow.remove(code,BACKEND,progress==null?null:progress::accept);}
+ public static void manageModel(String code,boolean remove)throws Exception{if(remove)deleteModel(code,null);else downloadModels(new String[]{code},true,null);}
+ private static void ensurePair(String lang,String dest,boolean wifiOnly,boolean allowDownload)throws Exception{
+  model(lang);model(dest);if(lang.equals(dest))throw new IllegalArgumentException("Ngôn ngữ gốc và đích phải khác nhau");
+  synchronized(modelRequests){if(deleting.contains(lang)||deleting.contains(dest))throw new ProviderFailure("Model đang được xóa; thử lại sau",true);}
+  if(recentlyVerified(lang)&&recentlyVerified(dest))return;
+  try{
+   if(allowDownload)downloadModels(new String[]{lang,dest},wifiOnly,p->pairStatus=p);
+   else{
+    if(!verified(lang,3000)||!verified(dest,3000))throw new ProviderFailure("ML Kit: tải đủ model ngôn ngữ gốc và đích ở Cài đặt → Models trước khi dịch trực tiếp",true);
+   }
+  }catch(TimeoutException e){throw new ProviderFailure("ML Kit quá thời gian chờ model. Mở Cài đặt → Models, kiểm tra Wi-Fi/mạng di động và thử lại.",true);}
+ }
+ public static String preparationStatus(){MlKitModelWorkflow.Progress p=pairStatus;return p==null?"":phaseName(p.phase)+" • "+p.code+" • "+p.verified+"/"+p.total+" model";}
+ public static String detect(String text)throws Exception{LanguageIdentifier identifier=LanguageIdentification.getClient();try{return waitTask(identifier.identifyLanguage(text),30000);}finally{identifier.close();}}
+ public static ArrayList<String> englishLines(List<String> lines)throws Exception{
+  ArrayList<String> accepted=new ArrayList<>();LanguageIdentifier identifier=LanguageIdentification.getClient(new LanguageIdentificationOptions.Builder().setConfidenceThreshold(.60f).build());
+  try{for(String line:lines){if(Thread.currentThread().isInterrupted())throw new InterruptedException();if(RenpySourceFilter.acceptEnglish(line,text->waitTask(identifier.identifyLanguage(text),4000)))accepted.add(line);}}finally{identifier.close();}return accepted;
+ }
+ public static void prepare(String lang,String dest,boolean wifiOnly)throws Exception{pairStatus=null;ensurePair(lang,dest,wifiOnly,true);}
+ public static void prepareWithProgress(String lang,String dest,boolean wifiOnly,Consumer<MlKitModelWorkflow.Progress> progress)throws Exception{
+  pairStatus=null;model(lang);model(dest);if(lang.equals(dest))throw new IllegalArgumentException("Ngôn ngữ gốc và đích phải khác nhau");
+  downloadModels(new String[]{lang,dest},wifiOnly,p->{pairStatus=p;if(progress!=null)progress.accept(p);});
+ }
+ public static String translate(String text,String lang,String dest,boolean wifiOnly)throws Exception{return translateInternal(text,lang,dest,wifiOnly,true);}
+ public static String translateReady(String text,String lang,String dest,boolean wifiOnly)throws Exception{return translateInternal(text,lang,dest,wifiOnly,false);}
+ private static String translateInternal(String text,String lang,String dest,boolean wifiOnly,boolean allowDownload)throws Exception{
+  ensurePair(lang,dest,wifiOnly,allowDownload);
+  if(!clientLock.tryLock(allowDownload?10000:500,TimeUnit.MILLISECONDS))throw new ProviderFailure("ML Kit đang xử lý tác vụ khác; thử lại sau",false);
+  try{
+   synchronized(modelRequests){if(deleting.contains(lang)||deleting.contains(dest))throw new ProviderFailure("Model đang được xóa; thử lại sau",true);}
+   if(client==null||!lang.equals(source)||!dest.equals(target)){
+    if(client!=null)client.close();client=null;
+    client=Translation.getClient(new TranslatorOptions.Builder().setSourceLanguage(lang).setTargetLanguage(dest).build());source=lang;target=dest;
+   }
+   try{return waitTask(client.translate(text),allowDownload?60000:8000);}
+   catch(Exception e){readyUntil.remove(lang);readyUntil.remove(dest);if(client!=null){client.close();client=null;}throw e;}
+  }finally{clientLock.unlock();}
  }
 }

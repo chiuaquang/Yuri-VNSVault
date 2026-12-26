@@ -130,7 +130,7 @@ public final class AutoTranslationService extends Service {
     }
     if(!TranslationLanguage.mlKitCompatible(from,target))throw new ProviderFailure("ML Kit không hỗ trợ cặp ngôn ngữ",true);
     session.effectiveSource=from;update("preparing","Đang kiểm tra / tải model ML Kit lần đầu");
-    Class.forName("yuri.vnsvault.vn.MlKitBridge").getMethod("prepare",String.class,String.class,boolean.class).invoke(null,TranslationLanguage.mlKitCode(from),TranslationLanguage.mlKitCode(target),true);
+    MlKitBridge.prepareWithProgress(TranslationLanguage.mlKitCode(from),TranslationLanguage.mlKitCode(target),true,modelProgress->update("preparing",MlKitBridge.phaseName(modelProgress.phase)+" • "+modelProgress.code+" • "+modelProgress.verified+"/"+modelProgress.total+" model"));
    }
   }
   List<String> translate(List<String> batch)throws Exception{

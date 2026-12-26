@@ -2,6 +2,13 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
+## 0.2.21 — Sửa tải model ML Kit và nhập RTP
+- Model ML Kit: kiểm tra model thật, hiển thị số model sẵn sàng/tổng, thời gian chờ, trạng thái kiểm tra/tải/xác nhận/lỗi; hỗ trợ ngừng chờ và thử lại. Google SDK không cung cấp phần trăm byte, nên không hiển thị % giả.
+- Tải nhanh Anh → Việt, chọn nhiều model, tải tất cả ngôn ngữ trong app hoặc toàn bộ danh sách SDK ML Kit. Xác nhận dung lượng tải ước tính, lựa chọn Wi-Fi hoặc cho phép dữ liệu di động. Model đã có được bỏ qua; cần tải lần đầu qua SDK chính thức.
+- Không giữ khóa dịch trong thời gian tải model; kiểm tra trạng thái và timeout, thông báo lỗi Google ML Kit. Google Free và Index-Translate không tải trọng số về điện thoại.
+- RTP XP/VX/VX Ace: nhập thư mục đã giải nén hoặc ZIP, nhận diện Graphics/Audio và kiểm tra cấu trúc; hiển thị số tệp, MB và phần trăm thực khi biết tổng dung lượng, có nút Hủy và dừng nếu nguồn không phản hồi. Giữ RTP cũ nếu lỗi và dùng đúng thư mục RTP của mkxp-z.
+- Chỉ cập nhật APK chính; plugin Ren’Py 0.2.20 vẫn tương thích, versionCode 1 và chữ ký cũ.
+
 ## 0.2.20 — Dịch tự động toàn game và chia sẻ bản Việt hóa
 - Xưởng Việt hóa có chế độ Tự động dịch hết game, tiếp tục khi chuyển sang chơi game; trạng thái, số câu/tổng, phần trăm và lỗi hiển thị trong xưởng và thông báo Android.
 - Lưu tiến độ theo game và cặp ngôn ngữ; tự thử lại lỗi tạm thời có giới hạn. Nếu mất kết nối kéo dài, hết hạn mức, hệ thống dừng tiến trình hoặc không trích xuất được mọi tệp, thông báo chưa hoàn tất và cho tiếp tục từ phần còn thiếu. Không đánh dấu câu lỗi là đã dịch.

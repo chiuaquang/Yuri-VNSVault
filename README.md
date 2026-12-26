@@ -99,6 +99,8 @@
 - Ren’Py mặc định **English → Tiếng Việt**, bấm icon Yuri trong game → Việt hóa Ren’Py để đổi ngôn ngữ và model khi chơi: Index-Translate 2B/9B/35B-A3B, Google Free, ML Kit, AI/LLM, Google Cloud, DeepL và DeepLX.
 - **Cài đặt → Models:** chọn model trực tiếp mặc định, quản lý model ngoại tuyến và nhiều API key riêng cho từng dịch vụ; API key được mã hóa trên máy.
 - **Tải danh sách model AI:** dùng endpoint OpenAI-compatible và API key của nhà cung cấp để lấy tên model; không phải tải trọng số model AI về điện thoại.
+- **Model ML Kit ngoại tuyến:** tải từng ngôn ngữ, chọn nhiều, Anh → Việt hoặc tải tất cả trong Cài đặt → Models. Hiển thị số model sẵn sàng/tổng, thời gian, trạng thái kiểm tra/tải, lỗi và nút ngừng chờ/thử lại. Có lựa chọn Wi-Fi hoặc 4G/5G; model đã tải được dùng lại. [SDK của Google](https://developers.google.com/android/reference/com/google/mlkit/common/model/RemoteModelManager) cung cấp trạng thái tác vụ và model đã tải, không có tiến độ số byte. Google Free / Index-Translate là dịch vụ trực tuyến, không tải trọng số về máy. Tải toàn bộ SDK có thể tốn hơn 1,5 GB; các ngôn ngữ trong Xưởng là tập con đã hỗ trợ.
+- **RTP XP/VX/VX Ace:** Engine → Nhập RTP → chọn đúng engine, thư mục giải nén chứa Graphics/Audio hoặc ZIP. Hiển thị số tệp, MB và % khi biết tổng dung lượng. Có Hủy, tự dừng khi nguồn không phản hồi và giữ RTP cũ nếu lỗi; không chạy bộ cài Windows.
 - **Chỉnh bản dịch khi chơi:** Ren’Py → icon Yuri → Việt hóa trò chơi → Chỉnh sửa bản dịch trực tiếp; MV/MZ → menu → Dịch / Việt hóa → Chỉnh sửa bản dịch trực tiếp. Chọn câu gần đây, sửa và lưu tự động vào từ điển cùng cặp ngôn ngữ.
 - **Cheat Mod Ren’Py native:** trong màn chơi, bấm icon Yuri tròn → Cheat Mod • Trainer. Menu gọn, nhóm tiền, vật phẩm, thiện cảm, chỉ số và tiến độ; chỉ hiển thị giá trị số/boolean được nhận diện, không hiển thị code/biến hệ thống. Sửa hoặc khóa/bỏ khóa giá trị nhận diện. Tùy cấu trúc từng game, chỉ dành cho game một người chơi; nên sao lưu save.
 - **Prompt dịch · AGENT.md:** nhập tay hoặc nhập file văn bản UTF-8, lưu quy tắc chung (xem [file mẫu AGENT.md](docs/AGENT.md.example)) cho AI/LLM và Index-Translate cả trong Xưởng và dịch trực tiếp. Các API MT như ML Kit, Google, DeepL không nhận prompt tùy chỉnh. Bản dịch đã lưu được giữ nguyên.
@@ -122,7 +124,7 @@ Xem [định dạng bản dịch Ren’Py](https://www.renpy.org/doc/html/transl
 ## Cài đặt
 
 1. Tải APK mới nhất từ [Releases](https://github.com/chiuaquang/Yuri-VNSVault/releases/latest).
-2. Cài **Yuri VNSVault**. Nếu chơi Ren’Py PC, cài thêm **[Yuri Ren’Py Plugin 0.2.20](https://github.com/chiuaquang/Yuri-VNSVault/releases/tag/v0.2.20)**.
+2. Cài **Yuri VNSVault**. Nếu chơi Ren’Py PC, cài thêm **[Yuri Ren’Py Plugin 0.2.20](https://github.com/chiuaquang/Yuri-VNSVault/releases/tag/v0.2.20)** (tương thích với 0.2.21).
 3. Mở ứng dụng, cấp quyền lưu trữ, thêm thư mục game hoặc giải nén ZIP/7z/RAR hoặc nhập APK game MV/MZ/Ren’Py tương thích. APK được trích xuất dữ liệu game, không cài đặt APK gốc. Thư mục giải nén giữ tên file bỏ phần mở rộng; nếu trùng, thêm (2), (3)… để không ghi đè.
 4. Thư mục mặc định: `/storage/emulated/0/Download/Yuri VNSVault`. Liên kết nhanh giữ nguyên đường dẫn gốc. Tự tạo `.nomedia` và `.nosearch` để hạn chế ảnh game xuất hiện trong ứng dụng thư viện ảnh.
 5. **Quét thư mục Games của ứng dụng** tìm game đã giải nén trong thư mục mặc định và vị trí riêng cũ của ứng dụng; quét chung tìm thêm Games trên bộ nhớ trong/thẻ SD. Không sao chép, không giải nén lại, bỏ qua kho bản dịch và đường dẫn trùng.

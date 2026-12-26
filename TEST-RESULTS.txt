@@ -133,3 +133,10 @@ v0.2.20 — build host and Android-view simulation, not a physical phone:
 - Real Android foreground service, network/provider quota behavior, and commercial game compatibility still need physical-device testing. Offline ML Kit may perform redundant local computation across the main and companion processes; online broker reservations avoid duplicate requests from the same app state.
 - Robolectric workshop: imported portable ZIP into a separately identified matching MV game through the document picker and confirmation, persisted the Vietnamese dictionary, enabled offline-only playback, retained disabled live requests. Foreground service fixture with a completed catalog finished with 1/1 without invoking a provider.
 - Both signed final ARM64 APKs: versionName 0.2.20, versionCode 1; certificate SHA-256 matches the prior releases.
+
+v0.2.21 — build host, not a physical Android device:
+- Integrated JVM suite: 265 PASS lines. The 13 new ML Kit checks exercise model-level progress, real SDK readiness contract (fake backend), timeout, retry with chosen network policy, stop waiting, deletion, duplicate/missing model count, bulk estimate and sequential cancellation. Actual Google model download speed/availability requires device testing.
+- 18 RTP tests cover nested resource detection, exact engine directories, case normalization, file/byte progress, ZIP and traversal handling, wrong engine/game folder rejection, cancellation, prior RTP preservation, recovery after interruption and unknown-size reporting.
+- RPG Maker live/runtime/automatic dictionary refresh JS regression tests passed.
+- Robolectric Android views: model dialog showed verified 1/2 count and interrupted app wait when canceled; RTP picker selected XP, accepted a local folder fixture, installed Graphics/Audio and finished. Two workshop portable-package/foreground service regression tests also passed. Actual device SAF provider/network behavior still needs testing.
+- Final ARM64 app APK versionName 0.2.21, versionCode 1, verified same signing certificate; existing Ren'Py plugin 0.2.20 unchanged.

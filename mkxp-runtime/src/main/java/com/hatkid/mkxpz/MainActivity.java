@@ -285,7 +285,7 @@ public class MainActivity extends SDLActivity
             JSONArray rtp = new JSONArray();
             int rv = rgss > 0 ? rgss : 1;
             String rtpName = rv == 3 ? "RPGVXAce" : rv == 2 ? "RPGVX" : "Standard";
-            for (File base : new File[] {new File(AppPaths.traditional(), "RTP"), new File(AppPaths.root(this), "RTP")}) {
+            for (File base : new File[] {new File(AppPaths.root(this), "RTP"), new File(AppPaths.traditional(), "RTP")}) {
                 File d = new File(base, rtpName);
                 if (new File(d, "Graphics").isDirectory())
                     rtp.put(d.getAbsolutePath());
