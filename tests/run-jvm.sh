@@ -9,7 +9,7 @@ with zipfile.ZipFile(sys.argv[1]) as i, zipfile.ZipFile(sys.argv[2],'w',zipfile.
  for n in i.namelist():
   if n.startswith('android/') and n.endswith('.class'): o.writestr(n,i.read(n))
 PY2
-java -jar "$ECJ_JAR" -source 17 -target 17 -encoding UTF-8 -nowarn -cp "$JSON_JAR:build/android-stubs.jar" -d build/test $(find tests/jvm shared/src/main/java -name '*.java') src/main/java/yuri/vnsvault/vn/{Game,GameCover,TranslationCore,ManualDictionary,MvPatchWriter,RenpyLocalization,RenpySourceFilter,MarshalScanner,FilesUtil,RuntimeManager,RenpyNative,LocalServer,Asar,AssistConfig,TranslationLanguage,IndexTranslate,ProviderFailure,ModelSettings,KeyPool,ProtectedTranslation,LiveTranslationSession,OfflineSave,DirectFolder,ImportProgress,ArchivePath,ApkGameImport,ImportNames,SupportInfo,TranslationPrompt,AiModelCatalog,Metadata}.java mkxp-runtime/src/main/java/com/hatkid/mkxpz/analyzer/RgssArchive.java renpy-plugin/src/main/java/yuri/vnsvault/renpy/EnginePack.java renpy-plugin/src/main/java/yuri/vnsvault/renpy/NativeText.java renpy-plugin/src/main/java/yuri/vnsvault/renpy/NativeTrainerBridge.java renpy-plugin/src/main/java/yuri/vnsvault/renpy/TrainerCatalog.java
+java -jar "$ECJ_JAR" -source 17 -target 17 -encoding UTF-8 -nowarn -cp "$JSON_JAR:build/android-stubs.jar" -d build/test $(find tests/jvm shared/src/main/java -name '*.java') src/main/java/yuri/vnsvault/vn/{Game,GameFolders,GameCover,TranslationCore,ManualDictionary,MvPatchWriter,RenpyLocalization,RenpySourceFilter,MarshalScanner,FilesUtil,RuntimeManager,RenpyNative,LocalServer,Asar,AssistConfig,TranslationLanguage,IndexTranslate,ProviderFailure,ModelSettings,KeyPool,ProtectedTranslation,LiveTranslationSession,OfflineSave,DirectFolder,ImportProgress,ArchivePath,ApkGameImport,ImportNames,SupportInfo,TranslationPrompt,AiModelCatalog,Metadata}.java mkxp-runtime/src/main/java/com/hatkid/mkxpz/analyzer/RgssArchive.java renpy-plugin/src/main/java/yuri/vnsvault/renpy/EnginePack.java renpy-plugin/src/main/java/yuri/vnsvault/renpy/NativeText.java renpy-plugin/src/main/java/yuri/vnsvault/renpy/NativeTrainerBridge.java renpy-plugin/src/main/java/yuri/vnsvault/renpy/TrainerCatalog.java
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.CoreTest
 
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.renpy.NativeEngineTest
@@ -37,3 +37,5 @@ java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.ImportN
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.renpy.TrainerCatalogTest
 
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.ManualTranslationTest
+
+java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.GameFoldersTest

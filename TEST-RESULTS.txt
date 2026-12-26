@@ -118,3 +118,7 @@ PASS RPG Maker JS live translation, manual review of exact source/current dialog
 PASS Native rounded overlay Java compilation; actual Android phone presentation and per-game cheats require device testing.
 PASS Robolectric landscape menu test: actual native dialog renders, required actions visible, Cheat Mod row dispatches, and avatar outline is circular.
 PASS APK system and launcher icons are real PNG resources; decoded pixels match the chosen Yuri branding for both packages.
+
+v0.2.19 scan/storage regression (JVM, not a physical Android device):
+- GameFoldersTest: 10 checks passed. Managed/public roots, Games/games alias and duplicate volume paths, overlapping roots, independent genuine copies, nested MV/MZ/Ren'Py, translation/incomplete import exclusions, marker creation/recreation, preserved original files.
+- Full existing JVM regression suite passed.

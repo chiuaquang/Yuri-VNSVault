@@ -2,6 +2,12 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
+## 0.2.19 — Quét game và ẩn ảnh game
+- Quét thư mục Games của ứng dụng bao gồm thư mục nhập hiện tại Download/Yuri VNSVault; chế độ quét chung tìm thêm thư mục Games trên bộ nhớ trong/thẻ SD.
+- Tránh kết quả trùng do đường dẫn Games/games, thư mục chồng lặp; loại trừ thư mục Translations và bản giải nén chưa hoàn tất. Giữ nguyên từng bản game ở vị trí khác nhau, không xóa hay sao chép tự động.
+- Tự tạo .nomedia và .nosearch sau khi có quyền bộ nhớ, trước khi nhập game. .nomedia giúp tránh ảnh game xuất hiện trong MediaStore; .nosearch phụ thuộc ứng dụng quản lý tệp.
+- Chỉ cập nhật APK chính; plugin Ren’Py 0.2.18 vẫn tương thích. Giữ versionCode 1.
+
 ## 0.2.18 — Menu Ren’Py và Cheat Mod
 - Icon nổi hình tròn, viền mảnh; menu Ren’Py mới nền tối, bo góc, có biểu tượng, trạng thái dịch và Trainer, giữ các chức năng cũ.
 - Khai báo icon ảnh Yuri trực tiếp cho ứng dụng, plugin và launcher thay cho icon XML cũ; giao diện hệ thống có thể vẫn chịu ảnh hưởng của theme Android.

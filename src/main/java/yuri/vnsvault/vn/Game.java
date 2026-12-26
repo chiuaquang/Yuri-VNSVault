@@ -76,13 +76,13 @@ final class Game {
  private static void scanFast(File allowed,File dir,List<Game> out,int depth,Set<String> visited)throws IOException{
   ImportProgress.check();if(depth>MAX_DEPTH||out.size()>=MAX_GAMES||visited.size()>=MAX_DIRS)return;
   File f;try{f=dir.getCanonicalFile();}catch(IOException|SecurityException e){return;}
-  String base=allowed.getPath(),path=f.getPath();if(!(path.equals(base)||path.startsWith(base+File.separator))||!visited.add(path)||new File(f,".yuri-import-incomplete").exists())return;
+  String base=allowed.getPath(),path=f.getPath();if(!(path.equals(base)||path.startsWith(base+File.separator))||!visited.add(GameFolders.key(f))||GameFolders.skip(f)||new File(f,".yuri-import-incomplete").exists())return;
   Game g=detect(f);
   if(g!=null){g.linked=true;out.add(g);return;}
   if(depth==MAX_DEPTH)return;
   File[] dirs;try{dirs=f.listFiles(File::isDirectory);}catch(SecurityException e){return;}if(dirs==null)return;
   Arrays.sort(dirs,Comparator.comparing(File::getName,String.CASE_INSENSITIVE_ORDER));
-  for(File child:dirs){ImportProgress.check();if(child.isHidden())continue;String childPath;try{childPath=child.getCanonicalPath();}catch(IOException|SecurityException e){continue;}if(!childPath.startsWith(base+File.separator))continue;if(SKIP_SCAN.contains(child.getName().toLowerCase(Locale.ROOT))&&detect(child)==null)continue;scanFast(allowed,child,out,depth+1,visited);}
+  for(File child:dirs){ImportProgress.check();if(child.isHidden()||GameFolders.skip(child))continue;String childPath;try{childPath=child.getCanonicalPath();}catch(IOException|SecurityException e){continue;}if(!childPath.startsWith(base+File.separator))continue;if(SKIP_SCAN.contains(child.getName().toLowerCase(Locale.ROOT))&&detect(child)==null)continue;scanFast(allowed,child,out,depth+1,visited);}
  }
  static void scan(File f,List<Game> out,int depth)throws IOException{ImportProgress.check();if(depth>4||out.size()>=500||new File(f,".yuri-import-incomplete").exists())return;Game g=detect(f);if(g!=null){out.add(g);return;}try{File unpacked=Asar.extractTyrano(f);if(unpacked!=null){g=detect(unpacked);if(g!=null){g.title=f.getName();out.add(g);return;}}}catch(InterruptedIOException e){throw e;}catch(Exception e){android.util.Log.w("LX-ASAR","ASAR extraction failed",e);}ImportProgress.check();File[] files=f.listFiles();if(files!=null)for(File d:files)if(d.isDirectory()&&!d.isHidden())scan(d,out,depth+1);}
 }
