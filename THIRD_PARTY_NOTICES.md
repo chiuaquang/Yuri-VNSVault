@@ -8,3 +8,6 @@
 - EasyRPG Player (GPLv3): runtime downloaded on demand from easyrpg.org/play/. Ren'Py Web support 8.5.2 is downloaded on demand from renpy.org. Google ML Kit 17.0.3 for on-device translation; model download requires connectivity initially; Google's SDK terms apply.
 - App icon is an original pixel-art design, not the original Tsumigeya icon. No commercial game content, game music, or DRM material is included.
 - TrRPG 2.2.0: [upstream](https://github.com/chiuaquang/TrRPG), MIT © Dex Bill, commit `dad4f3099c684d85193ebebb50703946907243a4`. Cơ chế chờ interpreter, cache và render hook được tham khảo cho dịch trực tiếp MV/MZ. Bản tham chiếu nguyên gốc và giấy phép nằm tại `third_party/trrpg-reference/`.
+
+## Native Ren'Py companion (0.2.8)
+Java host adapted from [RenPlay](https://github.com/Reset171/RenPlay) (GPL-3.0), and legacy runtime assets derived from [MINE-SE](https://github.com/New-Traduction-Club/MINE-SE) (MIT wrapper; upstream engines retain their own licenses). Sources, pinned hashes, and instructions: [third_party/renplay-native/NOTICE.md](third_party/renplay-native/NOTICE.md). Ren'Py and its libraries include software under different licenses including LGPL; upstream source and terms: https://www.renpy.org/doc/html/license.html. No game files or key are distributed.

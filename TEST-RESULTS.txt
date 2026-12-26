@@ -76,3 +76,10 @@ PASS Gradle release build, APK signature v2 verified; package yuri.vnsvault.vn v
 PASS Gradle release build with versionCode 1 and versionName 0.2.7.
 PASS APK v2 signature; same project certificate as preceding releases.
 No application logic changed in this repackage; preceding runtime fixture results remain historical.
+
+0.2.8 — native Ren'Py companion
+PASS 63 existing JVM fixtures; three JS fixtures (audio, dictionary, realtime).
+PASS 7 native selection and safe-cleanup fixtures.
+PASS eight engine packages verified for ARM64 ELF, main.py, common files and absence of game files.
+PASS main and companion Android release builds and same certificate, versionCode 1.
+Native Android runtime startup and 7.x compatibility remain unverified on a physical device; do not claim every Ren'Py game works.

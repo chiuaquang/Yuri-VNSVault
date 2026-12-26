@@ -2,7 +2,7 @@ package yuri.vnsvault.vn;
 import android.content.Context;import java.io.*;import java.net.*;import java.nio.charset.StandardCharsets;import java.util.*;import java.util.concurrent.*;import java.util.zip.*;import org.json.*;
 final class LocalServer implements Closeable {
  final Game g;final Context c;final File root,content,saves;final String token=UUID.randomUUID().toString();ServerSocket ss;ExecutorService pool=Executors.newFixedThreadPool(8);volatile boolean running=true;volatile LiveTranslationSession live;File renzip;byte[] index; String start;
- LocalServer(Context c,Game g)throws Exception{this.c=c;this.g=g;root=g.root().getCanonicalFile();
+ LocalServer(Context c,Game g)throws Exception{this.c=c;this.g=g;if(g.engine.equals("Ren'Py"))throw new IOException("Game Ren’Py desktop cần plugin native, không dùng WebAssembly.");root=g.root().getCanonicalFile();
  if(!root.isDirectory()||!root.canRead())throw new IOException("Không đọc được thư mục game. Hãy kiểm tra quyền hoặc liên kết lại.");
  if(g.entry.isEmpty()&&!g.engine.equals("Ren'Py")&&!g.engine.equals("RPG Maker 2000/2003")){Game detected=Game.detect(root);if(detected!=null&&detected.engine.equals(g.engine))g.entry=detected.entry;else throw new FileNotFoundException("Không tìm thấy tệp khởi chạy game");}
  if(!g.entry.isEmpty()){

@@ -31,11 +31,13 @@ Dịch trực tiếp hội thoại, lựa chọn và chữ cuộn trong **RPG Ma
 - RPG Maker MV / MZ
 - RPG Maker XP / VX / VX Ace
 - RPG Maker 2000 / 2003 (EasyRPG)
-- Ren'Py
+- Ren'Py native ARM64 (plugin riêng: 7.4.11, 7.8.4, 8.0.3, 8.1.3, 8.2.3, 8.3.7, 8.4.1, 8.5.3)
 - TyranoScript
 - NScripter
 
 Khả năng tương thích và tính năng hỗ trợ khác nhau tùy engine, phiên bản và plugin của từng game.
+
+**Chơi Ren’Py PC:** cài APK Yuri VNSVault và APK Yuri Ren’Py Plugin từ Releases, cấp quyền đọc thư mục game. Plugin chứa engine native; không tải WebAssembly, không nén lại game khi mở. Lần đầu giải nén engine đã đóng gói vào bộ nhớ riêng. Ren’Py 6.x và 8.6 chưa có engine đóng gói; những phiên bản 7 khác có thể chọn runtime gần nhất để thử, không đảm bảo tương thích. Các runtime native mới cần kiểm thử trên thiết bị thật.
 
 ## 🌐 Công cụ dịch
 

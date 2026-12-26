@@ -1,0 +1,45 @@
+{
+  "commit": "dfecbfd85949893bbee7598c02c0c368338c8295",
+  "files": {
+    "renpyandroid/src/main/assets/renpy7411/common.mp3": {
+      "git_blob": "aa9c4c7eed4c3733e5e76fde817f822f1b1731d2",
+      "sha256": "163cfa5dd698cdc27dc4a409671320688de5d21fda5093cc4b629a8bcc0b6ffc"
+    },
+    "renpyandroid/src/main/assets/renpy7411/private.mp3": {
+      "git_blob": "113440e25a542ecf872b975049e192b30ba731a2",
+      "sha256": "ddc6a68fa4b8d04817310a48c6d7e90d92096cfe261e265e0898fcff2873406d"
+    },
+    "renpyandroid/src/main/assets/renpy784/common.mp3": {
+      "git_blob": "1dafa55701f284d1db2ce36bb4a788e1e524ad7f",
+      "sha256": "59e1ff66fe1bec7cb80ef7e861a5b3979f4ccbd5698a84f97d5e5665ba6e7d9f"
+    },
+    "renpyandroid/src/main/assets/renpy784/private.mp3": {
+      "git_blob": "8750e40b4e9d1add15bc53a4cf0f12fe167dda0a",
+      "sha256": "7feb9aa1fe369e5e2e6ae58fffc76967e133502aef434d61895cae29dab4c4b4"
+    },
+    "renpyandroid/src/main/assets/renpy803/common.mp3": {
+      "git_blob": "2bbe177d4b401948facc08cb01af2c0f694d1747",
+      "sha256": "07363618168b3c41a53dfd45e30524acc9ecf3a6d72b88050d23172890b955ab"
+    },
+    "renpyandroid/src/main/assets/renpy803/private.mp3": {
+      "git_blob": "dc557595fda500b5dbb101ce5342bc17200ac661",
+      "sha256": "9faf298aea6e561607fb0cbdf70154d389c381f3c0e4cb0aef52518b9f53ad9b"
+    },
+    "renpyandroid/src/main/jniLibs/arm64-v8a/lib7411renpython.so": {
+      "git_blob": "7faefc846cc8998cd10d4d6b8b82a867c2055498",
+      "sha256": "3555357216411ba2ab01988175e2ca3195a566bfff51c7687744a14e6213bf89"
+    },
+    "renpyandroid/src/main/jniLibs/arm64-v8a/lib803renpython.so": {
+      "git_blob": "500ad027f1ed6ec4d1eb12a3940d97975ff65a29",
+      "sha256": "2b402c588f653eb84a78d7ba894bf2d44eeaae7e4106953e08f3981c472533c1"
+    },
+    "renpyandroid/src/main/jniLibs/arm64-v8a/librencompat.so": {
+      "git_blob": "a232f1c3509f83ae992d79309b60c51c8ff30f81",
+      "sha256": "d1b73c79153016c531f053e7ca59b7e0790eabc989474a294e345ce5a5eb18b5"
+    },
+    "renpyandroid/src/main/jniLibs/arm64-v8a/librenpython.so": {
+      "git_blob": "48456906e39f1c4bb6060324185ae0a211c57621",
+      "sha256": "13bd039e9f30a40ecbac8e3fec71b7326f4bce7a357bfc29b2cc6dc48c353cce"
+    }
+  }
+}

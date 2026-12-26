@@ -2,6 +2,13 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
+## 0.2.8 — Yuri Ren’Py Plugin native ARM64
+- Bỏ luồng WebAssembly cho game Ren’Py PC: lỗi thiếu `main.py` không còn đi qua bộ đóng gói game.zip cũ. Game Ren’Py Web được phát hành riêng vẫn chạy WebView.
+- Plugin riêng cùng chữ ký với Yuri VNSVault, chứa tám engine native: 7.4.11, 7.8.4, 8.0.3, 8.1.3, 8.2.3, 8.3.7, 8.4.1, 8.5.3; tự nhận cùng nhánh major/minor từ script_version.txt hoặc chọn thủ công. Không tải engine qua mạng; chỉ giải nén engine cục bộ lần đầu. 7.4/7.8/8.0 là tích hợp thử nghiệm. Ren’Py 6.x và 8.6 cần runtime khác, chưa đóng gói; không tuyên bố tất cả game tương thích.
+- Đọc trực tiếp thư mục được liên kết; game nằm trong bộ nhớ riêng cần liên kết lại hoặc sao chép một lần sang Games. Lưu game và từ điển được xử lý riêng; cầu từ điển ngoại tuyến thử nghiệm cho các engine 8.1–8.5 có hook tương thích, không tự dịch trực tuyến.
+- Kiểm thử gói tài nguyên, ARM64, main.py, chọn phiên bản, không theo symlink khi dọn runtime. Không có thiết bị thật để xác minh native launch; tốc độ còn tùy game và máy.
+- Package app chính `yuri.vnsvault.vn`, plugin `yuri.vnsvault.renpy`; versionCode cả hai là 1.
+
 ## 0.2.7 — sửa liên kết nhanh và quét thư mục game
 - Theo yêu cầu chủ dự án: cố định Android versionCode = 1 cho mọi bản phát hành; chỉ tăng versionName. Bản đóng gói lại này giữ cùng key với 0.2.6/0.2.7 trước đó. Android có thể từ chối cài đè bản versionCode lớn hơn 1: sao lưu game, save và từ điển trước khi gỡ bản cũ.
 - Màn hình **Quét thư mục game** cho chọn thư mục chứa nhiều game, quét lại thư mục đã chọn, quét thư mục Games trên bộ nhớ trong/thẻ SD hoặc Games riêng của app. Nhận diện MV/MZ, XP/VX/VX Ace, 2000/2003, Ren’Py (kể cả Web), TyranoScript, NScripter và HTML5 từ tệp đặc trưng, cả thư mục lồng nhau; không phụ thuộc đuôi .exe.
