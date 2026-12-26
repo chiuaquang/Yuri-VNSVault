@@ -2,6 +2,14 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
+## 0.2.27 — Dịch thoại RGSS đúng thời điểm
+- Bắt toàn bộ lời thoại RPG Maker VX Ace tại đường dẫn process_all_text/all_text trước khi tách từng ký tự. Dùng câu đã dịch ngay khi hiển thị; ưu tiên câu đang đọc cho cả 11 model.
+- Chờ có giới hạn, không khóa game; nếu kết quả đến sau khi câu đã vẽ, hiển thị bản dịch thay vùng văn bản hiện tại mà không chạy lại sự kiện.
+- Thêm lựa chọn dịch trực tiếp và model ngay trong Xưởng Việt hóa; chế độ tự động toàn bộ game vẫn độc lập.
+- Tăng nhận biết trạng thái Google ML Kit, giảm kiểm tra model lặp lại và giữ kết quả từng câu đã dịch.
+- Trainer: quét giá trị nhiều bước (chính xác, khoảng, tăng/giảm, chênh lệch, thay đổi/không đổi), tự làm mới và chặn lệnh của phiên cũ.
+- Đối chiếu Tsumigeya TranslationTokens: bổ sung bảo vệ mã màu, dấu ngoặc kép template, định dạng Ruby và mã điều khiển; vẫn kiểm tra đúng thứ tự mã game.
+
 ## 0.2.26 — Khắc phục cầu nối RGSS và lọc văn bản
 - Sửa lỗi nạp trợ giúp RGSS trên Android khi Ruby không có thư viện JSON/SecureRandom chuẩn. Khôi phục cầu nối dịch, Trainer và FPS, hiển thị trạng thái khởi tạo thật.
 - Bổ sung thu thập và làm mới văn bản menu/hội thoại được vẽ trong game; vẫn giữ nguyên script và dữ liệu gốc.

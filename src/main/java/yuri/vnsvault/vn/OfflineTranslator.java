@@ -23,32 +23,39 @@ final class OfflineTranslator {
   return original.trim().equalsIgnoreCase(output.trim())&&clean.matches("(?s).*[A-Za-z].*")&&clean.split("\\s+").length>=5&&clean.matches("(?s).*(?i:\\b(the|and|is|was|are|were|he|she|you|they|that|it|to|of|his|her|my|this|with|can't)\\b).*");
  }
  static String gameText(Context c,String id,String from,String to,String original,BooleanSupplier stop)throws Exception{
+  return gameText(c,id,from,to,original,stop,false);
+ }
+ static String gameText(Context c,String id,String from,String to,String original,BooleanSupplier stop,boolean live)throws Exception{
   // Never send real inline engine tokens to a model. Keep full sentence
   // context for plain text; for mixed dialogue mask tokens first and restore
   // only exact markers. Small models that alter markers fall back to natural spans.
   if(!TranslationCore.useful(original))throw new ProviderFailure("Bỏ qua mã game, không có văn bản để dịch.",false);
   if(!TranslationCore.PROTECTED.matcher(original).find()&&!original.contains("\n")&&!original.contains("\r")){
-   String output=request(c,id,from,to,original,stop);
+   String output=request(c,id,from,to,original,stop,live);
    if(TranslationCore.valid(original,output))return output;
    throw new ProviderFailure("Model không giữ đúng văn bản.",false);
   }
   ProtectedTranslation.Batch masked=ProtectedTranslation.mask(Collections.singletonList(original));
   try{
-   String output=request(c,id,from,to,masked.inputs.get(0),stop);
+   String output=request(c,id,from,to,masked.inputs.get(0),stop,live);
    String restored=masked.restore(Collections.singletonList(output)).get(0);
    if(TranslationCore.valid(original,restored)&&!obviousUntranslated(from,to,original,restored))return restored;
-  }catch(ProviderFailure ex){if(ex.stop)throw ex;}
-  String safe=ProtectedTranslation.translate(original,text->request(c,id,from,to,text,stop));
+  }catch(ProviderFailure ex){if(ex.stop||ex.busy)throw ex;}
+  String safe=ProtectedTranslation.translate(original,text->request(c,id,from,to,text,stop,live));
   if(!TranslationCore.valid(original,safe)||obviousUntranslated(from,to,original,safe))throw new ProviderFailure("Model không giữ đúng mã game hoặc chưa dịch.",false);
   return safe;
  }
  static String request(Context c,String id,String from,String to,String text,BooleanSupplier cancelled)throws Exception{
+  return request(c,id,from,to,text,cancelled,false);
+ }
+ static String request(Context c,String id,String from,String to,String text,BooleanSupplier cancelled,boolean live)throws Exception{
   OfflineModels.Spec s=OfflineModels.get(id);OfflineModels.checkPair(s,from,to);
   if(Build.VERSION.SDK_INT<28)throw new ProviderFailure("Model GGUF cần Android 9 trở lên.",true);
   if(text.length()>2400)throw new ProviderFailure("Đoạn văn quá dài với model nhẹ; hãy chia đoạn.",false);
   // Never permit raw protocol delimiters as input.
   if(text.contains("<|")||text.contains("[plamo-translate]"))throw new ProviderFailure("Văn bản chứa mã điều khiển model.",false);
-  lock.lockInterruptibly();
+  if(live){if(!lock.tryLock(2,TimeUnit.SECONDS))throw ProviderFailure.busy("Model ngoại tuyến đang xử lý câu khác; sẽ thử lại");}
+  else lock.lockInterruptibly();
   final java.util.concurrent.atomic.AtomicBoolean running=new java.util.concurrent.atomic.AtomicBoolean(true);
   ScheduledFuture<?> watchdog=idle.scheduleWithFixedDelay(()->{
    if(running.get()&&cancelled.getAsBoolean()){Process child=process;if(child!=null)child.destroyForcibly();HttpURLConnection h=activeHttp;if(h!=null)h.disconnect();}

@@ -26,5 +26,9 @@ public class RgssWorkshopSafetyTest {
   assertFalse(a.workshopSource(code,"MapInfos.rvdata2/10/@name"));
   assertTrue(a.workshopSource(line,"System.rvdata2/@terms"));
   a.mergeVisibleDictionary(entries);assertFalse(a.dict.containsKey(code));assertEquals(translation,a.dict.get(line));
+  a.apiMode="Google ML Kit (offline)";assertEquals("mlkit",a.workshopLiveChoice());
+  a.apiMode="Index-Translate (API miễn phí)";a.indexModel="Index-Translate-2B";assertEquals("index2",a.workshopLiveChoice());
+  a.indexModel="Index-Translate-35B-A3B";assertEquals("index35",a.workshopLiveChoice());
+  a.apiMode="AI (OpenAI compatible)";assertEquals("ai",a.workshopLiveChoice());
  }
 }

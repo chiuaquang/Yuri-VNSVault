@@ -18,7 +18,7 @@
 
         // Keep only linguistic game text; never feed editor IDs, comments,
         // paths or standalone control placeholders to translation providers.
-        var SAFE_TOKEN = /\\(?:[A-Za-z]+(?:\[[^\]\r\n]*\])?|[^\r\n])|\{[^{}\r\n]*\}|\[[^\[\]\r\n]*\]|<[/!?]?[A-Za-z_][^<>\r\n]*>|%(?:\([^)]+\))?(?:\d+\$)?[#0 +\-]*[0-9]*(?:\.[0-9]+)?[sdifoxXegc%]|%\d+|\$[A-Za-z_][A-Za-z_0-9]*(?:\.[A-Za-z_][A-Za-z_0-9]*)*|【[A-Z]{1,8}[-_]?\d{1,8}[A-Z]*】|[①-⑳◆◇■□]|\b(?:[A-Za-z]{1,8}\d{1,8}[A-Za-z]{0,5}|B?\d{1,4}F|[A-Za-z]{1,8}[-_]\d{1,8}|[A-Za-z0-9]+(?:_[A-Za-z0-9-]+)+)\b|(?:https?:\/\/|file:\/\/)[^\s<>]+|(?:img|audio|Graphics|Audio|Data|Scripts|game|www|assets|plugins|tl)\/[\w.\/-]+|\b[\w-]+\.(?:png|jpe?g|webp|gif|bmp|ogg|m4a|wav|mp3|js|json|rb|rpyc?|rpa|rvdata2?|rxdata|exe|dll|ini|zip|rar)\b/g;
+        var SAFE_TOKEN = /\\(?:[A-Za-z]+(?:\[[^\]\r\n]*\])?|#\[[^\]\r\n]*\]|[^\r\n])|#(?:[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})\b|%\{[^{}\r\n]+\}|\{\{[^{}\r\n]*\}\}|\{[^{}\r\n]*\}|\[[^\[\]\r\n]*\]|<[/!?]?[A-Za-z_][^<>\r\n]*>|%(?:\([^)]+\))?(?:\d+\$)?[#0 +\-]*[0-9]*(?:\.[0-9]+)?[sdifoxXegc%]|%\d+|\$[A-Za-z_][A-Za-z_0-9]*(?:\.[A-Za-z_][A-Za-z_0-9]*)*|【[A-Z]{1,8}[-_]?\d{1,8}[A-Z]*】|[①-⑳◆◇■□]|\b(?:[A-Za-z]{1,8}\d{1,8}[A-Za-z]{0,5}|B?\d{1,4}F|[A-Za-z]{1,8}[-_]\d{1,8}|[A-Za-z0-9]+(?:_[A-Za-z0-9-]+)+)\b|(?:https?:\/\/|file:\/\/)[^\s<>]+|(?:img|audio|Graphics|Audio|Data|Scripts|game|www|assets|plugins|tl)\/[\w.\/-]+|\b[\w-]+\.(?:png|jpe?g|webp|gif|bmp|ogg|m4a|wav|mp3|js|json|rb|rpyc?|rpa|rvdata2?|rxdata|exe|dll|ini|zip|rar)\b/g;
         function safeText(text) {
             if (typeof text!=='string'||!text.trim()||text.length>8192) return false;
             var t=text.trim();

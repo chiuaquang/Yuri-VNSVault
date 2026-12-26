@@ -24,9 +24,10 @@ public final class MlKitBridge {
  private static final Object modelRequests=new Object();
  private static final Map<String,Task<Void>> downloads=new HashMap<>();
  private static final Set<String> deleting=new HashSet<>();
- private static final ConcurrentHashMap<String,Long> readyUntil=new ConcurrentHashMap<>();
- private static final long READY_TTL_MS=30000L;
- private static final ReentrantLock clientLock=new ReentrantLock();
+ private static final MlKitReadiness readiness=new MlKitReadiness();
+ private static final Map<String,ModelCheck> checks=new HashMap<>();
+ private static final class ModelCheck {final long generation;final Task<Boolean> task;ModelCheck(long generation,Task<Boolean> task){this.generation=generation;this.task=task;}}
+ private static final ReentrantLock clientLock=new ReentrantLock(true);
  private static Translator client;private static String source="",target="";
  private static volatile MlKitModelWorkflow.Progress pairStatus;
  private MlKitBridge(){}
@@ -63,11 +64,25 @@ public final class MlKitBridge {
   try{return Tasks.await(task,ms,TimeUnit.MILLISECONDS);}
   catch(ExecutionException e){Throwable cause=e.getCause();if(cause instanceof MlKitException){MlKitException kit=(MlKitException)cause;throw new IOException("ML Kit mã "+kit.getErrorCode()+": "+ProviderFailure.safe(String.valueOf(kit.getMessage())),kit);}if(cause instanceof Exception)throw (Exception)cause;throw e;}
  }
- private static boolean verified(String code,long timeout)throws Exception{
-  boolean ready=Boolean.TRUE.equals(waitTask(manager().isModelDownloaded(model(code)),timeout));
-  if(ready)readyUntil.put(code,System.currentTimeMillis()+READY_TTL_MS);else readyUntil.remove(code);
-  return ready;
+ private static boolean verified(String code,long timeout)throws Exception{return verified(code,timeout,false);}
+ private static boolean verified(String code,long timeout,boolean useRecent)throws Exception{
+  ModelCheck check;
+  synchronized(modelRequests){
+   if(deleting.contains(code))throw ProviderFailure.busy("ML Kit đang xóa model; thử lại sau");
+   if(useRecent&&readiness.ready(code))return true;
+   long generation=readiness.epoch(code);check=checks.get(code);
+   if(check==null||check.generation!=generation){
+    check=new ModelCheck(generation,manager().isModelDownloaded(model(code)));checks.put(code,check);
+   }
+  }
+  try{
+   boolean ready=Boolean.TRUE.equals(waitTask(check.task,timeout));
+   synchronized(modelRequests){return !deleting.contains(code)&&readiness.record(code,check.generation,ready);}
+  }finally{
+   if(check.task.isComplete())synchronized(modelRequests){if(checks.get(code)==check)checks.remove(code);}
+  }
  }
+ private static void invalidate(String code){synchronized(modelRequests){readiness.invalidate(code);checks.remove(code);}}
  public static String[] supportedModels(){TreeSet<String> codes=new TreeSet<>(TranslateLanguage.getAllLanguages());return codes.toArray(new String[0]);}
  public static String[] models()throws Exception{
   Set<TranslateRemoteModel> models=waitTask(manager().getDownloadedModels(TranslateRemoteModel.class),MlKitModelWorkflow.CHECK_MS);
@@ -76,7 +91,7 @@ public final class MlKitBridge {
   if(!result.contains(TranslateLanguage.ENGLISH))try{if(verified(TranslateLanguage.ENGLISH,MlKitModelWorkflow.CHECK_MS))result.add(TranslateLanguage.ENGLISH);}catch(InterruptedException e){throw e;}catch(Exception ignored){/* Keep verified downloaded languages; English remains unconfirmed. */}
   return result.toArray(new String[0]);
  }
- private static boolean recentlyVerified(String code){return readyUntil.getOrDefault(code,0L)>System.currentTimeMillis();}
+ private static boolean recentlyVerified(String code){return readiness.ready(code);}
  private static final MlKitModelWorkflow.Backend BACKEND=new MlKitModelWorkflow.Backend(){
   public boolean installed(String code,long timeout)throws Exception{return verified(code,timeout);}
   public void download(String code,boolean wifiOnly,long timeout)throws Exception{
@@ -98,7 +113,7 @@ public final class MlKitBridge {
    synchronized(modelRequests){
     if(deleting.contains(code))throw new IOException("Model đang được xóa");
     for(Map.Entry<String,Task<Void>> entry:downloads.entrySet())if(entry.getKey().startsWith(code+"|")&&!entry.getValue().isComplete())throw new IOException("SDK vẫn đang tải model này; kiểm tra lại sau");
-    deleting.add(code);readyUntil.remove(code);
+    deleting.add(code);invalidate(code);
    }
    boolean locked=false;
    try{
@@ -107,7 +122,7 @@ public final class MlKitBridge {
     // No lock held during the remote manager Task: other languages can continue.
     clientLock.unlock();locked=false;
     waitTask(manager().deleteDownloadedModel(model(code)),timeout);
-   }finally{if(locked)clientLock.unlock();synchronized(modelRequests){deleting.remove(code);}readyUntil.remove(code);}
+   }finally{if(locked)clientLock.unlock();synchronized(modelRequests){deleting.remove(code);invalidate(code);}}
   }
  };
  public static String phaseName(MlKitModelWorkflow.Phase phase){switch(phase){
@@ -119,14 +134,18 @@ public final class MlKitBridge {
  }
  public static void deleteModel(String code,Consumer<MlKitModelWorkflow.Progress> progress)throws Exception{MlKitModelWorkflow.remove(code,BACKEND,progress==null?null:progress::accept);}
  public static void manageModel(String code,boolean remove)throws Exception{if(remove)deleteModel(code,null);else downloadModels(new String[]{code},true,null);}
+ private static void validatePair(String lang,String dest){
+  if(TranslateLanguage.fromLanguageTag(lang)==null||TranslateLanguage.fromLanguageTag(dest)==null)throw new IllegalArgumentException("ML Kit không hỗ trợ cặp ngôn ngữ");
+  if(lang.equals(dest))throw new IllegalArgumentException("Ngôn ngữ gốc và đích phải khác nhau");
+ }
  private static void ensurePair(String lang,String dest,boolean wifiOnly,boolean allowDownload)throws Exception{
-  model(lang);model(dest);if(lang.equals(dest))throw new IllegalArgumentException("Ngôn ngữ gốc và đích phải khác nhau");
-  synchronized(modelRequests){if(deleting.contains(lang)||deleting.contains(dest))throw new ProviderFailure("Model đang được xóa; thử lại sau",true);}
+  validatePair(lang,dest);
+  synchronized(modelRequests){if(deleting.contains(lang)||deleting.contains(dest))throw ProviderFailure.busy("ML Kit đang xóa model; thử lại sau");}
   if(recentlyVerified(lang)&&recentlyVerified(dest))return;
   try{
    if(allowDownload)downloadModels(new String[]{lang,dest},wifiOnly,p->pairStatus=p);
    else{
-    if(!verified(lang,3000)||!verified(dest,3000))throw new ProviderFailure("ML Kit: tải đủ model ngôn ngữ gốc và đích ở Cài đặt → Models trước khi dịch trực tiếp",true);
+    if(!verified(lang,3000,true)||!verified(dest,3000,true))throw new ProviderFailure("ML Kit: tải đủ model ngôn ngữ gốc và đích ở Cài đặt → Models trước khi dịch trực tiếp",true);
    }
   }catch(TimeoutException e){throw new ProviderFailure("ML Kit quá thời gian chờ model. Mở Cài đặt → Models, kiểm tra Wi-Fi/mạng di động và thử lại.",true);}
  }
@@ -138,22 +157,32 @@ public final class MlKitBridge {
  }
  public static void prepare(String lang,String dest,boolean wifiOnly)throws Exception{pairStatus=null;ensurePair(lang,dest,wifiOnly,true);}
  public static void prepareWithProgress(String lang,String dest,boolean wifiOnly,Consumer<MlKitModelWorkflow.Progress> progress)throws Exception{
-  pairStatus=null;model(lang);model(dest);if(lang.equals(dest))throw new IllegalArgumentException("Ngôn ngữ gốc và đích phải khác nhau");
+  pairStatus=null;validatePair(lang,dest);
+  boolean cached;
+  synchronized(modelRequests){
+   if(deleting.contains(lang)||deleting.contains(dest))throw ProviderFailure.busy("ML Kit đang xóa model; thử lại sau");
+   cached=recentlyVerified(lang)&&recentlyVerified(dest);
+  }
+  if(cached){MlKitModelWorkflow.Progress ready=new MlKitModelWorkflow.Progress(MlKitModelWorkflow.Phase.READY,dest,2,2,0,"Model đã xác nhận trong phiên này");pairStatus=ready;if(progress!=null)progress.accept(ready);return;}
   downloadModels(new String[]{lang,dest},wifiOnly,p->{pairStatus=p;if(progress!=null)progress.accept(p);});
  }
  public static String translate(String text,String lang,String dest,boolean wifiOnly)throws Exception{return translateInternal(text,lang,dest,wifiOnly,true);}
  public static String translateReady(String text,String lang,String dest,boolean wifiOnly)throws Exception{return translateInternal(text,lang,dest,wifiOnly,false);}
  private static String translateInternal(String text,String lang,String dest,boolean wifiOnly,boolean allowDownload)throws Exception{
   ensurePair(lang,dest,wifiOnly,allowDownload);
-  if(!clientLock.tryLock(allowDownload?10000:500,TimeUnit.MILLISECONDS))throw new ProviderFailure("ML Kit đang xử lý tác vụ khác; thử lại sau",false);
+  if(!clientLock.tryLock(allowDownload?10000:2000,TimeUnit.MILLISECONDS))throw ProviderFailure.busy("ML Kit đang xử lý câu khác; sẽ thử lại");
   try{
-   synchronized(modelRequests){if(deleting.contains(lang)||deleting.contains(dest))throw new ProviderFailure("Model đang được xóa; thử lại sau",true);}
-   if(client==null||!lang.equals(source)||!dest.equals(target)){
+   synchronized(modelRequests){if(deleting.contains(lang)||deleting.contains(dest))throw ProviderFailure.busy("ML Kit đang xóa model; thử lại sau");}
+   boolean cold=client==null||!lang.equals(source)||!dest.equals(target);
+   if(cold){
     if(client!=null)client.close();client=null;
     client=Translation.getClient(new TranslatorOptions.Builder().setSourceLanguage(lang).setTargetLanguage(dest).build());source=lang;target=dest;
    }
-   try{return waitTask(client.translate(text),allowDownload?60000:8000);}
-   catch(Exception e){readyUntil.remove(lang);readyUntil.remove(dest);if(client!=null){client.close();client=null;}throw e;}
+   try{return waitTask(client.translate(text),allowDownload?60000:cold?15000:8000);}
+   catch(Exception e){if(!(e instanceof InterruptedException)){invalidate(lang);invalidate(dest);}if(client!=null){client.close();client=null;source="";target="";}
+    if(e instanceof TimeoutException)throw new ProviderFailure(cold?"ML Kit nạp model vào RAM quá lâu; thử lại sau":"ML Kit xử lý câu quá thời gian; thử lại sau",false);
+    throw e;
+   }
   }finally{clientLock.unlock();}
  }
 }

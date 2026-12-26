@@ -303,10 +303,38 @@ module TsumigeyaRuntime
     rescue EncodingError
       value.dup.force_encoding('Windows-31J').encode('UTF-8')
     end
+    # Match game control tokens before translating visible strings. The Java
+    # broker has the stricter engine-independent guard; this prevents unsafe
+    # dictionary entries from ever reaching a Ruby message renderer.
+    TEXT_TOKENS = /\\(?:[A-Za-z]+(?:\[[^\]\r\n]*\])?|#\[[^\]\r\n]*\]|[^\r\n])|#(?:[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})\b|%\{[^{}\r\n]+\}|\{\{[^{}\r\n]*\}\}|\{[^{}\r\n]*\}|\[[^\[\]\r\n]*\]|<[\/!?]?[A-Za-z_][^<>\r\n]*>|%(?:\([^)]+\))?(?:\d+\$)?[#0 +\-]*[0-9]*(?:\.[0-9]+)?[sdifoxXegc%]|%\d+|\$[A-Za-z_][A-Za-z_0-9]*(?:\.[A-Za-z_][A-Za-z_0-9]*)*|【[A-Z]{1,8}[-_]?\d{1,8}[A-Z]*】|[①-⑳◆◇■□]|(?<![\p{L}\p{N}_])(?:[\p{L}\p{N}]+(?:_[\p{L}\p{N}-]+)+|[A-Za-z]{1,8}\d{1,8}[A-Za-z]{0,5}|B?\d{1,4}F|[A-Za-z]{1,8}[-_]\d{1,8})(?![\p{L}\p{N}_])/u
+    def useful_text?(value)
+      return false unless value.is_a?(String) && value.size.between?(1,8192)
+      t = value.strip
+      return false if t.empty? || t.match?(/\A(?:[@#]|\/\/|\/\*|\*\/|<!--|\$[A-Za-z_]|(?:function|def|class)\s+\w+\s*[(:]|(?:var|let|const)\s+\w+\s*[=;]|(?:if|while|for|switch|eval)\s*\(|[A-Za-z_][\w.:]*\s*\([^)]*\)\s*;?\z|[A-Za-z_$][\w.$\[\]']*\s*(?:=|\+=|-=|==|===|=>)\s*.+)/im)
+      return false if t.match?(/\A(?:[-—]{2,}|[①-⑳◆◇■□]).*(?:[-—]{2,}|[①-⑳◆◇■□])\z/m)
+      return false if t.match?(/\A\S*[_$]\S*\z|\A\S+\.(?:png|jpe?g|webp|gif|bmp|ogg|wav|mp3|rb|rpyc?|json|rvdata2?|rxdata|exe|dll|ini|dat)\z/i)
+      residue = t.gsub(TEXT_TOKENS,' ').strip
+      return false unless residue.match?(/\p{L}/)
+      return false if @config['sourceLanguage'] == 'en' && residue.match?(/[\p{Han}\p{Hiragana}\p{Katakana}\p{Hangul}\p{Cyrillic}\p{Arabic}]/)
+      true
+    rescue StandardError
+      false
+    end
+    def safe_translation?(original, translated)
+      useful_text?(original) && translated.is_a?(String) && !translated.strip.empty? &&
+        translated.size <= 16384 && original.scan(TEXT_TOKENS) == translated.scan(TEXT_TOKENS) &&
+        original.scan(/\r\n|\r|\n|\f/) == translated.scan(/\r\n|\r|\n|\f/)
+    rescue StandardError
+      false
+    end
+    def dictionary_value(key)
+      candidate = @dictionary[key]
+      safe_translation?(key,candidate) ? candidate : nil
+    end
     def translate(value, capture = true)
       return value unless value.is_a?(String) && @config['translation']
       key = text(value)
-      if capture && key.size.between?(2,4096) && key.match?(/[A-Za-z\p{Han}\p{Hiragana}\p{Katakana}]/) &&
+      if capture && key.size.between?(2,4096) && useful_text?(key) &&
          !@target_set.key?(key)
         if @recent.first != key
           @recent.delete(key)
@@ -325,14 +353,16 @@ module TsumigeyaRuntime
         end
       end
       return value if @config['displayMode'] == 'original'
-      return @dictionary[key] if @dictionary.key?(key)
+      translated = dictionary_value(key)
+      return translated.dup if translated
       value
     rescue StandardError
       value
     end
     def translate_drawn(value)
       # 逐字窗口会绘制译文的单字；不要把这些碎片重新加入待翻译队列。
-      translate(value, !(value.is_a?(String) && text(value).length == 1))
+      return value if value.is_a?(String) && text(value).length == 1
+      translate(value)
     end
     def with_font(bitmap, value)
       preferred = @config['fontFamily'].is_a?(String) && !@config['fontFamily'].strip.empty? ? @config['fontFamily'].strip : nil
@@ -353,6 +383,239 @@ module TsumigeyaRuntime
       else
         yield
       end
+    end
+    def current_keys(raw)
+      # Keep every separator and page marker; don't send the same paragraph plus
+      # every constituent line to a provider. Existing exact paragraph entries win.
+      parts = raw.split(/(\r\n|\r|\n|\f)/,-1)
+      parts.select { |p| useful_text?(p) }.uniq.first(32)
+    end
+    def resolve_dialogue(raw)
+      return [raw,true] if @config['displayMode'] == 'original'
+      exact = dictionary_value(raw)
+      return [exact.dup,true] if exact
+      if raw.end_with?("\n")
+        body = raw[0...-1]
+        exact = dictionary_value(body)
+        return [exact.dup+"\n",true] if exact
+      end
+      complete = true
+      resolved = raw.split(/(\r\n|\r|\n|\f)/,-1).map do |part|
+        next part unless useful_text?(part)
+        tr = dictionary_value(part)
+        complete = false unless tr
+        tr || part
+      end.join
+      [resolved,complete]
+    end
+    def current_translation
+      return unless @current_dialogue
+      result, complete = resolve_dialogue(@current_dialogue[:raw])
+      # For fallback captions, never duplicate untranslated English source.
+      # Strip engine escape control tokens rather than evaluate them again.
+      translated = if complete && result != @current_dialogue[:raw]
+        result.gsub(TEXT_TOKENS,'').tr("\f","\n").strip
+      else
+        ''
+      end
+      [result, complete, translated]
+    end
+    def caption_geometry
+      return {} unless @current_dialogue
+      win=@current_dialogue[:window]
+      return {} unless win && win.respond_to?(:contents) && win.contents
+      return {} if win.respond_to?(:disposed?) && win.disposed?
+      return {} if win.respond_to?(:visible) && !win.visible
+      return {} if @current_dialogue[:pages].to_i>1
+      padding=win.respond_to?(:padding) ? win.padding : 12
+      left=win.respond_to?(:new_line_x,true) ? win.send(:new_line_x).to_i : 0
+      left=[[left,0].max,win.contents.width].min
+      {x:win.x.to_i+padding.to_i+left,y:win.y.to_i+padding.to_i,width:win.contents.width-left,height:win.contents.height,screenWidth:Graphics.width,screenHeight:Graphics.height,left:left}
+    rescue StandardError
+      {}
+    end
+    def plain_page_redraw(result)
+      d=@current_dialogue
+      return false unless d && d[:finished] && d[:pages].to_i==1
+      # No escaping or input handlers are re-executed. Only a fully rendered,
+      # plain one-page message with no choices can have its pixels replaced.
+      return false if d[:raw].match?(/[\\\x0c\x00-\x08\x0b\x0e-\x1f]/) || result.match?(/[\\\x0c\x00-\x08\x0b\x0e-\x1f]/)
+      return false unless d[:raw].scan(TEXT_TOKENS).empty? && result.scan(TEXT_TOKENS).empty?
+      msg=$game_message
+      return false if [:choice?,:num_input?,:item_choice?].any? { |method| msg.respond_to?(method) && msg.public_send(method) }
+      geometry=caption_geometry
+      return false if geometry.empty?
+      window=d[:window]; bitmap=window.contents
+      return false unless bitmap.respond_to?(:clear_rect) && window.respond_to?(:line_height,true)
+      line_height=window.send(:line_height).to_i
+      return false unless line_height>0
+      lines=result.split(/\r\n|\r|\n/,-1);lines.pop if lines.last==''
+      return false if lines.empty? || lines.length*line_height>geometry[:height]
+      drawn=false
+      with_font(bitmap,result) do
+        if lines.all? { |line| measured=TEXT_SIZE.bind(bitmap).call(line); measured.respond_to?(:width) && measured.width<=geometry[:width] }
+          bitmap.clear_rect(geometry[:left],0,geometry[:width],geometry[:height])
+          lines.each_with_index { |line,i| DRAW_TEXT.bind(bitmap).call(geometry[:left],i*line_height,geometry[:width],line_height,line) }
+          drawn=true
+        end
+      end
+      drawn
+    rescue StandardError
+      false
+    end
+    def message_page(window)
+      return unless @current_dialogue && @current_dialogue[:window].equal?(window)
+      @current_dialogue[:pages]=@current_dialogue[:pages].to_i+1
+      if @current_dialogue[:pages]>1
+        publish_caption(false)
+      end
+    end
+    def publish_caption(active, pending=false, translated='')
+      sequence = @current_dialogue ? @current_dialogue[:sequence] : ''
+      geometry=caption_geometry
+      active=false if geometry.empty? && !pending
+      payload = {active:active,pending:pending,translated:translated.to_s[0,4096],updated:Time.now.to_f,sequence:sequence}.merge(geometry)
+      write('caption.json',payload)
+      @last_caption = Time.now.to_f
+    rescue StandardError
+      nil
+    end
+    def publish_current(keys)
+      write('current.json',keys.first(32))
+    rescue StandardError
+      nil
+    end
+    def clear_dialogue
+      return unless @current_dialogue
+      @current_dialogue = nil
+      publish_current([])
+      publish_caption(false)
+    end
+    def reload_current_response
+      return unless @current_dialogue
+      file = path('dialogue-response.json')
+      return unless File.file?(file)
+      stat = File.stat(file)
+      return if @response_mtime == stat.mtime && @response_size == stat.size
+      response = read('dialogue-response.json')
+      @response_mtime=stat.mtime; @response_size=stat.size
+      return unless response.is_a?(Hash) && response['source']==@config['sourceLanguage'] && response['target']==@config['targetLanguage']
+      rows=response['translations']
+      return unless rows.is_a?(Hash)
+      @current_dialogue[:keys].each do |key|
+        value=rows[key]
+        if safe_translation?(key,value)
+          @dictionary[key]=value
+          @target_set[value]=true
+        end
+      end
+    rescue StandardError
+      nil
+    end
+    def update_caption
+      return unless @current_dialogue
+      if !@config['translation'] || @config['displayMode']=='original' || (defined?($game_message) && $game_message && $game_message.respond_to?(:has_text?) && !$game_message.has_text?)
+        clear_dialogue
+        return
+      end
+      return unless @current_dialogue[:late]
+      reload_current_response
+      result,complete,translated=current_translation
+      if @current_dialogue[:pages].to_i>1
+        publish_caption(false)
+        return
+      end
+      if complete && !translated.empty? && plain_page_redraw(result)
+        @current_dialogue[:late]=false
+        publish_caption(false)
+        return
+      end
+      pending=!complete && (@config['live'] || @config['auto'])
+      active=pending || !translated.empty?
+      now=Time.now.to_f
+      if @current_dialogue[:caption_text]!=translated || @current_dialogue[:caption_pending]!=pending || !@last_caption || now-@last_caption>=1.0
+        @current_dialogue[:caption_text]=translated
+        @current_dialogue[:caption_pending]=pending
+        publish_caption(active,pending,translated)
+      end
+    end
+    def begin_message(window)
+      @message_render = {window:window,fiber:Fiber.current,result:nil}
+    end
+    def end_message(window)
+      @message_render=nil if @message_render && @message_render[:window].equal?(window)
+      @current_dialogue[:finished]=true if @current_dialogue && @current_dialogue[:window].equal?(window)
+    end
+    def all_message_text(raw)
+      context=@message_render
+      return raw unless context && context[:fiber].equal?(Fiber.current) && raw.is_a?(String) && @config['translation']
+      return context[:result].dup if context[:result]
+      keys=current_keys(raw)
+      keys.each { |key| translate(key) }
+      clear_dialogue
+      @current_dialogue={raw:raw.dup,keys:keys,sequence:YuriRgssJson.nonce,late:false,window:context[:window],pages:0,finished:false}
+      @response_mtime=nil
+      publish_current(keys)
+      # Send capture promptly from the real message fiber, before its first glyph.
+      if @recent_dirty; write('recent.json',@recent); @recent_dirty=false; end
+      if @missing_dirty; write('missing.json',@missing); @missing_dirty=false; end
+      reload_current_response
+      result, complete, _ = current_translation
+      # VX Ace stock Window_Message resumes @fiber once per frame. Only yield
+      # from that exact fiber, never block the render thread or a main-fiber plugin.
+      actual=context[:window].instance_variable_get(:@fiber)
+      if !complete && (@config['live'] || @config['auto']) && actual && actual.equal?(Fiber.current)
+        deadline=Process.clock_gettime(Process::CLOCK_MONOTONIC)+1.6
+        publish_caption(true,true,'')
+        while !complete && Process.clock_gettime(Process::CLOCK_MONOTONIC)<deadline
+          Fiber.yield
+          reload_current_response
+          result,complete,_=current_translation
+        end
+      end
+      context[:result]=result.dup
+      @current_dialogue[:late]=!complete
+      if complete
+        publish_caption(false)
+      else
+        update_caption
+      end
+      result.dup
+    rescue StandardError
+      context[:result]=raw.dup if context
+      raw
+    end
+    def hook_game_message
+      return unless defined?(Game_Message)
+      return if @game_message_class==Game_Message.object_id
+      @game_message_class=Game_Message.object_id
+      mod=Module.new
+      if Game_Message.method_defined?(:all_text)
+        original=Game_Message.instance_method(:all_text)
+        mod.define_method(:all_text) do |*args,&block|
+          return original.bind(self).call(*args,&block) if @yuri_all_text
+          begin
+            @yuri_all_text=true
+            TsumigeyaRuntime.all_message_text(super(*args,&block))
+          ensure
+            @yuri_all_text=false
+          end
+        end
+      end
+      if Game_Message.method_defined?(:clear)
+        original_clear=Game_Message.instance_method(:clear)
+        mod.define_method(:clear) do |*args,&block|
+          return original_clear.bind(self).call(*args,&block) if @yuri_clear_text
+          begin
+            @yuri_clear_text=true
+            TsumigeyaRuntime.clear_dialogue
+            super(*args,&block)
+          ensure
+            @yuri_clear_text=false
+          end
+        end
+      end
+      Game_Message.prepend(mod)
     end
     def translate_message
       return unless @config['translation']
@@ -387,7 +650,32 @@ module TsumigeyaRuntime
       return unless @config['translation'] && defined?(Window_Message)
       return if @message_class == Window_Message.object_id
       @message_class = Window_Message.object_id
-      # XP/VX 常逐字绘制；必须在拆字之前翻译整句，而不是让绘制钩子只看到单个字母。
+      if Window_Message.method_defined?(:process_all_text) || Window_Message.private_method_defined?(:process_all_text)
+        hook_game_message
+        original=Window_Message.instance_method(:process_all_text)
+        page_method=Window_Message.instance_method(:new_page) if Window_Message.method_defined?(:new_page) || Window_Message.private_method_defined?(:new_page)
+        Window_Message.prepend(Module.new do
+          if page_method
+            define_method(:new_page) do |*args,&block|
+              TsumigeyaRuntime.message_page(self)
+              super(*args,&block)
+            end
+          end
+          define_method(:process_all_text) do |*args,&block|
+            return original.bind(self).call(*args,&block) if @yuri_processing_all
+            begin
+              @yuri_processing_all=true
+              TsumigeyaRuntime.begin_message(self)
+              super(*args,&block)
+            ensure
+              TsumigeyaRuntime.end_message(self)
+              @yuri_processing_all=false
+            end
+          end
+        end)
+        return
+      end
+      # Legacy XP/VX: capture before drawing.
       [:refresh, :start_message].each do |name|
         next unless Window_Message.method_defined?(name)
         original = Window_Message.instance_method(name)
@@ -700,6 +988,7 @@ module TsumigeyaRuntime
         reload_dictionary
         hook_messages
         hook_rich_text
+        update_caption
         refresh_visible_commands
         if @recent_dirty
           write('recent.json',@recent)

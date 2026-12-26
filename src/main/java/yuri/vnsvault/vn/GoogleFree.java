@@ -58,7 +58,11 @@ final class GoogleFree {
  }
 
  static String translate(String text,String source,String target,Request request,Cancelled cancelled)throws Exception{
-  REQUEST.lockInterruptibly();
+  return translate(text,source,target,request,cancelled,false);
+ }
+ static String translate(String text,String source,String target,Request request,Cancelled cancelled,boolean live)throws Exception{
+  if(live){if(!REQUEST.tryLock(2,java.util.concurrent.TimeUnit.SECONDS))throw ProviderFailure.busy("Google Free đang xử lý câu khác; sẽ thử lại");}
+  else REQUEST.lockInterruptibly();
   try{
    StringBuilder out=new StringBuilder();
    for(String chunk:chunks(text)){

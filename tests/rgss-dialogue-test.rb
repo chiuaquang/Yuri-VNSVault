@@ -1,0 +1,113 @@
+# encoding: UTF-8
+# Synthetic stock RGSS3 all_text path plus the actual alias shape used by
+# custom message-log plugins. No commercial game scripts or dialogue.
+require 'tmpdir'
+require 'fileutils'
+require 'json'
+require_relative 'rgss-native-json-fixture'
+class Rect; end
+Size=Struct.new(:width,:height)
+class Bitmap
+  attr_reader :drawn,:cleared
+  def initialize;@drawn=[];@cleared=[];end
+  def width;400;end
+  def height;96;end
+  def draw_text(*args);@drawn<<args[-1];end
+  def text_size(t);Size.new(t.size*8,24);end
+  def clear_rect(*args);@cleared<<args;end
+end
+module Graphics
+  def self.update;:frame;end
+  def self.width;544;end
+  def self.height;416;end
+end
+class Game_Message
+  attr_accessor :texts
+  def initialize;clear;end
+  def add(t);@texts<<t;end
+  def clear;@texts=[];end
+  def has_text?;!@texts.empty?;end
+  def choice?;false;end
+  def num_input?;false;end
+  def item_choice?;false;end
+  def all_text;@texts.inject(''){|r,t|r+t+"\n"};end
+end
+class Window_Base; end
+class Window_Message < Window_Base
+  attr_reader :drawn,:log,:renderer_calls,:contents
+  def initialize;@contents=Bitmap.new;@drawn='';@log=[];@renderer_calls=0;end
+  def x;20;end
+  def y;280;end
+  def padding;12;end
+  def new_line_x;112;end
+  def line_height;24;end
+  def visible;true;end
+  def disposed?;false;end
+  def convert_escape_characters(t);t.gsub('[name]','Hero');end
+  def new_page(text,pos);end
+  def process_all_text
+    @renderer_calls+=1
+    text=convert_escape_characters($game_message.all_text)
+    new_page(text,{})
+    @drawn << text.slice!(0,1) until text.empty?
+  end
+  alias custom_log_process_all_text process_all_text
+  def process_all_text
+    @log << convert_escape_characters($game_message.all_text)
+    custom_log_process_all_text
+  end
+  def start
+    @fiber=Fiber.new {process_all_text;Fiber.yield;$game_message.clear}
+    @fiber.resume
+  end
+  def resume;@fiber.resume;end
+end
+$game_message=Game_Message.new
+def tick
+  TsumigeyaRuntime.instance_variable_set(:@last,0)
+  Graphics.update
+end
+def check(label,condition)
+  raise "FAIL #{label}" unless condition
+  puts "PASS #{label}"
+end
+def reply(dir,values)
+  File.write(File.join(dir,'dialogue-response.json'),JSON.generate({'source'=>'en','target'=>'vi','translations'=>values}))
+end
+def caption(dir);JSON.parse(File.read(File.join(dir,'caption.json')));end
+Dir.mktmpdir do |dir|
+  FileUtils.cp(File.expand_path('../src/main/assets/tsumigeya-assist/rgss.rb',__dir__),File.join(dir,'rgss.rb'))
+  File.write(File.join(dir,'config.json'),JSON.generate({'identity'=>'test','edition'=>'VX Ace','sourceLanguage'=>'en','targetLanguage'=>'vi','translation'=>true,'live'=>true,'auto'=>false,'cheats'=>false,'displayMode'=>'translated'}))
+  File.write(File.join(dir,'translations.json'),JSON.generate({'Hello [name]'=>'Chào [name]','Second sentence'=>'Câu thứ hai'}))
+  load File.join(dir,'rgss.rb')
+  tick
+  $game_message.add('Hello [name]');$game_message.add('Second sentence')
+  win=Window_Message.new;win.start
+  check('Actual all_text alias chain displays full translated lines, not char fragments',win.drawn=="Chào Hero\nCâu thứ hai\n"&&win.log==[win.drawn]&&win.renderer_calls==1)
+  check('Raw game message left intact',$game_message.texts==['Hello [name]','Second sentence'])
+  check('Cached translation never draws duplicate caption',!caption(dir)['active'])
+  win.resume
+  $game_message.add('Waiting sentence')
+  win=Window_Message.new;win.start
+  current=JSON.parse(File.read(File.join(dir,'current.json')))
+  check('Current original captured before first glyph and pending caption has face-safe geometry',current==['Waiting sentence']&&win.drawn.empty?&&caption(dir)['pending']&&caption(dir)['x']==144&&caption(dir)['width']==288)
+  reply(dir,{'Waiting sentence'=>'Đã dịch ngay'});tick;win.resume
+  check('Fast reply within message fiber substitutes in actual text box without replay',win.drawn=="Đã dịch ngay\n"&&win.renderer_calls==1&&!caption(dir)['active'])
+  win.resume
+  check('Clear removes current priority and caption immediately',JSON.parse(File.read(File.join(dir,'current.json'))).empty?&&!caption(dir)['active'])
+  $game_message.add('Late plain sentence')
+  win=Window_Message.new;win.start;sleep 1.7;win.resume
+  check('Bounded wait returns original when provider is late',win.drawn=="Late plain sentence\n"&&caption(dir)['pending'])
+  reply(dir,{'Late plain sentence'=>'Đã dịch muộn'});tick
+  check('Late plain page redraw replaces only text-area pixels, no event replay',win.contents.drawn==['Đã dịch muộn']&&win.contents.cleared==[[112,0,288,96]]&&win.renderer_calls==1&&!caption(dir)['active'])
+  win.resume
+  $game_message.add('\\C[1]Late controlled sentence')
+  win=Window_Message.new;win.start;sleep 1.7;win.resume
+  reply(dir,{'\\C[1]Late controlled sentence'=>'\\C[1]Câu có màu'});tick
+  data=caption(dir)
+  check('Late controlled text uses same-location fallback, never replaying controls',data['active']&&!data['pending']&&data['translated']=='Câu có màu'&&data['x']==144&&data['y']==292&&data['screenWidth']==544&&win.contents.cleared.empty?&&win.renderer_calls==1)
+  win.new_page('',{});tick
+  check('Page turn clears stale caption',!caption(dir)['active'])
+  win.resume
+  check('Game clear hides caption after choice/event navigation',!caption(dir)['active'])
+end

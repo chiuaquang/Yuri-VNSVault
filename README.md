@@ -26,7 +26,7 @@
 ---
 
 ### RPG Maker XP / VX / VX Ace (mkxp-z)
-- Menu Yuri trong game: Việt hóa trực tiếp, dịch tự động, tiến độ, sửa câu vừa hiện, Trainer và các tùy chọn hiển thị/điều khiển.
+- Menu Yuri trong game: Việt hóa trực tiếp, dịch tự động, tiến độ, sửa câu vừa hiện, Trainer và các tùy chọn hiển thị/điều khiển. Từ v0.2.27, RGSS lấy toàn bộ câu trước khi vẽ từng chữ và ưu tiên thoại đang đọc; bản dịch về muộn thay vùng chữ hiện tại.
 - Trainer dùng API RGSS thực tế, chỉ sửa dữ liệu hỗ trợ; không chạy mã người dùng. Sao lưu ZIP save chuẩn, giữ bản dự phòng, chặn phục hồi khi game đang mở.
 - Tùy chọn hình ảnh sắc nét/mượt, tỷ lệ gốc và khởi động nhanh theo từng game. Bản 0.2.26 kiểm tra trạng thái cầu nối Ruby/JSON thật và loại mã kỹ thuật khỏi Xưởng Việt hóa; có thể tự qua xác nhận logo với game tương thích. Tham khảo [Tsumigeya](https://github.com/Yometenma/Tsumigeya) (GPL-3.0); không đảm bảo mọi plugin/game tùy biến đều tương thích.
 

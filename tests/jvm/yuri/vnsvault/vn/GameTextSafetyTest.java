@@ -19,6 +19,10 @@ public class GameTextSafetyTest {
         String[] accepted={"Let me go.","Hello world","Yes","No","Well-being","Open the door, please.","Open Map003 now","Hi [player_name]","Use \\C[27] red text","Find the entrance to 【T01】 B1F."};
         for(int i=0;i<accepted.length;i++)if(!TranslationCore.useful(accepted[i]))throw new AssertionError("Natural dialogue rejected at index "+i);
         ok(true,"Keep ordinary dialogue and mixed inline tokens");
+        String extra="Color #AABBCC {{actor}} %{value} \\#[font_id] end";
+        String extraTranslated="Màu #AABBCC {{actor}} %{value} \\#[font_id] kết thúc";
+        ok(TranslationCore.valid(extra,extraTranslated),"Preserve hex color, double-brace, Ruby format and bracket escape");
+        ok(!TranslationCore.valid(extra,extraTranslated.replace("{{actor}}","{actor}"))&&!TranslationCore.valid(extra,extraTranslated.replace("#AABBCC","#000000")),"Reject altered braces or RGB tokens");
         String source="Find 【T01】 B1F, [player_name].\\C[27]\r\nThen open img/pictures/door.png.";
         String translated="Tìm 【T01】 B1F, [player_name].\\C[27]\r\nSau đó mở img/pictures/door.png.";
         ok(TranslationCore.valid(source,translated),"Preserve map marker, floor, actor variable, control code, file path and exact newline");

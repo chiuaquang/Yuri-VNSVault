@@ -44,9 +44,22 @@ public final class RgssTranslationProvider extends ContentProvider {
   for(int i=0;i<Math.min(values.length(),max);i++){TranslationCore.checkInterrupted();Object v=values.opt(i);if(v instanceof String&&((String)v).length()<=4096&&TranslationCore.useful((String)v))out.add((String)v);}
   return out;
  }
+ /** Small pair-pinned reply for the waiting RGSS message fiber. The full
+  * durable dictionary remains authoritative; this is a bounded fast path. */
+ static void publishCurrent(Context c,Game g,String source,String target,Map<String,String> translations){
+  if(!Game.rgss(g.engine))return;try{
+   List<String> keys=captured(c,g,"current.json",32);if(keys.isEmpty())return;
+   JSONObject reply=new JSONObject();for(String key:keys){String value=translations.get(key);if(value!=null&&TranslationCore.valid(key,value))reply.put(key,value);}
+   if(reply.length()==0)return;
+   File dir=AssistConfig.directory(c,g);File f=RenpyLocalization.safe(dir,new File(dir,"dialogue-response.json"));
+   String body=new JSONObject().put("source",source).put("target",target).put("translations",reply).toString();
+   if(f.isFile()&&f.length()==body.getBytes(java.nio.charset.StandardCharsets.UTF_8).length&&TranslationCore.read(f).equals(body))return;
+   TranslationStorage.write(f,body);
+  }catch(Exception ignored){}
+ }
  static boolean accepts(Game g,String source,String text){return TranslationCore.useful(text)&&(!"en".equals(source)||RenpySourceFilter.englishScript(text));}
  static void augment(Context c,Game g,String source,TranslationCore.Catalog catalog){
-  for(String name:new String[]{"extracted.json","missing.json","recent.json"})try{for(String t:captured(c,g,name,50000))if(accepts(g,source,t))catalog.context.putIfAbsent(t,"RGSS • Nội dung khi chơi");}catch(java.util.concurrent.CancellationException e){throw e;}catch(Exception e){catalog.errors.add("RGSS "+name+": "+ProviderFailure.reason(e));}
+  for(String name:new String[]{"extracted.json","missing.json","recent.json","current.json"})try{for(String t:captured(c,g,name,50000))if(accepts(g,source,t))catalog.context.putIfAbsent(t,"RGSS • Nội dung khi chơi");}catch(java.util.concurrent.CancellationException e){throw e;}catch(Exception e){catalog.errors.add("RGSS "+name+": "+ProviderFailure.reason(e));}
   if("en".equals(source))catalog.context.keySet().removeIf(t->!accepts(g,source,t));
  }
  private static String choice(Context c,Game g){return LiveChoices.normalize(c.getSharedPreferences("translation",0).getString(g.id+"-rgss-live-choice",ModelSettings.defaultChoice(c,false)));}
@@ -57,7 +70,7 @@ public final class RgssTranslationProvider extends ContentProvider {
   AutoTranslationService.Snapshot auto=AutoTranslationService.status(c,g,source,target);
   boolean running=AutoTranslationService.runningFor(g,source,target);
   out.putBoolean("auto",running);out.putBoolean("paused",auto!=null&&"paused".equals(auto.state));out.putString("progress",auto==null?"Chưa bắt đầu tự động dịch":auto.text());if(auto!=null){out.putInt("done",auto.done);out.putInt("total",auto.total);}
-  Session s=existing(g.id);out.putString("error",s==null?"":s.live.error);
+  Session s=existing(g.id);out.putString("error",s==null?"":s.live.error);out.putInt("currentCount",captured(c,g,"current.json",32).size());if("mlkit".equals(LiveChoices.provider(choice(c,g))))out.putString("modelStatus",s==null?"ML Kit: chờ văn bản hiện tại":s.live.effectiveSource.isEmpty()?"ML Kit: đang kiểm tra ngôn ngữ/model":"ML Kit • "+TranslationLanguage.label(s.live.effectiveSource)+" → "+TranslationLanguage.label(target));
   ArrayList<String> recent=new ArrayList<>(captured(c,g,"recent.json",15));out.putStringArrayList("recent",recent);
   return out;
  }
@@ -73,10 +86,10 @@ public final class RgssTranslationProvider extends ContentProvider {
     File config=new File(AssistConfig.directory(c,g),"config.json");
     JSONObject active=new JSONObject(TranslationCore.read(config));
     if(!source.equals(active.optString("sourceLanguage"))||!target.equals(active.optString("targetLanguage")))throw new IOException("Cặp ngôn ngữ đã đổi; mở lại trò chơi.");
-    List<String> missing=captured(c,g,"missing.json",5000);
+    List<String> current=captured(c,g,"current.json",32);LinkedHashSet<String> missing=new LinkedHashSet<>(current);missing.addAll(captured(c,g,"missing.json",5000));
     if(missing.isEmpty()){out.putBoolean("ok",true);return out;}
     Session s=session(c,g,source,target,choice);
-    JSONArray lines=new JSONArray();boolean cached=false;
+    JSONArray lines=new JSONArray();boolean cached=false;LinkedHashMap<String,String> immediate=new LinkedHashMap<>();int cap=(s.live.provider.equals("index")||s.live.provider.equals("ai"))?4:1;
     if(!s.live.lock.tryLock()){out.putBoolean("ok",true);return out;}
     try{
      s.live.refreshShared();
@@ -85,18 +98,19 @@ public final class RgssTranslationProvider extends ContentProvider {
      HashSet<String> seen=new HashSet<>();
      for(String t:missing){
       if(!accepts(g,source,t)||!seen.add(t))continue;
-      if(s.live.cache.containsKey(t)||s.live.translatedValues.contains(t)){cached=true;continue;}
-      if(TranslationReservation.value(s.live.file,t)!=null)continue;
-      lines.put(t);if(lines.length()>=4)break;
+      if(s.live.cache.containsKey(t)||s.live.translatedValues.contains(t)){cached=true;if(current.contains(t)&&s.live.cache.containsKey(t))immediate.put(t,s.live.cache.get(t));continue;}
+      String staged=TranslationReservation.value(s.live.file,t);if(staged!=null){if(current.contains(t))immediate.put(t,staged);continue;}
+      if(lines.length()<cap)lines.put(t);else if(!current.contains(t))break;
      }
     }finally{s.live.lock.unlock();}
+    publishCurrent(c,g,source,target,immediate);
     if(lines.length()==0){
      if(cached&&(s.mirroredStamp!=s.live.file.lastModified()||s.mirroredSize!=s.live.file.length())){mirror(c,g);s.mirroredStamp=s.live.file.lastModified();s.mirroredSize=s.live.file.length();}
      out.putBoolean("ok",true);return out;
     }
     JSONObject result=s.live.translate(lines);
-    if(result.getJSONObject("translations").length()>0){mirror(c,g);s.mirroredStamp=s.live.file.lastModified();s.mirroredSize=s.live.file.length();}
-    out.putBoolean("ok",true);out.putString("error",result.optString("error",""));out.putBoolean("stopped",!s.live.enabled);return out;
+    if(result.getJSONObject("translations").length()>0){JSONObject accepted=result.getJSONObject("translations");for(Iterator<String> it=accepted.keys();it.hasNext();){String k=it.next();if(current.contains(k))immediate.put(k,accepted.optString(k));}publishCurrent(c,g,source,target,immediate);mirror(c,g);s.mirroredStamp=s.live.file.lastModified();s.mirroredSize=s.live.file.length();}
+    out.putBoolean("ok",true);out.putString("error",result.optString("error",""));out.putBoolean("stopped",!s.live.enabled);out.putBoolean("busy",result.optBoolean("busy"));return out;
    }
    if("trainer".equals(method)){if(extras==null||!extras.containsKey("enabled"))throw new IOException("Thiếu cấu hình Trainer");c.getSharedPreferences("translation",0).edit().putBoolean(g.id+"-trainer",extras.getBoolean("enabled")).commit();AssistConfig.syncRgss(c,g);return state(c,g);}
    if("settings".equals(method)){

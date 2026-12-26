@@ -78,6 +78,7 @@ public class MainActivity extends SDLActivity
 
     // In-game Android menu
     private SideDrawer mDrawer;
+    private RgssCaption mCaption;
     private ImageButton mMenuButton;
     private BackHandler mBack;
 
@@ -195,6 +196,8 @@ public class MainActivity extends SDLActivity
         if (!mGamepadWanted || mGamepadInvisible)
             mTouch.setVisibility(android.view.View.GONE);
 
+        File captionDir=assistDirectory();
+        if(captionDir!=null&&mLayout instanceof RelativeLayout)mCaption=new RgssCaption(this,(RelativeLayout)mLayout,captionDir);
         buildOverlay();
         setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
         if (assistDirectory() != null) translationBridge("attach");
@@ -738,6 +741,7 @@ public class MainActivity extends SDLActivity
     protected void onDestroy()
     {
         fpsHandler.removeCallbacks(fpsCheck);
+        if(mCaption!=null){mCaption.close();mCaption=null;}
         if (assistDirectory() != null) translationBridge("detach");
         if (mBack != null)
             mBack.unregister();

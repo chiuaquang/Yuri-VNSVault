@@ -3,9 +3,12 @@ import java.io.IOException;
 import java.net.*;
 import javax.net.ssl.SSLException;
 final class ProviderFailure extends IOException {
- final boolean stop,quota;
+ final boolean stop,quota,busy;
  ProviderFailure(String message,boolean stop){this(message,stop,false);}
- ProviderFailure(String message,boolean stop,boolean quota){super(message);this.stop=stop;this.quota=quota;}
+ ProviderFailure(String message,boolean stop,boolean quota){this(message,stop,quota,false);}
+ private ProviderFailure(String message,boolean stop,boolean quota,boolean busy){super(message);this.stop=stop;this.quota=quota;this.busy=busy;}
+ static ProviderFailure busy(String message){return new ProviderFailure(message,false,false,true);}
+ static Throwable unwrap(Throwable e){while(e.getCause()!=null&&(e instanceof java.lang.reflect.InvocationTargetException||e instanceof java.util.concurrent.ExecutionException))e=e.getCause();return e;}
  static ProviderFailure http(int status,String location,String body){String lower=body==null?"":body.toLowerCase(java.util.Locale.ROOT);if(status==456||status==402||((status==429||status==403)&&(lower.contains("insufficient_quota")||lower.contains("quota_exceeded")||lower.contains("dailylimitexceeded")||lower.contains("billing_hard_limit_reached"))))return new ProviderFailure("API key đã hết hạn mức (HTTP "+status+")",true,true);return http(status,location);}
  static ProviderFailure http(int status,String location){
   if(status>=300&&status<400)return new ProviderFailure(location!=null&&location.contains("google.com/sorry")?"Google giới hạn truy cập (HTTP "+status+"). Dùng ML Kit hoặc Index-Translate.":"Dịch vụ chuyển hướng (HTTP "+status+"); kiểm tra endpoint.",true);
@@ -14,6 +17,6 @@ final class ProviderFailure extends IOException {
   if(status==404||status==400||status==422)return new ProviderFailure("API HTTP "+status+"; kiểm tra endpoint, model hoặc cặp ngôn ngữ.",true);
   return new ProviderFailure("API HTTP "+status,status<500);
  }
- static String reason(Throwable e){while(e.getCause()!=null&&e instanceof java.lang.reflect.InvocationTargetException)e=e.getCause();if(e instanceof ProviderFailure)return e.getMessage();if(e instanceof UnknownHostException)return "Không phân giải được địa chỉ dịch vụ";if(e instanceof SocketTimeoutException)return "Kết nối dịch vụ quá thời gian chờ";if(e instanceof SSLException)return "Lỗi kết nối HTTPS";if(e instanceof org.json.JSONException)return "Dịch vụ trả dữ liệu không đúng JSON";return e.getMessage()==null?"Lỗi "+e.getClass().getSimpleName():e.getClass().getSimpleName()+": "+safe(e.getMessage());}
+ static String reason(Throwable e){e=unwrap(e);if(e instanceof ProviderFailure)return e.getMessage();if(e instanceof UnknownHostException)return "Không phân giải được địa chỉ dịch vụ";if(e instanceof SocketTimeoutException)return "Kết nối dịch vụ quá thời gian chờ";if(e instanceof SSLException)return "Lỗi kết nối HTTPS";if(e instanceof org.json.JSONException)return "Dịch vụ trả dữ liệu không đúng JSON";return e.getMessage()==null?"Lỗi "+e.getClass().getSimpleName():e.getClass().getSimpleName()+": "+safe(e.getMessage());}
  static String safe(String s){return s.replaceAll("https?://[^\\s]+","[URL]").replaceAll("[\\r\\n]+"," ").substring(0,Math.min(s.replaceAll("https?://[^\\s]+","[URL]").replaceAll("[\\r\\n]+"," ").length(),170));}
 }

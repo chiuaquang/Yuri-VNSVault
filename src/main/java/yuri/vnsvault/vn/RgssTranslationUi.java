@@ -30,17 +30,27 @@ public final class RgssTranslationUi {
   Controller(Activity activity,File dir){a=activity;id=dir.getName();uri=Uri.parse("content://"+a.getPackageName()+".rgssTranslation");}
   Bundle call(String method,Bundle extras){try{Bundle result=a.getContentResolver().call(uri,method,id,extras);return result==null?new Bundle():result;}catch(Exception e){Bundle b=new Bundle();b.putString("error","Không kết nối được dịch vụ Yuri");return b;}}
   void start(){live.scheduleWithFixedDelay(()->{
-   if(closed||pollPaused)return;long now=android.os.SystemClock.elapsedRealtime();if(now<nextPoll)return;
-   if(!liveMode){if(now-lastModeCheck<5000)return;lastModeCheck=now;Bundle m=call("mode",null);liveMode=m.getBoolean("ok",false)&&m.getInt("mode")==2;if(!liveMode)return;}
+   if(closed)return;long now=android.os.SystemClock.elapsedRealtime();if(now<nextPoll)return;
+   long checkInterval=liveMode?3000:1000;
+   if(now-lastModeCheck>=checkInterval||lastModeCheck==0){
+    lastModeCheck=now;Bundle m=call("mode",null);
+    if(m.getBoolean("ok",false)){boolean enabled=m.getInt("mode")==2;if(!enabled){pollPaused=false;failures=0;}liveMode=enabled;}
+   }
+   if(!liveMode||pollPaused)return;
    Bundle b=call("poll",null);error=b.getString("error","");
-   if(b.getBoolean("stopped",false)||!b.getBoolean("ok",false))pollPaused=true;
-   if(!error.isEmpty())nextPoll=now+Math.min(30000,2000L<<Math.min(4,failures++));else failures=0;
-  },500,1200,TimeUnit.MILLISECONDS);control.scheduleWithFixedDelay(()->{if(!closed&&menuOpen)refresh();},1000,1500,TimeUnit.MILLISECONDS);}
+   if(b.getBoolean("stopped",false)){pollPaused=true;return;}
+   // A local model occupied by background translation is a queue delay,
+   // not a provider failure. Give the current dialogue another quick chance.
+   if(b.getBoolean("busy",false)){nextPoll=now+250;return;}
+   // Transient IPC/network errors are retried, not permanently disabling the mode.
+   if(!b.getBoolean("ok",false)||!error.isEmpty()){nextPoll=now+Math.min(30000,1000L<<Math.min(5,failures++));}
+   else {failures=0;nextPoll=0;}
+  },200,300,TimeUnit.MILLISECONDS);control.scheduleWithFixedDelay(()->{if(!closed&&menuOpen)refresh();},1000,1500,TimeUnit.MILLISECONDS);}
   void close(){closed=true;live.shutdownNow();control.shutdownNow();a.runOnUiThread(()->{if(dialog!=null)dialog.dismiss();});new Thread(()->call("detach",null),"rgss-detach").start();}
   void toast(String text){a.runOnUiThread(()->{if(!closed&&!a.isFinishing())Toast.makeText(a,text,Toast.LENGTH_SHORT).show();});}
   void submit(String method,Bundle extras,Runnable after){if(closed)return;try{control.execute(()->{Bundle b=call(method,extras);if(!b.getBoolean("ok",false)){toast(b.getString("error","Không thực hiện được"));}else{error="";if("settings".equals(method)){pollPaused=false;liveMode=b.getInt("mode")==2;failures=0;nextPoll=0;}state=b;if(after!=null)a.runOnUiThread(after);}refresh();});}catch(RejectedExecutionException ignored){}}
   void refresh(){Bundle b=call("state",null);if(b.getBoolean("ok",false)){state=b;liveMode=b.getInt("mode")==2;}else error=b.getString("error",error);a.runOnUiThread(()->updateText());}
-  void updateText(){if(status==null||closed)return;Bundle b=state;if(b==null){status.setText("Đang kết nối…"+(error.isEmpty()?"":"\n"+error));return;}int mode=b.getInt("mode");String label=mode==0?"Đã tắt":mode==1?"Chỉ dùng bản dịch có sẵn":"Dịch trực tiếp";String msg=label+" • "+LiveChoices.label(b.getString("choice","mlkit"))+"\n"+TranslationLanguage.label(b.getString("source","auto"))+" → "+TranslationLanguage.label(b.getString("target","vi"))+"\n"+(preparing?"Đang trích xuất toàn bộ game…":b.getString("progress",""));String e=error.isEmpty()?b.getString("error",""):error;if(!e.isEmpty())msg+="\n"+e;status.setText(msg);}
+  void updateText(){if(status==null||closed)return;Bundle b=state;if(b==null){status.setText("Đang kết nối…"+(error.isEmpty()?"":"\n"+error));return;}int mode=b.getInt("mode");String label=mode==0?"Đã tắt":mode==1?"Chỉ dùng bản dịch có sẵn":"Dịch trực tiếp";String msg=label+" • "+LiveChoices.label(b.getString("choice","mlkit"))+"\n"+TranslationLanguage.label(b.getString("source","auto"))+" → "+TranslationLanguage.label(b.getString("target","vi"))+"\n"+(preparing?"Đang trích xuất toàn bộ game…":b.getString("progress",""));String e=error.isEmpty()?b.getString("error",""):error;if(b.getInt("currentCount")>0)msg+="\nCâu thoại đang hiển thị: "+b.getInt("currentCount")+" đoạn";String model=b.getString("modelStatus","");if(!model.isEmpty())msg+="\n"+model;if(!e.isEmpty())msg+="\n"+e;status.setText(msg);}
   void open(){if(closed||a.isFinishing())return;if(dialog!=null&&dialog.isShowing())return;
    LinearLayout panel=new LinearLayout(a);panel.setOrientation(LinearLayout.VERTICAL);int pad=(int)(16*a.getResources().getDisplayMetrics().density);panel.setPadding(pad,pad,pad,pad);
    status=new TextView(a);status.setTextSize(14);status.setPadding(0,0,0,pad/2);panel.addView(status);

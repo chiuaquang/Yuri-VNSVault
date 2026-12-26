@@ -19,13 +19,13 @@ public final class YuriTrainer {
         MUTED=Color.rgb(165,165,177), GREEN=Color.rgb(120,222,174), BORDER=Color.rgb(57,57,67);
     private static final Set<String> PENDING=Collections.synchronizedSet(new HashSet<>());
     private static final Handler MAIN=new Handler(Looper.getMainLooper());
-    private static final Map<String,Map<String,Object>> SCAN_BASELINES=new LinkedHashMap<String,Map<String,Object>>(8,.75f,true){
-        @Override protected boolean removeEldestEntry(Map.Entry<String,Map<String,Object>> e){return size()>8;}
+    private static final Map<String,TrainerValueScan> SCAN_BASELINES=new LinkedHashMap<String,TrainerValueScan>(8,.75f,true){
+        @Override protected boolean removeEldestEntry(Map.Entry<String,TrainerValueScan> e){return size()>8;}
     };
-    private static synchronized Map<String,Object> scanBaseline(File dir,JSONObject state){
+    private static synchronized TrainerValueScan scanBaseline(File dir,JSONObject state){
         String key=dir.getAbsolutePath()+"|"+state.optString("session");
-        Map<String,Object> baseline=SCAN_BASELINES.get(key);
-        if(baseline==null){baseline=new HashMap<>();SCAN_BASELINES.put(key,baseline);}return baseline;
+        TrainerValueScan baseline=SCAN_BASELINES.get(key);
+        if(baseline==null){baseline=new TrainerValueScan();SCAN_BASELINES.put(key,baseline);}return baseline;
     }
     private static final String[] TABS={"Thường dùng","Nhân vật","Vật phẩm","Vũ khí","Giáp","Biến","Công tắc","Trang bị","Tìm giá trị","Đã khóa"};
     private static final String[] CATEGORIES={"quick","actors","items","weapons","armors","variables","switches","equipment","scan","locks"};
@@ -45,12 +45,17 @@ public final class YuriTrainer {
     }
     static void send(Activity a,File dir,String action,String key,Object value){send(a,dir,action,key,value,null);}
     static void send(Activity a,File dir,String action,String key,Object value,Runnable done){
+        send(a,dir,action,key,value,null,null,done);
+    }
+    private static void send(Activity a,File dir,String action,String key,Object value,String expectedSession,String expectedIdentity,Runnable done){
         String pending=dir.getAbsolutePath();
         if(!PENDING.add(pending)){toast(a,"Đang đợi lệnh trước hoàn tất.",false);return;}
         new Thread(()->{
             String result=null;
             try{
-                JSONObject s=state(dir);long now=System.currentTimeMillis()/1000;String id=UUID.randomUUID().toString();
+                JSONObject s=state(dir);
+                if(expectedSession!=null&&(!expectedSession.equals(s.optString("session"))||!expectedIdentity.equals(s.optString("identity"))))throw new IOException("Phiên chơi đã đổi. Mở lại Trainer trước khi sửa.");
+                long now=System.currentTimeMillis()/1000;String id=UUID.randomUUID().toString();
                 JSONObject cmd=new JSONObject().put("id",id).put("identity",s.getString("identity")).put("session",s.getString("session")).put("expires",now+8).put("action",action).put("key",key).put("value",value==null?JSONObject.NULL:value);
                 File temp=new File(dir,"command-"+id+".tmp");
                 try{
@@ -123,10 +128,11 @@ public final class YuriTrainer {
         final Activity a; final File dir; JSONObject snapshot; final Dialog window;
         final LinearLayout shell,tabs,content; final TextView status;
         int tab=0; String search=""; boolean nonzero=false;
-        final Map<String,Object> scanBaseline;int scanMode=0;
+        final TrainerValueScan scanBaseline;Runnable listRefresh;boolean refreshing=false;
+        final String openedSession,openedIdentity;
         Screen(Activity a,File dir,JSONObject s){
-            this.a=a;this.dir=dir;this.snapshot=s;this.scanBaseline=scanBaseline(dir,s);if(!s.has("quickState"))tab=5;
-            window=new Dialog(a);window.requestWindowFeature(Window.FEATURE_NO_TITLE);
+            this.a=a;this.dir=dir;this.snapshot=s;this.scanBaseline=scanBaseline(dir,s);this.openedSession=s.optString("session");this.openedIdentity=s.optString("identity");if(!s.has("quickState"))tab=5;
+            window=new Dialog(a);window.requestWindowFeature(Window.FEATURE_NO_TITLE);window.setOnDismissListener(d->MAIN.removeCallbacks(autoRefresh));
             shell=vertical(a);shell.setPadding(dp(a,12),dp(a,10),dp(a,12),dp(a,10));shell.setBackground(rounded(BG,BORDER,16,a));
             LinearLayout header=horizontal(a);TextView title=label(a,"Yuri Trainer",20,FG,true);header.addView(title,new LinearLayout.LayoutParams(0,-2,1));
             addCompact(a,header,button(a,"Làm mới",false,this::refresh));if(isRgss(dir))addCompact(a,header,button(a,"Tắt",false,()->{window.dismiss();enableTrainer(a,dir,false,null);}));addCompact(a,header,button(a,"Đóng",true,window::dismiss));shell.addView(header);
@@ -140,15 +146,34 @@ public final class YuriTrainer {
                 w.setBackgroundDrawableResource(android.R.color.transparent);w.setLayout(Math.min(width-dp(a,16),dp(a,820)),Math.min(height-dp(a,16),dp(a,500)));
                 w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
             }
+            MAIN.postDelayed(autoRefresh,1500);
         }
-        void refresh(){
-            if(!window.isShowing())return;
-            try{snapshot=state(dir);draw();}catch(Exception e){status.setTextColor(MUTED);status.setText("Chưa nhận dữ liệu mới từ game");}
+        final Runnable autoRefresh=new Runnable(){public void run(){
+            if(!window.isShowing()||a.isDestroyed()||a.isFinishing())return;
+            readFresh(false);MAIN.postDelayed(this,1500);
+        }};
+        void readFresh(boolean redraw){
+            if(!window.isShowing()||refreshing)return;refreshing=true;
+            new Thread(()->{
+                JSONObject next=null;String error="";
+                try{next=state(dir);}catch(Exception e){error=e.getMessage()==null?"Chưa nhận dữ liệu mới từ game":e.getMessage();}
+                final JSONObject update=next;final String message=error;
+                MAIN.post(()->{
+                    refreshing=false;if(!window.isShowing()||a.isDestroyed())return;
+                    if(update==null){status.setTextColor(MUTED);status.setText(message);return;}
+                    if(!openedSession.equals(update.optString("session"))||!openedIdentity.equals(update.optString("identity"))){window.dismiss();toast(a,"Phiên game đã thay đổi. Mở lại Trainer.",true);return;}
+                    snapshot=update;if(redraw)draw();else{updateStatus();if(listRefresh!=null)listRefresh.run();}
+                });
+            },"yuri-trainer-refresh").start();
         }
-        void command(String act,String key,Object value){send(a,dir,act,key,value,this::refresh);}
-        void draw(){
+        void refresh(){readFresh(true);}
+        void command(String act,String key,Object value){send(a,dir,act,key,value,openedSession,openedIdentity,this::refresh);}
+        void updateStatus(){
             JSONObject qs=snapshot.optJSONObject("quickState");status.setTextColor(GREEN);
-            status.setText("● Đã kết nối · "+(qs!=null&&qs.optBoolean("inBattle")?"Trong trận chiến":"Đang chơi")+(lockedCount()>0?" · "+lockedCount()+" khóa":""));
+            status.setText("● Đã kết nối · "+(qs!=null&&qs.optBoolean("inBattle")?"Trong trận chiến":"Đang chơi")+(qs!=null?" · Vàng "+qs.optString("gold","0"):"")+(lockedCount()>0?" · "+lockedCount()+" khóa":""));
+        }
+        void draw(){
+            JSONObject qs=snapshot.optJSONObject("quickState");listRefresh=null;updateStatus();
             tabs.removeAllViews();for(int i=0;i<TABS.length;i++){final int n=i;addCompact(a,tabs,button(a,TABS[i],tab==i,()->{tab=n;search="";nonzero=false;draw();}));}
             content.removeAllViews();
             if(tab==0){quick(qs);return;}if(tab==7){equipment();return;}
@@ -159,17 +184,10 @@ public final class YuriTrainer {
             content.addView(filter);
             if(tab==8){
                 LinearLayout scan=horizontal(a);
-                addCompact(a,scan,button(a,"Chụp mốc",false,()->{
-                    try{snapshot=state(dir);}catch(Exception ignored){}
-                    scanBaseline.clear();JSONArray rows=snapshot.optJSONArray("variables");
-                    if(rows!=null)for(int i=0;i<rows.length();i++){JSONObject r=rows.optJSONObject(i);if(r!=null)scanBaseline.put(r.optString("key"),r.opt("value"));}
-                    scanMode=0;draw();
-                }));
-                addCompact(a,scan,button(a,"Tất cả",scanMode==0,()->{scanMode=0;refresh();}));
-                addCompact(a,scan,button(a,"Đã đổi",scanMode==1,()->{scanMode=1;refresh();}));
-                addCompact(a,scan,button(a,"Không đổi",scanMode==2,()->{scanMode=2;refresh();}));
+                addCompact(a,scan,button(a,scanBaseline.step()==0?"Quét lần đầu":"Quét tiếp",true,this::scanChooser));
+                addCompact(a,scan,button(a,"Quét mới",false,()->{scanBaseline.clear();draw();}));
                 content.addView(scan);
-                content.addView(label(a,"Chụp mốc rồi chơi tiếp; tìm giá trị đã đổi hoặc không đổi sau khi bấm Làm mới.",12,MUTED,false));
+                content.addView(label(a,scanBaseline.step()==0?"Nhập số đã biết hoặc quét giá trị chưa biết. Chơi tiếp, thay đổi số rồi mở lại để quét tiếp.":"Lần quét "+scanBaseline.step()+" • "+scanBaseline.count()+" kết quả. Chơi tiếp rồi quét để thu hẹp.",12,MUTED,false));
             }
             ListView list=new ListView(a);list.setDivider(new android.graphics.drawable.ColorDrawable(BORDER));list.setDividerHeight(dp(a,1));content.addView(list,new LinearLayout.LayoutParams(-1,0,1));
             TextView count=label(a,"",12,MUTED,false);content.addView(count);
@@ -181,26 +199,53 @@ public final class YuriTrainer {
                 if(rows!=null)for(int i=0;i<rows.length();i++){
                     JSONObject r=rows.optJSONObject(i);if(r==null||!matchesTab(r))continue;
                     String key=r.optString("key");String name=(key.startsWith("item:")?"#"+key.substring(key.lastIndexOf(':')+1)+" ":"")+r.optString("name")+"   ·   "+r.optString("value")+(r.optBoolean("locked")?"  [Khóa]":"");
+                    if(tab==8&&scanBaseline.old(key)!=null)name+=" · trước: "+scanBaseline.old(key);
                     if(nonzero&&(r.opt("value") instanceof Number&&((Number)r.opt("value")).doubleValue()==0||Boolean.FALSE.equals(r.opt("value"))))continue;
                     if((name+" "+r.optString("key")).toLowerCase(Locale.ROOT).contains(search.toLowerCase(Locale.ROOT))){filtered.add(r);names.add(name);}
                 }
                 adapter.notifyDataSetChanged();count.setText(filtered.size()+" mục · Chạm để đổi hoặc khóa giá trị");
             };
             query.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int x,int y,int z){}public void onTextChanged(CharSequence s,int x,int y,int z){search=s.toString();apply.run();}public void afterTextChanged(Editable e){}});
-            list.setOnItemClickListener((p,v,i,id)->{if(i<filtered.size())edit(filtered.get(i));});apply.run();
+            list.setOnItemClickListener((p,v,i,id)->{if(i<filtered.size())edit(filtered.get(i));});listRefresh=apply;apply.run();
         }
         ArrayAdapter<String> textAdapter(ArrayList<String> rows){return new ArrayAdapter<String>(a,android.R.layout.simple_list_item_1,rows){
             @Override public View getView(int position,View convert,android.view.ViewGroup parent){View v=super.getView(position,convert,parent);if(v instanceof TextView){((TextView)v).setTextColor(FG);((TextView)v).setTextSize(14);}return v;}
         };}
         boolean matchesTab(JSONObject row){
             if(tab==9)return row.optBoolean("locked");
-            if(tab==8){if(scanMode==0)return true;String key=row.optString("key");if(!scanBaseline.containsKey(key))return false;boolean same=Objects.equals(scanBaseline.get(key),row.opt("value"));return scanMode==1?!same:same;}
+            if(tab==8)return TrainerValueScan.number(row.opt("value"))!=null&&scanBaseline.contains(row.optString("key"));
             if(!snapshot.has("quickState"))return tab==5;
             String cat=row.optString("category"),key=row.optString("key");
             if(cat.isEmpty()){
                 if(key.startsWith("actor:"))cat="actors";else if(key.startsWith("item:0:"))cat="items";else if(key.startsWith("item:1:"))cat="weapons";else if(key.startsWith("item:2:"))cat="armors";else if(key.startsWith("variables:"))cat="variables";else if(key.startsWith("switches:"))cat="switches";
             }
             return CATEGORIES[tab].equals(cat);
+        }
+        void scanChooser(){
+            TrainerValueScan.Mode[] modes=TrainerValueScan.modes(scanBaseline.step()>0);
+            String[] labels=new String[modes.length];for(int i=0;i<modes.length;i++)labels[i]=modes[i].label;
+            dialog(a).setTitle(scanBaseline.step()==0?"Quét giá trị lần đầu":"Quét tiếp trong kết quả trước").setItems(labels,(d,w)->scanInput(modes[w])).setNegativeButton("Hủy",null).show();
+        }
+        void scanInput(TrainerValueScan.Mode mode){
+            if(mode.inputs==0){performScan(mode,null,null);return;}
+            LinearLayout form=vertical(a);form.setPadding(dp(a,18),0,dp(a,18),0);
+            EditText first=new EditText(a),second=new EditText(a);
+            for(EditText field:new EditText[]{first,second}){field.setSingleLine(true);field.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_SIGNED|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);}
+            first.setHint(mode.inputs==2?"Giới hạn thứ nhất":"Giá trị");form.addView(first);
+            if(mode.inputs==2){second.setHint("Giới hạn thứ hai");form.addView(second);}
+            dialog(a).setTitle(mode.label).setView(form).setPositiveButton("Quét",(d,w)->{
+                try{performScan(mode,Double.valueOf(first.getText().toString().trim().replace(',','.')),mode.inputs==2?Double.valueOf(second.getText().toString().trim().replace(',','.')):null);}
+                catch(NumberFormatException e){toast(a,"Nhập số hợp lệ",true);}
+            }).setNegativeButton("Hủy",null).show();
+        }
+        void performScan(TrainerValueScan.Mode mode,Double first,Double second){
+            try{
+                JSONObject next=state(dir);
+                if(!openedSession.equals(next.optString("session"))||!openedIdentity.equals(next.optString("identity")))throw new IOException("Phiên game đã thay đổi. Mở lại Trainer.");
+                snapshot=next;Map<String,Object> values=new LinkedHashMap<>();JSONArray rows=next.optJSONArray("variables");
+                if(rows!=null)for(int i=0;i<rows.length();i++){JSONObject r=rows.optJSONObject(i);if(r!=null)values.put(r.optString("key"),r.opt("value"));}
+                scanBaseline.scan(values,mode,first,second);draw();
+            }catch(Exception e){toast(a,e.getMessage()==null?"Không quét được giá trị":e.getMessage(),true);}
         }
         int lockedCount(){int n=0;JSONArray rows=snapshot.optJSONArray("variables");if(rows!=null)for(int i=0;i<rows.length();i++){JSONObject r=rows.optJSONObject(i);if(r!=null&&r.optBoolean("locked"))n++;}return n;}
         void quick(JSONObject qs){
