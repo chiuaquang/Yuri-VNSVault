@@ -21,7 +21,7 @@ import static org.junit.Assert.*;
 @Config(sdk=34, qualifiers="w393dp-h852dp-xhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 public class FeaturePreviewTest {
- private static File output(){File dir=new File("docs/features");dir.mkdirs();return dir;}
+ private static File output(){File dir=new File("docs/features/v0.2.10");dir.mkdirs();return dir;}
  private File art(File folder,String name,int top,int bottom,int variant)throws Exception {
   File f=new File(folder,name+".png");Bitmap b=Bitmap.createBitmap(640,480,Bitmap.Config.ARGB_8888);Canvas c=new Canvas(b);Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
   p.setShader(new LinearGradient(0,0,640,480,top,bottom,Shader.TileMode.CLAMP));c.drawRect(0,0,640,480,p);p.setShader(null);p.setColor(0x99ffffff);c.drawCircle(510,90,76,p);

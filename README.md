@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/features/banner.png" alt="Yuri VNSVault — Một thư viện, nhiều thế giới" width="900"/>
+  <img src="docs/features/v0.2.10/banner.png" alt="Yuri VNSVault — Một thư viện, nhiều thế giới" width="900"/>
 </p>
 
 <p align="center">
@@ -30,24 +30,24 @@
 **Thư viện, nhập game và quản lý engine**
 
 <p align="center">
-  <img src="docs/features/01-library.png" width="29%" alt="Thư viện"/>
-  <img src="docs/features/02-batch-import.png" width="29%" alt="Nhập game hàng loạt"/>
-  <img src="docs/features/03-engines.png" width="29%" alt="Quản lý engine"/>
+  <img src="docs/features/v0.2.10/01-library.png" width="29%" alt="Thư viện"/>
+  <img src="docs/features/v0.2.10/02-batch-import.png" width="29%" alt="Nhập game hàng loạt"/>
+  <img src="docs/features/v0.2.10/03-engines.png" width="29%" alt="Quản lý engine"/>
 </p>
 
 **Chi tiết tác phẩm, giới thiệu ứng dụng và xưởng Việt hóa**
 
 <p align="center">
-  <img src="docs/features/04-work-detail.png" width="29%" alt="Chi tiết tác phẩm"/>
-  <img src="docs/features/00-introduction.png" width="29%" alt="Giới thiệu ứng dụng"/>
-  <img src="docs/features/05-translation.png" width="29%" alt="Xưởng Việt hóa"/>
+  <img src="docs/features/v0.2.10/04-work-detail.png" width="29%" alt="Chi tiết tác phẩm"/>
+  <img src="docs/features/v0.2.10/00-introduction.png" width="29%" alt="Giới thiệu ứng dụng"/>
+  <img src="docs/features/v0.2.10/05-translation.png" width="29%" alt="Xưởng Việt hóa"/>
 </p>
 
 **Chế độ sáng / tối**
 
 <p align="center">
-  <img src="docs/features/01-library.png" width="33%" alt="Chế độ sáng"/>
-  <img src="docs/features/06-library-dark.png" width="33%" alt="Chế độ tối"/>
+  <img src="docs/features/v0.2.10/01-library.png" width="33%" alt="Chế độ sáng"/>
+  <img src="docs/features/v0.2.10/06-library-dark.png" width="33%" alt="Chế độ tối"/>
 </p>
 
 *Các màn hình được dựng từ giao diện Android native bằng kiểm thử với dữ liệu minh họa. Xem [nguồn ảnh demo](docs/features/SOURCES.md); đây không phải danh sách game đã kiểm chứng khả năng chạy.*
