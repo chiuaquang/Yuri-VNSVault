@@ -19,7 +19,7 @@ final class PortableTranslation {
  static final long FULL_FILE_LIMIT=4L*1024*1024;
  static final String EXTENSION=".yuri-translation.zip";
  private PortableTranslation(){}
- static boolean supports(Game g){return g!=null&&(g.engine.equals("RPG Maker MV")||g.engine.equals("RPG Maker MZ")||g.engine.equals("Ren'Py"));}
+ static boolean supports(Game g){return g!=null&&(g.engine.equals("RPG Maker MV")||g.engine.equals("RPG Maker MZ")||Game.rgss(g.engine)||g.engine.equals("Ren'Py"));}
  static void checkPair(String from,String to)throws IOException{
   if(from==null||to==null||!from.equals(TranslationLanguage.normalize(from,true))||!to.equals(TranslationLanguage.normalize(to,false))||from.equals(to))
    throw new IOException("Cặp ngôn ngữ trong gói không hợp lệ.");
@@ -63,13 +63,13 @@ final class PortableTranslation {
  }
  /** Captures real, unmodified source scripts/database, never the workshop's runtime cache. */
  static Identity identity(Game g,String source)throws Exception{
-  if(!supports(g))throw new IOException("Gói chia sẻ hiện hỗ trợ RPG Maker MV/MZ và Ren’Py.");
+  if(!supports(g))throw new IOException("Gói chia sẻ hiện hỗ trợ RPG Maker (MV/MZ/XP/VX/Ace) và Ren’Py.");
   TranslationCore.Catalog c=new TranslationCore.Catalog();
   boolean localized=false,blocked=false;
   if(g.engine.equals("Ren'Py")&&"en".equals(source))try{localized=RenpyLocalization.preferred(g,c);}catch(IOException e){blocked=true;}
   if(!localized&&!blocked)c=TranslationCore.extract(g);
   TreeSet<String> keys=new TreeSet<>();
-  for(String k:c.context.keySet()){TranslationCore.checkInterrupted();if(TranslationCore.useful(k))keys.add(k);}
+  for(String k:c.context.keySet()){TranslationCore.checkInterrupted();if(TranslationCore.useful(k)&&(!Game.rgss(g.engine)||!"en".equals(source)||RenpySourceFilter.englishScript(k)))keys.add(k);}
   MessageDigest digest=MessageDigest.getInstance("SHA-256");
   hashString(digest,g.engine);hashString(digest,source);
   for(String k:keys)hashString(digest,k);
@@ -79,9 +79,9 @@ final class PortableTranslation {
  }
  private static String contentFingerprint(Game g,String source)throws Exception{
   try{
-   File base=(g.engine.equals("Ren'Py")?new Game.Probe(g.root()).find("game"):g.webRoot()).getCanonicalFile();
+   File base=(g.engine.equals("Ren'Py")?new Game.Probe(g.root()).find("game"):Game.rgss(g.engine)?g.root():g.webRoot()).getCanonicalFile();
    List<File> files=new ArrayList<>();
-   if(g.engine.equals("Ren'Py"))collectRenpy(base,base,files,0,source);else files.addAll(TranslationCore.files(g));
+   if(g.engine.equals("Ren'Py"))collectRenpy(base,base,files,0,source);else files.addAll(TranslationCore.files(g));if(Game.rgss(g.engine)){File tes=TesEnglish.main(g);if(tes!=null)files.add(tes);com.hatkid.mkxpz.analyzer.RgssArchive archive=TranslationCore.rgssArchive(g);if(archive!=null){if(archive.file.length()>64*1024*1024)return "";files.add(archive.file);}}
    if(files.isEmpty())return "";
    TreeMap<String,File> paths=new TreeMap<>();
    for(File f:files){
@@ -170,7 +170,7 @@ final class PortableTranslation {
   JSONObject m=json(manifest);
   if(!FORMAT.equals(m.optString("format"))||m.optInt("version",-1)!=VERSION)throw new IOException("Định dạng hoặc phiên bản gói chưa được hỗ trợ.");
   String engine=m.optString("engine"),source=m.optString("source"),target=m.optString("target"),title=safeTitle(m.optString("title","Game"));
-  if(!Arrays.asList("RPG Maker MV","RPG Maker MZ","Ren'Py").contains(engine))throw new IOException("Engine trong gói không được hỗ trợ.");
+  if(!Arrays.asList("RPG Maker MV","RPG Maker MZ","RPG Maker XP","RPG Maker VX","RPG Maker VX Ace","Ren'Py").contains(engine))throw new IOException("Engine trong gói không được hỗ trợ.");
   checkPair(source,target);
   String catalog=m.optString("catalogSha256"),content=m.optString("contentSha256");
   int catalogCount=m.optInt("catalogCount",-1);

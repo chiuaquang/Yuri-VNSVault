@@ -20,6 +20,7 @@
  */
 
 #include "graphics.h"
+#include "scaling-policy.h"
 
 #ifdef MKXPZ_PORTABLE
 #include "portable/touchoverlay.h"
@@ -845,11 +846,11 @@ struct GraphicsPrivate {
         glResourceLock = SDL_CreateMutex();
         
         if (integerScaleActive) {
-            integerScaleFactor = Vec2i(0, 0);
+            findHighestIntegerScale();
             rebuildIntegerScaleBuffer();
         }
         
-        recalculateScreenSize(rtData);
+        recalculateScreenSize(rtData->config.fixedAspectRatio);
         updateScreenResoRatio(rtData);
         
         TEXFBO::init(frozenScene);
@@ -881,16 +882,16 @@ struct GraphicsPrivate {
     void recalculateScreenSize(bool fixedAspectRatio) {
         scSize = winSize;
         
-        if (!fixedAspectRatio && integerLastMileScaling) {
+        const bool pureInteger = integerScaleStepApplicable() && !integerLastMileScaling;
+        if (!fixedAspectRatio && !pureInteger) {
             scOffset = Vec2i(0, 0);
             return;
         }
         
-        if (integerScaleActive && !integerLastMileScaling) {
-            scOffset.x = ((winSize.x / 2) - (scRes.x / 2) * integerScaleFactor.x);
-            scOffset.y = ((winSize.y / 2) - (scRes.y / 2) * integerScaleFactor.y);
-            
+        if (pureInteger) {
             scSize = Vec2i(scRes.x * integerScaleFactor.x, scRes.y * integerScaleFactor.y);
+            scOffset.x = (winSize.x - scSize.x) / 2;
+            scOffset.y = (winSize.y - scSize.y) / 2;
             return;
         }
         
@@ -902,30 +903,19 @@ struct GraphicsPrivate {
         else if (resRatio < winRatio)
             scSize.x = scSize.y * resRatio;
         
+        scSize.x = std::max(1, scSize.x);
+        scSize.y = std::max(1, scSize.y);
         scOffset.x = (winSize.x - scSize.x) / 2.f;
         scOffset.y = (winSize.y - scSize.y) / 2.f;
     }
     
-    static int findHighestFittingScale(int base, int target) {
-        int scale = 1;
-        
-        while (base * scale <= target)
-            scale++;
-        
-        return std::max(scale - 1, 1);
-    }
-    
-    /* Returns whether a new scale was found */
+    /* Returns whether a new scale was found. A display smaller than the
+     * logical game size has no fitting positive integer scale; use aspect-fit. */
     bool findHighestIntegerScale()
     {
-        Vec2i newScale(findHighestFittingScale(scRes.x, winSize.x),
-                       findHighestFittingScale(scRes.y, winSize.y));
-        
-        if (threadData->config.fixedAspectRatio)
-        {
-            /* Limit both factors to the smaller of the two */
-            newScale.x = newScale.y = std::min(newScale.x, newScale.y);
-        }
+        const ScalingPolicy::Scale fitting = ScalingPolicy::integerScale(scRes.x, scRes.y,
+            winSize.x, winSize.y, threadData->config.fixedAspectRatio);
+        Vec2i newScale(fitting.x, fitting.y);
         
         if (newScale == integerScaleFactor)
             return false;
@@ -937,6 +927,15 @@ struct GraphicsPrivate {
     void rebuildIntegerScaleBuffer()
     {
         TEXFBO::fini(integerScaleBuffer);
+        TEXFBO::clear(integerScaleBuffer);
+        // Pure integer scaling goes directly to the window; it needs no intermediate FBO.
+        if (!integerLastMileScaling || !integerScaleStepApplicable())
+            return;
+        GLint maxTexture = 0;
+        gl.GetIntegerv(GL_MAX_TEXTURE_SIZE, &maxTexture);
+        if (!ScalingPolicy::canAllocate(scRes.x, scRes.y,
+            {integerScaleFactor.x, integerScaleFactor.y}, maxTexture))
+            return;
         TEXFBO::init(integerScaleBuffer);
         TEXFBO::allocEmpty(integerScaleBuffer, scRes.x * integerScaleFactor.x,
                            scRes.y * integerScaleFactor.y);
@@ -948,19 +947,20 @@ struct GraphicsPrivate {
         if (!integerScaleActive)
             return false;
         
-        if (integerScaleFactor.x < 1 || integerScaleFactor.y < 1) // XXX should be < 2, this is for testing only
-            return false;
-        
-        return true;
+        return ScalingPolicy::fits({integerScaleFactor.x, integerScaleFactor.y});
     }
     
     void checkResize(bool skipIntScaleBuffer = false) {
-        if (threadData->windowSizeMsg.poll(winSize)) {
-            /* Query the actual size in pixels, not units */
-            Vec2i drawableSize(winSize);
+        Vec2i logicalSize(winSize);
+        if (threadData->windowSizeMsg.poll(logicalSize)) {
+            /* Query the actual size in pixels, not units. Surface recreation
+             * can transiently report zero dimensions; keep the last valid size. */
+            Vec2i drawableSize(logicalSize);
             threadData->drawableSizeMsg.poll(drawableSize);
-            
-            backingScaleFactor = drawableSize.x / winSize.x;
+            if (logicalSize.x <= 0 || logicalSize.y <= 0 ||
+                drawableSize.x <= 0 || drawableSize.y <= 0)
+                return;
+            backingScaleFactor = (float)drawableSize.x / logicalSize.x;
             winSize = drawableSize;
             
             /* Make sure integer buffers are rebuilt before screen offsets are
@@ -970,7 +970,7 @@ struct GraphicsPrivate {
             
             /* some GL drivers change the viewport on window resize */
             glState.viewport.refresh();
-            recalculateScreenSize(threadData);
+            recalculateScreenSize(threadData->config.fixedAspectRatio);
             updateScreenResoRatio(threadData);
             
             SDL_Rect screen = {scOffset.x, scOffset.y, scSize.x, scSize.y};
@@ -1012,14 +1012,7 @@ struct GraphicsPrivate {
     }
     
     void metaBlitBufferFlippedScaled() {
-        metaBlitBufferFlippedScaled(scRes);
-        GLMeta::blitRectangle(
-                              IntRect(0, 0, scRes.x, scRes.y),
-                              IntRect(scOffset.x,
-                                      (scSize.y + scOffset.y),
-                                      scSize.x,
-                                      -scSize.y),
-                              threadData->config.smoothScaling);
+        metaBlitBufferFlippedScaled(scRes, integerScaleStepApplicable() && !integerLastMileScaling);
     }
     
     void metaBlitBufferFlippedScaled(const Vec2i &sourceSize, bool forceNearestNeighbor=false) {
@@ -1045,9 +1038,10 @@ struct GraphicsPrivate {
             return;
         }
         
-        if (integerScaleStepApplicable())
+        const bool useIntegerBuffer = integerScaleStepApplicable() &&
+            integerLastMileScaling && integerScaleBuffer.tex != TEX::ID(0);
+        if (useIntegerBuffer)
         {
-            assert(integerScaleBuffer.tex != TEX::ID(0));
             GLMeta::blitBegin(integerScaleBuffer);
             GLMeta::blitSource(screen.getPP().frontBuffer());
             
@@ -1063,7 +1057,7 @@ struct GraphicsPrivate {
         
         Vec2i sourceSize;
         
-        if (integerScaleActive)
+        if (useIntegerBuffer)
         {
             GLMeta::blitSource(integerScaleBuffer);
             sourceSize = Vec2i(integerScaleBuffer.width, integerScaleBuffer.height);
@@ -1410,8 +1404,12 @@ void Graphics::resizeScreen(int width, int height) {
     
     p->screen.setResolution(width, height);
     
-    if (p->integerScaleActive)
+    if (p->integerScaleActive) {
+        p->findHighestIntegerScale();
         p->rebuildIntegerScaleBuffer();
+    }
+    p->recalculateScreenSize(p->threadData->config.fixedAspectRatio);
+    p->updateScreenResoRatio(p->threadData);
     
     TEXFBO::allocEmpty(p->frozenScene, width, height);
     
@@ -1546,8 +1544,8 @@ bool Graphics::getFixedAspectRatio() const
 void Graphics::setFixedAspectRatio(bool value)
 {
     shState->config().fixedAspectRatio = value;
-    p->recalculateScreenSize(p->threadData);
-    p->findHighestIntegerScale();
+    if (p->integerScaleActive && p->findHighestIntegerScale())
+        p->rebuildIntegerScaleBuffer();
     p->recalculateScreenSize(p->threadData->config.fixedAspectRatio);
     p->updateScreenResoRatio(p->threadData);
 }
@@ -1586,6 +1584,7 @@ bool Graphics::getLastMileScaling() const
 void Graphics::setLastMileScaling(bool value)
 {
     p->integerLastMileScaling = value;
+    p->rebuildIntegerScaleBuffer();
     p->recalculateScreenSize(p->threadData->config.fixedAspectRatio);
     p->updateScreenResoRatio(p->threadData);
 }

@@ -23,6 +23,10 @@ final class TesEnglishTest {
   Game game=new Game("Synthetic","RPG Maker VX Ace",root,"Game.exe");
   check(TesEnglish.has(game));
   check(TranslationCore.extract(game).context.keySet().equals(english.keySet()));
+  java.io.ByteArrayOutputStream share=new java.io.ByteArrayOutputStream();
+  PortableTranslation.write(game,"en","vi",Collections.singletonMap("Hello world","Xin chào"),share);
+  PortableTranslation.Bundle shared=PortableTranslation.read(new java.io.ByteArrayInputStream(share.toByteArray()));
+  check(shared.engine.equals("RPG Maker VX Ace")&&PortableTranslation.preview(game,shared).accepted.size()==1);
   File patch=new File(root,"patch.zip");
   try{TranslationCore.exportPatch(game,Collections.emptyMap(),patch);throw new AssertionError("Unsafe TES export accepted");}catch(IOException correct){check(!patch.exists());}
   check(Arrays.equals(java.nio.file.Files.readAllBytes(main.toPath()),archive));

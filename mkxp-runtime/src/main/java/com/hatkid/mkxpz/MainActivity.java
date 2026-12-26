@@ -83,6 +83,7 @@ public class MainActivity extends SDLActivity
 
     private boolean mIsOneShot;
     private String mGameTitle = "mkxp-z";
+    private RgssGameLock mSaveLock;
     private OneshotBridge mOneshot;
 
     public static MainActivity instance()
@@ -127,6 +128,14 @@ public class MainActivity extends SDLActivity
     @Override
     protected void onCreate(Bundle savedInstanceState)
     {
+        try {
+            String id=getIntent()==null?"default":getIntent().getStringExtra(EXTRA_GAME_ID);
+            mSaveLock=RgssGameLock.acquire(this,id==null?"default":id);
+        } catch(Exception e) {
+            super.onCreate(savedInstanceState);
+            Toast.makeText(this,"Không mở game: "+e.getMessage(),Toast.LENGTH_LONG).show();
+            finish();return;
+        }
         // Everything the native side reads at startup must be ready before
         // SDLActivity.onCreate() (which loads the libraries).
         prepareLaunch(getIntent());
@@ -187,6 +196,8 @@ public class MainActivity extends SDLActivity
             mTouch.setVisibility(android.view.View.GONE);
 
         buildOverlay();
+        setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);
+        if (assistDirectory() != null) translationBridge("attach");
 
         if (mIsOneShot) {
             mOneshot = new OneshotBridge(this, new File(GAME_PATH), (RelativeLayout) mLayout);
@@ -247,6 +258,7 @@ public class MainActivity extends SDLActivity
         }
 
         try {
+            long startupConfig=android.os.SystemClock.elapsedRealtime();
             JSONObject conf = new JSONObject();
             conf.put("gameFolder", new File(path).getAbsolutePath());
             if (rgss > 0)
@@ -271,6 +283,9 @@ public class MainActivity extends SDLActivity
                 try (FileOutputStream pathOut = new FileOutputStream(pathFile)) {
                     if (crypto.isFile()) pathOut.write(crypto.getAbsolutePath().getBytes("UTF-8"));
                 }
+            }
+            try(FileOutputStream traceLevel=new FileOutputStream(new File(AppPaths.runtime(this),"rgss_trace_detail"))){
+                traceLevel.write(intent!=null&&intent.getBooleanExtra("yuri.rgss_compatibility",false)?'1':'0');
             }
             File boot = extractAsset("patches/rgss_boot.rb", "rgss_boot.rb");
             if (boot != null) preload.put(boot.getAbsolutePath());
@@ -302,6 +317,9 @@ public class MainActivity extends SDLActivity
                 conf.put("frameSkip", false);
                 conf.put("smoothScaling", false);
             }
+            RgssRenderSettings.apply(this,id,conf,mIsOneShot,compatibility);
+            try {preload.put(RgssRenderSettings.preload(this,conf).getAbsolutePath());}
+            catch(java.io.IOException e){Log.w(TAG,"Renderer preload unavailable",e);}
             if (preload.length() > 0)
                 conf.put("preloadScript", preload);
 
@@ -325,6 +343,7 @@ public class MainActivity extends SDLActivity
                 os.write(conf.toString(2).getBytes("UTF-8"));
             }
             CONFIG_PATH = out.getAbsolutePath();
+            Log.i(TAG,"RGSS config prepared in "+(android.os.SystemClock.elapsedRealtime()-startupConfig)+" ms");
             Log.i(TAG, "RGSS startup config: "+rgss+"; scripts="+scripts+"; RTP directories="+rtp.length()+"; preload="+preload.length()+"; compatibility="+compatibility+"; wfcrypt="+wfcrypt+"; pathCache="+conf.optBoolean("pathCache",true));
         } catch (Exception e) {
             Log.e(TAG, "Cannot write launcher config", e);
@@ -349,6 +368,28 @@ public class MainActivity extends SDLActivity
 
     private static volatile boolean sShowFps;
     private android.widget.TextView mFpsView;
+    private final android.os.Handler fpsHandler=new android.os.Handler(android.os.Looper.getMainLooper());
+    private final Runnable fpsCheck=new Runnable(){
+        @Override public void run(){
+            if(!sShowFps||mFpsView==null||isFinishing()||isDestroyed())return;
+            File dir=assistDirectory();
+            if(dir!=null){
+                File f=new File(dir,"fps.json");
+                try{
+                    if(f.isFile()&&f.length()<=512){
+                        JSONObject value=new JSONObject(new String(java.nio.file.Files.readAllBytes(f.toPath()),java.nio.charset.StandardCharsets.UTF_8));
+                        double fps=value.optDouble("fps",-1),age=System.currentTimeMillis()/1000.0-value.optDouble("updated",0);
+                        mFpsView.setText(age>=-1&&age<=3&&fps>=0&&fps<=1000?Math.round(fps)+" FPS":"Đang đo FPS…");
+                    }else mFpsView.setText("Đang đo FPS…");
+                }catch(Exception ignored){mFpsView.setText("Đang đo FPS…");}
+            }else if(!mIsOneShot)mFpsView.setText("FPS không có trong chế độ tương thích");
+            fpsHandler.postDelayed(this,1000);
+        }
+    };
+    private void refreshFpsTimer(){
+        fpsHandler.removeCallbacks(fpsCheck);
+        if(sShowFps)fpsHandler.post(fpsCheck);
+    }
 
     /** Called by the Ruby layer about once per second ("fps" bridge command). */
     public void reportFps(final String fps)
@@ -462,15 +503,19 @@ public class MainActivity extends SDLActivity
         flp.addRule(RelativeLayout.ALIGN_PARENT_RIGHT);
         flp.setMargins(0, Ui.dp(this, 4), Ui.dp(this, 4), 0);
         mLayout.addView(mFpsView, flp);
+        refreshFpsTimer();
 
-        // Small translucent hamburger button (top-left)
+        // The same circular Yuri icon used by the launcher; center avoids L/R controls.
         mMenuButton = new ImageButton(this);
-        mMenuButton.setImageResource(R.drawable.ic_menu);
-        mMenuButton.setBackground(Ui.rounded(0x66000000, Ui.dp(this, 20)));
-        mMenuButton.setAlpha(0.55f);
-        int p = Ui.dp(this, 8);
+        int brand = getResources().getIdentifier("yuri_brand", "drawable", getPackageName());
+        mMenuButton.setImageResource(brand != 0 ? brand : R.drawable.ic_menu);
+        mMenuButton.setBackground(Ui.rounded(0xe6232230, Ui.dp(this, 21)));
+        mMenuButton.setClipToOutline(true);
+        mMenuButton.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
+        mMenuButton.setAlpha(0.90f);
+        int p = Ui.dp(this, brand != 0 ? 1 : 8);
         mMenuButton.setPadding(p, p, p, p);
-        mMenuButton.setContentDescription(getString(R.string.menu));
+        mMenuButton.setContentDescription("Mở menu Yuri • Việt hóa và Trainer");
         mMenuButton.setId(android.view.View.generateViewId());
         mMenuButton.setOnClickListener(v -> mDrawer.toggle());
         RelativeLayout.LayoutParams lp = new RelativeLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 40));
@@ -495,7 +540,16 @@ public class MainActivity extends SDLActivity
     public void rebuildDrawer()
     {
         mDrawer.clearItems();
-        mDrawer.addHeader(mGameTitle, getString(R.string.ingame_subtitle));
+        mDrawer.addHeader(mGameTitle, "Yuri VNSVault · RPG Maker");
+        mDrawer.addSection("TRỢ GIÚP TRONG GAME");
+        File assist = assistDirectory();
+        if (assist != null) {
+            mDrawer.addItem(R.drawable.ic_book,"Dịch / Việt hóa trực tiếp",()->translationBridge("show"));
+            mDrawer.addItem(R.drawable.ic_settings,"Trainer / Cheat mod",()->YuriTrainer.show(this,assist));
+        } else {
+            mDrawer.addItem(R.drawable.ic_info,"Trợ giúp đang tắt (tương thích)",()->Toast.makeText(this,"Thoát game rồi mở chế độ bình thường để sử dụng.",Toast.LENGTH_LONG).show());
+        }
+        mDrawer.addSection("ĐIỀU KHIỂN");
         mDrawer.addItem(R.drawable.ic_play, getString(R.string.resume), () -> {});
         mDrawer.addItem(R.drawable.ic_gamepad, getString(mGamepadWanted ? R.string.hide_gamepad : R.string.show_gamepad),
             () -> {
@@ -521,13 +575,15 @@ public class MainActivity extends SDLActivity
             mDrawer.addItem(R.drawable.ic_desktop, getString(R.string.desktop), mOneshot::showDesktop);
         }
         mDrawer.addSection(getString(R.string.tools));
-        final String ua=getIntent().getStringExtra("yuri.assist_path");
-        if(ua!=null) mDrawer.addItem(R.drawable.ic_info,"Yuri Trainer",()->YuriTrainer.show(this,new File(ua).getParentFile()));
+        mDrawer.addItem(R.drawable.ic_settings, "Hình ảnh / hiệu năng", ()->RgssRenderSettings.show(this,mGameId,()->rebuildDrawer()));
+        mDrawer.addItem(R.drawable.ic_audio, "Âm lượng game", this::showGameVolume);
+        mDrawer.addItem(R.drawable.ic_play, "Khởi động lại theo game (F12)", this::requestGameReset);
         mDrawer.addItem(R.drawable.ic_info, getString(sShowFps ? R.string.hide_fps : R.string.show_fps), () -> {
             sShowFps = !sShowFps;
             Prefs.get(this).edit().putBoolean("show_fps", sShowFps).apply();
             if (mFpsView != null)
                 mFpsView.setVisibility(sShowFps ? android.view.View.VISIBLE : android.view.View.GONE);
+            refreshFpsTimer();
             rebuildDrawer();
         });
         mDrawer.addItem(R.drawable.ic_file, getString(R.string.export_log), this::exportLog);
@@ -545,6 +601,41 @@ public class MainActivity extends SDLActivity
             startActivity(i);
         });
         mDrawer.addItem(R.drawable.ic_exit, getString(R.string.quit), this::requestQuit);
+    }
+
+    private File assistDirectory() {
+        Intent intent=getIntent();
+        if(intent==null || intent.getBooleanExtra("yuri.rgss_compatibility",false))return null;
+        String path=intent.getStringExtra("yuri.assist_path");
+        return path!=null && new File(path).isFile()?new File(path).getParentFile():null;
+    }
+
+    // Launcher implementation stays in the app module; the runtime is an Android
+    // library, so the narrow reflective boundary avoids a circular dependency.
+    private void translationBridge(String action) {
+        File dir=assistDirectory();
+        if(dir==null)return;
+        try {
+            Class<?> bridge=Class.forName("yuri.vnsvault.vn.RgssTranslationUi");
+            bridge.getMethod(action, Activity.class, File.class).invoke(null,this,dir);
+        } catch(Exception e) {
+            Log.w(TAG,"Yuri RGSS translation bridge: "+action,e);
+            if("show".equals(action))Toast.makeText(this,"Không mở được Việt hóa; thử lại từ thư viện.",Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void showGameVolume() {
+        android.media.AudioManager manager=(android.media.AudioManager)getSystemService(AUDIO_SERVICE);
+        if(manager==null)return;
+        manager.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC,android.media.AudioManager.ADJUST_SAME,android.media.AudioManager.FLAG_SHOW_UI);
+    }
+
+    private void requestGameReset() {
+        Ui.confirm(this,"Khởi động lại game?","Tiến độ chưa lưu có thể mất. Yuri gửi phím F12; một số game có thể vô hiệu hóa chức năng này.",()->{
+            if(!mStarted)return;
+            SDLActivity.onNativeKeyDown(KeyEvent.KEYCODE_F12);
+            new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(()->SDLActivity.onNativeKeyUp(KeyEvent.KEYCODE_F12),80);
+        });
     }
 
     private long mLastBack;
@@ -637,11 +728,14 @@ public class MainActivity extends SDLActivity
     @Override
     protected void onDestroy()
     {
+        fpsHandler.removeCallbacks(fpsCheck);
+        if (assistDirectory() != null) translationBridge("detach");
         if (mBack != null)
             mBack.unregister();
         if (mOneshot != null)
             mOneshot.onDestroy();
         super.onDestroy();
+        if(mSaveLock!=null)try{mSaveLock.close();}catch(Exception ignored){}
 
         // HACK: Exiting the JVM (process) since Ruby does not like being
         // re-initialized in the same process. The game runs in ":game", so

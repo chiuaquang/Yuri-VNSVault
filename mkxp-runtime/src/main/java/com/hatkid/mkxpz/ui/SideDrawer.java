@@ -37,7 +37,8 @@ public class SideDrawer extends FrameLayout
 
         panel = new LinearLayout(ctx);
         panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setBackgroundColor(Ui.COLOR_SURFACE);
+        panel.setBackground(Ui.rounded(0xff232330, Ui.dp(ctx, 18)));
+        panel.setClipToOutline(true);
         panel.setClickable(true);
         if (Build.VERSION.SDK_INT >= 21)
             panel.setElevation(Ui.dp(ctx, 16));
@@ -48,7 +49,7 @@ public class SideDrawer extends FrameLayout
         scroll.addView(items);
         panel.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        int width = Math.min(Ui.dp(ctx, 300),
+        int width = Math.min(Ui.dp(ctx, 270),
             (int) (ctx.getResources().getDisplayMetrics().widthPixels * 0.82f));
         LayoutParams lp = new LayoutParams(width, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START);
         addView(panel, lp);
@@ -61,10 +62,10 @@ public class SideDrawer extends FrameLayout
         Context ctx = getContext();
         LinearLayout h = new LinearLayout(ctx);
         h.setOrientation(LinearLayout.VERTICAL);
-        h.setBackgroundColor(Ui.COLOR_BAR);
+        h.setBackgroundColor(0xff302b40);
         int p = Ui.dp(ctx, 20);
-        h.setPadding(p, Ui.dp(ctx, 28), p, p);
-        TextView t = Ui.text(ctx, title, 22, Color.WHITE);
+        h.setPadding(p, Ui.dp(ctx, 12), p, Ui.dp(ctx, 12));
+        TextView t = Ui.text(ctx, title, 18, Color.WHITE);
         h.addView(t);
         if (subtitle != null) {
             TextView s = Ui.text(ctx, subtitle, 13, Ui.COLOR_TEXT_DIM);
@@ -78,7 +79,7 @@ public class SideDrawer extends FrameLayout
     {
         Context ctx = getContext();
         items.addView(Ui.divider(ctx));
-        TextView t = Ui.text(ctx, title, 13, Ui.COLOR_ACCENT);
+        TextView t = Ui.text(ctx, title, 11, 0xffc5b4ff);
         t.setPadding(Ui.dp(ctx, 20), Ui.dp(ctx, 12), Ui.dp(ctx, 20), Ui.dp(ctx, 4));
         items.addView(t);
     }
@@ -89,7 +90,7 @@ public class SideDrawer extends FrameLayout
         LinearLayout row = new LinearLayout(ctx);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setMinimumHeight(Ui.dp(ctx, 48));
+        row.setMinimumHeight(Ui.dp(ctx, 44));
         row.setPadding(Ui.dp(ctx, 20), 0, Ui.dp(ctx, 16), 0);
         row.setBackgroundResource(com.hatkid.mkxpz.R.drawable.ripple_rect);
 
@@ -98,8 +99,8 @@ public class SideDrawer extends FrameLayout
             iv.setImageResource(icon);
         row.addView(iv, new LinearLayout.LayoutParams(Ui.dp(ctx, 24), Ui.dp(ctx, 24)));
 
-        TextView tv = Ui.text(ctx, label, 15, Ui.COLOR_TEXT);
-        tv.setPadding(Ui.dp(ctx, 24), 0, 0, 0);
+        TextView tv = Ui.text(ctx, label, 14, Ui.COLOR_TEXT);
+        tv.setPadding(Ui.dp(ctx, 12), 0, 0, 0);
         row.addView(tv);
 
         row.setOnClickListener(v -> {

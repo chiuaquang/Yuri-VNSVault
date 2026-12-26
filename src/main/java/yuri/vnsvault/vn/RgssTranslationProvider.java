@@ -1,0 +1,136 @@
+package yuri.vnsvault.vn;
+
+import android.content.*;
+import android.database.Cursor;
+import android.net.Uri;
+import android.os.*;
+import java.io.*;
+import java.util.*;
+import org.json.*;
+import yuri.vnsvault.shared.LiveChoices;
+import yuri.vnsvault.shared.TranslationStorage;
+
+/** Same-UID bridge from the isolated mkxp process to the application's translation state. */
+public final class RgssTranslationProvider extends ContentProvider {
+ private static final Map<String,Session> sessions=new HashMap<>();
+ private static final class Session {
+  final String source,target,choice;final LiveTranslationSession live;long mirroredStamp=-1,mirroredSize=-1;
+  Session(Context c,Game g,String source,String target,String choice)throws Exception{
+   this.source=source;this.target=target;this.choice=choice;
+   SharedPreferences p=c.getSharedPreferences("translate_settings",0);
+   String provider=LiveChoices.provider(choice);
+   live=new LiveTranslationSession(TranslationLanguage.dictionary(c.getFilesDir(),g.id,source,target),source,target,provider,LiveChoices.model(choice),TranslationPrompt.combine(c,p.getString(g.id+"-prompt","")),p.getString(g.id+"-glossary",""));
+   live.configureOffline(c);if(LiveChoices.configuredService(provider))live.configurePaid(ModelSettings.get(c,provider));
+  }
+  boolean matches(String s,String t,String c){return source.equals(s)&&target.equals(t)&&choice.equals(c);}
+ }
+ private Game game(String id)throws Exception {
+  if(Binder.getCallingUid()!=android.os.Process.myUid())throw new SecurityException("Yuri only");
+  UUID.fromString(id);
+  JSONArray library=new JSONArray(getContext().getSharedPreferences("library",0).getString("games","[]"));
+  for(int i=0;i<library.length();i++){Game g=new Game(library.getJSONObject(i));if(g.id.equals(id)&&Game.rgss(g.engine))return g;}
+  throw new IOException("Không tìm thấy game RPG Maker XP/VX/Ace");
+ }
+ private static synchronized void close(String id){Session s=sessions.remove(id);if(s!=null)s.live.close();}
+ private static synchronized Session existing(String id){return sessions.get(id);}
+ private static synchronized Session session(Context c,Game g,String s,String t,String choice)throws Exception{
+  Session previous=sessions.get(g.id);
+  if(previous!=null&&previous.matches(s,t,choice))return previous;
+  close(g.id);Session fresh=new Session(c,g,s,t,choice);sessions.put(g.id,fresh);return fresh;
+ }
+ static List<String> captured(Context c,Game g,String file,int max)throws Exception{
+  File dir=AssistConfig.directory(c,g),f=RenpyLocalization.safe(dir,new File(dir,file));
+  if(!f.isFile())return Collections.emptyList();JSONArray values=new JSONArray(TranslationCore.read(f));ArrayList<String> out=new ArrayList<>();
+  for(int i=0;i<Math.min(values.length(),max);i++){TranslationCore.checkInterrupted();Object v=values.opt(i);if(v instanceof String&&((String)v).length()<=4096&&TranslationCore.useful((String)v))out.add((String)v);}
+  return out;
+ }
+ static boolean accepts(Game g,String source,String text){return TranslationCore.useful(text)&&(!"en".equals(source)||RenpySourceFilter.englishScript(text));}
+ static void augment(Context c,Game g,String source,TranslationCore.Catalog catalog){
+  for(String name:new String[]{"extracted.json","missing.json","recent.json"})try{for(String t:captured(c,g,name,50000))if(accepts(g,source,t))catalog.context.putIfAbsent(t,"RGSS • Nội dung khi chơi");}catch(java.util.concurrent.CancellationException e){throw e;}catch(Exception e){catalog.errors.add("RGSS "+name+": "+ProviderFailure.reason(e));}
+  if("en".equals(source))catalog.context.keySet().removeIf(t->!accepts(g,source,t));
+ }
+ private static String choice(Context c,Game g){return LiveChoices.normalize(c.getSharedPreferences("translation",0).getString(g.id+"-rgss-live-choice",ModelSettings.defaultChoice(c,false)));}
+ private static int mode(Context c,Game g){SharedPreferences p=c.getSharedPreferences("translation",0);return !p.getBoolean(g.id,false)?0:!p.getBoolean(g.id+"-rgss-live",false)?1:2;}
+ private static void mirror(Context c,Game g)throws Exception{if(AssistConfig.dictionaryFile(c,g).isFile())try{AssistConfig.mirrorDictionary(c,g);}catch(Exception ignored){}else AssistConfig.syncRgss(c,g);}
+ private static Bundle state(Context c,Game g)throws Exception{
+  String source=AssistConfig.source(c,g),target=AssistConfig.target(c,g);Bundle out=new Bundle();out.putBoolean("ok",true);out.putString("game",g.json().toString());out.putString("source",source);out.putString("target",target);out.putString("choice",choice(c,g));out.putInt("mode",mode(c,g));
+  AutoTranslationService.Snapshot auto=AutoTranslationService.status(c,g,source,target);
+  boolean running=AutoTranslationService.runningFor(g,source,target);
+  out.putBoolean("auto",running);out.putBoolean("paused",auto!=null&&"paused".equals(auto.state));out.putString("progress",auto==null?"Chưa bắt đầu tự động dịch":auto.text());if(auto!=null){out.putInt("done",auto.done);out.putInt("total",auto.total);}
+  Session s=existing(g.id);out.putString("error",s==null?"":s.live.error);
+  ArrayList<String> recent=new ArrayList<>(captured(c,g,"recent.json",15));out.putStringArrayList("recent",recent);
+  return out;
+ }
+ @Override public Bundle call(String method,String arg,Bundle extras){
+  Bundle out=new Bundle();try{
+   Context c=getContext();Game g=game(arg);String source=AssistConfig.source(c,g),target=AssistConfig.target(c,g),choice=choice(c,g);
+   if("detach".equals(method)){close(g.id);out.putBoolean("ok",true);return out;}
+   if("state".equals(method))return state(c,g);
+   if("mode".equals(method)){out.putBoolean("ok",true);out.putInt("mode",mode(c,g));return out;}
+   if("poll".equals(method)){
+    if(mode(c,g)!=2){close(g.id);out.putBoolean("ok",true);return out;}
+    // A separate visible engine cannot change the active language pair mid-message.
+    File config=new File(AssistConfig.directory(c,g),"config.json");
+    JSONObject active=new JSONObject(TranslationCore.read(config));
+    if(!source.equals(active.optString("sourceLanguage"))||!target.equals(active.optString("targetLanguage")))throw new IOException("Cặp ngôn ngữ đã đổi; mở lại trò chơi.");
+    List<String> missing=captured(c,g,"missing.json",5000);
+    if(missing.isEmpty()){out.putBoolean("ok",true);return out;}
+    Session s=session(c,g,source,target,choice);
+    JSONArray lines=new JSONArray();boolean cached=false;
+    if(!s.live.lock.tryLock()){out.putBoolean("ok",true);return out;}
+    try{
+     s.live.refreshShared();
+     // Skip prior translations (including staged auto work) before applying the batch cap.
+     // A stale missing.json cannot starve later unseen keys.
+     HashSet<String> seen=new HashSet<>();
+     for(String t:missing){
+      if(!accepts(g,source,t)||!seen.add(t))continue;
+      if(s.live.cache.containsKey(t)||s.live.translatedValues.contains(t)){cached=true;continue;}
+      if(TranslationReservation.value(s.live.file,t)!=null)continue;
+      lines.put(t);if(lines.length()>=4)break;
+     }
+    }finally{s.live.lock.unlock();}
+    if(lines.length()==0){
+     if(cached&&(s.mirroredStamp!=s.live.file.lastModified()||s.mirroredSize!=s.live.file.length())){mirror(c,g);s.mirroredStamp=s.live.file.lastModified();s.mirroredSize=s.live.file.length();}
+     out.putBoolean("ok",true);return out;
+    }
+    JSONObject result=s.live.translate(lines);
+    if(result.getJSONObject("translations").length()>0){mirror(c,g);s.mirroredStamp=s.live.file.lastModified();s.mirroredSize=s.live.file.length();}
+    out.putBoolean("ok",true);out.putString("error",result.optString("error",""));out.putBoolean("stopped",!s.live.enabled);return out;
+   }
+   if("settings".equals(method)){
+    if(extras==null)throw new IOException("Thiếu cấu hình");int m=extras.getInt("mode",-1);String next=extras.getString("choice","");
+    if(m<0||m>2||!LiveChoices.valid(next))throw new IOException("Cấu hình không hợp lệ");
+    if(source.equals(target))throw new IOException("Chọn cặp ngôn ngữ khác nhau trong Xưởng Việt hóa.");
+    close(g.id);c.getSharedPreferences("translation",0).edit().putBoolean(g.id,m>0).putBoolean(g.id+"-rgss-live",m==2).putBoolean(g.id+"-dictionary-only",m==1).putString(g.id+"-rgss-live-choice",next).commit();mirror(c,g);return state(c,g);
+   }
+   if("lookup".equals(method)||"edit".equals(method)){
+    String original=extras==null?"":extras.getString("text","");
+    if(!accepts(g,source,original))throw new IOException("Văn bản gốc không hợp lệ");
+    File file=TranslationLanguage.dictionary(c.getFilesDir(),g.id,source,target);
+    String current=ManualDictionary.lookup(file,original);
+    if(current==null&&!captured(c,g,"recent.json",15).contains(original))throw new IOException("Câu không còn trong lịch sử hiện tại");
+    if("edit".equals(method)){ManualDictionary.update(file,original,extras.getString("translation",""));mirror(c,g);current=ManualDictionary.lookup(file,original);}
+    out.putBoolean("ok",true);out.putString("translation",current==null?"":current);return out;
+   }
+   if("autoStart".equals(method)){
+    if(AutoTranslationService.busy())throw new IOException("Đang có tác vụ tự động dịch.");
+    String from=source,to=target,selected=choice;
+    if(from.equals(to))throw new IOException("Chọn cặp ngôn ngữ khác nhau");
+    TranslationCore.Catalog catalog=TranslationCore.extract(g);augment(c,g,from,catalog);
+    if(catalog.context.isEmpty())throw new IOException("Chưa đọc được văn bản; vào game để thu thập rồi thử lại.");
+    AutoTranslationService.launch(c,g,from,to,LiveChoices.provider(selected),LiveChoices.model(selected),12,catalog.context,catalog.errors.size(),false);
+    mirror(c,g);return state(c,g);
+   }
+   if("autoToggle".equals(method)){AutoTranslationService.toggle(g,source,target);return state(c,g);}
+   if("autoStop".equals(method)){AutoTranslationService.stop(g,source,target);return state(c,g);}
+   throw new IOException("Yuri RGSS: thao tác không hỗ trợ");
+  }catch(SecurityException e){throw e;}catch(Exception e){out.putString("error",ProviderFailure.reason(e));out.putBoolean("ok",false);return out;}
+ }
+ @Override public boolean onCreate(){return true;}
+ @Override public Cursor query(Uri u,String[] p,String s,String[] a,String o){return null;}
+ @Override public String getType(Uri u){return null;}
+ @Override public Uri insert(Uri u,ContentValues v){throw new UnsupportedOperationException();}
+ @Override public int update(Uri u,ContentValues v,String s,String[] a){throw new UnsupportedOperationException();}
+ @Override public int delete(Uri u,String s,String[] a){throw new UnsupportedOperationException();}
+}

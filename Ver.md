@@ -2,6 +2,14 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
+## 0.2.25 — Nâng cấp RPG Maker XP / VX / VX Ace
+- Menu icon Yuri tròn, giao diện nhóm điều khiển/trợ giúp, mở Việt hóa và Trainer ngay khi chơi; chỉnh âm lượng và gửi F12 khởi động lại nếu game hỗ trợ.
+- Việt hóa trực tiếp chọn 11 model/dịch vụ; tự động dịch nội dung đã trích xuất, theo dõi tiến độ, tạm dừng/dừng, sửa câu mới và chia sẻ qua Xưởng Việt hóa. Không sửa mã game; câu đã vẽ được áp dụng lại khi vẽ tiếp.
+- Trainer Cheat mod theo nhóm chức năng, đọc giá trị thật của phiên chơi, chỉnh tài nguyên, nhân vật, trang bị, biến/switch và tùy chọn bản đồ/trận chiến khi engine hỗ trợ. Không thực thi code từ người dùng.
+- Hình ảnh: chọn sắc nét hoặc mượt, giữ tỷ lệ gốc; tùy chọn bỏ bước cache tài nguyên và frame skip. Thay đổi áp dụng khi mở lại. Không bật integer scaling chưa xác minh.
+- Sao lưu/khôi phục ZIP cho save RGSS nhận diện được, kiểm tra đường dẫn, giữ bản dự phòng trước khi ghi đè; không sửa save khi game chạy.
+- Tiếp tục nguyên bản sửa WFcrypt/TES của 0.2.24; mã nguồn và dữ liệu game riêng không được nhúng vào APK.
+
 ## 0.2.24 — Tương thích WFcrypt/TES, tiếng Anh và nút dịch thử
 - Bổ sung lớp Android ARM64 thay thế hai hàm Rijndael-CBC trong WFcrypt (không chạy DLL Windows), sử dụng khóa do game truyền lúc chạy; không nhúng dữ liệu/khóa game. Đọc TES và save theo định dạng cũ. Đối chiếu dữ liệu TES thực do người dùng cung cấp: giải mã đúng CRC và mã hóa lại trùng khớp từng byte.
 - Xưởng Việt hóa nhận dữ liệu TES/WF có kịch bản tiếng Anh (_en) ở Arc/main.rvdata2 hoặc Data/main.rvdata2 khi định dạng hỗ trợ. Đọc kiểm tra CRC, trích lời thoại/lựa chọn tiếng Anh, không thực thi script game, không ghi đè dữ liệu TES mã hóa.

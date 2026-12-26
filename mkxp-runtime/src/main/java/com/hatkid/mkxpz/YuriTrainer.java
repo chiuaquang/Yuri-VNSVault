@@ -1,11 +1,257 @@
 package com.hatkid.mkxpz;
-import android.app.*;import android.widget.*;import android.view.*;import android.text.*;import java.io.*;import java.util.*;import org.json.*;
-/** Host UI for Tsumigeya's original RGSS state/command trainer protocol. */
+
+import android.app.*;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.*;
+import android.widget.*;
+import android.text.*;
+import java.io.*;
+import java.util.*;
+import org.json.*;
+
+/** Android UI for the Tsumigeya-inspired RGSS state/command bridge. No eval/code editor. */
 public final class YuriTrainer {
- static JSONObject read(File f)throws Exception{try(InputStream in=new FileInputStream(f);ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] b=new byte[16384];int n;while((n=in.read(b))>0){if(out.size()+n>32*1024*1024)throw new IOException("State too large");out.write(b,0,n);}return new JSONObject(out.toString("UTF-8"));}}
- static void send(Activity a,File dir,String action,String key,Object value){try{JSONObject state=read(new File(dir,"state.json"));long now=System.currentTimeMillis()/1000;if(!state.optBoolean("ready")||now-state.optLong("updated")>10)throw new IOException("Vào game hoặc tải save trước khi dùng Trainer");JSONObject cmd=new JSONObject().put("id",UUID.randomUUID().toString()).put("identity",state.getString("identity")).put("session",state.getString("session")).put("expires",now+8).put("action",action).put("key",key).put("value",value==null?JSONObject.NULL:value);File t=new File(dir,"command.tmp");try(OutputStream o=new FileOutputStream(t)){o.write(cmd.toString().getBytes("UTF-8"));}if(!t.renameTo(new File(dir,"command.json")))throw new IOException("Không lưu được lệnh");Toast.makeText(a,"Đã gửi lệnh vào game",Toast.LENGTH_SHORT).show();}catch(Exception e){Toast.makeText(a,e.getMessage(),Toast.LENGTH_LONG).show();}}
- public static void show(Activity a,File dir){try{JSONObject state=read(new File(dir,"state.json"));if(!state.optBoolean("ready"))throw new IOException("Hãy vào game hoặc tải save trước");if(!state.has("quickState")){variables(a,dir,state);return;}new AlertDialog.Builder(a).setTitle("Yuri Trainer • RGSS").setItems(new String[]{"Tìm biến / vật phẩm / nhân vật","Hồi HP/MP","Thêm vàng","Xuyên tường","Bỏ giao tranh","Tốc độ 1–5x","Thắng trận","Thoát trận","Đặt lại khóa và tốc độ"},(d,w)->{if(w==0)variables(a,dir,state);if(w==1)send(a,dir,"exec","recover",true);if(w==2)number(a,dir,"Thêm vàng","goldAdd");if(w==3)send(a,dir,"exec","clip",!state.optJSONObject("quickState").optBoolean("clip"));if(w==4)send(a,dir,"exec","encounter",!state.optJSONObject("quickState").optBoolean("encounter"));if(w==5)number(a,dir,"Tốc độ 1–5x","speed");if(w==6)send(a,dir,"exec","battleWin",true);if(w==7)send(a,dir,"exec","battleEscape",true);if(w==8)send(a,dir,"reset","",null);}).show();}catch(Exception e){new AlertDialog.Builder(a).setTitle("Trainer chưa sẵn sàng").setMessage(e.getMessage()==null?"Mở game và bật Trainer trong Yuri VNSVault.":e.getMessage()).setPositiveButton("OK",null).show();}}
- static void number(Activity a,File dir,String title,String key){EditText e=new EditText(a);e.setInputType(4098);new AlertDialog.Builder(a).setTitle(title).setView(e).setNegativeButton("Hủy",null).setPositiveButton("Áp dụng",(d,w)->{try{send(a,dir,"exec",key,Long.parseLong(e.getText().toString()));}catch(Exception ex){Toast.makeText(a,"Nhập số hợp lệ",Toast.LENGTH_SHORT).show();}}).show();}
- static void variables(Activity a,File dir,JSONObject state){JSONArray rows=state.optJSONArray("variables");if(rows==null)return;LinearLayout body=new LinearLayout(a);body.setOrientation(1);EditText q=new EditText(a);q.setHint("Tìm ID, tên hoặc giá trị");body.addView(q);ListView list=new ListView(a);body.addView(list,new LinearLayout.LayoutParams(-1,Math.round(a.getResources().getDisplayMetrics().density*260)));ArrayList<JSONObject> filtered=new ArrayList<>();ArrayList<String> labels=new ArrayList<>();ArrayAdapter<String> adapter=new ArrayAdapter<>(a,android.R.layout.simple_list_item_1,labels);list.setAdapter(adapter);Runnable refresh=()->{filtered.clear();labels.clear();String s=q.getText().toString().toLowerCase(Locale.ROOT);for(int i=0;i<rows.length();i++){JSONObject r=rows.optJSONObject(i);if(r==null)continue;String name=r.optString("name")+" · "+r.optString("key")+" = "+r.optString("value")+(r.optBoolean("locked")?" [khóa]":"");if(name.toLowerCase(Locale.ROOT).contains(s)){filtered.add(r);labels.add(name);if(labels.size()>=500)break;}}adapter.notifyDataSetChanged();};q.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int x,int y,int z){}public void onTextChanged(CharSequence s,int x,int y,int z){refresh.run();}public void afterTextChanged(Editable e){}});refresh.run();list.setOnItemClickListener((parent,v,i,id)->{JSONObject row=filtered.get(i);String key=row.optString("key");Object old=row.opt("value");EditText value=new EditText(a);value.setText(String.valueOf(old));value.setInputType(old instanceof Boolean||old instanceof String?1:8194);new AlertDialog.Builder(a).setTitle(row.optString("name")).setView(value).setNegativeButton("Mở khóa",(d,w)->send(a,dir,"unlock",key,null)).setNeutralButton("Khóa",(d,w)->set(a,dir,row,value,"lock")).setPositiveButton("Đổi",(d,w)->set(a,dir,row,value,"set")).show();});new AlertDialog.Builder(a).setTitle("Tìm và sửa giá trị").setView(body).setPositiveButton("Đóng",null).show();}
- static void set(Activity a,File dir,JSONObject row,EditText e,String action){try{Object old=row.opt("value"),v;if(old instanceof Boolean){String t=e.getText().toString();if(!t.equalsIgnoreCase("true")&&!t.equalsIgnoreCase("false"))throw new Exception();v=Boolean.valueOf(t);}else if(old instanceof String)v=e.getText().toString();else if(old instanceof Double||old instanceof Float)v=Double.parseDouble(e.getText().toString());else v=Long.parseLong(e.getText().toString());send(a,dir,action,row.getString("key"),v);}catch(Exception ex){Toast.makeText(a,"Giá trị không hợp lệ",Toast.LENGTH_SHORT).show();}}
+    private static final int BG=Color.rgb(23,23,28), CARD=Color.rgb(34,34,41), FG=Color.rgb(244,244,246),
+        MUTED=Color.rgb(165,165,177), GREEN=Color.rgb(120,222,174), BORDER=Color.rgb(57,57,67);
+    private static final Set<String> PENDING=Collections.synchronizedSet(new HashSet<>());
+    private static final Handler MAIN=new Handler(Looper.getMainLooper());
+    private static final Map<String,Map<String,Object>> SCAN_BASELINES=new LinkedHashMap<String,Map<String,Object>>(8,.75f,true){
+        @Override protected boolean removeEldestEntry(Map.Entry<String,Map<String,Object>> e){return size()>8;}
+    };
+    private static synchronized Map<String,Object> scanBaseline(File dir,JSONObject state){
+        String key=dir.getAbsolutePath()+"|"+state.optString("session");
+        Map<String,Object> baseline=SCAN_BASELINES.get(key);
+        if(baseline==null){baseline=new HashMap<>();SCAN_BASELINES.put(key,baseline);}return baseline;
+    }
+    private static final String[] TABS={"Thường dùng","Nhân vật","Vật phẩm","Vũ khí","Giáp","Biến","Công tắc","Trang bị","Tìm giá trị","Đã khóa"};
+    private static final String[] CATEGORIES={"quick","actors","items","weapons","armors","variables","switches","equipment","scan","locks"};
+
+    static JSONObject read(File f)throws Exception{
+        try(InputStream in=new FileInputStream(f);ByteArrayOutputStream out=new ByteArrayOutputStream()){
+            byte[] b=new byte[16384];int n;while((n=in.read(b))>0){if(out.size()+n>32*1024*1024)throw new IOException("Dữ liệu Trainer quá lớn");out.write(b,0,n);}return new JSONObject(out.toString("UTF-8"));
+        }
+    }
+    private static JSONObject state(File dir)throws Exception{
+        JSONObject s=read(new File(dir,"state.json"));long now=System.currentTimeMillis()/1000;
+        if(!s.optBoolean("ready")||Math.abs(now-s.optLong("updated"))>10)
+            throw new IOException("Vào game hoặc tải save trước khi dùng Trainer. Nếu đã vào game, kiểm tra bật Trainer và mở lại game.");
+        return s;
+    }
+    static void send(Activity a,File dir,String action,String key,Object value){send(a,dir,action,key,value,null);}
+    static void send(Activity a,File dir,String action,String key,Object value,Runnable done){
+        String pending=dir.getAbsolutePath();
+        if(!PENDING.add(pending)){toast(a,"Đang đợi lệnh trước hoàn tất.",false);return;}
+        new Thread(()->{
+            String result=null;
+            try{
+                JSONObject s=state(dir);long now=System.currentTimeMillis()/1000;String id=UUID.randomUUID().toString();
+                JSONObject cmd=new JSONObject().put("id",id).put("identity",s.getString("identity")).put("session",s.getString("session")).put("expires",now+8).put("action",action).put("key",key).put("value",value==null?JSONObject.NULL:value);
+                File temp=new File(dir,"command-"+id+".tmp");
+                try{
+                    try(OutputStream o=new FileOutputStream(temp)){o.write(cmd.toString().getBytes("UTF-8"));}
+                    if(!temp.renameTo(new File(dir,"command.json")))throw new IOException("Không lưu được lệnh vào game");
+                }finally{temp.delete();}
+                boolean ack=false;
+                for(int i=0;i<20;i++){
+                    Thread.sleep(450);
+                    JSONObject next;
+                    try{next=read(new File(dir,"state.json"));}catch(Exception ignored){continue;}
+                    if(!s.optString("session").equals(next.optString("session")))throw new IOException("Phiên chơi đã đổi. Mở Trainer và thử lại.");
+                    if(id.equals(next.optString("ack"))){
+                        ack=true;
+                        if(!next.isNull("error")&&!next.optString("error").isEmpty())throw new IOException(next.optString("error"));
+                        break;
+                    }
+                }
+                if(!ack)throw new IOException("Game chưa xác nhận lệnh. Hãy quay lại game và kiểm tra lại giá trị.");
+                result="Đã áp dụng vào game";
+            }catch(Exception e){result=e.getMessage()==null?"Không thể áp dụng lệnh.":e.getMessage();}
+            finally{PENDING.remove(pending);}
+            String message=result; MAIN.post(()->{if(a.isFinishing()||a.isDestroyed())return;toast(a,message,!message.equals("Đã áp dụng vào game"));if(done!=null)done.run();});
+        },"yuri-rgss-command").start();
+    }
+    private static void toast(Activity a,String s,boolean longer){Toast.makeText(a,s,longer?Toast.LENGTH_LONG:Toast.LENGTH_SHORT).show();}
+    private static int dp(Activity a,float n){return Math.round(n*a.getResources().getDisplayMetrics().density);}
+    private static GradientDrawable rounded(int fill,int stroke,int r,Activity a){GradientDrawable d=new GradientDrawable();d.setColor(fill);d.setCornerRadius(dp(a,r));if(stroke!=0)d.setStroke(dp(a,1),stroke);return d;}
+    private static TextView label(Activity a,String text,int size,int color,boolean bold){
+        TextView v=new TextView(a);v.setText(text);v.setTextSize(size);v.setTextColor(color);if(bold)v.setTypeface(null,Typeface.BOLD);return v;
+    }
+    private static LinearLayout vertical(Activity a){LinearLayout p=new LinearLayout(a);p.setOrientation(LinearLayout.VERTICAL);return p;}
+    private static LinearLayout horizontal(Activity a){LinearLayout p=new LinearLayout(a);p.setOrientation(LinearLayout.HORIZONTAL);p.setGravity(Gravity.CENTER_VERTICAL);return p;}
+    private static TextView button(Activity a,String text,boolean active,Runnable fn){
+        TextView v=label(a,text,13,active?BG:FG,true);v.setGravity(Gravity.CENTER);v.setPadding(dp(a,12),dp(a,9),dp(a,12),dp(a,9));
+        v.setBackground(rounded(active?FG:CARD,active?0:BORDER,8,a));v.setOnClickListener(x->fn.run());return v;
+    }
+    private static void addCompact(Activity a,LinearLayout p,View v){LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,-2);lp.setMargins(0,0,dp(a,6),dp(a,6));p.addView(v,lp);}
+    private static AlertDialog.Builder dialog(Activity a){return new AlertDialog.Builder(a,AlertDialog.THEME_DEVICE_DEFAULT_DARK);}
+    private static void confirm(Activity a,String title,Runnable fn){dialog(a).setTitle(title).setMessage("Thao tác thay đổi trạng thái game. Nên lưu game ở một ô dự phòng trước.").setPositiveButton("Áp dụng",(d,w)->fn.run()).setNegativeButton("Hủy",null).show();}
+
+    public static void show(Activity a,File dir){
+        try{
+            File config=new File(dir,"config.json");JSONObject cfg=config.isFile()?read(config):new JSONObject();
+            if(cfg.has("cheats")&&!cfg.optBoolean("cheats"))throw new IOException("Trainer đang tắt. Vào cấu hình game ở Yuri VNSVault, bật Trainer rồi mở lại game.");
+            JSONObject s=state(dir);
+            new Screen(a,dir,s).show();
+        }catch(Exception e){dialog(a).setTitle("Trainer chưa sẵn sàng").setMessage(e.getMessage()==null?"Mở game và bật Trainer trong Yuri VNSVault.":e.getMessage()).setPositiveButton("OK",null).show();}
+    }
+
+    private static final class Screen {
+        final Activity a; final File dir; JSONObject snapshot; final Dialog window;
+        final LinearLayout shell,tabs,content; final TextView status;
+        int tab=0; String search=""; boolean nonzero=false;
+        final Map<String,Object> scanBaseline;int scanMode=0;
+        Screen(Activity a,File dir,JSONObject s){
+            this.a=a;this.dir=dir;this.snapshot=s;this.scanBaseline=scanBaseline(dir,s);if(!s.has("quickState"))tab=5;
+            window=new Dialog(a);window.requestWindowFeature(Window.FEATURE_NO_TITLE);
+            shell=vertical(a);shell.setPadding(dp(a,12),dp(a,10),dp(a,12),dp(a,10));shell.setBackground(rounded(BG,BORDER,16,a));
+            LinearLayout header=horizontal(a);TextView title=label(a,"Yuri Trainer",20,FG,true);header.addView(title,new LinearLayout.LayoutParams(0,-2,1));
+            addCompact(a,header,button(a,"Làm mới",false,this::refresh));addCompact(a,header,button(a,"Đóng",true,window::dismiss));shell.addView(header);
+            status=label(a,"",12,GREEN,false);shell.addView(status);
+            HorizontalScrollView hs=new HorizontalScrollView(a);hs.setHorizontalScrollBarEnabled(false);tabs=horizontal(a);hs.addView(tabs);shell.addView(hs);
+            content=vertical(a);shell.addView(content,new LinearLayout.LayoutParams(-1,0,1));window.setContentView(shell);
+        }
+        void show(){
+            draw();window.show();Window w=window.getWindow();if(w!=null){
+                int width=a.getResources().getDisplayMetrics().widthPixels,height=a.getResources().getDisplayMetrics().heightPixels;
+                w.setBackgroundDrawableResource(android.R.color.transparent);w.setLayout(Math.min(width-dp(a,16),dp(a,820)),Math.min(height-dp(a,16),dp(a,500)));
+                w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+            }
+        }
+        void refresh(){
+            if(!window.isShowing())return;
+            try{snapshot=state(dir);draw();}catch(Exception e){status.setTextColor(MUTED);status.setText("Chưa nhận dữ liệu mới từ game");}
+        }
+        void command(String act,String key,Object value){send(a,dir,act,key,value,this::refresh);}
+        void draw(){
+            JSONObject qs=snapshot.optJSONObject("quickState");status.setTextColor(GREEN);
+            status.setText("● Đã kết nối · "+(qs!=null&&qs.optBoolean("inBattle")?"Trong trận chiến":"Đang chơi")+(lockedCount()>0?" · "+lockedCount()+" khóa":""));
+            tabs.removeAllViews();for(int i=0;i<TABS.length;i++){final int n=i;addCompact(a,tabs,button(a,TABS[i],tab==i,()->{tab=n;search="";nonzero=false;draw();}));}
+            content.removeAllViews();
+            if(tab==0){quick(qs);return;}if(tab==7){equipment();return;}
+            EditText query=new EditText(a);query.setSingleLine(true);query.setTextColor(FG);query.setHintTextColor(MUTED);query.setTextSize(14);query.setHint("Tìm ID, tên hoặc giá trị");query.setText(search);
+            LinearLayout filter=horizontal(a);filter.addView(query,new LinearLayout.LayoutParams(0,-2,1));
+            if(tab>=2&&tab<=6){addCompact(a,filter,button(a,nonzero?"Có giá trị":"Tất cả",nonzero,()->{nonzero=!nonzero;draw();}));}
+            if(tab>=2&&tab<=4)addCompact(a,filter,button(a,"Đặt cả nhóm",false,()->number("Số lượng mỗi mục",99L,0,999,value->confirm(a,"Đổi số lượng cả nhóm?",()->{try{command("exec","itemAll",new JSONObject().put("kind",tab-2).put("count",value));}catch(Exception ignored){}}))));
+            content.addView(filter);
+            if(tab==8){
+                LinearLayout scan=horizontal(a);
+                addCompact(a,scan,button(a,"Chụp mốc",false,()->{
+                    try{snapshot=state(dir);}catch(Exception ignored){}
+                    scanBaseline.clear();JSONArray rows=snapshot.optJSONArray("variables");
+                    if(rows!=null)for(int i=0;i<rows.length();i++){JSONObject r=rows.optJSONObject(i);if(r!=null)scanBaseline.put(r.optString("key"),r.opt("value"));}
+                    scanMode=0;draw();
+                }));
+                addCompact(a,scan,button(a,"Tất cả",scanMode==0,()->{scanMode=0;refresh();}));
+                addCompact(a,scan,button(a,"Đã đổi",scanMode==1,()->{scanMode=1;refresh();}));
+                addCompact(a,scan,button(a,"Không đổi",scanMode==2,()->{scanMode=2;refresh();}));
+                content.addView(scan);
+                content.addView(label(a,"Chụp mốc rồi chơi tiếp; tìm giá trị đã đổi hoặc không đổi sau khi bấm Làm mới.",12,MUTED,false));
+            }
+            ListView list=new ListView(a);list.setDivider(new android.graphics.drawable.ColorDrawable(BORDER));list.setDividerHeight(dp(a,1));content.addView(list,new LinearLayout.LayoutParams(-1,0,1));
+            TextView count=label(a,"",12,MUTED,false);content.addView(count);
+            ArrayList<JSONObject> filtered=new ArrayList<>();
+            ArrayList<String> names=new ArrayList<>();
+            ArrayAdapter<String> adapter=textAdapter(names);list.setAdapter(adapter);
+            Runnable apply=()->{
+                filtered.clear();names.clear();JSONArray rows=snapshot.optJSONArray("variables");
+                if(rows!=null)for(int i=0;i<rows.length();i++){
+                    JSONObject r=rows.optJSONObject(i);if(r==null||!matchesTab(r))continue;
+                    String key=r.optString("key");String name=(key.startsWith("item:")?"#"+key.substring(key.lastIndexOf(':')+1)+" ":"")+r.optString("name")+"   ·   "+r.optString("value")+(r.optBoolean("locked")?"  [Khóa]":"");
+                    if(nonzero&&(r.opt("value") instanceof Number&&((Number)r.opt("value")).doubleValue()==0||Boolean.FALSE.equals(r.opt("value"))))continue;
+                    if((name+" "+r.optString("key")).toLowerCase(Locale.ROOT).contains(search.toLowerCase(Locale.ROOT))){filtered.add(r);names.add(name);}
+                }
+                adapter.notifyDataSetChanged();count.setText(filtered.size()+" mục · Chạm để đổi hoặc khóa giá trị");
+            };
+            query.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int x,int y,int z){}public void onTextChanged(CharSequence s,int x,int y,int z){search=s.toString();apply.run();}public void afterTextChanged(Editable e){}});
+            list.setOnItemClickListener((p,v,i,id)->{if(i<filtered.size())edit(filtered.get(i));});apply.run();
+        }
+        ArrayAdapter<String> textAdapter(ArrayList<String> rows){return new ArrayAdapter<String>(a,android.R.layout.simple_list_item_1,rows){
+            @Override public View getView(int position,View convert,android.view.ViewGroup parent){View v=super.getView(position,convert,parent);if(v instanceof TextView){((TextView)v).setTextColor(FG);((TextView)v).setTextSize(14);}return v;}
+        };}
+        boolean matchesTab(JSONObject row){
+            if(tab==9)return row.optBoolean("locked");
+            if(tab==8){if(scanMode==0)return true;String key=row.optString("key");if(!scanBaseline.containsKey(key))return false;boolean same=Objects.equals(scanBaseline.get(key),row.opt("value"));return scanMode==1?!same:same;}
+            if(!snapshot.has("quickState"))return tab==5;
+            String cat=row.optString("category"),key=row.optString("key");
+            if(cat.isEmpty()){
+                if(key.startsWith("actor:"))cat="actors";else if(key.startsWith("item:0:"))cat="items";else if(key.startsWith("item:1:"))cat="weapons";else if(key.startsWith("item:2:"))cat="armors";else if(key.startsWith("variables:"))cat="variables";else if(key.startsWith("switches:"))cat="switches";
+            }
+            return CATEGORIES[tab].equals(cat);
+        }
+        int lockedCount(){int n=0;JSONArray rows=snapshot.optJSONArray("variables");if(rows!=null)for(int i=0;i<rows.length();i++){JSONObject r=rows.optJSONObject(i);if(r!=null&&r.optBoolean("locked"))n++;}return n;}
+        void quick(JSONObject qs){
+            ScrollView scroll=new ScrollView(a);LinearLayout body=vertical(a);scroll.addView(body);content.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+            if(qs==null){body.addView(label(a,"Phiên bản này chỉ hỗ trợ tìm và sửa giá trị.",14,MUTED,false));return;}
+            LinearLayout gold=card(body,"Vàng và đội hình");gold.addView(label(a,qs.optString("gold","0"),23,FG,true));
+            LinearLayout row=horizontal(a);
+            addCompact(a,row,button(a,"Đặt vàng",true,()->number("Vàng mục tiêu",qs.optLong("gold"),0,Long.MAX_VALUE,v->command("set","gold",v))));
+            addCompact(a,row,button(a,"+10.000",false,()->command("exec","goldAdd",10000L)));
+            addCompact(a,row,button(a,"+100.000",false,()->command("exec","goldAdd",100000L)));
+            gold.addView(row);
+            JSONObject goldRow=null;JSONArray all=snapshot.optJSONArray("variables");if(all!=null)for(int i=0;i<all.length();i++){JSONObject r=all.optJSONObject(i);if(r!=null&&"gold".equals(r.optString("key"))){goldRow=r;break;}}
+            if(goldRow!=null){final JSONObject entry=goldRow;addCompact(a,gold,button(a,entry.optBoolean("locked")?"Mở khóa vàng":"Khóa vàng",false,()->command(entry.optBoolean("locked")?"unlock":"lock","gold",entry.opt("value"))));}
+            row=horizontal(a);addCompact(a,row,button(a,"Hồi cả đội",true,()->command("exec","recover",true)));
+            if(qs.optBoolean("inBattle")){addCompact(a,row,button(a,"Thắng trận",false,()->confirm(a,"Thắng trận hiện tại?",()->command("exec","battleWin",true))));addCompact(a,row,button(a,"Rút lui",false,()->confirm(a,"Rút lui khỏi trận?",()->command("exec","battleEscape",true))));}
+            gold.addView(row);
+            LinearLayout move=card(body,"Khám phá và tốc độ");
+            toggle(move,"Đi xuyên tường",qs.optBoolean("clip"),v->command("exec","clip",v));
+            toggle(move,"Bỏ giao tranh ngẫu nhiên",qs.optBoolean("encounter"),v->command("exec","encounter",v));
+            toggle(move,"Bỏ hoạt ảnh chiến đấu",qs.optBoolean("skipAnimation"),v->command("exec","skipAnimation",v));
+            selectNumber(move,"Tốc độ game",1,5,qs.optInt("speed",1),v->command("exec","speed",v));
+            selectNumber(move,"Tốc độ di chuyển",1,6,qs.optInt("moveSpeed",4),v->command("exec","moveSpeed",v));
+            LinearLayout reset=card(body,"Khóa và trạng thái");
+            reset.addView(label(a,"Khóa áp dụng trong phiên chơi. Không sửa dữ liệu game gốc; lưu game để giữ các giá trị đã đổi.",12,MUTED,false));
+            addCompact(a,reset,button(a,"Tắt cheat và mở mọi khóa",false,()->confirm(a,"Đặt lại Trainer?",()->command("reset","",null))));
+        }
+        LinearLayout card(LinearLayout parent,String title){LinearLayout c=vertical(a);c.setPadding(dp(a,10),dp(a,8),dp(a,10),dp(a,8));c.setBackground(rounded(CARD,BORDER,10,a));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(0,dp(a,6),0,dp(a,7));parent.addView(c,lp);c.addView(label(a,title,15,FG,true));return c;}
+        void toggle(LinearLayout p,String title,boolean v,java.util.function.Consumer<Boolean> fn){
+            Switch sw=new Switch(a);sw.setText(title);sw.setTextColor(FG);sw.setTextSize(14);sw.setChecked(v);sw.setOnCheckedChangeListener((b,x)->fn.accept(x));p.addView(sw,new LinearLayout.LayoutParams(-1,-2));
+        }
+        void selectNumber(LinearLayout p,String title,int min,int max,int current,java.util.function.IntConsumer callback){
+            p.addView(label(a,title+" · "+current,13,MUTED,false));
+            LinearLayout row=horizontal(a);for(int i=min;i<=max;i++){final int num=i;addCompact(a,row,button(a,String.valueOf(i),current==i,()->callback.accept(num)));}p.addView(row);
+        }
+        void edit(JSONObject row){
+            final String key=row.optString("key");Object old=row.opt("value");final String title=row.optString("name");
+            if(old instanceof Boolean){
+                boolean value=(Boolean)old;dialog(a).setTitle(title).setMessage(value?"Hiện tại: Bật":"Hiện tại: Tắt")
+                    .setPositiveButton(value?"Tắt":"Bật",(d,w)->command("set",key,!value))
+                    .setNeutralButton(row.optBoolean("locked")?"Mở khóa":"Khóa",(d,w)->command(row.optBoolean("locked")?"unlock":"lock",key,value)).setNegativeButton("Hủy",null).show();return;
+            }
+            if(old instanceof String&&!snapshot.has("quickState")){
+                EditText txt=new EditText(a);txt.setSingleLine(true);txt.setText((String)old);dialog(a).setTitle(title).setView(txt)
+                    .setPositiveButton("Đổi",(d,w)->command("set",key,txt.getText().toString())).setNeutralButton("Khóa",(d,w)->command("lock",key,txt.getText().toString())).setNegativeButton("Hủy",null).show();return;
+            }
+            if(!(old instanceof Number)){toast(a,"Game không hỗ trợ sửa kiểu giá trị này.",true);return;}
+            EditText e=new EditText(a);e.setText(String.valueOf(old));e.setSelectAllOnFocus(true);e.setSingleLine(true);e.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_SIGNED|android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL);
+            dialog(a).setTitle(title).setView(e).setNegativeButton(row.optBoolean("locked")?"Mở khóa":"Hủy",(d,w)->{if(row.optBoolean("locked"))command("unlock",key,null);})
+                .setNeutralButton("Khóa",(d,w)->parse(e,old,key,"lock")).setPositiveButton("Đổi",(d,w)->parse(e,old,key,"set")).show();
+        }
+        void parse(EditText e,Object old,String key,String action){
+            try{String input=e.getText().toString().trim();Object value;if(key.startsWith("variables:")&&(input.contains(".")||input.contains("e")||input.contains("E"))){double n=Double.parseDouble(input);if(!Double.isFinite(n)||Math.abs(n)>1e12)throw new NumberFormatException();value=n;}else{long n=Long.parseLong(input);if(n>1000000000000L||n< -1000000000000L)throw new NumberFormatException();value=n;}
+                command(action,key,value);
+            }catch(Exception ex){toast(a,"Giá trị không hợp lệ",true);}
+        }
+        void number(String title,long old,long min,long max,java.util.function.LongConsumer fn){
+            EditText e=new EditText(a);e.setSingleLine(true);e.setText(Long.toString(old));e.setSelectAllOnFocus(true);e.setInputType(android.text.InputType.TYPE_CLASS_NUMBER|android.text.InputType.TYPE_NUMBER_FLAG_SIGNED);
+            dialog(a).setTitle(title).setView(e).setPositiveButton("Áp dụng",(d,w)->{try{long n=Long.parseLong(e.getText().toString().trim());if(n<min||n>max)throw new NumberFormatException();fn.accept(n);}catch(Exception ex){toast(a,"Giá trị ngoài phạm vi",true);}}).setNegativeButton("Hủy",null).show();
+        }
+        void equipment(){
+            JSONArray slots=snapshot.optJSONArray("equipment");ArrayList<JSONObject> rows=new ArrayList<>();ArrayList<String> names=new ArrayList<>();
+            if(slots!=null)for(int i=0;i<slots.length();i++){JSONObject r=slots.optJSONObject(i);if(r==null)continue;rows.add(r);names.add(r.optString("actor")+" · Ô "+(r.optInt("slot")+1)+" · "+r.optString("name"));}
+            if(rows.isEmpty()){content.addView(label(a,"Game này chưa cung cấp ô trang bị hỗ trợ chỉnh sửa.",14,MUTED,false));return;}
+            content.addView(label(a,"Chỉ chọn trang bị cùng loại và phù hợp nghề nhân vật.",12,MUTED,false));
+            ListView list=new ListView(a);list.setAdapter(textAdapter(names));content.addView(list,new LinearLayout.LayoutParams(-1,0,1));
+            list.setOnItemClickListener((p,v,i,id)->chooseEquip(rows.get(i)));
+        }
+        void chooseEquip(JSONObject slot){
+            JSONArray options=slot.optJSONArray("options");ArrayList<String> names=new ArrayList<>();ArrayList<Integer> ids=new ArrayList<>();names.add("Tháo trang bị");ids.add(0);
+            if(options!=null)for(int i=0;i<options.length();i++){JSONObject r=options.optJSONObject(i);if(r==null)continue;ids.add(r.optInt("id"));names.add("#"+r.optInt("id")+" "+r.optString("name"));}
+            dialog(a).setTitle(slot.optString("actor")+" · Trang bị").setItems(names.toArray(new String[0]),(d,w)->{try{JSONObject value=new JSONObject().put("actor",slot.optInt("actorId")).put("slot",slot.optInt("slot")).put("item",ids.get(w));command("exec","equip",value);}catch(Exception ignored){}}).setNegativeButton("Hủy",null).show();
+        }
+    }
 }

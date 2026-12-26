@@ -28,13 +28,29 @@ module TsumigeyaRuntime
       if @orig_move_speed && defined?($game_player) && $game_player
         $game_player.instance_variable_set(:@move_speed, @orig_move_speed) rescue nil
       end
-      @locks = {}; @clip = false; @no_encounter = false; @speed = 1; @orig_move_speed = nil
+      if @no_encounter && defined?($game_player) && $game_player && $game_player.respond_to?(:make_encounter_count)
+        $game_player.make_encounter_count rescue nil
+      end
+      @locks = {}; @clip = false; @no_encounter = false; @skip_animation = false; @speed = 1; @orig_move_speed = nil
     end
     def reset
       clear_cheats
       @session = SecureRandom.hex(16); @ack = nil; @error = nil
     end
     def clip?; !!@clip; end
+    def skip_animation?; !!@skip_animation; end
+    def hook_battle
+      return false unless defined?(Scene_Battle) && (Scene_Battle.method_defined?(:show_animation) || Scene_Battle.private_method_defined?(:show_animation))
+      return true if @battle_class == Scene_Battle.object_id
+      @battle_class = Scene_Battle.object_id
+      Scene_Battle.prepend(Module.new do
+        def show_animation(*args,&block)
+          return if TsumigeyaRuntime.skip_animation?
+          super(*args,&block)
+        end
+      end)
+      true
+    end
     def in_battle?
       scene = defined?(SceneManager) && SceneManager.respond_to?(:scene) ? SceneManager.scene : (defined?($scene) ? $scene : nil)
       !!(scene && scene.class.name == 'Scene_Battle')
@@ -58,11 +74,61 @@ module TsumigeyaRuntime
         end)
       end
     end
+    PARAM_LABELS = %w[HP-tối-đa MP-tối-đa Tấn-công Phòng-thủ Tấn-công-phép Phòng-thủ-phép Nhanh-nhẹn May-mắn].freeze
+    ACTOR_LABELS = {'hp'=>'HP hiện tại','mp'=>'MP hiện tại','sp'=>'SP hiện tại','tp'=>'TP hiện tại','level'=>'Cấp độ','exp'=>'Kinh nghiệm'}.freeze
+    def party_members
+      members = $game_party.respond_to?(:members) ? $game_party.members : $game_party.actors
+      (members || []).compact
+    end
+    def actor_by_id(id)
+      party_members.find { |actor| actor.respond_to?(:id) && actor.id == id }
+    end
+    def actor_fields(actor)
+      fields = ACTOR_LABELS.keys.select do |field|
+        actor.respond_to?(field) && (actor.respond_to?(field+'=') || (field == 'level' && actor.respond_to?(:change_level)) || (field == 'exp' && actor.respond_to?(:change_exp)))
+      end
+      fields += (0..7).map { |i| "param#{i}" } if actor.respond_to?(:param) && actor.respond_to?(:add_param)
+      fields
+    end
+    def actor_value(actor, field)
+      return nil unless actor && actor_fields(actor).include?(field)
+      v = field.start_with?('param') ? actor.param(field[-1].to_i) : actor.public_send(field)
+      v.is_a?(Numeric) && v.finite? && v.abs <= 10**12 ? v : nil
+    rescue StandardError
+      nil
+    end
+    def valid_key?(key)
+      key.is_a?(String) && key.bytesize <= 100 && (key == 'gold' ||
+        key.match?(/\A(?:variables|switches):[1-9]\d{0,8}\z/) ||
+        key.match?(/\Aitem:[012]:[1-9]\d{0,8}\z/) ||
+        key.match?(/\Aactor:[1-9]\d{0,8}:(?:hp|mp|sp|tp|level|exp|param[0-7])\z/))
+    end
+    def set_actor_param(actor, field, old, value)
+      id = field[-1].to_i
+      max = actor.respond_to?(:param_max) ? actor.param_max(id) : 999999
+      min = actor.respond_to?(:param_min) ? actor.param_min(id) : (id == 0 ? 1 : 0)
+      raise 'Chỉ số nhân vật vượt phạm vi' unless value.between?(min,max)
+      return if old == value
+      # VX Ace computes parameters from base + permanent bonus, traits and buffs.
+      # Never alter the shared database/class table or arbitrary instance variables.
+      rate = (actor.respond_to?(:param_rate) ? actor.param_rate(id) : 1.0) * (actor.respond_to?(:param_buff_rate) ? actor.param_buff_rate(id) : 1.0)
+      raise 'Chỉ số này đang bị khóa bởi hiệu ứng hoặc plugin' unless rate.is_a?(Numeric) && rate.finite? && rate > 0
+      delta = ((value-old)/rate.to_f).round
+      raise 'Chỉ số vượt phạm vi an toàn' unless delta.abs <= 999999
+      old_hp = actor.hp if actor.respond_to?(:hp)
+      old_mp = actor.mp if actor.respond_to?(:mp)
+      actor.add_param(id,delta)
+      unless actor.param(id) == value
+        actor.add_param(id,-delta)
+        actor.hp = old_hp if !old_hp.nil? && actor.respond_to?(:hp=)
+        actor.mp = old_mp if !old_mp.nil? && actor.respond_to?(:mp=)
+        raise 'Hiệu ứng hoặc plugin không chấp nhận giá trị này; chỉ số đã được khôi phục'
+      end
+    end
     def exec_action(key, value)
       case key
       when 'recover'
-        members = $game_party.respond_to?(:members) ? $game_party.members : $game_party.actors
-        members.each do |actor|
+        party_members.each do |actor|
           if actor.respond_to?(:recover_all)
             actor.recover_all
           else
@@ -72,29 +138,38 @@ module TsumigeyaRuntime
           end
         end
       when 'clip'
-        @clip = !!value
+        raise 'Chỉ dùng bật/tắt' unless value == true || value == false
+        @clip = value
         hook_player
       when 'encounter'
-        @no_encounter = !!value
+        raise 'Chỉ dùng bật/tắt' unless value == true || value == false
+        @no_encounter = value
         if @no_encounter && defined?($game_player) && $game_player
           $game_player.instance_variable_set(:@encounter_count, 999999) rescue nil
         elsif !@no_encounter && defined?($game_player) && $game_player && $game_player.respond_to?(:make_encounter_count)
           $game_player.make_encounter_count rescue nil
         end
+      when 'skipAnimation'
+        raise 'Chỉ dùng bật/tắt' unless value == true || value == false
+        raise 'Game không hỗ trợ bỏ hoạt ảnh theo API chuẩn' if value && !hook_battle
+        @skip_animation = value
       when 'speed'
-        rate = value.to_i
+        raise 'Nhập số nguyên' unless value.is_a?(Integer)
+        rate = value
         raise 'Tốc độ phải từ 1 đến 5 lần' unless rate.between?(1, 5)
         @base_fps ||= (defined?(Graphics) && Graphics.respond_to?(:frame_rate) ? Graphics.frame_rate : (@config['edition'] == 'XP' ? 40 : 60))
         @speed = rate
         Graphics.frame_rate = @base_fps * @speed if defined?(Graphics) && Graphics.respond_to?(:frame_rate=)
       when 'moveSpeed'
-        ms = value.to_i
+        raise 'Nhập số nguyên' unless value.is_a?(Integer)
+        ms = value
         raise 'Tốc độ di chuyển phải từ 1 đến 6' unless ms.between?(1, 6)
         raise 'Hiện không ở cảnh bản đồ' unless defined?($game_player) && $game_player
         @orig_move_speed ||= ($game_player.instance_variable_get(:@move_speed) rescue 4)
         $game_player.instance_variable_set(:@move_speed, ms)
       when 'goldAdd'
-        delta = value.to_i
+        raise 'Nhập số nguyên hợp lệ' unless value.is_a?(Integer) && value.abs <= 10**12
+        delta = value
         max_g = $game_party.respond_to?(:max_gold) ? $game_party.max_gold : 9999999
         target = [[$game_party.gold + delta, 0].max, max_g].min
         $game_party.gain_gold(target - $game_party.gold)
@@ -114,8 +189,9 @@ module TsumigeyaRuntime
         end
       when 'itemAll'
         # value: { "kind": 0|1|2, "count": 99 }
-        kind = value.is_a?(Hash) ? value['kind'].to_i : 0
-        want = value.is_a?(Hash) ? value['count'].to_i : 99
+        raise 'Loại và số lượng không hợp lệ' unless value.is_a?(Hash) && value['kind'].is_a?(Integer) && value['kind'].between?(0,2) && value['count'].is_a?(Integer)
+        kind = value['kind']
+        want = value['count']
         raise 'Số lượng phải từ 0 đến 999' unless want.between?(0, 999)
         table = [$data_items, $data_weapons, $data_armors][kind]
         raise 'Loại vật phẩm không hợp lệ' unless table
@@ -131,6 +207,19 @@ module TsumigeyaRuntime
             $game_party.gain_item(item, target - cur)
           end
         end
+      when 'equip'
+        raise 'Trang bị không hợp lệ' unless value.is_a?(Hash) && %w[actor slot item].all? { |k| value[k].is_a?(Integer) } && value['actor'] > 0 && value['slot'].between?(0,31) && value['item'] >= 0
+        actor = actor_by_id(value['actor'])
+        slot = value['slot']
+        raise 'Game không hỗ trợ chỉnh ô trang bị này' unless actor && actor.respond_to?(:equip_slots) && actor.respond_to?(:equips) && actor.respond_to?(:force_change_equip) && slot < actor.equip_slots.size
+        type = actor.equip_slots[slot]
+        table = type == 0 ? $data_weapons : $data_armors
+        item = value['item'] == 0 ? nil : table[value['item']]
+        if value['item'] > 0
+          raise 'Trang bị không phù hợp ô hoặc nghề' unless item && item.respond_to?(:etype_id) && item.etype_id == type && actor.respond_to?(:equippable?) && actor.equippable?(item)
+        end
+        actor.force_change_equip(slot,item)
+        raise 'Game không chấp nhận trang bị' unless actor.equips[slot] == item
       else
         raise 'Không hỗ trợ thao tác nhanh này'
       end
@@ -141,6 +230,7 @@ module TsumigeyaRuntime
       {
         clip: !!@clip,
         encounter: !!@no_encounter,
+        skipAnimation: !!@skip_animation,
         speed: @speed || 1,
         moveSpeed: ms.to_i,
         inBattle: in_battle?,
@@ -155,16 +245,26 @@ module TsumigeyaRuntime
     def translate(value, capture = true)
       return value unless value.is_a?(String) && @config['translation']
       key = text(value)
-      return @dictionary[key] if @dictionary.key?(key)
-      if capture && key.size.between?(1,4096) && key.match?(/[A-Za-z\p{Han}\p{Hiragana}\p{Katakana}]/) && !@missing_set.key?(key) && !@target_set.key?(key)
-        @missing << key
-        @missing_set[key] = true
-        if @missing.length > 5000
-          dropped = @missing.shift
-          @missing_set.delete(dropped)
+      if capture && key.size.between?(2,4096) && key.match?(/[A-Za-z\p{Han}\p{Hiragana}\p{Katakana}]/) &&
+         !@target_set.key?(key)
+        if @recent.first != key
+          @recent.delete(key)
+          @recent.unshift(key)
+          @recent = @recent.first(15)
+          @recent_dirty = true
         end
-        @missing_dirty = true
+        if !@dictionary.key?(key) && !@missing_set.key?(key)
+          @missing << key
+          @missing_set[key] = true
+          if @missing.length > 5000
+            dropped = @missing.shift
+            @missing_set.delete(dropped)
+          end
+          @missing_dirty = true
+        end
       end
+      return value if @config['displayMode'] == 'original'
+      return @dictionary[key] if @dictionary.key?(key)
       value
     rescue StandardError
       value
@@ -180,7 +280,7 @@ module TsumigeyaRuntime
       elsif defined?(Font) && Font.exist?('Arial Unicode MS')
         'Arial Unicode MS'
       end
-      if @config['translation'] && value.is_a?(String) && text(value).match?(/[\p{Han}\p{Hiragana}\p{Katakana}\u3000-\u303f\uff00-\uffef]/) &&
+      if @config['translation'] && value.is_a?(String) && text(value).match?(/[^\u0000-\u007f]/) &&
          chosen && bitmap.respond_to?(:font)
         font = bitmap.font; prior = font.name
         begin
@@ -203,6 +303,24 @@ module TsumigeyaRuntime
         lines = $game_message.texts
         lines.map! { |line| translate(line) } if lines.is_a?(Array)
       end
+    end
+    def hook_rich_text
+      return unless @config['translation'] && defined?(Window_Base) && Window_Base.method_defined?(:draw_text_ex)
+      return if @rich_class == Window_Base.object_id
+      @rich_class = Window_Base.object_id
+      original = Window_Base.instance_method(:draw_text_ex)
+      Window_Base.prepend(Module.new do
+        define_method(:draw_text_ex) do |*args, &block|
+          return original.bind(self).call(*args, &block) if @yuri_rich_drawing
+          begin
+            @yuri_rich_drawing = true
+            args[2] = TsumigeyaRuntime.translate(args[2]) if args[2].is_a?(String)
+            super(*args, &block)
+          ensure
+            @yuri_rich_drawing = false
+          end
+        end
+      end)
     end
     def hook_messages
       return unless @config['translation'] && defined?(Window_Message)
@@ -235,40 +353,58 @@ module TsumigeyaRuntime
     end
     def rows
       return [] unless ready?
-      result = [{key:'gold',name:'Vàng',value:$game_party.gold}]
-      $data_system.variables.each_with_index do |name,i|
-        next if i == 0
-        value = $game_variables[i]
-        next unless value.is_a?(Numeric) && value.finite? && value.abs <= 10**12
-        result << {key:"variables:#{i}",name:"Biến #{i} #{text(name)}",value:value}
-      end
-      $data_system.switches.each_with_index do |name,i|
-        result << {key:"switches:#{i}",name:"Công tắc #{i} #{text(name)}",value:!!$game_switches[i]} if i > 0
+      result = [{key:'gold',name:'Vàng',value:$game_party.gold,category:'quick'}]
+      party_members.each do |actor|
+        actor_fields(actor).each do |field|
+          val = actor_value(actor,field)
+          next if val.nil?
+          label = field.start_with?('param') ? PARAM_LABELS[field[-1].to_i].tr('-',' ') : ACTOR_LABELS[field]
+          result << {key:"actor:#{actor.id}:#{field}",name:"#{text(actor.name)} · #{label}",value:val,category:'actors',actorId:actor.id}
+        end
       end
       [$data_items, $data_weapons, $data_armors].each_with_index do |items,kind|
         (items || []).each do |item|
-          next unless item
+          next unless item && item.respond_to?(:name) && item.name && !item.name.empty?
           value = if @config['edition'] == 'XP'
             [$game_party.method(:item_number),$game_party.method(:weapon_number),$game_party.method(:armor_number)][kind].call(item.id)
           else
             $game_party.item_number(item)
           end
-          result << {key:"item:#{kind}:#{item.id}",name:text(item.name),value:value}
+          type = kind == 0 ? 'items' : (kind == 1 ? 'weapons' : 'armors')
+          result << {key:"item:#{kind}:#{item.id}",name:text(item.name),value:value,category:type}
+          break if result.size >= 10000
         end
       end
-      members = $game_party.respond_to?(:members) ? $game_party.members : $game_party.actors
-      members.each do |actor|
-        %w[hp mp sp tp level exp].each do |field|
-          next unless actor.respond_to?(field)
-          val = actor.public_send(field)
-          next unless val.is_a?(Numeric) && val.finite?
-          result << {key:"actor:#{actor.id}:#{field}",name:"#{text(actor.name)} #{field}",value:val}
-        end
+      $data_system.variables.each_with_index do |name,i|
+        next if i == 0
+        value = $game_variables[i]
+        next unless value.is_a?(Numeric) && value.finite? && value.abs <= 10**12
+        result << {key:"variables:#{i}",name:"Biến #{i} #{text(name.to_s)}",value:value,category:'variables'}
+        break if result.size >= 10000
+      end
+      $data_system.switches.each_with_index do |name,i|
+        result << {key:"switches:#{i}",name:"Công tắc #{i} #{text(name.to_s)}",value:!!$game_switches[i],category:'switches'} if i > 0
+        break if result.size >= 10000
       end
       result.first(10000).each { |r| r[:locked] = @locks.key?(r[:key]) }
     end
+    def equipment_rows
+      return [] unless ready?
+      result = []
+      party_members.each do |actor|
+        next unless actor.respond_to?(:equip_slots) && actor.respond_to?(:equips) && actor.respond_to?(:force_change_equip)
+        actor.equip_slots.first(32).each_with_index do |kind,index|
+          item = actor.equips[index]
+          table = kind == 0 ? $data_weapons : $data_armors
+          options = (table || []).select { |candidate| candidate && candidate.respond_to?(:etype_id) && candidate.etype_id == kind && actor.respond_to?(:equippable?) && actor.equippable?(candidate) }
+          result << {actorId:actor.id,actor:text(actor.name),slot:index,kind:kind,id:item ? item.id : 0,name:item ? text(item.name) : 'Trống',options:options.first(800).map { |candidate| {id:candidate.id,name:text(candidate.name)[0,256]} }}
+          return result if result.size >= 32
+        end
+      end
+      result
+    end
     def read_value(key)
-      return nil unless ready?
+      return nil unless ready? && valid_key?(key)
       parts = key.split(':')
       id = parts[-1].to_i
       case parts[0]
@@ -292,14 +428,7 @@ module TsumigeyaRuntime
           $game_party.item_number(item)
         end
       when 'actor'
-        actor_id = parts[1].to_i
-        field = parts[2]
-        return nil unless %w[hp mp sp tp level exp].include?(field)
-        members = $game_party.respond_to?(:members) ? $game_party.members : $game_party.actors
-        actor = members.find { |a| a && a.id == actor_id }
-        return nil unless actor && actor.respond_to?(field)
-        val = actor.public_send(field)
-        (val.is_a?(Numeric) && val.finite?) ? val : nil
+        actor_value(actor_by_id(parts[1].to_i), parts[2])
       else
         nil
       end
@@ -331,12 +460,13 @@ module TsumigeyaRuntime
           $game_party.gain_item(item,value-old)
         end
       when 'actor'
-        actor = $game_actors[parts[1].to_i]; field = parts[2]
+        actor = actor_by_id(parts[1].to_i); field = parts[2]
+        return set_actor_param(actor,field,old,value) if field.start_with?('param')
         max = case field
           when 'hp' then actor.respond_to?(:mhp) ? actor.mhp : actor.maxhp
-          when 'mp' then actor.respond_to?(:mmp) ? actor.mmp : actor.maxmp
+          when 'mp' then actor.respond_to?(:mmp) ? actor.mmp : (actor.respond_to?(:maxmp) ? actor.maxmp : nil)
           when 'sp' then actor.maxsp
-          when 'tp' then actor.max_tp
+          when 'tp' then actor.respond_to?(:max_tp) ? actor.max_tp : 100
           when 'level' then actor.respond_to?(:max_level) ? actor.max_level : 99
           when 'exp' then 999999999
         end
@@ -352,36 +482,86 @@ module TsumigeyaRuntime
       current = read_value(key)
       raise 'Plugin game không chấp nhận giá trị đích; chưa đặt khóa' unless current == value
     end
-    def event_text(list, output)
+    def each_event_text(list)
       (list || []).each do |command|
-        case command.code
-        when 101,401,405 then command.parameters.each { |v| output << text(v) if v.is_a?(String) && command.code != 101 || (v.is_a?(String) && @config['edition'] == 'XP') }
-        when 102 then (command.parameters[0] || []).each { |v| output << text(v) if v.is_a?(String) }
+        code = command.code
+        params = command.parameters || []
+        case code
+        when 401,405
+          yield text(params[0]) if params[0].is_a?(String)
+        when 101
+          yield text(params[0]) if @config['edition'] == 'XP' && params[0].is_a?(String)
+        when 102
+          (params[0] || []).each { |v| yield text(v) if v.is_a?(String) } if params[0].is_a?(Array)
+        when 402,320,324,325
+          yield text(params[1]) if params[1].is_a?(String)
         end
+        yield nil
       end
     end
     def extract
-      output = []
-      [$data_actors,$data_classes,$data_skills,$data_items,$data_weapons,$data_armors,$data_enemies,$data_states].each do |table|
-        (table || []).each do |row|
-          next unless row
-          %w[name nickname profile description message1 message2 message3 message4].each { |field| output << text(row.public_send(field)) if row.respond_to?(field) && row.public_send(field).is_a?(String) }
+      # Static Java reader handles all on-disk maps, packed files and localized TES.
+      # Runtime fallback samples already loaded data only, never opens every map in Graphics.update.
+      return if @extract_task || @extraction_done
+      @extract_values = {}; @extract_bytes = 0
+      @extract_task = Enumerator.new do |output|
+        [$data_actors,$data_classes,$data_skills,$data_items,$data_weapons,$data_armors,$data_enemies,$data_states].each do |table|
+          (table || []).each do |row|
+            next unless row
+            %w[name nickname profile description message1 message2 message3 message4].each do |field|
+              if row.respond_to?(field)
+                v = row.public_send(field)
+                output << text(v) if v.is_a?(String)
+              end
+            end
+            output << nil  # Yield even rows without visible text.
+          end
+        end
+        ($data_common_events || []).each do |event|
+          each_event_text(event.list) { |v| output << v } if event
+          output << nil
+        end
+        ($data_troops || []).each do |troop|
+          (troop.pages || []).each { |page| each_event_text(page.list) { |v| output << v } } if troop
+          output << nil
         end
       end
-      ($data_common_events || []).each { |event| event_text(event.list,output) if event }
-      ($data_troops || []).each { |troop| (troop.pages || []).each { |page| event_text(page.list,output) } if troop }
-      ext = {'XP'=>'rxdata','VX'=>'rvdata','VX Ace'=>'rvdata2'}[@config['edition']]
-      begin
-        infos = load_data("Data/MapInfos.#{ext}")
-        infos.keys.sort.first(2000).each do |id|
-          map = load_data(format('Data/Map%03d.%s',id,ext))
-          map.events.each_value { |event| event.pages.each { |page| event_text(page.list,output) } }
+    end
+    def step_extract
+      return unless @extract_task && @config['translation']
+      deadline = Process.clock_gettime(Process::CLOCK_MONOTONIC) + 0.005
+      128.times do
+        v = @extract_task.next
+        if v.is_a?(String) && v.size.between?(1,4096) && !v.strip.empty? && !@extract_values.key?(v)
+          @extract_values[v] = true; @extract_bytes += v.bytesize
         end
-      rescue StandardError
-        # 不读取脚本文本；无法读取的加密或自定义地图仍通过实际显示文字捕获。
+        if @extract_values.size >= 12000 || @extract_bytes >= 1024*1024
+          finish_extract
+          break
+        end
+        break if Process.clock_gettime(Process::CLOCK_MONOTONIC) >= deadline
       end
-      output = output.reject { |v| v.strip.empty? || v.size > 4096 }.uniq.first(50000)
-      write('extracted.json',output)
+    rescue StopIteration
+      finish_extract
+    rescue StandardError
+      @extract_task = nil; @extraction_done = true
+    end
+    def finish_extract
+      write('extracted.json',@extract_values.keys)
+      @extract_task = nil; @extraction_done = true; @extract_values = nil
+    end
+    def reload_config
+      file = path('config.json')
+      stat = File.stat(file)
+      return if @config_mtime == stat.mtime && @config_size == stat.size
+      next_config = read('config.json')
+      return unless next_config.is_a?(Hash) && next_config['identity'] == @config['identity'] &&
+        next_config['sourceLanguage'] == @config['sourceLanguage'] && next_config['targetLanguage'] == @config['targetLanguage']
+      @extract_requested = true if next_config['translation'] && !@config['translation']
+      @config = next_config
+      @config_mtime = stat.mtime; @config_size = stat.size
+    rescue StandardError
+      # A partial or mismatched config must not interrupt the game.
     end
     def reload_dictionary
       file = path('translations.json')
@@ -405,13 +585,32 @@ module TsumigeyaRuntime
     rescue StandardError
       # 译文损坏不阻断游戏或独立的状态编辑；保留已有字典，稍后重试。
     end
+    def measure_fps(now)
+      # Count actual Graphics.update calls, not requested frame_rate. Publish once
+      # per second even if cheat panel is disabled; stale files are ignored by UI.
+      @fps_start ||= now
+      @fps_count = (@fps_count || 0) + 1
+      elapsed = now - @fps_start
+      return unless elapsed >= 1.0
+      write('fps.json',{fps:(@fps_count/elapsed).round(1),updated:now})
+      @fps_start = now; @fps_count = 0
+    rescue StandardError
+      @fps_start = now; @fps_count = 0
+    end
     def tick
       now = Time.now.to_f
+      measure_fps(now)
       return if now - @last < 0.25
       @last = now
       begin
+        reload_config
         reload_dictionary
         hook_messages
+        hook_rich_text
+        if @recent_dirty
+          write('recent.json',@recent)
+          @recent_dirty = false
+        end
         if @missing_dirty
           write('missing.json',@missing)
           @missing_dirty = false
@@ -419,7 +618,13 @@ module TsumigeyaRuntime
         if ready? && @party != $game_party.object_id
           reset; @party = $game_party.object_id
           extract if @config['translation']
+          @extract_requested = false
         end
+        if @extract_requested && ready? && @config['translation']
+          @extract_requested = false
+          extract
+        end
+        step_extract
         return unless @config['cheats']
         hook_player
         if @no_encounter && ready? && defined?($game_player) && $game_player
@@ -437,9 +642,10 @@ module TsumigeyaRuntime
               key = command['key']; action = command['action']; value = command['value']
               case action
               when 'reset' then clear_cheats
-              when 'unlock' then @locks.delete(key)
+              when 'unlock' then raise 'Giá trị không hợp lệ' unless valid_key?(key); @locks.delete(key)
               when 'exec' then exec_action(key, value)
               when 'set','lock'
+                raise 'Quá nhiều giá trị bị khóa' if action == 'lock' && !@locks.key?(key) && @locks.size >= 128
                 set(key,value); @locks.delete(key)
                 @locks[key] = value if action == 'lock'
               else raise 'Thao tác không được hỗ trợ'
@@ -449,13 +655,17 @@ module TsumigeyaRuntime
             end
           end
         end
-        write('state.json',{identity:@config['identity'],session:@session,updated:now,ready:!!ready?,variables:rows,ack:@ack,error:@error,quickState:quick_state})
+        ready = !!ready?
+        if !@last_state_at || now-@last_state_at>=1.0 || @last_state_ack!=@ack || @last_state_ready!=ready || @last_state_session!=@session
+          write('state.json',{identity:@config['identity'],session:@session,updated:now,ready:ready,variables:rows,equipment:equipment_rows,ack:@ack,error:@error,quickState:quick_state})
+          @last_state_at=now; @last_state_ack=@ack; @last_state_ready=ready; @last_state_session=@session
+        end
       rescue StandardError => error
         @error = error.message
       end
     end
     def install
-      @config = read('config.json'); @dictionary = {}; @target_set = {}; @missing = []; @missing_set = {}; @missing_dirty = true; @last = 0; reset; reload_dictionary
+      @config = read('config.json'); @dictionary = {}; @target_set = {}; @missing = []; @missing_set = {}; @missing_dirty = true; @recent = []; @recent_dirty = true; @last = 0; reset; reload_dictionary
     end
   end
 end

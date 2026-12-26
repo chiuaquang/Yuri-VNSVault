@@ -25,6 +25,11 @@
 
 ---
 
+### RPG Maker XP / VX / VX Ace (mkxp-z)
+- Menu Yuri trong game: Việt hóa trực tiếp, dịch tự động, tiến độ, sửa câu vừa hiện, Trainer và các tùy chọn hiển thị/điều khiển.
+- Trainer dùng API RGSS thực tế, chỉ sửa dữ liệu hỗ trợ; không chạy mã người dùng. Sao lưu ZIP save chuẩn, giữ bản dự phòng, chặn phục hồi khi game đang mở.
+- Tùy chọn hình ảnh sắc nét/mượt, tỷ lệ gốc và khởi động nhanh theo từng game. Tham khảo [Tsumigeya](https://github.com/Yometenma/Tsumigeya) (GPL-3.0); không đảm bảo mọi plugin/game tùy biến đều tương thích.
+
 ## Giao diện
 
 **Thư viện, nhập game và quản lý engine**

@@ -52,3 +52,9 @@ To prepare the pinned, separately named native Inno Setup reader libraries, inst
 ### RGSS WFcrypt helper
 
 Build the dependency-free, 16 KiB aligned ARM64 Rijndael-CBC adapter with `ANDROID_NDK_HOME=/path/to/ndk bash tools/prepare-wfcrypt.sh` (or set `AARCH64_CC`, `AARCH64_AS`, `AARCH64_LD` to the compatible cross toolchain). `build.sh` prepares the file if missing; direct Gradle builds must prepare it first. The shared object is generated into `src/main/lib/arm64-v8a`. Host synthetic tests: `python3 tests/wfcrypt-test.py`. No game key, data, or Windows DLL is included.
+
+### RGSS renderer scaling (current packaged runtime vs source repair)
+
+The packaged ARM64 mkxp-z runtime supports nearest-neighbor ("Nét") and linear ("Mượt") output filtering through the existing `smoothScaling` setting. Yuri keeps the original game's logical size and aspect ratio. Optional per-game frame skipping and skipping the eager directory cache are explicit settings; the cache override needed by WFcrypt is still retained.
+
+The bundled native library is prebuilt. Source-only repairs in `display/graphics.cpp` and `display/scaling-policy.h` guard integer scaling against zero-sized intermediate framebuffers, undersized displays, stale resize coordinates and duplicated transition blits. The host geometry test (`c++ -std=c++11 tests/rgss-scaling-policy-test.cpp -o /tmp/rgss-scaling-test && /tmp/rgss-scaling-test`) does **not** rebuild or test the Android GPU runtime. Integer mode stays disabled in the released launcher until mkxp-z is rebuilt with its full Android NDK dependencies and validated on devices. `build-native.sh` currently builds ONScripter, not mkxp-z.

@@ -31,7 +31,7 @@ import java.util.zip.Inflater;
  */
 public final class GameAnalyzer
 {
-    public static final int VERSION = 3;
+    public static final int VERSION = 4;
 
     /** Feature id -> regex searched in the scripts. */
     private static final Map<String, Pattern> FEATURES = new LinkedHashMap<>();
@@ -56,6 +56,38 @@ public final class GameAnalyzer
         FEATURES.put("midi", Pattern.compile("\\.mid['\"]"));
     }
 
+    // Every regex alternative below contains at least one literal. Avoid scanning
+    // each large script with a regex that cannot match; still use the original
+    // regex for all counts/metadata and preserve case-insensitive WFcrypt detection.
+    private static final Map<String,String[]> REQUIRED_LITERALS=new LinkedHashMap<>();
+    static {
+        REQUIRED_LITERALS.put("win32api",new String[]{"Win32API"});
+        REQUIRED_LITERALS.put("oneshot_modules",new String[]{"Oneshot.","Journal.","Wallpaper.","Niko."});
+        REQUIRED_LITERALS.put("steam",new String[]{"Steam."});
+        REQUIRED_LITERALS.put("registry",new String[]{"RegOpenKey","RegQueryValue","RegSetValue"});
+        REQUIRED_LITERALS.put("ini_read",new String[]{"GetPrivateProfileString"});
+        REQUIRED_LITERALS.put("key_state",new String[]{"GetAsyncKeyState","GetKeyState","GetKeyboardState"});
+        REQUIRED_LITERALS.put("window_api",new String[]{"FindWindow","GetActiveWindow","SetWindowPos","MoveWindow","GetWindowRect","ShowWindow"});
+        REQUIRED_LITERALS.put("message_box",new String[]{"MessageBox"});
+        REQUIRED_LITERALS.put("mouse_api",new String[]{"GetCursorPos","ScreenToClient","ShowCursor","Mouse."});
+        REQUIRED_LITERALS.put("mkxp_aware",new String[]{"MKXP","System."});
+        REQUIRED_LITERALS.put("resize_screen",new String[]{"Graphics.resize_screen"});
+        REQUIRED_LITERALS.put("custom_resolution_dll",new String[]{"Display.dll","Resolution.dll","RGSSLinker"});
+        REQUIRED_LITERALS.put("external_dll",new String[]{".dll"});
+        REQUIRED_LITERALS.put("require",new String[]{"require"});
+        REQUIRED_LITERALS.put("font_default",new String[]{"Font.default_name"});
+        REQUIRED_LITERALS.put("video",new String[]{"Graphics.play_movie",".ogv"});
+        REQUIRED_LITERALS.put("midi",new String[]{".mid"});
+    }
+    static boolean candidate(String id,String code) {
+        // This regex uses ASCII case-insensitive matching; never prefilter by
+        // case-sensitive text, which would miss WFCRYPT.DLL.
+        if("wfcrypt".equals(id))return code.toLowerCase(Locale.ROOT).contains("wfcrypt");
+        String[] literals=REQUIRED_LITERALS.get(id);if(literals==null)return true;
+        for(String literal:literals)if(code.contains(literal))return true;
+        return false;
+    }
+
     private GameAnalyzer() {}
 
     public static File fileFor(Context c, String id)
@@ -66,17 +98,26 @@ public final class GameAnalyzer
     /** Uses the cached result unless the scripts file changed. */
     public static JSONObject loadOrAnalyze(Context c, File gameDir, String id, boolean force)
     {
-        File f = fileFor(c, id);
+        long started=System.nanoTime();
+        File f = fileFor(c, id);File ini=new File(gameDir,"Game.ini");
         if (!force && f.isFile()) {
             try {
                 JSONObject o = new JSONObject(readText(f));
                 File src = new File(o.optString("_source", "-"));
                 if (o.optInt("analyzerVersion") == VERSION && src.isFile()
-                    && src.lastModified() == o.optLong("_sourceTime"))
-                    return applyOverrides(gameDir, o);
+                    && gameDir.getCanonicalPath().equals(o.optString("_gameDir"))
+                    && src.lastModified() == o.optLong("_sourceTime") && src.length()==o.optLong("_sourceSize",-1)
+                    && ini.lastModified()==o.optLong("_iniTime",-1) && ini.length()==o.optLong("_iniSize",-1)) {
+                    o.put("_analysisCacheHit",true);
+                    o.put("_startupAnalysisMillis",(System.nanoTime()-started)/1000000L);
+                    android.util.Log.i("YuriRgssAnalysis","cache hit; "+o.optLong("_startupAnalysisMillis")+"ms; scripts="+o.optInt("scriptCount"));
+                    return applyOverrides(gameDir,o);
+                }
             } catch (Exception ignored) {}
         }
         JSONObject o = analyze(gameDir);
+        try {o.put("_analysisCacheHit",false);o.put("_startupAnalysisMillis",(System.nanoTime()-started)/1000000L);}catch(Exception ignored){}
+        android.util.Log.i("YuriRgssAnalysis","cold analysis; "+o.optLong("_startupAnalysisMillis")+"ms; scripts="+o.optInt("scriptCount"));
         try (OutputStream out = new FileOutputStream(f)) {
             out.write(o.toString(2).getBytes("UTF-8"));
         } catch (Exception ignored) {}
@@ -92,6 +133,7 @@ public final class GameAnalyzer
             r.put("analyzerVersion", VERSION);
             r.put("game", "generic");
             File ini = new File(dir, "Game.ini");
+            r.put("_gameDir",dir.getCanonicalPath());r.put("_iniTime",ini.lastModified());r.put("_iniSize",ini.length());
             String iniScripts = null, iniLib = null, title = null;
             if (ini.isFile()) {
                 title = iniValue(ini, "Title");
@@ -168,6 +210,7 @@ public final class GameAnalyzer
             if (source != null) {
                 r.put("_source", source.getAbsolutePath());
                 r.put("_sourceTime", source.lastModified());
+                r.put("_sourceSize", source.length());
             }
             r.put("rgssVersion", rgss);
             r.put("engine", rgss == 1 ? "RPG Maker XP" : rgss == 2 ? "RPG Maker VX" : rgss == 3 ? "RPG Maker VX Ace" : "unknown");
@@ -190,8 +233,9 @@ public final class GameAnalyzer
                     ByteArrayOutputStream out = new ByteArrayOutputStream();
                     try {
                         while (!inf.finished()) {
+                            long before=inf.getBytesRead();
                             int n = inf.inflate(buf);
-                            if (n == 0 && (inf.needsInput() || inf.needsDictionary())) break;
+                            if (n == 0 && (inf.needsInput() || inf.needsDictionary() || inf.getBytesRead()==before)) break;
                             out.write(buf, 0, n);
                         }
                     } catch (Exception ex) {
@@ -199,6 +243,7 @@ public final class GameAnalyzer
                     }
                     String code = out.toString("UTF-8");
                     for (Map.Entry<String, Pattern> fe : FEATURES.entrySet()) {
+                        if(!candidate(fe.getKey(),code))continue;
                         Matcher m = fe.getValue().matcher(code);
                         int count = 0;
                         while (m.find()) {
@@ -311,7 +356,7 @@ public final class GameAnalyzer
                 o.write(text.getBytes("missing".equals(status) ? "UTF-8" : "ISO-8859-1"));
             }
             String res = "missing".equals(status) ? "generated" : "fixed";
-            a.put("iniStatus", res);
+            a.put("iniStatus", res);a.put("_iniTime",ini.lastModified());a.put("_iniSize",ini.length());
             return res;
         } catch (Exception e) {
             try { a.put("iniStatus", "readonly"); } catch (Exception ignored) {}

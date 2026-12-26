@@ -14,7 +14,7 @@ final class TranslationShareUi {
  private final TranslatorActivity a;
  TranslationShareUi(TranslatorActivity a){this.a=a;}
  void pick(boolean importing){
-  if(!PortableTranslation.supports(a.g)){a.toast("Gói chia sẻ hỗ trợ RPG Maker MV/MZ và Ren’Py.");return;}
+  if(!PortableTranslation.supports(a.g)){a.toast("Gói chia sẻ hỗ trợ RPG Maker (MV/MZ/XP/VX/Ace) và Ren’Py.");return;}
   if(a.busy||autoRunning()){a.toast("Hãy tạm dừng hoặc dừng tác vụ dịch trước khi nhập/xuất gói.");return;}
   if(!importing&&a.dict.isEmpty()&&!a.dictFile.isFile()){a.toast("Chưa có bản dịch để chia sẻ.");return;}
   Intent intent=new Intent(importing?Intent.ACTION_OPEN_DOCUMENT:Intent.ACTION_CREATE_DOCUMENT)
@@ -101,7 +101,7 @@ final class TranslationShareUi {
     // Persist pair and local-only playback together, never overwrite original game files.
     a.getSharedPreferences("translation",0).edit().putString(a.g.id+"-source-lang",b.source)
       .putString(a.g.id+"-target-lang",b.target).putBoolean(a.g.id,true)
-      .putString(a.g.id+"-display","translated").putBoolean(a.g.id+"-live",false)
+      .putString(a.g.id+"-display","translated").putBoolean(a.g.id+"-live",false).putBoolean(a.g.id+"-rgss-live",false)
       .putBoolean(a.g.id+"-dictionary-only",true).commit();
     try{AssistConfig.mirrorDictionary(a,a.g);}catch(Exception ignored){}
     AssistConfig.scheduleMv(a,a.g,merged);
