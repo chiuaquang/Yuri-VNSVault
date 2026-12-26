@@ -12,8 +12,8 @@ Toàn bộ mã nguồn văn bản có thể xem ngay tại repository. Tài nguy
 
 ## Install and play
 
-1. Install `Yuri-VNSVault-v0.2.6-ARM64.apk` on Android 8+ (ARM64). Package: `yuri.vnsvault.vn`. Android cannot upgrade an installation signed with a different key; export games, saves and dictionaries before uninstalling an old differently signed build.
-2. In Settings choose an app-private internal or SD volume. Use the toolbar **+** to import a folder, ZIP or 7z; review discovered entries before adding. The game is copied into the selected app-managed Games directory. Manage or scan that directory later.
+1. Install `Yuri-VNSVault-v0.2.7-ARM64.apk` on Android 8+ (ARM64). Package: `yuri.vnsvault.vn`. Android cannot upgrade an installation signed with a different key; export games, saves and dictionaries before uninstalling an old differently signed build.
+2. In Settings choose an app-private internal or SD volume. Use the toolbar **+** to link a game folder directly, copy a folder, or import ZIP/7z. Review detected entries before adding. **Quét thư mục game** can select a game collection, rescan the last selected folder, scan standard Games folders on internal/SD storage with permission, or scan app-managed Games; direct linking reads the files without copying. Grant all-files access only if choosing direct access.
 3. Select a game's gallery card for detail. Use Start game, Save or Assistance. Runtime management lists install state. Ren'Py and EasyRPG download their official runtime once; mkxp-z and ONScripter are packaged native libraries. Supply legally owned RTP files for games requiring them.
 4. For translation choose Assistance → translation, or the translation destination; enable translation/trainer independently before launch. The original game source is not changed by live helper scripts. Save edits do change the imported save and create a backup.
 

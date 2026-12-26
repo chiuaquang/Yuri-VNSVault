@@ -2,6 +2,13 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
+## 0.2.7 — sửa liên kết nhanh và quét thư mục game
+- Màn hình **Quét thư mục game** cho chọn thư mục chứa nhiều game, quét lại thư mục đã chọn quét thư mục Games trên bộ nhớ trong/thẻ SD hoặc Games riêng của app. Nhận diện MV/MZ, XP/VX/VX Ace, 2000/2003, Ren’Py (kể cả Web), TyranoScript, NScripter và HTML5 từ tệp đặc trưng, cả thư mục lồng nhau; không phụ thuộc đuôi .exe.
+- Hỗ trợ tên tệp/thư mục khác chữ hoa/thường, giữ đúng tệp khởi chạy thực tế và loại bỏ đường dẫn trùng lặp. Quét chỉ đọc, không sao chép hoặc sửa game gốc.
+- WebView tải GET/HEAD qua máy chủ loopback trực tiếp (không dùng HTTP proxy), kiểm tra trước tệp khởi chạy, giữ phiên và hỗ trợ byte-range; lỗi đường dẫn/tệp trả mã HTTP và hiện nút thử lại thay vì đóng kết nối không phản hồi.
+- Kiểm thử 63 fixture JVM (gồm quét 9 engine, liên kết trực tiếp, tài nguyên khác hoa/thường, proxy hỏng, HTTP 403/404 và giữ nguyên game gốc), ba fixture JavaScript. Chưa kiểm thử trên điện thoại thật; hãy cập nhật và thử lại game đã gặp lỗi.
+- Giữ package và chữ ký release của 0.2.6, có thể cài đè bản cùng chữ ký.
+
 ## 0.2.6 — giao diện Android và tài liệu Features
 - Thiết kế trắng/đen, thẻ ảnh 4:3, chế độ lưới/danh sách, thanh điều hướng thích ứng và bộ lọc thư viện; bố cục tham chiếu ảnh Features gốc của Tsumigeya.
 - Màn hình nhập hàng loạt với tên chỉnh được, trạng thái engine và lựa chọn từng game. Engine có bộ lọc theo trạng thái và khả năng hỗ trợ.

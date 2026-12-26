@@ -66,3 +66,9 @@ PASS Android API 34 Robolectric native graphics: five actual feature screens ren
 PASS Gradle :packageRelease :testReleaseUnitTest.
 PASS APK v2 signature verified; package yuri.vnsvault.vn, versionName 0.2.6, versionCode 8.
 No physical device or real commercial game test; upstream macOS features are not fully ported.
+
+0.2.7 — 2026-12-26
+PASS 63 JVM fixtures: legacy 54 plus nine direct-link/batch-scan regressions.
+PASS JavaScript audio, dictionary, realtime fixtures.
+Direct loopback GET verified with a broken HTTP proxy, mixed-case assets, HTTP 403/404, original content unchanged. Device-specific WebView/storage behavior still requires phone testing.
+PASS Gradle release build, APK signature v2 verified; package yuri.vnsvault.vn v0.2.7, versionCode 9; same signing certificate as 0.2.6.

@@ -5,17 +5,69 @@ final class Game {
  Game(String t,String e,File p,String ent){id=UUID.randomUUID().toString();title=t;engine=e;path=p.getAbsolutePath();entry=ent;port=20000+new Random().nextInt(35000);}
  Game(JSONObject j){id=j.optString("id");title=j.optString("title");engine=j.optString("engine");path=j.optString("path");entry=j.optString("entry");cover=j.optString("cover");category=j.optString("category");notes=j.optString("notes");creator=j.optString("creator");workId=j.optString("workId");releaseDate=j.optString("releaseDate");description=j.optString("description");source=j.optString("source");remoteCover=j.optString("remoteCover");tags=j.optString("tags");previewUrls=j.optString("previewUrls","[]");favorite=j.optBoolean("favorite");linked=j.optBoolean("linked",false);last=j.optLong("last");minutes=j.optLong("minutes");port=j.optInt("port",24567);}
  JSONObject json() throws JSONException {return new JSONObject().put("id",id).put("title",title).put("engine",engine).put("path",path).put("entry",entry).put("cover",cover).put("category",category).put("notes",notes).put("creator",creator).put("workId",workId).put("releaseDate",releaseDate).put("description",description).put("source",source).put("remoteCover",remoteCover).put("tags",tags).put("previewUrls",previewUrls).put("favorite",favorite).put("linked",linked).put("last",last).put("minutes",minutes).put("port",port);}
- File root(){return new File(path);} static boolean has(File f,String name){return new File(f,name).isFile();}
- static Game detect(File f){if(!f.isDirectory())return null; for(String sub:new String[]{"","www/"}){if(has(f,sub+"index.html")){if(has(f,sub+"js/rpg_core.js")||has(f,sub+"js/rpg_managers.js"))return new Game(f.getName(),"RPG Maker MV",f,sub+"index.html");if(has(f,sub+"js/rmmz_core.js"))return new Game(f.getName(),"RPG Maker MZ",f,sub+"index.html");if(new File(f,sub+"tyrano").isDirectory()||has(f,sub+"data/system/Config.tjs"))return new Game(f.getName(),"TyranoScript",f,sub+"index.html");if(has(f,sub+"renpy.js")||has(f,sub+"game.zip"))return new Game(f.getName(),"Ren'Py Web",f,sub+"index.html");}}
- if(has(f,"RPG_RT.ldb")||has(f,"rpg_rt.ldb")||has(f,"RPG_RT.lmt")||has(f,"rpg_rt.lmt"))return new Game(f.getName(),"RPG Maker 2000/2003",f,"");
- if(has(f,"Data/Scripts.rvdata2")||has(f,"Game.rgss3a"))return new Game(f.getName(),"RPG Maker VX Ace",f,"");if(has(f,"Data/Scripts.rvdata")||has(f,"Game.rgss2a"))return new Game(f.getName(),"RPG Maker VX",f,"");if(has(f,"Data/Scripts.rxdata")||has(f,"Game.rgssad"))return new Game(f.getName(),"RPG Maker XP",f,"");
- File g=new File(f,"game");File[] fs=g.listFiles();if(fs!=null)for(File s:fs){String n=s.getName().toLowerCase(Locale.ROOT);if(n.endsWith(".rpa")||n.endsWith(".rpy")||n.endsWith(".rpyc"))return new Game(f.getName(),"Ren'Py",f,"");}
- for(String name:new String[]{"0.txt","00.txt","nscript.dat","nscr_sec.dat","nscript.___"})if(has(f,name))return new Game(f.getName(),"NScripter",f,name);
- if(has(f,"index.html"))return new Game(f.getName(),"HTML5",f,"index.html");return null;}
+ File root(){return new File(path);}
+ File webRoot(){File ent=new File(root(),entry);return entry.contains("/")?ent.getParentFile():root();}
+ static boolean has(File f,String name){File x=new Probe(f).find(name);return x!=null&&x.isFile();}
+ // Match Windows-style case-insensitive filenames without walking asset files.
+ static final class Probe {
+  final File root; final Map<File,Map<String,File>> cache=new HashMap<>();
+  Probe(File root){this.root=root;}
+  File find(String name){
+   File current=root;
+   for(String part:name.split("/")){
+    if(part.isEmpty())continue;
+    File exact=new File(current,part);
+    if(exact.exists()){current=exact;continue;}
+    if(!current.isDirectory())return null;
+    Map<String,File> names=cache.get(current);
+    if(names==null){names=new HashMap<>();File[] children=current.listFiles();if(children!=null)for(File child:children){String k=child.getName().toLowerCase(Locale.ROOT);if(names.containsKey(k))names.put(k,null);else names.put(k,child);}cache.put(current,names);}
+    current=names.get(part.toLowerCase(Locale.ROOT));if(current==null)return null;
+   }
+   try{File r=root.getCanonicalFile(),f=current.getCanonicalFile();if(!f.equals(r)&&!f.getPath().startsWith(r.getPath()+File.separator))return null;}catch(IOException|SecurityException e){return null;}
+   return current;
+  }
+  boolean file(String name){File f=find(name);return f!=null&&f.isFile();}
+  boolean dir(String name){File f=find(name);return f!=null&&f.isDirectory();}
+  String relative(File f){return f.getPath().substring(root.getPath().length()+1).replace(File.separatorChar,'/');}
+ }
+ static Game detect(File f){try{return detectReadable(f);}catch(SecurityException e){return null;}}
+ static Game detectReadable(File f){
+  if(!f.isDirectory()||!f.canRead())return null;Probe p=new Probe(f);File html=null;
+  for(String sub:new String[]{"","www/"}){
+   File index=p.find(sub+"index.html");if(index==null||!index.isFile())continue;if(html==null)html=index;
+   String entry=p.relative(index);
+   if(p.file(sub+"js/rmmz_core.js")||p.file(sub+"js/rmmz_managers.js"))return new Game(f.getName(),"RPG Maker MZ",f,entry);
+   if(p.file(sub+"js/rpg_core.js")||p.file(sub+"js/rpg_managers.js"))return new Game(f.getName(),"RPG Maker MV",f,entry);
+   if(p.dir(sub+"tyrano")||p.file(sub+"data/system/Config.tjs"))return new Game(f.getName(),"TyranoScript",f,entry);
+   if(p.file(sub+"renpy.js")||p.file(sub+"renpy.wasm")||p.file(sub+"game.zip"))return new Game(f.getName(),"Ren'Py Web",f,entry);
+  }
+  if(p.file("RPG_RT.ldb")||p.file("RPG_RT.lmt"))return new Game(f.getName(),"RPG Maker 2000/2003",f,"");
+  if(p.file("Data/Scripts.rvdata2")||p.file("Game.rgss3a"))return new Game(f.getName(),"RPG Maker VX Ace",f,"");
+  if(p.file("Data/Scripts.rvdata")||p.file("Game.rgss2a"))return new Game(f.getName(),"RPG Maker VX",f,"");
+  if(p.file("Data/Scripts.rxdata")||p.file("Game.rgssad"))return new Game(f.getName(),"RPG Maker XP",f,"");
+  File ren=p.find("game");File[] scripts=ren==null?null:ren.listFiles();if(scripts!=null)for(File script:scripts){String n=script.getName().toLowerCase(Locale.ROOT);if(script.isFile()&&(n.endsWith(".rpa")||n.endsWith(".rpy")||n.endsWith(".rpyc")))return new Game(f.getName(),"Ren'Py",f,"");}
+  for(String name:new String[]{"0.txt","00.txt","nscript.dat","nscr_sec.dat","nscript.___"}){File marker=p.find(name);if(marker!=null&&marker.isFile())return new Game(f.getName(),"NScripter",f,p.relative(marker));}
+  return html==null?null:new Game(f.getName(),"HTML5",f,p.relative(html));
+ }
  static boolean rgss(String e){return e.equals("RPG Maker XP")||e.equals("RPG Maker VX")||e.equals("RPG Maker VX Ace");}
- static void inferMetadata(Game g){try{java.util.regex.Matcher m=java.util.regex.Pattern.compile("(?i)\\b(?:RJ|VJ)\\d{6,10}\\b").matcher(g.title+" "+g.path);if(g.workId.isEmpty()&&m.find())g.workId=m.group().toUpperCase(Locale.ROOT);File steam=new File(g.root(),"steam_appid.txt");if(g.workId.isEmpty()&&steam.isFile()){String id=TranslationCore.read(steam).trim();if(id.matches("[0-9]+"))g.workId="steam:"+id;}if(g.cover.isEmpty())for(String p:new String[]{"cover.webp","cover.jpg","cover.png","banner.jpg","www/icon/icon.png","icon/icon.png","icon.png","game/icon.png"}){File f=new File(g.root(),p);if(f.isFile()){g.cover=f.getPath();break;}}if(g.engine.startsWith("RPG Maker M")){File system=new File(g.root(),g.entry.startsWith("www/")?"www/data/System.json":"data/System.json");if(system.isFile()){String title=new JSONObject(TranslationCore.read(system)).optString("gameTitle");if(!title.trim().isEmpty())g.title=title;}}else if(rgss(g.engine)){File ini=new File(g.root(),"Game.ini");if(ini.isFile())for(String l:TranslationCore.read(ini).split("\\r?\\n"))if(l.startsWith("Title=")&&!l.substring(6).trim().isEmpty())g.title=l.substring(6).trim();}if(g.category.isEmpty()){if(g.engine.startsWith("RPG Maker"))g.category="RPG";else if(g.engine.startsWith("Ren'Py")||g.engine.equals("TyranoScript")||g.engine.equals("NScripter"))g.category="Visual Novel";}}catch(Exception ignored){}}
- /** Read-only bounded scan. Test the selected root before listing any asset folders. */
- static void scanFast(File root,List<Game> out)throws IOException{Set<String> visited=new HashSet<>();scanFast(root.getCanonicalFile(),root.getCanonicalFile(),out,0,visited);}
- private static void scanFast(File allowed,File dir,List<Game> out,int depth,Set<String> visited)throws IOException{ImportProgress.check();if(depth>5||out.size()>=500||visited.size()>=5000)return;File f=dir.getCanonicalFile();String base=allowed.getPath(),path=f.getPath();if(!(path.equals(base)||path.startsWith(base+File.separator))||!visited.add(path)||new File(f,".yuri-import-incomplete").exists())return;Game g=detect(f);if(g!=null){g.linked=true;out.add(g);return;}if(depth==5)return;File[] dirs=f.listFiles(File::isDirectory);if(dirs==null)return;Set<String> ignored=new HashSet<>(Arrays.asList("img","audio","movies","data","graphics","sound","music","fonts","assets","node_modules","save","saves","cache","renpy","lib","game","tyrano","js","www"));for(File child:dirs){if(child.isHidden()||ignored.contains(child.getName().toLowerCase(Locale.ROOT)))continue;scanFast(allowed,child,out,depth+1,visited);}}
+ static void inferMetadata(Game g){try{java.util.regex.Matcher m=java.util.regex.Pattern.compile("(?i)\\b(?:RJ|VJ)\\d{6,10}\\b").matcher(g.title+" "+g.path);if(g.workId.isEmpty()&&m.find())g.workId=m.group().toUpperCase(Locale.ROOT);File steam=new File(g.root(),"steam_appid.txt");if(g.workId.isEmpty()&&steam.isFile()){String id=TranslationCore.read(steam).trim();if(id.matches("[0-9]+"))g.workId="steam:"+id;}if(g.cover.isEmpty())for(String p:new String[]{"cover.webp","cover.jpg","cover.png","banner.jpg","www/icon/icon.png","icon/icon.png","icon.png","game/icon.png"}){File f=new File(g.root(),p);if(f.isFile()){g.cover=f.getPath();break;}}if(g.engine.startsWith("RPG Maker M")){File system=new Probe(g.webRoot()).find("data/System.json");if(system!=null&&system.isFile()){String title=new JSONObject(TranslationCore.read(system)).optString("gameTitle");if(!title.trim().isEmpty())g.title=title;}}else if(rgss(g.engine)){File ini=new File(g.root(),"Game.ini");if(ini.isFile())for(String l:TranslationCore.read(ini).split("\\r?\\n"))if(l.startsWith("Title=")&&!l.substring(6).trim().isEmpty())g.title=l.substring(6).trim();}if(g.category.isEmpty()){if(g.engine.startsWith("RPG Maker"))g.category="RPG";else if(g.engine.startsWith("Ren'Py")||g.engine.equals("TyranoScript")||g.engine.equals("NScripter"))g.category="Visual Novel";}}catch(Exception ignored){}}
+ /** Read-only bounded scan. Test the selected root before listing game assets. */
+ static final Set<String> SKIP_SCAN=new HashSet<>(Arrays.asList("img","audio","movies","graphics","sound","music","fonts","assets","node_modules","save","saves","cache","renpy","lib","tyrano","js"));
+ static final int MAX_DEPTH=10,MAX_GAMES=1000,MAX_DIRS=10000;
+ static void scanFast(File root,List<Game> out)throws IOException{
+  File canonical=root.getCanonicalFile();if(!canonical.isDirectory()||!canonical.canRead())throw new IOException("Không đọc được thư mục game");
+  scanFast(canonical,canonical,out,0,new HashSet<>());
+ }
+ private static void scanFast(File allowed,File dir,List<Game> out,int depth,Set<String> visited)throws IOException{
+  ImportProgress.check();if(depth>MAX_DEPTH||out.size()>=MAX_GAMES||visited.size()>=MAX_DIRS)return;
+  File f;try{f=dir.getCanonicalFile();}catch(IOException|SecurityException e){return;}
+  String base=allowed.getPath(),path=f.getPath();if(!(path.equals(base)||path.startsWith(base+File.separator))||!visited.add(path)||new File(f,".yuri-import-incomplete").exists())return;
+  Game g=detect(f);
+  if(g!=null){g.linked=true;out.add(g);return;}
+  if(depth==MAX_DEPTH)return;
+  File[] dirs;try{dirs=f.listFiles(File::isDirectory);}catch(SecurityException e){return;}if(dirs==null)return;
+  Arrays.sort(dirs,Comparator.comparing(File::getName,String.CASE_INSENSITIVE_ORDER));
+  for(File child:dirs){ImportProgress.check();if(child.isHidden())continue;String childPath;try{childPath=child.getCanonicalPath();}catch(IOException|SecurityException e){continue;}if(!childPath.startsWith(base+File.separator))continue;if(SKIP_SCAN.contains(child.getName().toLowerCase(Locale.ROOT))&&detect(child)==null)continue;scanFast(allowed,child,out,depth+1,visited);}
+ }
  static void scan(File f,List<Game> out,int depth)throws IOException{ImportProgress.check();if(depth>4||out.size()>=500||new File(f,".yuri-import-incomplete").exists())return;Game g=detect(f);if(g!=null){out.add(g);return;}try{File unpacked=Asar.extractTyrano(f);if(unpacked!=null){g=detect(unpacked);if(g!=null){g.title=f.getName();out.add(g);return;}}}catch(InterruptedIOException e){throw e;}catch(Exception e){android.util.Log.w("LX-ASAR","ASAR extraction failed",e);}ImportProgress.check();File[] files=f.listFiles();if(files!=null)for(File d:files)if(d.isDirectory()&&!d.isHidden())scan(d,out,depth+1);}
 }

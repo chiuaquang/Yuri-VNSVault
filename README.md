@@ -13,7 +13,7 @@ Yuri VNSVault giúp quản lý thư viện trò chơi, khởi chạy game từ n
 
 <table>
 <tr>
-<td width="50%" valign="top"><b>Nhập hàng loạt</b><br/>Nhận diện engine, chọn game cần thêm, chỉnh tên và kiểm tra đường dẫn. Hỗ trợ thư mục, ZIP và 7z.<br/><img src="docs/features/02-batch-import.png" width="330" alt="Nhập hàng loạt"/></td>
+<td width="50%" valign="top"><b>Nhập hàng loạt</b><br/>Nhận diện engine tự động từ thư mục game lồng nhau, liên kết trực tiếp, chọn game cần thêm, chỉnh tên và kiểm tra đường dẫn. Hỗ trợ thư mục, ZIP và 7z.<br/><img src="docs/features/02-batch-import.png" width="330" alt="Nhập hàng loạt"/></td>
 <td width="50%" valign="top"><b>Quản lý engine</b><br/>Trạng thái cài đặt, số game sử dụng và khả năng Việt hóa/trainer của mỗi runtime.<br/><img src="docs/features/03-engines.png" width="330" alt="Quản lý engine"/></td>
 </tr>
 <tr>
