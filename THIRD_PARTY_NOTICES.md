@@ -38,3 +38,6 @@ The virtual-control icons under `mkxp-runtime/src/main/res/drawable/mdi_*.xml` a
 
 ### Additional official Ren’Py runtime packs
 Yuri bundles the arm64-v8a runtime and matching Python/engine assets from official SDK and RAPT releases [7.5.3](https://www.renpy.org/release/7.5.3), [7.7.1](https://www.renpy.org/release/7.7.1), [8.3.3](https://www.renpy.org/release/8.3.3), [8.3.4](https://www.renpy.org/release/8.3.4), [8.5.0](https://www.renpy.org/release/8.5.0). Source and archive hashes are pinned in `tools/official-renpy-pins.json`; SDK packaging and licensing details are included in each runtime asset. No commercial JoiPlay plugin binary was used.
+
+## RPG Maker CAB self-extracting archives
+- [cabextract 1.12](https://www.cabextract.org.uk/) (GPL-3.0), upstream source archive and Termux ARM64 distribution hashes in `third_party/cabextract/NOTICE.md`; the original license is bundled. The reader operates only on validated cabinet containers; Yuri never runs a Windows installer.

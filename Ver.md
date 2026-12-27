@@ -2,6 +2,12 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
+## 0.2.46 — Sửa nhập RTP XP và game RPG Maker trong bộ cài EXE
+- RTP RPG Maker XP: chấp nhận riêng dòng thư mục Inno Setup không kèm kích thước, đối chiếu an toàn với danh sách file, giữ RTP đang dùng nếu lỗi. Tái hiện lỗi bằng chính `xp_rtp104e.exe` người dùng cung cấp; bản sửa nhập 881 tệp, 21.310.413 byte trên máy kiểm thử.
+- Nhập trò chơi: khi ZIP/RAR/7z không chứa game trực tiếp, tìm bộ cài tự giải nén RPG Maker XP/VX/VX Ace chứa CAB độc lập. Đọc CAB bằng cabextract ARM64 1.12, không chạy EXE Windows, kiểm tra đường dẫn/kích thước, giải nén vào thư mục tạm, nhận đúng engine và dọn bản sao bộ cài sau khi xác minh. Hỗ trợ tên ASCII/UTF-8; không giải nén bộ cài đa phần hoặc định dạng EXE không phải CAB.
+- Tái hiện bằng file Creepypasta Land RAR của người dùng: bên trong chứa EXE CAB, giải nén 1.213 tệp/515.411.460 byte và nhận đúng RPG Maker VX Ace (không phải VX). Không đưa file game hoặc RTP vào mã nguồn.
+- Chưa kiểm tra trực tiếp trên thiết bị Android của người dùng.
+
 ## 0.2.45 — Ren’Py 7.3.5 và icon mới
 - Bổ sung runtime Ren’Py 7.3.5 ARM64 chính thức từ SDK/RAPT, với lớp tương thích SDL/JNI tách thư viện và tiến trình riêng trong cùng plugin Yuri. Tổng 14 runtime. 7.3.5 đang thử nghiệm; Ren’Py 7.1.3 bản Android gốc và APK được cung cấp không chứa ARM64, chưa có trong Yuri. Game 7.1.x có thể chủ động thử 7.3.5, không tự động thay engine.
 - Thay icon ứng dụng chính, Plugin Ren’Py và icon nổi đồng bộ bằng hình anh cung cấp. Giữ nguyên dữ liệu, chữ ký và versionCode.

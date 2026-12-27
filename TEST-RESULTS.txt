@@ -140,3 +140,9 @@ v0.2.21 — build host, not a physical Android device:
 - RPG Maker live/runtime/automatic dictionary refresh JS regression tests passed.
 - Robolectric Android views: model dialog showed verified 1/2 count and interrupted app wait when canceled; RTP picker selected XP, accepted a local folder fixture, installed Graphics/Audio and finished. Two workshop portable-package/foreground service regression tests also passed. Actual device SAF provider/network behavior still needs testing.
 - Final ARM64 app APK versionName 0.2.21, versionCode 1, verified same signing certificate; existing Ren'Py plugin 0.2.20 unchanged.
+
+v0.2.46 — build host; physical Android device remains unverified:
+- Integrated JVM suite: 967 PASS lines with actual cabextract 1.12 host binary.
+- RTP XP user-supplied xp_rtp104e.exe: v0.2.45 replicated failure on explicit directory row; fixed importer succeeded, 881 files (21,310,413 bytes), ~3.8 s. Original installer never executed or distributed.
+- User-supplied Creepypasta Land RAR: original parser extracted 5 outer entries and found zero games; fixed CAB importer extracted the embedded cabinet (1,213 files, 515,411,460 bytes) and recognized RPG Maker VX Ace, ~9.6 s total on host. Only temporary installer copy removed. No game/RTP assets committed.
+- Synthetic fixtures reject traversal, absolute/case-colliding paths, file/directory conflicts, split or truncated CABs; ordinary PE/non-game CAB is not treated as a game. Real host CAB extraction and engine detection passed.

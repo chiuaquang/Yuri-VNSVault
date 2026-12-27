@@ -3,6 +3,7 @@ if [ -f "$(dirname "$0")/.packed-assets/manifest.json" ]; then python3 "$(dirnam
 set -euo pipefail
 cd "$(dirname "$0")"
 mkdir -p build
+python3 tools/prepare-game-cab.py
 if [ ! -f src/main/lib/arm64-v8a/libyuri_wfcrypt.so ]; then bash tools/prepare-wfcrypt.sh; fi
 if [ ! -x src/main/lib/arm64-v8a/libyuri_llama_server.so ]; then bash tools/prepare-offline-runtime.sh; fi
 if [ ! -x src/main/lib/arm64-v8a/libyrtp_inno.so ]; then
