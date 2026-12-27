@@ -7,6 +7,7 @@ Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 - Ưu tiên lời thoại đang chờ, trả bản dịch nhỏ về renderer ngay khi có, tiếp tục dịch trước khi người chơi đọc; giảm thời gian chờ giữa các lượt.
 - Dùng hộp thoại gốc, không phủ lớp bản dịch Android lớn; nếu bản dịch quá muộn và không thể vẽ lại an toàn, giữ nguyên hộp thoại rồi dùng bản đã lưu lần sau.
 - Thêm Bing Free thử nghiệm (Bing Translator Web, không API key), có Dịch thử; dừng khi máy chủ từ chối hoặc giới hạn. Máy build nhận HTTP 401, người dùng xác nhận plugin MT Manager hoạt động trên điện thoại; cần thử trực tiếp trong Yuri. Bản plugin Ren’Py cũ chưa có Bing trực tiếp; Xưởng Việt hóa vẫn có thể dùng.
+- Xưởng Việt hóa mọi engine: dùng ngay catalog thoại đã lưu và từ điển theo cặp ngôn ngữ; không quét game hoặc tái xuất JSON chỉ vì mở lại Xưởng. Chỉ đọc lại game khi chủ động Trích xuất hoặc catalog thiếu/hỏng. Mở Xưởng, lọc/trang, sao chép tiến độ và sửa từ điển nặng chạy trên worker; giữ checkpoint đã dịch.
 - 134 kiểm tra Ruby trên dữ liệu mô phỏng đã qua; cần kiểm tra độ trễ trên thiết bị thật.
 
 ## 0.2.34 — Sửa lỗi văng trận và chỉ số Bitmap trong VX Ace

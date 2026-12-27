@@ -58,7 +58,7 @@ public final class AutoTranslationService extends Service {
  }
  @Override public int onStartCommand(Intent intent,int flags,int startId){
   Job job=active;if(job==null){stopSelf(startId);return START_NOT_STICKY;}String action=intent==null?"":intent.getAction();
-  if(TOGGLE.equals(action)){job.toggle();return START_NOT_STICKY;}if(STOP.equals(action)){job.stop();return START_NOT_STICKY;}
+  if(TOGGLE.equals(action)){new Thread(job::toggle,"yuri-auto-toggle").start();return START_NOT_STICKY;}if(STOP.equals(action)){new Thread(job::stop,"yuri-auto-stop").start();return START_NOT_STICKY;}
   if(START.equals(action)&&job.worker==null){
    channel();startForeground(NOTIFICATION,notification(job));job.owner=this;job.worker=new Thread(job::run,"yuri-auto-translation");job.worker.start();
   }return START_NOT_STICKY;
@@ -84,7 +84,7 @@ public final class AutoTranslationService extends Service {
   void persist(){try{c.getSharedPreferences("auto_translation_jobs",0).edit().putString(key,snapshot.json().toString()).apply();}catch(Exception ignored){}
    AutoTranslationService service=owner;if(service!=null){long now=System.currentTimeMillis();if(finished||now-lastNotification>=1000){lastNotification=now;try{service.manager().notify(NOTIFICATION,service.notification(this));}catch(Exception ignored){}}}
   }
-  synchronized void recount(){int done=0,same=0;for(String s:catalog.keySet()){String v=dictionary.get(s);if(v!=null&&TranslationCore.valid(s,v)){done++;if(s.equals(v))same++;}}doneCount=done;unchangedCount=same;}
+  synchronized void recount(){int done=0,same=0;for(String s:catalog.keySet()){String v=dictionary.get(s);if(v!=null){done++;if(s.equals(v))same++;}}doneCount=done;unchangedCount=same;}
   synchronized void update(String state,String reason){snapshot=new Snapshot(key,state,reason,doneCount,catalog.size(),retries,failed,scanErrors,unchangedCount,revision);persist();}
   synchronized void toggle(){if(stopped||finished)return;paused=!paused;AutoTranslationRegistry.paused=paused;try{AssistConfig.syncRgssConfig(c,game);}catch(Exception ignored){}update(paused?"paused":"running","");notifyAll();}
   synchronized void stop(){if(stopped||finished)return;stopped=true;paused=false;AutoTranslationRegistry.paused=true;try{AssistConfig.syncRgssConfig(c,game);}catch(Exception ignored){}update("stopping","");notifyAll();LiveTranslationSession s=session;if(s!=null)s.close();Thread t=worker;if(t!=null)t.interrupt();}
@@ -92,10 +92,10 @@ public final class AutoTranslationService extends Service {
   synchronized void reload()throws Exception{
    if(game.engine.equals("Ren'Py")&&source.equals(AssistConfig.source(c,game))&&target.equals(AssistConfig.target(c,game))&&System.currentTimeMillis()-lastNativeMerge>=15000){lastNativeMerge=System.currentTimeMillis();RenpyNative.mergeCached(c,game);}
    LinkedHashMap<String,String> disk=ManualDictionary.read(file);
-   dictionary.clear();for(Map.Entry<String,String> e:disk.entrySet())if(TranslationCore.valid(e.getKey(),e.getValue()))dictionary.put(e.getKey(),e.getValue());
+   dictionary.clear();dictionary.putAll(disk);
    pending.forEach(dictionary::putIfAbsent);diskStamp=file.lastModified();diskLength=file.length();lastCheck=System.currentTimeMillis();recount();visibleDictionary=Collections.unmodifiableMap(new LinkedHashMap<>(dictionary));revision++;
   }
-  synchronized boolean has(String text)throws Exception{if(System.currentTimeMillis()-lastCheck>=2000)reload();return dictionary.containsKey(text);}
+  synchronized boolean has(String text)throws Exception{long now=System.currentTimeMillis();if(now-lastCheck>=2000){if(file.lastModified()!=diskStamp||file.length()!=diskLength||game.engine.equals("Ren'Py")&&now-lastNativeMerge>=15000)reload();else lastCheck=now;}return dictionary.containsKey(text);}
   synchronized void accept(Map<String,String> values)throws Exception{
    for(Map.Entry<String,String> e:values.entrySet())if(!dictionary.containsKey(e.getKey())){dictionary.put(e.getKey(),e.getValue());pending.put(e.getKey(),e.getValue());if(catalog.containsKey(e.getKey())){doneCount++;if(e.getKey().equals(e.getValue()))unchangedCount++;}}
    if(Game.rgss(game.engine))RgssTranslationProvider.publishCurrent(c,game,source,target,dictionary);
@@ -105,7 +105,7 @@ public final class AutoTranslationService extends Service {
    long now=System.currentTimeMillis();if(!force&&now-lastSave<1000&&pending.size()<24)return;
    if(!pending.isEmpty())try{
     synchronized(ManualDictionary.class){
-     LinkedHashMap<String,String> merged=ManualDictionary.mergeMissing(file,pending);TranslationReservation.committed(file,pending.keySet(),this);pending.clear();dictionary.clear();for(Map.Entry<String,String> e:merged.entrySet())if(TranslationCore.valid(e.getKey(),e.getValue()))dictionary.put(e.getKey(),e.getValue());
+     LinkedHashMap<String,String> merged=ManualDictionary.mergeMissing(file,pending);TranslationReservation.committed(file,pending.keySet(),this);pending.clear();dictionary.clear();dictionary.putAll(merged);
      // Automatic job is pinned to source/target. Only update visible mirrors/patches for that same current pair.
      if(source.equals(AssistConfig.source(c,game))&&target.equals(AssistConfig.target(c,game))){
       try{AssistConfig.mirrorDictionary(c,game);}catch(Exception ignored){}

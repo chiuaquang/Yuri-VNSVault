@@ -22,7 +22,7 @@ final class ManualDictionary {
         }
         return cached.values.get(source);
     }
-    private static void invalidate(File f){lookups.remove(f.getAbsolutePath());}
+    private static void invalidate(File f){lookups.remove(f.getAbsolutePath());WorkshopCache.invalidateDictionary(f);}
 
     static synchronized LinkedHashMap<String, String> read(File file) throws Exception {
         return filtered(readRaw(file));
