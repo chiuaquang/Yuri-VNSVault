@@ -6,6 +6,7 @@ final class TranslationCore {
  static boolean useful(String s){return yuri.vnsvault.shared.GameTextSafety.useful(s);}
  static List<String> codes(String s){return yuri.vnsvault.shared.GameTextSafety.tokens(s);}
  static boolean valid(String original,String translated){return yuri.vnsvault.shared.GameTextSafety.valid(original,translated);}
+ static final Pattern CACHED_EVENT=Pattern.compile("(?:^|/)event\\s+(\\d+)(?:/(\\d+))?(?:/|$)");
  /** Also reject editor-only labels when loading old extraction caches. */
  static boolean safeSource(String text,String context){
   if(!useful(text))return false;if(context==null||context.isEmpty())return true;
@@ -14,6 +15,20 @@ final class TranslationCore {
   if(p.matches("(?s).*map[0-9]+\\.(?:json|rvdata2?|rxdata).*[/\\s]@?name$"))return false;
   if(p.matches("(?s).*system\\.(?:json|rvdata2?|rxdata).*[/]@?(?:switches|variables|note|plugins)(?:[/].*|$)"))return false;
   if(p.matches("(?s).*/@?(?:note|script|scripts|plugin|plugins)(?:/.*|$)"))return false;
+  // Old extraction caches may contain perfectly natural-looking strings
+  // in script, comment, plugin and file-name parameter slots. Context is
+  // authoritative; do not let those become workshop extra dictionary rows.
+  Matcher event=CACHED_EVENT.matcher(p);
+  if(event.find()){
+   String code=event.group(1),param=event.group(2);
+   if(!Arrays.asList("101","102","401","405","402","320","324","325").contains(code))return false;
+   if("101".equals(code)){
+    if(p.contains(".rvdata"))return false; // VX/Ace face metadata, not XP's text
+    if(p.contains(".json")&&param!=null&&!"4".equals(param))return false;
+   }
+   if(Arrays.asList("401","405").contains(code)&&param!=null&&!"0".equals(param))return false;
+   if(Arrays.asList("402","320","324","325").contains(code)&&param!=null&&!"1".equals(param))return false;
+  }
   if(p.matches("(?s).*(?:commonevents|troops)\\.(?:json|rvdata2?|rxdata).*/@?name$"))return false;
   return true;
  }
@@ -85,7 +100,7 @@ final class TranslationCore {
  static String tyranoTag(String tag,String context,Mapper m){String t=tag.trim().toLowerCase(Locale.ROOT);if(!(t.startsWith("[glink")||t.startsWith("@glink")||t.startsWith("[ptext")||t.startsWith("@ptext")||t.startsWith("[button")||t.startsWith("@button")))return tag;Matcher a=TYRANO_CHOICE.matcher(tag);StringBuffer b=new StringBuffer();while(a.find()){String text=a.group(3),tr=useful(text)?m.map(text,context):text;if(!valid(text,tr)||tr.contains(a.group(2))||tr.contains("\n"))tr=text;a.appendReplacement(b,Matcher.quoteReplacement(a.group(1)+a.group(2)+tr+a.group(4)));}a.appendTail(b);return b.toString();}
  static byte[] ns(File f,Mapper m)throws Exception{byte[] original=bytes(f);boolean encrypted=f.getName().equalsIgnoreCase("nscript.dat");byte[] b=original.clone();if(encrypted)for(int i=0;i<b.length;i++)b[i]^=(byte)0x84;java.nio.charset.Charset cs=StandardCharsets.UTF_8;String raw;try{raw=cs.newDecoder().onMalformedInput(java.nio.charset.CodingErrorAction.REPORT).decode(java.nio.ByteBuffer.wrap(b)).toString();}catch(Exception ex){cs=java.nio.charset.Charset.forName("Shift_JIS");raw=cs.newDecoder().onMalformedInput(java.nio.charset.CodingErrorAction.REPORT).decode(java.nio.ByteBuffer.wrap(b)).toString();}StringBuilder out=new StringBuilder();Pattern quoted=Pattern.compile("(\")(.*?)(\")");String[] lines=raw.split("(?<=\\n)",-1);for(int i=0;i<lines.length;i++){checkInterrupted();String line=lines[i],t=line.trim();if(t.startsWith(";")||t.startsWith("*")||t.matches("^[A-Za-z_][A-Za-z0-9_]*\\s+.*")||t.startsWith("#")){out.append(line);continue;}Matcher a=quoted.matcher(line);StringBuffer tmp=new StringBuffer();while(a.find()){String text=a.group(2);String tr=useful(text)?m.map(text,f.getName()+":"+(i+1)):text;if(!valid(text,tr)||tr.contains("\"")||tr.contains("\n"))tr=text;a.appendReplacement(tmp,Matcher.quoteReplacement("\""+tr+"\""));}a.appendTail(tmp);out.append(tmp);}byte[] encoded;try{java.nio.ByteBuffer buf=cs.newEncoder().onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT).encode(java.nio.CharBuffer.wrap(out));encoded=new byte[buf.remaining()];buf.get(encoded);}catch(Exception e){throw new IOException("Bản dịch NScripter không biểu diễn được bằng encoding gốc. Dùng từ điển hoặc đổi engine encoding thủ công.");}if(encrypted)for(int i=0;i<encoded.length;i++)encoded[i]^=(byte)0x84;return encoded;}
  static Object json(File f)throws Exception{return new JSONTokener(read(f)).nextValue();}
- static final class Catalog{LinkedHashMap<String,String> context=new LinkedHashMap<>();ArrayList<String> errors=new ArrayList<>();}
+ static final class Catalog{LinkedHashMap<String,String> context=new LinkedHashMap<>();ArrayList<String> errors=new ArrayList<>();final Set<String> rejected=new HashSet<>();boolean migrated;}
  static void appendEnglishLocalization(Game g,Catalog c)throws Exception{if(!g.engine.startsWith("Ren'Py"))return;File root=new Game.Probe(g.root()).find("game/tl");if(root==null||!root.isDirectory())return;File[] langs=root.listFiles();if(langs==null)return;for(File lang:langs)if(lang.isDirectory()&&(lang.getName().equalsIgnoreCase("english")||lang.getName().equalsIgnoreCase("en"))){ArrayList<File> fs=new ArrayList<>();walkRpy(lang,fs,0);for(File f:fs){checkInterrupted();ren(f,(t,ctx)->{if(RenpySourceFilter.englishScript(t))c.context.putIfAbsent(t,"English localization • "+ctx);return t;},true);}}}
  static Catalog extract(Game g){checkInterrupted();Catalog c=new Catalog();for(File f:files(g))try{checkInterrupted();Mapper add=(t,p)->{checkInterrupted();if(safeSource(t,p))c.context.putIfAbsent(t,p);return t;};if(f.getName().endsWith(".json"))visit(json(f),f.getName(),add,false);else if(f.getName().endsWith(".rpy"))ren(f,add);else if(f.getName().endsWith(".ks"))tyrano(f,add);else if(g.engine.equals("NScripter"))ns(f,add);else if(g.engine.equals("RPG Maker 2000/2003"))for(String[] row:OfflineSave.database(f))add.map(row[0],row[1]);else for(MarshalScanner.Field field:new MarshalScanner(bytes(f)).fields())add.map(field.text,f.getName()+field.context);}catch(java.util.concurrent.CancellationException e){throw e;}catch(Exception e){c.errors.add(f.getName()+": "+e.getMessage());}if(Game.rgss(g.engine)&&c.context.isEmpty()){try{com.hatkid.mkxpz.analyzer.RgssArchive ar=rgssArchive(g);if(ar!=null)for(com.hatkid.mkxpz.analyzer.RgssArchive.Entry e:ar.entries)if(rgssText(e.name)&&e.size>0&&e.size<=32*1024*1024&&e.offset>=0&&e.offset+e.size<=ar.file.length())try{checkInterrupted();for(MarshalScanner.Field field:new MarshalScanner(ar.read(e)).fields()){checkInterrupted();if(safeSource(field.text,e.name+field.context))c.context.putIfAbsent(field.text,e.name+field.context);}}catch(java.util.concurrent.CancellationException ex){throw ex;}catch(Exception ex){c.errors.add(e.name+": "+ex.getMessage());}}catch(java.util.concurrent.CancellationException e){throw e;}catch(Exception e){c.errors.add(e.getMessage());}}if(Game.rgss(g.engine))try{if(TesEnglish.append(g,c))c.context.entrySet().removeIf(e->!RenpySourceFilter.englishScript(e.getKey()));}catch(java.util.concurrent.CancellationException e){throw e;}catch(Exception e){c.errors.add("TES English: "+e.getMessage());}c.context.entrySet().removeIf(e->!safeSource(e.getKey(),e.getValue()));checkInterrupted();return c;}
  static com.hatkid.mkxpz.analyzer.RgssArchive rgssArchive(Game g)throws Exception{for(String n:new String[]{"Game.rgss3a","Game.rgss2a","Game.rgssad"}){File f=new File(g.root(),n);if(f.isFile())return com.hatkid.mkxpz.analyzer.RgssArchive.open(f);}return null;}

@@ -23,7 +23,7 @@ public final class RgssTranslationProvider extends ContentProvider {
    live.configureOffline(c);if(LiveChoices.configuredService(provider))live.configurePaid(ModelSettings.get(c,provider));
    // Workshop data, if already present, can predict TES dialogue that is
    // dynamically assembled by custom scripts. Never scan a game on the live worker.
-   File catalog=new File(c.getFilesDir(),"catalog-v5/"+g.id+"-"+source+".json");
+   File catalog=WorkshopCache.catalogFile(c.getFilesDir(),g.id,g.engine,source);
    if(catalog.isFile())new Thread(()->{try{TranslationCore.Catalog ready=WorkshopCache.readCatalog(catalog);if(ready!=null&&live.enabled)catalogAhead=new RgssAhead(ready.context);}catch(Exception ignored){}},"rgss-ahead-cache").start();
   }
   boolean matches(String s,String t,String c){return source.equals(s)&&target.equals(t)&&choice.equals(c);}

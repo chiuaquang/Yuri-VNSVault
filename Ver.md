@@ -3,6 +3,7 @@
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
 ## 0.2.36 — Ưu tiên dịch trước, giữ logo mở đầu RGSS
+- Xưởng Việt hóa chuyển đổi catalog có sẵn từ bản cũ (v1–v5), kiểm tra lại mã và ngữ cảnh, dùng lại các câu đã dịch phù hợp cặp ngôn ngữ. Mục kỹ thuật cũ không xuất hiện trong danh sách; không xóa file gốc hay ghi đè bản hiệu đính. Chỉ trích xuất khi cache không thể dùng hoặc người dùng yêu cầu.
 - Đọc trước đối thoại, lựa chọn của sự kiện đang chạy và sự kiện gần nhân vật trên bản đồ đã nạp. Tận dụng catalog TES từng trích xuất để dự đoán câu kế tiếp trong cùng scenario, không quét lại game trong lúc chơi.
 - Dùng nhanh bản dịch trong hộp thoại gốc; VX Ace chờ kết quả trong fiber, XP/VX trì hoãn mở cửa sổ thoại chuẩn nếu chưa có bản dịch. Vòng lặp game vẫn chạy. Không ép hiển thị tiếng Anh sau 1,6 giây; có giới hạn chờ và thoát an toàn nếu provider ngừng hoạt động, không ghi đè mã game.
 - Áp dụng chung mọi model hỗ trợ RGSS; tăng nhịp xử lý IPC, ưu tiên câu đang đọc, đẩy kết quả sớm và giảm tần suất sao chép từ điển đầy đủ. Từ điển chính vẫn lưu mỗi lượt, không dịch lại câu đã có.
