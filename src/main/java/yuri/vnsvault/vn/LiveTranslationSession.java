@@ -17,6 +17,10 @@ final class LiveTranslationSession implements Closeable {
  volatile boolean enabled=true;volatile String error="";volatile HttpURLConnection connection;String effectiveSource="";
  final LinkedHashMap<String,String> cache=new LinkedHashMap<>();
  final HashSet<String> translatedValues=new HashSet<>();
+ // Bound isolated invalid-row retries without disabling unrelated live text.
+ final LinkedHashMap<String,Integer> invalidRows=new LinkedHashMap<>();final HashSet<String> distinctPlainFailure=new HashSet<>();
+ void rememberInvalid(String text){invalidRows.put(text,invalidRows.getOrDefault(text,0)+1);while(invalidRows.size()>512)invalidRows.remove(invalidRows.keySet().iterator().next());}
+
  long diskStamp=-1,diskSize=-1;int consecutiveFailures=0;String configuredEndpoint="",configuredModel="";KeyPool keyPool=new KeyPool(Collections.emptyList());
  LiveTranslationSession(File file,String source,String target,String provider,String model,String style,String glossary)throws Exception{
   this(file,source,target,provider,model,style,glossary,null);
@@ -42,7 +46,7 @@ final class LiveTranslationSession implements Closeable {
    if(!enabled)return result(found,error,false);
    refreshShared();ArrayList<String> missing=new ArrayList<>();HashSet<String> seen=new HashSet<>();
    for(int i=0;i<Math.min(12,lines.length());i++){String t=lines.optString(i);if(t.length()>4096||!seen.add(t))continue;
-    if(cache.containsKey(t)){found.put(t,cache.get(t));continue;}String staged=file==null?null:TranslationReservation.value(file,t);if(staged!=null){found.put(t,staged);continue;}if(!translatedValues.contains(t)&&TranslationCore.useful(t))missing.add(t);
+    if(cache.containsKey(t)){found.put(t,cache.get(t));continue;}String staged=file==null?null:TranslationReservation.value(file,t);if(staged!=null){found.put(t,staged);continue;}if(!translatedValues.contains(t)&&TranslationCore.useful(t)&&invalidRows.getOrDefault(t,0)<3)missing.add(t);
    }
    if(missing.isEmpty())return result(found,"",false);
    if(file!=null){
@@ -68,12 +72,17 @@ final class LiveTranslationSession implements Closeable {
     // Some providers perform a bounded single-sentence request. Keep earlier
     // valid results even when the next sentence must wait or fails.
     try{
-     for(String raw:missing){if(!enabled)break;String tr=translateGameText(raw);if(TranslationCore.valid(raw,tr)){accepted.put(raw,tr);if(current!=null&&enabled)current.ready(Collections.unmodifiableMap(new LinkedHashMap<>(accepted)));}}
+     for(String raw:missing){if(!enabled)break;String tr;try{tr=translateGameText(raw);}catch(Exception malformed){if(!ProtectedTranslation.invalid(malformed))throw malformed;continue;}if(TranslationCore.valid(raw,tr)){accepted.put(raw,tr);if(current!=null&&enabled)current.ready(Collections.unmodifiableMap(new LinkedHashMap<>(accepted)));}}
     }catch(Exception e){if(enabled&&!accepted.isEmpty())commitAccepted(found,accepted);throw e;}
    }
    if(!enabled)return result(found,"",false);
+   for(String raw:missing)if(!accepted.containsKey(raw))rememberInvalid(raw);
    if(!accepted.isEmpty()){if(current!=null&&(provider.equals("index")||provider.equals("ai")))current.ready(Collections.unmodifiableMap(accepted));commitAccepted(found,accepted);}
-   else{error="Dịch vụ không giữ đúng mã game";if(++consecutiveFailures>=3)enabled=false;}
+   else{
+    error="Một số câu không giữ đúng mã game; câu khác vẫn được dịch";
+    for(String raw:missing)if(!ProtectedTranslation.protectedText(raw))distinctPlainFailure.add(raw);
+    if(distinctPlainFailure.size()>=3)enabled=false;
+   }
    return result(found,error,false);
   }catch(Exception e){if(!enabled)return result(found,"",false);Throwable cause=ProviderFailure.unwrap(e);error=ProviderFailure.reason(cause);
    if(cause instanceof ProviderFailure&&((ProviderFailure)cause).busy)return result(found,error,true);
@@ -89,7 +98,7 @@ final class LiveTranslationSession implements Closeable {
    if(file==null){cache.put(key,value);translatedValues.add(value);}
    if(cache.containsKey(key))found.put(key,cache.get(key));
   }
-  consecutiveFailures=0;error="";
+  consecutiveFailures=0;distinctPlainFailure.clear();for(String key:accepted.keySet())invalidRows.remove(key);error="";
  }
  /** Manual edits serialize with provider writes and overwrite one original key, even if live translation stopped. */
  LinkedHashMap<String,String> edit(String original,String translated)throws Exception{
@@ -108,9 +117,11 @@ final class LiveTranslationSession implements Closeable {
   if(provider.equals("ai")&&configuredModel.trim().isEmpty())throw new ProviderFailure("Nhập tên model trong Cài đặt → Models",true);
  }
  List<String> translateIndex(List<String> lines)throws Exception{
-  ProtectedTranslation.Batch masked=ProtectedTranslation.mask(lines);
-  String raw=http(IndexTranslate.ENDPOINT,IndexTranslate.request(masked.inputs,source,target,model,style,glossary).toString());
-  return masked.restore(IndexTranslate.parse(raw,lines.size()));
+  return ProtectedTranslation.batch(lines,this::requestIndex);
+ }
+ List<String> requestIndex(List<String> inputs)throws Exception{
+  String raw=http(IndexTranslate.ENDPOINT,IndexTranslate.request(inputs,source,target,model,style,glossary).toString());
+  return IndexTranslate.parse(raw,inputs.size());
  }
  static String languageContext(String raw){
   String c=raw==null?"":raw.toLowerCase(Locale.ROOT);
@@ -122,13 +133,16 @@ final class LiveTranslationSession implements Closeable {
  }
  List<String> translateAi(List<String> lines)throws Exception{return translateAi(lines,Collections.emptyMap());}
  List<String> translateAi(List<String> lines,Map<String,String> contexts)throws Exception{
-  ProtectedTranslation.Batch masked=ProtectedTranslation.mask(lines);JSONArray input=new JSONArray();for(int i=0;i<lines.size();i++)input.put(new JSONObject().put("id",i).put("text",masked.inputs.get(i)).put("context",languageContext(contexts.get(lines.get(i)))));
+  return ProtectedTranslation.batch(lines,inputs->requestAi(inputs,inputs.size()==lines.size()?lines:inputs,contexts));
+ }
+ List<String> requestAi(List<String> inputs,List<String> originals,Map<String,String> contexts)throws Exception{
+  JSONArray input=new JSONArray();for(int i=0;i<inputs.size();i++)input.put(new JSONObject().put("id",i).put("text",inputs.get(i)).put("context",languageContext(contexts.get(originals.get(i)))));
   JSONArray messages=new JSONArray().put(new JSONObject().put("role","system").put("content",TranslationPrompt.system(source,target,style,glossary))).put(new JSONObject().put("role","user").put("content",input.toString()));
   String url=configuredEndpoint.replaceAll("/+$","");if(!url.endsWith("/chat/completions"))url+="/chat/completions";final String targetUrl=url;String payload=new JSONObject().put("model",configuredModel).put("messages",messages).put("temperature",0.1).toString();
-  String raw=keyPool.run(key->http(targetUrl,payload,key.isEmpty()?"":"Bearer "+key));String ans=new JSONObject(raw).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content").trim();if(ans.startsWith("```"))ans=ans.replaceFirst("^```(?:json)?\\s*","").replaceFirst("\\s*```$","");JSONArray a=new JSONArray(ans);if(a.length()!=lines.size())throw new IOException("AI trả sai số dòng");ArrayList<String> out=new ArrayList<>();for(int i=0;i<a.length();i++)out.add(a.getString(i));return masked.restore(out);
+  String raw=keyPool.run(key->http(targetUrl,payload,key.isEmpty()?"":"Bearer "+key));String ans=new JSONObject(raw).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content").trim();if(ans.startsWith("```"))ans=ans.replaceFirst("^```(?:json)?\\s*","").replaceFirst("\\s*```$","");JSONArray a=new JSONArray(ans);if(a.length()!=inputs.size())throw new ProtectedTranslation.InvalidResponse("AI trả sai số dòng");ArrayList<String> out=new ArrayList<>();for(int i=0;i<a.length();i++){Object value=a.opt(i);out.add(value instanceof String?(String)value:"");}return out;
  }
  void configureOffline(android.content.Context c)throws Exception{if(yuri.vnsvault.shared.LiveChoices.localModel(provider)){offlineContext=c.getApplicationContext();OfflineModels.Spec spec=OfflineModels.get(provider);OfflineModels.checkPair(spec,source,target);if(android.os.Build.VERSION.SDK_INT<28)throw new ProviderFailure("Model GGUF cần Android 9 trở lên.",true);if(!OfflineModels.present(spec))throw new ProviderFailure("Tải model trong Cài đặt → Models trước khi dịch.",true);}}
- String translateGameText(String text)throws Exception{if(yuri.vnsvault.shared.LiveChoices.localModel(provider)&&transport==null)return OfflineTranslator.gameText(offlineContext,provider,source,target,text,()->!enabled,file!=null);return ProtectedTranslation.translate(text,this::translateOne);}
+ String translateGameText(String text)throws Exception{if(yuri.vnsvault.shared.LiveChoices.localModel(provider)&&transport==null)return OfflineTranslator.gameText(offlineContext,provider,source,target,text,()->!enabled,file!=null);try{return ProtectedTranslation.translate(text,this::translateOne);}catch(ProtectedTranslation.InvalidResponse bad){return "";}}
  String translateOne(String text)throws Exception{
   if(yuri.vnsvault.shared.LiveChoices.localModel(provider)){if(transport!=null)return transport.offline(provider,text,source,target);if(offlineContext==null)throw new ProviderFailure("Thiếu cấu hình model offline",true);return OfflineTranslator.request(offlineContext,provider,source,target,text,()->!enabled);}
   if(provider.equals("mlkit")){

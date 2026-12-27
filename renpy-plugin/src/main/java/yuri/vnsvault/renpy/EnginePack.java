@@ -8,7 +8,7 @@ import java.util.zip.*;
 
 /** Native ARM64 engines bundled with this plugin. Extract the selected engine only once. */
 public final class EnginePack {
- public static final String[] VERSIONS={"7.4.11","7.8.4","8.0.3","8.1.3","8.2.3","8.3.7","8.4.1","8.5.3"};
+ public static final String[] VERSIONS={"7.4.11","7.5.3","7.7.1","7.8.4","8.0.3","8.1.3","8.2.3","8.3.3","8.3.4","8.3.7","8.4.1","8.5.0","8.5.3"};
  private static final String FORMAT="native-arm64-yuri-9-history-capture";
  private static final Pattern TUPLE=Pattern.compile("(?:\\(|\\[)\\s*(\\d+)\\s*,\\s*(\\d+)\\s*,\\s*(\\d+)"),DOTS=Pattern.compile("\\b([678])\\.(\\d+)\\.(\\d+)\\b");
  static String detect(File root){
@@ -17,10 +17,16 @@ public final class EnginePack {
    try(FileInputStream in=new FileInputStream(f)){byte[] b=new byte[(int)f.length()];int pos=0,n;while(pos<b.length&&(n=in.read(b,pos,b.length-pos))>0)pos+=n;String s=new String(b,0,pos,java.nio.charset.StandardCharsets.UTF_8);Matcher m=TUPLE.matcher(s);if(m.find()){String v=m.group(1)+"."+m.group(2)+"."+m.group(3);if(Arrays.asList("6","7","8").contains(m.group(1)))return v;}m=DOTS.matcher(s);if(m.find())return m.group(1)+"."+m.group(2)+"."+m.group(3);}catch(IOException ignored){}
   }return "";
  }
+ public static boolean official(String version){return Arrays.asList("7.5.3","7.7.1","8.3.3","8.3.4","8.5.0").contains(version);}
  public static boolean legacy(String version){return "7.4.11".equals(version)||"7.8.4".equals(version)||"8.0.3".equals(version);}
  static String select(String wanted){
   if(wanted==null||wanted.isEmpty())return "8.5.3";
-  String[] p=wanted.split("\\.");if(p.length<2)return null;for(String v:VERSIONS)if(v.startsWith(p[0]+"."+p[1]+"."))return v;return null;
+  if(Arrays.asList(VERSIONS).contains(wanted))return wanted;
+  String[] p=wanted.split("\\.");if(p.length<2)return null;
+  String best=null;int latest=-1;for(String v:VERSIONS)if(v.startsWith(p[0]+"."+p[1]+".")){
+   int patch=Integer.parseInt(v.substring(v.lastIndexOf('.')+1));if(patch>latest){latest=patch;best=v;}
+  }
+  return best;
  }
  static File dir(Context c,String version){return new File(new File(c.getFilesDir(),"engines"),version);}
  static boolean ready(File d){return new File(d,"private.mp3").length()>1024&&new File(d,"plugin.zip").length()>1024&&new File(d,"lib/librenpython.so").length()>1024&&new File(d,FORMAT).isFile();}

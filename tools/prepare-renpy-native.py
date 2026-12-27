@@ -86,9 +86,10 @@ def stage(version, cache, out):
    p.writestr("version.txt",version)
  print(version,(out/(version+".zip")).stat().st_size)
 if __name__=="__main__":
- ap=argparse.ArgumentParser();ap.add_argument("--cache",type=pathlib.Path,default=ROOT/"build/downloads-renpy");ap.add_argument("--mine-cache",type=pathlib.Path,default=ROOT/"build/downloads-mine");a=ap.parse_args()
+ ap=argparse.ArgumentParser();ap.add_argument("--cache",type=pathlib.Path,default=ROOT/"build/downloads-renpy");ap.add_argument("--mine-cache",type=pathlib.Path,default=ROOT/"build/downloads-mine");ap.add_argument("--official-cache",type=pathlib.Path,default=ROOT/"build/downloads-renpy-official");a=ap.parse_args()
  a.cache.mkdir(parents=True,exist_ok=True);out=ROOT/"build/renpy-native-assets/engines";out.mkdir(parents=True,exist_ok=True)
  for v in PINS: stage(v,a.cache,out)
  for v in LEGACY: stage_legacy(v,a.mine_cache,out)
  import subprocess, sys
+ subprocess.run([sys.executable,str(ROOT/"tools/prepare-renpy-official.py"),"--cache",str(a.official_cache),"--out",str(out)],check=True)
  subprocess.run([sys.executable,str(ROOT/"tools/patch-renpy-translation.py"),"--assets",str(out)],check=True)

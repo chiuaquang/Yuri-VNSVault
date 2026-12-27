@@ -35,3 +35,6 @@ Image supplied by the project owner; resized for all app and plugin brand resour
 
 ### Pictogrammers Material Design Icons
 The virtual-control icons under `mkxp-runtime/src/main/res/drawable/mdi_*.xml` are Android vector conversions of public SVGs from [@mdi/svg 7.0.96](https://www.npmjs.com/package/@mdi/svg/v/7.0.96), including controller/controller-off, cursor, four-point star, pencil, keyboard, undo, check, close and plus. Apache-2.0 (Pictogrammers Free License; full text in the bundled licenses directory). These are sourced from the public icon library, not from a decompiled APK.
+
+### Additional official Ren’Py runtime packs
+Yuri bundles the arm64-v8a runtime and matching Python/engine assets from official SDK and RAPT releases [7.5.3](https://www.renpy.org/release/7.5.3), [7.7.1](https://www.renpy.org/release/7.7.1), [8.3.3](https://www.renpy.org/release/8.3.3), [8.3.4](https://www.renpy.org/release/8.3.4), [8.5.0](https://www.renpy.org/release/8.5.0). Source and archive hashes are pinned in `tools/official-renpy-pins.json`; SDK packaging and licensing details are included in each runtime asset. No commercial JoiPlay plugin binary was used.

@@ -9,7 +9,11 @@ public final class NativeEngineTest {
   Files.write(v.toPath(),"script_version = (8, 0, 1, 1)".getBytes(StandardCharsets.UTF_8));check("8.0.3".equals(EnginePack.select(EnginePack.detect(temp))),"Ren'Py 8.0 native runtime selection");
   Files.write(v.toPath(),"script_version = (8, 5, 2, 1)".getBytes(StandardCharsets.UTF_8));check("8.5.3".equals(EnginePack.select(EnginePack.detect(temp))),"Ren'Py 8.5 native runtime selection");
   check(EnginePack.select("6.99.1")==null&&EnginePack.select("8.6.2")==null,"Unbundled versions not misclassified as compatible");
-  check(EnginePack.VERSIONS.length==8,"Eight native runtimes declared");
+  check(EnginePack.VERSIONS.length==13,"Thirteen native runtimes declared");
+  for(String exact:new String[]{"7.5.3","7.7.1","8.3.3","8.3.4","8.3.7","8.5.0","8.5.3"})
+   check(exact.equals(EnginePack.select(exact)),"Exact runtime "+exact+" preferred");
+  check("8.3.7".equals(EnginePack.select("8.3.5"))&&"8.5.3".equals(EnginePack.select("8.5.1")),"Unknown patch uses newest bundled patch of same minor");
+  check(EnginePack.select("7.1.3")==null&&EnginePack.select("7.3.5")==null,"Unbundled old native versions not falsely declared");
   File outside=Files.createTempDirectory("yuri-original-game").toFile();File marker=new File(outside,"save.dat");Files.write(marker.toPath(),new byte[]{1});File link=new File(temp,"link");Files.createSymbolicLink(link.toPath(),outside.toPath());EnginePack.delete(temp);check(marker.isFile(),"Runtime cleanup never follows game symlinks");EnginePack.delete(outside);System.out.println("TOTAL NATIVE PASS: "+n);
  }
 }

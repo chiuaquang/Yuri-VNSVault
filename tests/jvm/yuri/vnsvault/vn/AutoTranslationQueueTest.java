@@ -25,6 +25,22 @@ public final class AutoTranslationQueueTest {
   final int[] attempt={0};
   r=AutoTranslationQueue.run(Arrays.asList("Hello [name]","Another [id]","Third"),2,b->{batches.add(new ArrayList<>(b));if(attempt[0]++==0)return Arrays.asList("Xin chào [name]","Mất mã");return new ArrayList<>(b);},s,c);
   ok(r.remaining==0&&r.retries==1&&batches.get(batches.size()-1).equals(Collections.singletonList("Another [id]")),"Retain partial successes; retry malformed text alone");
+  s=new Store();c=new Control();
+  ArrayList<String> pendingCatalog=new ArrayList<>();
+  for(int i=0;i<1022;i++){String key="Saved text number "+i;pendingCatalog.add(key);s.values.put(key,"Đã lưu "+i);}
+  for(int i=0;i<9;i++)pendingCatalog.add("Protected text "+i+" \\C[27]");
+  pendingCatalog.add("Later text must translate");
+  final Store saved=s;
+  r=AutoTranslationQueue.run(pendingCatalog,1,b->{String source=b.get(0);if(saved.has(source))throw new AssertionError("Existing entry requested again");return Collections.singletonList(source.contains("Protected")?"Broken marker":"Văn bản sau");},s,c);
+  ok(!r.stopped&&r.remaining==9&&s.values.size()==1023&&"Đã lưu 1021".equals(s.values.get("Saved text number 1021"))&&"Văn bản sau".equals(s.values.get("Later text must translate")),"1022 saved rows survive nine isolated protected failures and later valid text");
+  s=new Store();c=new Control();batches.clear();
+  ArrayList<String> isolated=new ArrayList<>();for(int i=0;i<10;i++)isolated.add("Isolated "+i+" [name]");isolated.add("Last retry [name]");
+  r=AutoTranslationQueue.run(isolated,1,b->{batches.add(new ArrayList<>(b));return Collections.singletonList(b.get(0).startsWith("Last")?"Cuối cùng [name]":"Broken");},s,c,1);
+  ok(!r.stopped&&r.remaining==10&&batches.size()==31&&"Cuối cùng [name]".equals(s.values.get("Last retry [name]")),"Retry phase exhausts individual bounds without blocking later row");
+  s=new Store();c=new Control();attempt[0]=0;
+  ArrayList<String> plainFailures=new ArrayList<>();for(int i=0;i<20;i++)plainFailures.add("Plain failed text "+i);
+  r=AutoTranslationQueue.run(plainFailures,1,b->{attempt[0]++;return Collections.singletonList("");},s,c);
+  ok(r.stopped&&attempt[0]==8,"Systematic malformed provider responses still trip circuit");
   s=new Store();c=new Control();attempt[0]=0;
   r=AutoTranslationQueue.run(Arrays.asList("A","B"),2,b->{if(attempt[0]++==0)throw ProviderFailure.http(429,null);return new ArrayList<>(b);},s,c);
   ok(r.remaining==0&&c.delays.size()==1&&c.delays.get(0)>=15000,"HTTP 429 retries only after rate-limit backoff");
@@ -48,6 +64,44 @@ public final class AutoTranslationQueueTest {
   Control repeating=new Control(){public Collection<String> priorities(){return Collections.singletonList("Visible [id]");}};
   r=AutoTranslationQueue.run(Collections.singletonList("Visible [id]"),1,b->{attempt[0]++;return Collections.singletonList("Invalid");},s,repeating);
   ok(r.remaining==1&&attempt[0]==4,"Repeated visible priorities do not bypass retry limit or keep a completed job alive");
+  final String protectedSource="Hello \\C[27]hero!\r\nChoose [name].";
+  final int[] requests={0};List<String> spans=ProtectedTranslation.batch(Collections.singletonList(protectedSource),inputs->{
+   requests[0]++;if(requests[0]==1)return Collections.singletonList("Lost placeholders");
+   for(String input:inputs)ok(!input.contains("⟦YURI_PH")&&!input.contains("\\C[27]")&&!input.contains("[name]")&&!input.contains("\n"),"Segment fallback sends only natural text");
+   return Arrays.asList("Xin chào","anh hùng!","Hãy chọn",".").subList(0,inputs.size());
+  });
+  ok(requests[0]==2&&TranslationCore.valid(protectedSource,spans.get(0))&&spans.get(0).contains("\\C[27]")&&spans.get(0).contains("\r\n"),"Fallback restores exact original control codes and CRLF");
+  List<String> badSegments=ProtectedTranslation.batch(Collections.singletonList(protectedSource),inputs->{if(inputs.size()==1)return Collections.singletonList("Broken");return new ArrayList<>(Collections.nCopies(inputs.size(),"Added [other]"));});
+  ok(badSegments.get(0).isEmpty(),"Malformed segment result rejects whole sentence instead of saving damaged code");
+  JSONObject partial=new JSONObject().put("choices",new JSONArray().put(new JSONObject().put("message",new JSONObject().put("content",new JSONObject().put("2","Last").put("0","First").toString()))));
+  ok(IndexTranslate.parse(partial.toString(),3).equals(Arrays.asList("First","","Last")),"Exact Index response IDs salvage valid rows without shifting missing row");
+  boolean hardFallback=false;try{ProtectedTranslation.batch(Collections.singletonList(protectedSource),inputs->{throw ProviderFailure.http(401,null);});}catch(ProviderFailure ex){hardFallback=ex.stop;}
+  ok(hardFallback,"Fatal auth failure escapes fallback without repeated provider call");
+  final int[] indexCalls={0};
+  try(LiveTranslationSession session=new LiveTranslationSession(null,"en","vi","index",IndexTranslate.MODELS[0],"","",new LiveTranslationSession.Transport(){
+   public String http(String url,String body,String auth)throws Exception{
+    indexCalls[0]++;String prompt=new JSONObject(body).getJSONArray("messages").getJSONObject(0).getString("content");JSONObject input=new JSONObject(prompt.substring(prompt.indexOf("【源文】")+4,prompt.indexOf("【约束要求】")).trim());JSONObject output=new JSONObject();
+    for(Iterator<String> keys=input.keys();keys.hasNext();){String key=keys.next();String line=input.getString(key);output.put(key,indexCalls[0]==1?"Marker dropped":line.equals("Hello")?"Xin chào":line.equals("hero!")?"anh hùng!":"Hãy chọn");}
+    if(indexCalls[0]>1)for(Iterator<String> keys=input.keys();keys.hasNext();)ok(!input.getString(keys.next()).contains("YURI_PH"),"Index provider fallback receives no markers");
+    return new JSONObject().put("choices",new JSONArray().put(new JSONObject().put("message",new JSONObject().put("content",output.toString())))).toString();
+   }
+   public String mlkit(String text,String from,String to){throw new AssertionError();}public String offline(String p,String t,String f,String to){throw new AssertionError();}
+  })){
+   String result=session.translateIndex(Collections.singletonList(protectedSource)).get(0);
+   ok(indexCalls[0]==2&&TranslationCore.valid(protectedSource,result),"Actual Index provider entry point retries isolated sentence using protected fallback");
+  }
+  try(LiveTranslationSession session=new LiveTranslationSession(null,"en","vi","index",IndexTranslate.MODELS[0],"","",new LiveTranslationSession.Transport(){
+   public String http(String url,String body,String auth)throws Exception{
+    String prompt=new JSONObject(body).getJSONArray("messages").getJSONObject(0).getString("content");JSONObject input=new JSONObject(prompt.substring(prompt.indexOf("【源文】")+4,prompt.indexOf("【约束要求】")).trim());JSONObject output=new JSONObject();
+    for(Iterator<String> keys=input.keys();keys.hasNext();){String key=keys.next();String line=input.getString(key);output.put(key,line.contains("Later text")?"Dòng sau":"");}
+    return new JSONObject().put("choices",new JSONArray().put(new JSONObject().put("message",new JSONObject().put("content",output.toString())))).toString();
+   }
+   public String mlkit(String text,String from,String to){throw new AssertionError();}public String offline(String p,String t,String f,String to){throw new AssertionError();}
+  })){
+   for(int i=0;i<5;i++)session.translate(new JSONArray().put(protectedSource));
+   JSONObject later=session.translate(new JSONArray().put("Later text"));
+   ok(session.enabled&&session.invalidRows.get(protectedSource)==3&&"Dòng sau".equals(later.getJSONObject("translations").getString("Later text")),"Live caps one broken row and still translates unrelated later text");
+  }
   File temp=File.createTempFile("auto-dict-test-",".json");temp.delete();
   try{
    ManualDictionary.mergeMissing(temp,Collections.singletonMap("A","Bản đã duyệt"));

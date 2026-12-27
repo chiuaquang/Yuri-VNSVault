@@ -33,13 +33,16 @@ final class IndexTranslate {
  static List<String> parse(String response,int count)throws Exception{
   JSONObject root=new JSONObject(response);
   JSONObject choice=root.getJSONArray("choices").getJSONObject(0);
-  if("length".equals(choice.optString("finish_reason")))throw new IOException("Index-Translate: kết quả quá dài; giảm batch size");
+  if("length".equals(choice.optString("finish_reason")))throw new ProtectedTranslation.InvalidResponse("Index-Translate: kết quả quá dài; giảm batch size");
   String text=choice.getJSONObject("message").getString("content").trim();
   int thought=text.lastIndexOf("</think>");if(thought>=0)text=text.substring(thought+8).trim();
   if(text.startsWith("```"))text=text.replaceFirst("^```(?:json)?\\s*","").replaceFirst("\\s*```$","");
-  JSONObject json=new JSONObject(text);if(json.length()!=count)throw new IOException("Index-Translate trả sai số mục; giảm batch size");
+  JSONObject json=new JSONObject(text);
+  // Indexed object output can be safely salvaged row by row even when a
+  // provider omits one ID. Unknown/malformed values never shift positions.
+  for(Iterator<String> it=json.keys();it.hasNext();){String key=it.next();if(!key.matches("0|[1-9][0-9]*")||key.length()>7||Integer.parseInt(key)>=count)throw new ProtectedTranslation.InvalidResponse("Index-Translate trả ID không hợp lệ");}
   List<String> result=new ArrayList<>();
-  for(int i=0;i<count;i++){Object v=json.get(String.valueOf(i));if(!(v instanceof String))throw new IOException("Index-Translate trả sai định dạng");result.add((String)v);}
+  for(int i=0;i<count;i++){Object v=json.opt(String.valueOf(i));result.add(v instanceof String?(String)v:"");}
   return result;
  }
 }

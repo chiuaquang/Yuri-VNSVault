@@ -2,13 +2,15 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
-## 0.2.42 — Giao diện điều khiển nổi RPG Maker
+## 0.2.42 — Điều khiển RPG Maker, bổ sung Ren’Py và ổn định dịch
 - Thay nút ba gạch, menu danh sách trắng MV/MZ và menu ngăn kéo XP/VX/VX Ace bằng biểu tượng tay cầm tròn và cụm điều khiển nổi nhỏ ở cạnh màn hình. Bật/tắt con trỏ, ẩn/hiện phím, 4D/8D, chỉnh phím và bàn phím nhanh; nút khởi động lại riêng ở góc dưới khi mở cụm điều khiển. Các công cụ Việt hóa, Trainer, âm thanh, xoay màn hình và thoát nằm trong bảng icon công cụ; không che toàn bộ màn hình lúc chơi.
 - Bố cục phím mặc định mới gồm Enter/Escape dạng chữ nhật, D-pad tách bốn hướng và Z/X/Shift Left/Space dạng tròn. Bản nâng cấp chỉ tự cập nhật bố cục mặc định nguyên vẹn của bản cũ; giữ các phím tự chỉnh và bố cục trống. Có thể chọn lại bố cục cổ điển hoặc mặc định mới trong trình chỉnh phím.
 - Trình chỉnh phím có lưới và cụm nút tròn di chuyển được: tạo phím, chỉnh phím đã chọn, hoàn tác, lưu, hủy. Có thể đổi nhãn, kích thước, độ mờ, xóa. Hủy không ghi đè cấu hình cũ; hoàn tác giới hạn 40 thao tác.
 - Dùng đúng biểu tượng Material Design Icons nguồn mở tương ứng với tay cầm, con trỏ, ngôi sao, bàn phím và trình chỉnh phím; bố cục menu lệch hàng gọn, không che màn hình bằng bảng trắng. Hỗ trợ nút tròn, chữ nhật, bo góc, kích thước hai chiều, rung và đường căn chỉnh.
 - Bỏ nút “Trợ giúp trò chơi” trùng lặp trên MV/MZ; mở Trainer từ bảng công cụ thống nhất. Giữ nguyên bản dịch, cấu hình, save và model đang chọn.
 - Tích hợp sơ đồ bàn phím ABC/123 từ Joipad MIT (JoiPlay), thêm trang phím F1–F12 và phím điều hướng, hỗ trợ cả Web và SDL; dùng một số biểu tượng mã nguồn mở, giữ ghi công và giấy phép.
+- Xưởng Việt hóa và dịch trực tiếp: bảo toàn mã điều khiển và xuống dòng, nhận từng ID hợp lệ từ Index-Translate, thử lại riêng câu lỗi và dịch các đoạn chữ giữa mã nếu cần. Giữ nội dung đã dịch, tiếp tục các câu khác; lỗi mạng/xác thực/quota vẫn được xử lý an toàn.
+- Ren’Py Plugin: bổ sung 5 runtime ARM64 chính thức 7.5.3, 7.7.1, 8.3.3, 8.3.4, 8.5.0, tổng 13 phiên bản; chọn đúng phiên bản patch trước khi cân nhắc fallback cùng nhánh. Gói mới ở mức thử nghiệm tương thích, chưa xác nhận chơi trên điện thoại thật. 7.1.3 không có ARM64 trong bản phát hành chính thức, 7.3.5 cần lớp tương thích SDL/JNI cũ riêng.
 - Giữ chữ ký chiuaquang và versionCode = 1. Cần xác nhận trải nghiệm thiết bị thực tế.
 
 ## 0.2.41 — Tùy chỉnh phím ảo RPG Maker và bản dịch vừa khung

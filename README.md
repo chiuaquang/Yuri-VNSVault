@@ -112,7 +112,9 @@
 <summary><b>Phiên bản Ren’Py native</b></summary>
 <br>
 
-7.4.11 · 7.8.4 · 8.0.3 · 8.1.3 · 8.2.3 · 8.3.7 · 8.4.1 · 8.5.3.
+7.4.11 · 7.5.3 · 7.7.1 · 7.8.4 · 8.0.3 · 8.1.3 · 8.2.3 · 8.3.3 · 8.3.4 · 8.3.7 · 8.4.1 · 8.5.0 · 8.5.3.
+
+Các runtime ARM64 có phiên bản riêng; khả năng chạy phụ thuộc từng game. Năm bản bổ sung 7.5.3 / 7.7.1 / 8.3.3 / 8.3.4 / 8.5.0 được đóng gói từ SDK và RAPT chính thức, đang ở mức thử nghiệm tương thích. Ren’Py 7.1.3 và 7.3.5 chưa được đóng gói.
 
 </details>
 

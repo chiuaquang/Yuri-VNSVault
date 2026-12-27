@@ -33,7 +33,7 @@ final class OfflineTranslator {
   if(!TranslationCore.PROTECTED.matcher(original).find()&&!original.contains("\n")&&!original.contains("\r")){
    String output=request(c,id,from,to,original,stop,live);
    if(TranslationCore.valid(original,output))return output;
-   throw new ProviderFailure("Model không giữ đúng văn bản.",false);
+   throw new ProtectedTranslation.InvalidResponse("Model không giữ đúng văn bản.");
   }
   ProtectedTranslation.Batch masked=ProtectedTranslation.mask(Collections.singletonList(original));
   try{
@@ -42,7 +42,7 @@ final class OfflineTranslator {
    if(TranslationCore.valid(original,restored)&&!obviousUntranslated(from,to,original,restored))return restored;
   }catch(ProviderFailure ex){if(ex.stop||ex.busy)throw ex;}
   String safe=ProtectedTranslation.translate(original,text->request(c,id,from,to,text,stop,live));
-  if(!TranslationCore.valid(original,safe)||obviousUntranslated(from,to,original,safe))throw new ProviderFailure("Model không giữ đúng mã game hoặc chưa dịch.",false);
+  if(!TranslationCore.valid(original,safe)||obviousUntranslated(from,to,original,safe))throw new ProtectedTranslation.InvalidResponse("Model không giữ đúng mã game hoặc chưa dịch.");
   return safe;
  }
  static String request(Context c,String id,String from,String to,String text,BooleanSupplier cancelled)throws Exception{
@@ -51,7 +51,7 @@ final class OfflineTranslator {
  static String request(Context c,String id,String from,String to,String text,BooleanSupplier cancelled,boolean live)throws Exception{
   OfflineModels.Spec s=OfflineModels.get(id);OfflineModels.checkPair(s,from,to);
   if(Build.VERSION.SDK_INT<28)throw new ProviderFailure("Model GGUF cần Android 9 trở lên.",true);
-  if(text.length()>2400)throw new ProviderFailure("Đoạn văn quá dài với model nhẹ; hãy chia đoạn.",false);
+  if(text.length()>2400)throw new ProtectedTranslation.InvalidResponse("Đoạn văn quá dài với model nhẹ; hãy chia đoạn.");
   // Never permit raw protocol delimiters as input.
   if(text.contains("<|")||text.contains("[plamo-translate]"))throw new ProviderFailure("Văn bản chứa mã điều khiển model.",false);
   if(live){if(!lock.tryLock(2,TimeUnit.SECONDS))throw ProviderFailure.busy("Model ngoại tuyến đang xử lý câu khác; sẽ thử lại");}

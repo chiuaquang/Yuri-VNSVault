@@ -26,7 +26,7 @@ dependencies { implementation 'androidx.core:core:1.13.1'; implementation 'com.g
 
 tasks.named('preBuild').configure {
  doFirst {
-  def names=['7.4.11','7.8.4','8.0.3','8.1.3','8.2.3','8.3.7','8.4.1','8.5.3']
+  def names=['7.4.11','7.5.3','7.7.1','7.8.4','8.0.3','8.1.3','8.2.3','8.3.3','8.3.4','8.3.7','8.4.1','8.5.0','8.5.3']
   names.each { version ->
    if (!rootProject.file("build/renpy-native-assets/engines/${version}.zip").isFile()) {
     throw new GradleException("Missing native Ren'Py engine ${version}. Run python3 tools/prepare-renpy-native.py first.")

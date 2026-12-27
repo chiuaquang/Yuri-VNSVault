@@ -1,0 +1,27 @@
+{
+  "7.5.3": {
+    "python": "2.7",
+    "sdk": "a8568bed86c75c2c9aa5d915ef28a5f039e20ac7299cb072bf962a779f2893a3",
+    "rapt": "af0f357dffa167f1f0c72ba0c0ba35cd0f2e34ca39f4831fbd6eae8c4c41f89a"
+  },
+  "7.7.1": {
+    "python": "2.7",
+    "sdk": "767fb21aed2e689bfba04e2a7db0e30003f0b6825538cca5ab66a1ab4dbb8d2e",
+    "rapt": "73cbd6c47194ccfafea1fa70420d185308c0f3990d06b972923c7b5fd6503c1b"
+  },
+  "8.3.3": {
+    "python": "3.9",
+    "sdk": "a87ff0ac0db67c98f4762f681cede5d4b61fe92d5b177f3100e8e87b964c50b6",
+    "rapt": "339bf6c5a87f475bfbe3a5995dde97aeb30bf38d83ee492af3c56357da8bf916"
+  },
+  "8.3.4": {
+    "python": "3.9",
+    "sdk": "50c83a9b785711916a4c8946d2d771c1df401c5074a84be087053ba6f09c9399",
+    "rapt": "18fe1f94408152fd50b95d3069cba162112769efb87e2440f043c0a408086540"
+  },
+  "8.5.0": {
+    "python": "3.12",
+    "sdk": "94832f50f1f54251772e71317b067f6ff342e7b9a93197dd5b9c75a0084af30d",
+    "rapt": "e56d1ab5b9c80a926750c2152b9b0a3e8430b54414c116439bbb6e6cb38554e9"
+  }
+}

@@ -300,6 +300,8 @@ public class PythonSDLActivity extends SDLActivity {
 
         if (mGamePath != null && !mGamePath.isEmpty()) {
             nativeSetEnv("ANDROID_PUBLIC", mGamePath);
+            if(yuri.vnsvault.renpy.EnginePack.official(mEngineVersion))
+                nativeSetEnv("YURI_GAME_ROOT",mGamePath);
             
 
             File gameSave=new File(mGamePath,"game/saves");File saveDir=gameSave.isDirectory()?gameSave:new File(mGamePath,"saves");

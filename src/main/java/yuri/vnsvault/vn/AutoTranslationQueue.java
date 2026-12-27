@@ -29,9 +29,11 @@ final class AutoTranslationQueue {
   return rate(e)||e instanceof ProviderFailure&&!((ProviderFailure)e).stop||e instanceof java.net.SocketTimeoutException||e instanceof java.net.UnknownHostException||e instanceof java.net.ConnectException||e instanceof javax.net.ssl.SSLException;
  }
  static int remaining(Collection<String> all,Store store)throws Exception{int n=0;for(String s:all)if(!store.has(s))n++;return n;}
- static Result run(Collection<String> catalog,int batchSize,Request request,Store store,Control control)throws Exception{
+ static Result run(Collection<String> catalog,int batchSize,Request request,Store store,Control control)throws Exception{return run(catalog,batchSize,request,store,control,0);}
+ /** Manual workers may already have made one attempt per row before invoking this serial retry phase. */
+ static Result run(Collection<String> catalog,int batchSize,Request request,Store store,Control control,int previousAttempts)throws Exception{
   LinkedHashSet<String> all=new LinkedHashSet<>(catalog);ArrayDeque<String> queue=new ArrayDeque<>();Map<String,Integer> attempts=new HashMap<>();Set<String> prioritized=new HashSet<>();
-  for(String s:all)if(!store.has(s))queue.add(s);
+  for(String s:all)if(!store.has(s)){queue.add(s);if(previousAttempts>0)attempts.put(s,Math.min(previousAttempts,MAX_ATTEMPTS-1));}
   int retries=0,failed=0,networkStreak=0,noProgress=0;String lastError="";
   while(true){
    control.await();
@@ -59,7 +61,8 @@ final class AutoTranslationQueue {
     networkStreak=0;
    }catch(InterruptedException e){throw e;}catch(Exception e){fault=unwrap(e);lastError=ProviderFailure.reason(fault);}
    control.await();
-   if(!valid.isEmpty()){store.accept(valid);noProgress=0;}else noProgress++;
+   if(!valid.isEmpty()){store.accept(valid);noProgress=0;}
+   else if(!retry&&batch.stream().anyMatch(s->!ProtectedTranslation.protectedText(s)))noProgress++;
    if(fault!=null&&hard(fault))return new Result(remaining(all,store),retries,lastError,true);
    if(fault!=null&&transientFailure(fault)){
     networkStreak++;
@@ -77,9 +80,11 @@ final class AutoTranslationQueue {
      else queue.addLast(s);
     }
     // Malformed output is retried individually after first full traversal, but do not flood an obviously broken service.
-    if(valid.isEmpty())networkStreak++;else networkStreak=0;
+    // Invalid protected markers are sentence failures, not network errors.
+    // Only fresh batches with ordinary text contribute to the systematic
+    // malformed-response guard. Failed retries cannot block later retries.
+    networkStreak=0;
     if(noProgress>=8)return new Result(remaining(all,store),retries,lastError,true);
-    if(retry&&valid.isEmpty())control.backoff(DELAYS[Math.min(MAX_ATTEMPTS-1,attempts.get(batch.get(0)))],lastError);
    }
    control.report(retries,failed,lastError);
   }
