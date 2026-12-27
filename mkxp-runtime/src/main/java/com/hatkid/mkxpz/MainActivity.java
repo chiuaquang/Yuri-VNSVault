@@ -574,6 +574,7 @@ public class MainActivity extends SDLActivity
 
         mDrawer = new QuickGameMenu(this);
         mDrawer.setOnRefresh(this::rebuildDrawer);mDrawer.setOnVisibility(open->mMenuButton.setVisibility(open||mTouch.isEditing()?android.view.View.GONE:android.view.View.VISIBLE));
+        mDrawer.setOnToolsVisibility(open->{if(open){mTouch.closeKeyboard();mTouch.setVisibility(android.view.View.GONE);}else mTouch.setVisibility(mGamepadWanted?android.view.View.VISIBLE:android.view.View.GONE);});
         mLayout.addView(mDrawer, new RelativeLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         rebuildDrawer();

@@ -27,7 +27,7 @@ public final class QuickGameMenu extends FrameLayout {
     }
     private final Context ctx;
     private ImageButton quickReset;
-    private Runnable onRefresh; private java.util.function.Consumer<Boolean> visibilityListener;
+    private Runnable onRefresh; private java.util.function.Consumer<Boolean> visibilityListener, toolsListener;
     private final LinearLayout panel;
     private final ArrayList<Action> quick=new ArrayList<>(), tools=new ArrayList<>();
     private boolean open,second;
@@ -41,18 +41,20 @@ public final class QuickGameMenu extends FrameLayout {
     public void setControls(List<Action> controls,List<Action> secondary){quick.clear();quick.addAll(controls);tools.clear();tools.addAll(secondary);if(open)render();}
     public void setOnRefresh(Runnable refresh){onRefresh=refresh;}
     public void setOnVisibility(java.util.function.Consumer<Boolean> listener){visibilityListener=listener;}
+    public void setOnToolsVisibility(java.util.function.Consumer<Boolean> listener){toolsListener=listener;}
+    private void setSecondary(boolean on){if(second!=on){second=on;if(toolsListener!=null)toolsListener.accept(on);}}
     public boolean isOpen(){return open;}
     public void toggle(){if(open)close();else open();}
     public void setAnchor(View anchor){int width=getWidth();if(width<=0&&anchor.getParent() instanceof View)width=((View)anchor.getParent()).getWidth();edge=width>0&&anchor.getLeft()+anchor.getWidth()/2<width/2?Gravity.START:Gravity.END;}
-    public void open(){open=true;second=false;setVisibility(VISIBLE);bringToFront();render();if(visibilityListener!=null)visibilityListener.accept(true);}
-    public void showTools(){open=true;second=true;setVisibility(VISIBLE);bringToFront();render();if(visibilityListener!=null)visibilityListener.accept(true);}
-    public void close(){open=false;second=false;setVisibility(GONE);panel.removeAllViews();if(quickReset!=null){removeView(quickReset);quickReset=null;}if(visibilityListener!=null)visibilityListener.accept(false);}
-    public boolean back(){if(!open)return false;if(second){second=false;render();}else close();return true;}
+    public void open(){open=true;setSecondary(false);setVisibility(VISIBLE);bringToFront();render();if(visibilityListener!=null)visibilityListener.accept(true);}
+    public void showTools(){open=true;setSecondary(true);setVisibility(VISIBLE);bringToFront();render();if(visibilityListener!=null)visibilityListener.accept(true);}
+    public void close(){open=false;setSecondary(false);setVisibility(GONE);panel.removeAllViews();if(quickReset!=null){removeView(quickReset);quickReset=null;}if(visibilityListener!=null)visibilityListener.accept(false);}
+    public boolean back(){if(!open)return false;if(second){setSecondary(false);render();}else close();return true;}
     @Override protected void onSizeChanged(int w,int h,int oldw,int oldh){super.onSizeChanged(w,h,oldw,oldh);if(open)post(this::render);}
     private int circleSize(){int height=getHeight()>0?getHeight():getResources().getDisplayMetrics().heightPixels;return Math.max(dp(30),Math.min(dp(34),(height-dp(50))/5));}
     private void render(){
         panel.removeAllViews();if(quickReset!=null){removeView(quickReset);quickReset=null;}int size=circleSize();int gap=dp(10);FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)panel.getLayoutParams();lp.gravity=edge|Gravity.TOP;lp.setMargins(gap,gap,gap,gap);panel.setLayoutParams(lp);
-        if(!second){
+        if(!second){panel.setBackground(null);
             // The staggered 3/2/1 arrangement follows the control interaction model,
             // while all pictograms are drawn here rather than reusing another APK.
             int[] rowCounts={3,2,1};int index=0;
@@ -60,8 +62,9 @@ public final class QuickGameMenu extends FrameLayout {
             if(index<quick.size()){Action extra=quick.get(index++);quickReset=iconButton(ctx,extra.icon,extra.title,extra.active);FrameLayout.LayoutParams rp=new FrameLayout.LayoutParams(size,size,edge|Gravity.BOTTOM);rp.setMargins(dp(10),0,dp(10),dp(10));addView(quickReset,rp);quickReset.setOnClickListener(v->{close();if(extra.run!=null)extra.run.run();});}
             if(index<quick.size()){LinearLayout row=new LinearLayout(ctx);row.setGravity(Gravity.CENTER);while(index<quick.size())addCircle(row,quick.get(index++),size,false);panel.addView(row);}
         }else{
-            // Secondary tools use the same floating circles, with short accessible labels.
-            LinearLayout heading=new LinearLayout(ctx);heading.setGravity(Gravity.CENTER_VERTICAL);ImageButton back=iconButton(ctx,BACK,"Quay lại điều khiển",false);heading.addView(back,new LinearLayout.LayoutParams(dp(40),dp(40)));back.setOnClickListener(v->{second=false;render();});TextView t=new TextView(ctx);t.setText("CÔNG CỤ GAME");t.setTextColor(Color.WHITE);t.setTextSize(12);t.setPadding(dp(8),0,dp(12),0);heading.addView(t);panel.addView(heading);
+            // Secondary tools have a local translucent backing only; no gamepad overlap.
+            GradientDrawable backing=new GradientDrawable();backing.setColor(0xDE16171A);backing.setCornerRadius(dp(15));panel.setBackground(backing);
+            LinearLayout heading=new LinearLayout(ctx);heading.setGravity(Gravity.CENTER_VERTICAL);ImageButton back=iconButton(ctx,BACK,"Quay lại điều khiển",false);heading.addView(back,new LinearLayout.LayoutParams(dp(40),dp(40)));back.setOnClickListener(v->{setSecondary(false);render();});TextView t=new TextView(ctx);t.setText("CÔNG CỤ GAME");t.setTextColor(Color.WHITE);t.setTextSize(12);t.setPadding(dp(8),0,dp(12),0);heading.addView(t);panel.addView(heading);
             ScrollView scroll=new ScrollView(ctx);scroll.setFillViewport(false);scroll.setVerticalScrollBarEnabled(false);LinearLayout content=new LinearLayout(ctx);content.setOrientation(LinearLayout.VERTICAL);scroll.addView(content);
             int cols=3;for(int i=0;i<tools.size();i+=cols){LinearLayout row=new LinearLayout(ctx);row.setGravity(Gravity.CENTER_HORIZONTAL);for(int j=0;j<cols&&i+j<tools.size();j++)addCircle(row,tools.get(i+j),dp(44),true);content.addView(row);}
             int height=Math.max(dp(92),(getHeight()>0?getHeight():getResources().getDisplayMetrics().heightPixels)-dp(68));panel.addView(scroll,new LinearLayout.LayoutParams(-2,Math.min(height,((tools.size()+cols-1)/cols)*dp(79))));
