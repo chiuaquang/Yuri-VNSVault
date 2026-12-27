@@ -101,10 +101,14 @@ Dir.mktmpdir do |dir|
     next
   end
   check('Large update stages atomically instead of replacing active rows mid-frame',TsumigeyaRuntime.instance_variable_get(:@dict_stage) && TsumigeyaRuntime.dictionary_value('Open the door')=='Mở cửa')
+  check('Fresh saved exact row available before staged index finishes',TsumigeyaRuntime.dictionary_value('New saved dialogue')=='Đoạn mới đã dịch')
+  $game_message.texts=['New saved dialogue']
+  staged=Window_Message.new;staged.update
+  check('Saved row inside staging snapshot displays translated on first render',staged.drawn==['Đoạn mới đã dịch'])
   $game_message.texts=['Fresh current dialogue']
   current=Window_Message.new;current.update
   check('Unresolved VX queue starts native message immediately while index is building',current.drawn==['Fresh current dialogue'] && current.updates==1)
-  write_json(dir,'dialogue-response.json',{'source'=>'en','target'=>'vi','translations'=>{'Fresh current dialogue'=>'Lời thoại mới'}})
+  write_json(dir,'dialogue-response.json',{'source'=>'en','target'=>'vi','translations'=>{'Fresh current dialogue'=>'Lời thoại mới','Next unvisited map line'=>'Câu bản đồ tiếp theo'}})
   # Do not force the slow 4 Hz background tick. The real native frame path
   # should consume the immediate response before it completes a large index.
   TsumigeyaRuntime.instance_variable_set(:@last,Time.now.to_f)
@@ -118,7 +122,12 @@ Dir.mktmpdir do |dir|
   end
   puts format('BENCH staged index %d frame callbacks / %.3f ms cumulative / %.3f ms longest host frame',frames,(clock-started)*1000,longest*1000)
   check('New full snapshot becomes active after bounded frame steps',frames>1 && frames<1000 && TsumigeyaRuntime.dictionary_value('Open the door')=='Mở cửa đã sửa')
+  # Provider may publish a completely different reply before a map transition.
+  write_json(dir,'dialogue-response.json',{'source'=>'en','target'=>'vi','translations'=>{'Another event'=>'Sự kiện khác'}})
+  TsumigeyaRuntime.reload_current_response
   check('Foreground reply preserved across durable snapshot swap',TsumigeyaRuntime.dictionary_value('Fresh current dialogue')=='Lời thoại mới')
+  $game_message.texts=['Next unvisited map line'];next_window=Window_Message.new;next_window.update
+  check('Prefetched row survives transition and first native render is Vietnamese',next_window.drawn==['Câu bản đồ tiếp theo'])
   check('Cached negative lookup invalidates after revised dictionary',TsumigeyaRuntime.dictionary_value('New saved dialogue')=='Đoạn mới đã dịch')
   check('No stale bitmap measurement loop on repeated rows',bitmap.measured<30)
   # No new disk write when exact foreground key list is unchanged.

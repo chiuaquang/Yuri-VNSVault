@@ -30,11 +30,11 @@ final class RgssLivePoll {
    entries.keySet().removeIf(k->k.startsWith(prefix));
   }
  }
- /** Current visible rows may be batched. Guesses must remain small so a newly
+ /** Current visible rows may be batched. ML Kit guesses are grouped with a per-row interrupt; online guesses stay small so a newly
   * visible message is not stuck behind a speculative multi-sentence request. */
  static int cap(String provider,boolean visible){
   if("index".equals(provider)||"ai".equals(provider))return visible?4:1;
-  if("mlkit".equals(provider))return visible?4:1;
+  if("mlkit".equals(provider))return visible?4:6;
   return 1;
  }
  /** Do not mix a visible batch with speculation, even if it has spare slots. */
@@ -44,6 +44,17 @@ final class RgssLivePoll {
   if(lines.length()>=cap(provider,visible))return false;
   lines.put(candidate);return true;
  }
- static long idleDelay(boolean current,boolean work){return work?0:current?100:250;}
+ static LinkedHashMap<String,String> replyRows(Collection<String> priority,Map<String,String> incoming,Map<String,String> previous){
+  LinkedHashSet<String> keys=new LinkedHashSet<>(priority);keys.addAll(incoming.keySet());keys.addAll(previous.keySet());
+  LinkedHashMap<String,String> rows=new LinkedHashMap<>();int chars=0;
+  for(String key:keys){String value=incoming.get(key);if(value==null)value=previous.get(key);
+   if(value==null||!TranslationCore.valid(key,value))continue;
+   int size=key.length()+value.length();
+   if(rows.size()>=256||chars+size>65536)break;
+   rows.put(key,value);chars+=size;
+  }
+  return rows;
+ }
+ static long idleDelay(boolean current,boolean work){return work?0:current?60:150;}
  static long checkpointInterval(boolean rgss){return rgss?3000:1000;}
 }

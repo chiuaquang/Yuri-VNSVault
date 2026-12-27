@@ -69,7 +69,8 @@ final class LiveTranslationSession implements Closeable {
  JSONObject result(JSONObject found,String reason,boolean working)throws JSONException{return new JSONObject().put("translations",found).put("error",reason).put("enabled",enabled).put("busy",working);}
  interface CurrentResult {void ready(Map<String,String> values);}
  JSONObject translate(JSONArray lines)throws Exception{return translate(lines,null);}
- JSONObject translate(JSONArray lines,CurrentResult current)throws Exception{
+ JSONObject translate(JSONArray lines,CurrentResult current)throws Exception{return translate(lines,current,()->false);}
+ JSONObject translate(JSONArray lines,CurrentResult current,java.util.function.BooleanSupplier foregroundChanged)throws Exception{
   JSONObject found=new JSONObject();if(!enabled)return result(found,error.isEmpty()?"Dịch trực tiếp đang tắt":error,false);if(!lock.tryLock())return result(found,"",true);
   ArrayList<String> claimed=new ArrayList<>();
   try{
@@ -93,27 +94,28 @@ final class LiveTranslationSession implements Closeable {
     if(missing.isEmpty())return result(found,"",false);
    }
    observeSourceContext(missing);
-   LinkedHashMap<String,String> accepted=new LinkedHashMap<>();HashSet<String> deferred=new HashSet<>();String rowError="";
+   LinkedHashMap<String,String> accepted=new LinkedHashMap<>();HashSet<String> deferred=new HashSet<>();HashSet<String> attempted=new HashSet<>();String rowError="";
    if(provider.equals("index")||provider.equals("ai")){
-    List<String> translations=provider.equals("index")?translateIndex(missing):translateAi(missing);
+    attempted.addAll(missing);List<String> translations=provider.equals("index")?translateIndex(missing):translateAi(missing);
     if(!enabled)return result(found,"",false);
     for(int i=0;i<Math.min(missing.size(),translations.size());i++){String raw=missing.get(i),tr=translations.get(i);if(TranslationCore.valid(raw,tr))accepted.put(raw,tr);}
    }else{
     // Some providers perform a bounded single-sentence request. Keep earlier
     // valid results even when the next sentence must wait or fails.
     try{
-     for(String raw:missing){if(!enabled)break;String tr;try{tr=translateGameText(raw);}
+     for(String raw:missing){if(!enabled||(!attempted.isEmpty()&&foregroundChanged.getAsBoolean()))break;attempted.add(raw);String tr;try{tr=translateGameText(raw);}
       catch(ProviderFailure.RowDeferred e){deferred.add(raw);rowError=e.getMessage();defer(raw,e.retry?1000:15000);continue;}
       catch(Exception malformed){if(!ProtectedTranslation.invalid(malformed))throw malformed;continue;}if(TranslationCore.valid(raw,tr)){accepted.put(raw,tr);if(current!=null&&enabled)current.ready(Collections.unmodifiableMap(new LinkedHashMap<>(accepted)));}}
     }catch(Exception e){if(enabled&&!accepted.isEmpty())commitAccepted(found,accepted);throw e;}
    }
    if(!enabled)return result(found,"",false);
-   for(String raw:missing)if(!accepted.containsKey(raw)&&!deferred.contains(raw))rememberInvalid(raw);
+   for(String raw:attempted)if(!accepted.containsKey(raw)&&!deferred.contains(raw))rememberInvalid(raw);
    if(!accepted.isEmpty()){if(current!=null&&(provider.equals("index")||provider.equals("ai")))current.ready(Collections.unmodifiableMap(accepted));commitAccepted(found,accepted);}
    else if(!deferred.isEmpty()){error=rowError;return result(found,error,true);}
+   else if(attempted.isEmpty())return result(found,"",true);
    else{
     error="Một số câu không giữ đúng mã game; câu khác vẫn được dịch";
-    for(String raw:missing)if(!ProtectedTranslation.protectedText(raw))distinctPlainFailure.add(raw);
+    for(String raw:attempted)if(!ProtectedTranslation.protectedText(raw))distinctPlainFailure.add(raw);
     if(distinctPlainFailure.size()>=3)enabled=false;
    }
    if(!deferred.isEmpty()&&error.isEmpty())error=rowError;

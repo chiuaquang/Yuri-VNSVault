@@ -400,6 +400,13 @@ module TsumigeyaRuntime
     # positive/negative memo entries so manual corrections are never hidden.
     def dictionary_value(key)
       return nil unless key.is_a?(String) && key.bytesize<=32768
+      # A newly saved exact row is usable immediately, even while the large
+      # alias/target index is being constructed. Existing reviewed entries
+      # stay authoritative until the atomic swap; no half-built alias index.
+      if @dict_stage && !@dictionary.key?(key)
+        staged=@dict_stage[:dictionary][key]
+        return staged if safe_translation?(key,staged)
+      end
       return dictionary_value_from(key,@dictionary,@trimmed_dictionary) if key.bytesize>4096
       if @lookup_revision!=@dictionary_revision || !@lookup_cache
         @lookup_revision=@dictionary_revision
@@ -479,7 +486,7 @@ module TsumigeyaRuntime
       @seen_draw_keys.clear if @seen_draw_keys.size>=512
       @seen_draw_keys[key]=true
       translate(key) # same guarded history/dictionary pipeline as dialogue
-      if @config['live'] && !dictionary_value(key)
+      if (@config['live'] || @config['auto']) && !dictionary_value(key)
         @visible_draw_keys.delete(key)
         @visible_draw_keys << key
         @visible_draw_keys.shift while @visible_draw_keys.size>48
@@ -900,7 +907,7 @@ module TsumigeyaRuntime
     end
     def publish_prefetch
       visible=(@visible_draw_keys || []).reject { |key| dictionary_value(key) || already_target?(key) }
-      keys=(visible + (@event_ahead || []) + (@map_ahead || [])).uniq.first(48)
+      keys=((@event_ahead || []) + visible + (@map_ahead || [])).uniq.reject { |key| dictionary_value(key) || already_target?(key) }.first(48)
       return if keys==@prefetch_keys
       @prefetch_keys=keys
       write('prefetch.json',keys)
@@ -908,7 +915,7 @@ module TsumigeyaRuntime
     # Sample only loaded, active map event pages near the player. Do not
     # load maps from disk, run a page, evaluate branching, or touch scripts.
     def prefetch_map
-      return unless @config['translation'] && @config['live'] && @config['displayMode']!='original'
+      return unless @config['translation'] && (@config['live'] || @config['auto']) && @config['displayMode']!='original'
       return if unresolved_legacy_dialogue?
       return unless defined?($game_map) && $game_map && defined?($game_player) && $game_player
       return if in_battle?
@@ -916,19 +923,21 @@ module TsumigeyaRuntime
       return unless events.is_a?(Hash)
       now=Process.clock_gettime(Process::CLOCK_MONOTONIC)
       return if @map_ahead_time && now-@map_ahead_time<0.75
-      @map_ahead_time=now
       map_id=$game_map.respond_to?(:map_id) ? $game_map.map_id : $game_map.object_id
       if @ahead_map_id!=map_id
         @ahead_map_id=map_id; @event_ahead=[]; @prefetch_position=nil
       end
       px=$game_player.x; py=$game_player.y
-      deadline=now+0.004
+      pos=[map_id,px,py]
+      return if @map_ahead_position==pos && @map_ahead_time && now-@map_ahead_time<2.0
+      @map_ahead_position=pos; @map_ahead_time=now
+      deadline=now+0.003
       nearby=[]
       events.each_value do |e|
         break if Process.clock_gettime(Process::CLOCK_MONOTONIC)>=deadline
         next unless e && e.respond_to?(:x) && e.respond_to?(:y)
         distance=(px-e.x).abs+(py-e.y).abs
-        nearby << [distance,e] if distance<=9
+        nearby << [distance,e] if distance<=14
       end
       keys=[]
       nearby.sort_by { |pair| pair[0] }.first(12).each do |pair|
@@ -942,8 +951,7 @@ module TsumigeyaRuntime
       nil
     end
     def prefetch_event(interpreter)
-      return unless @config['translation'] && @config['live'] && @config['displayMode'] != 'original'
-      return if unresolved_legacy_dialogue?
+      return unless @config['translation'] && (@config['live'] || @config['auto']) && @config['displayMode'] != 'original'
       list=interpreter.instance_variable_get(:@list)
       index=interpreter.instance_variable_get(:@index)
       return unless list.is_a?(Array) && index.is_a?(Integer) && index>=0
@@ -1386,17 +1394,23 @@ module TsumigeyaRuntime
       return unless response.is_a?(Hash) && response['source']==@config['sourceLanguage'] && response['target']==@config['targetLanguage']
       rows=response['translations']
       return unless rows.is_a?(Hash)
-      ((@current_dialogue ? @current_dialogue[:keys] : []) + (@prefetch_keys || []) + (@legacy_current_keys || []) + (@recent || []).first(15)).uniq.each do |key|
-        value=rows[key]
+      # Keep completed prefetch rows even if the player moves to another
+      # event before its response arrives. The bridge is pair-pinned and bounded.
+      @fast_rows||={}
+      changed=false
+      rows.first(256).each do |key,value|
         if !dictionary_value(key) && safe_translation?(key,value)
           @visual_dirty = true if @recent && @recent.include?(key)
+          @fast_rows.delete(key); @fast_rows[key]=value
+          @fast_rows.shift while @fast_rows.size>256
           @dictionary[key]=value
-          @dictionary_revision=(@dictionary_revision || 0)+1
+          changed=true
           index_variant(key,value)
           @target_set[value]=true
           @target_set[trim_padding(value)]=true
         end
       end
+      @dictionary_revision=(@dictionary_revision || 0)+1 if changed
     rescue StandardError
       nil
     end
@@ -1493,7 +1507,6 @@ module TsumigeyaRuntime
       keys=current_keys(raw)
       keys.each { |key| translate(key) }
       @current_dialogue={raw:raw.dup,keys:keys,sequence:YuriRgssJson.nonce,late:false,window:context[:window],pages:0,finished:false}
-      @response_mtime=nil
       publish_current(keys)
       # The tiny current.json above is sufficient for the foreground worker.
       # Leave full history/missing queue I/O to the regular frame tick.
@@ -1527,7 +1540,7 @@ module TsumigeyaRuntime
       raw
     end
     def capture_queued_message(message)
-      return unless @config['translation'] && @config['live'] && @config['displayMode']!='original'
+      return unless @config['translation'] && (@config['live'] || @config['auto']) && @config['displayMode']!='original'
       lines=message.respond_to?(:texts) ? message.texts : nil
       return unless lines.is_a?(Array)
       raw=lines.select { |line| line.is_a?(String) }.map { |line| text(line) }.join("\n")
@@ -1595,7 +1608,6 @@ module TsumigeyaRuntime
       # renderer starts. Missing rows must never suspend Window_Message#update:
       # a stock XP/VX interpreter is waiting on that window to consume its queue.
       if window && %w[XP VX].include?(edition)
-        @response_mtime=nil if @legacy_current_keys!=keys
         @legacy_current_keys=keys
       end
       reload_current_response
@@ -2066,14 +2078,14 @@ module TsumigeyaRuntime
       clear_cheats if @config['cheats'] && !next_config['cheats']
       @extract_requested = true if next_config['translation'] && !@config['translation']
       @visual_dirty = true if next_config['translation'] != @config['translation'] || next_config['displayMode'] != @config['displayMode']
-      if @config['live'] && !next_config['live']
+      if (@config['live'] || @config['auto']) && !(next_config['live'] || next_config['auto'])
         @prefetch_keys=nil; @prefetch_position=nil; @event_ahead=nil; @map_ahead=nil
         write('prefetch.json',[])
       end
       if next_config['translation']!=@config['translation'] || next_config['displayMode']!=@config['displayMode']
         @draw_pending=[]; @draw_cache={}
       end
-      @visible_draw_keys=[] unless next_config['live']
+      @visible_draw_keys=[] unless next_config['live'] || next_config['auto']
       @config = next_config
       @config_mtime = stat.mtime; @config_size = stat.size
     rescue StandardError
@@ -2119,10 +2131,20 @@ module TsumigeyaRuntime
       dictionary=stage[:dictionary]
       @visual_dirty = true if @recent && @recent.any? { |key| @dictionary[key] != dictionary[key] }
       @dictionary=dictionary;@target_set=stage[:targets];@trimmed_dictionary=stage[:trimmed]
+      # A snapshot started before a reply may not contain that row yet.
+      # Retain only recent rows absent from the snapshot; reviewed durable
+      # values always win. Never lose pretranslated text during index swaps.
+      if @fast_rows
+        @fast_rows.delete_if { |key,_| dictionary.key?(key) }
+        @fast_rows.each do |key,value|
+          next unless safe_translation?(key,value)
+          @dictionary[key]=value;index_variant(key,value)
+          @target_set[value]=true;@target_set[trim_padding(value)]=true
+        end
+      end
       @dictionary_revision=(@dictionary_revision || 0)+1
       # Foreground replies may have arrived while indexing. Reapply the
       # current tiny response after the atomic durable snapshot swap.
-      @response_mtime=nil
       @dict_mtime=stage[:mtime];@dict_size=stage[:size]
       before=@missing.length;resolved=stage[:resolved_missing]
       @missing.reject! { |key| resolved.key?(key) }
@@ -2162,6 +2184,8 @@ module TsumigeyaRuntime
       stage=new_dictionary_stage(dictionary,stat)
       if @dict_mtime && dictionary.size>=4096
         @dict_stage=stage
+        @dictionary_revision=(@dictionary_revision || 0)+1 # invalidate negative/draw caches immediately
+        @visual_dirty=true if @recent && @recent.any? { |key| !@dictionary.key?(key) && dictionary.key?(key) }
       elsif index_dictionary_rows(stage,stage[:keys].size+stage[:missing].size+1,nil)
         install_dictionary_snapshot(stage)
       end
@@ -2250,7 +2274,10 @@ module TsumigeyaRuntime
     def tick
       now = Time.now.to_f
       measure_fps(now)
-      @frame_font_exists.clear if @frame_font_exists
+      if !@font_cache_at || now-@font_cache_at>=1.0
+        @frame_font_exists.clear if @frame_font_exists
+        @font_cache_at=now
+      end
       service_legacy_response
       step_dictionary_index
       return if now - @last < 0.25
@@ -2278,7 +2305,7 @@ module TsumigeyaRuntime
         hook_essentials_messages
         hook_prefetch
         prefetch_map
-        publish_prefetch if @config['translation'] && @config['live'] && @config['displayMode']!='original'
+        publish_prefetch if @config['translation'] && (@config['live'] || @config['auto']) && @config['displayMode']!='original'
         reload_current_response
         hook_rich_text
         refresh_health
@@ -2289,9 +2316,9 @@ module TsumigeyaRuntime
           write('recent.json',@recent)
           @recent_dirty = false
         end
-        if @missing_dirty
+        if @missing_dirty && (@missing.size<64 || !@missing_flush_at || now-@missing_flush_at>=1.0)
           write('missing.json',@missing)
-          @missing_dirty = false
+          @missing_flush_at=now; @missing_dirty = false
         end
         if ready? && @party != $game_party.object_id
           reset; @party = $game_party.object_id
@@ -2334,7 +2361,8 @@ module TsumigeyaRuntime
           end
         end
         ready = !!ready?
-        if !@last_state_at || now-@last_state_at>=1.0 || @last_state_ack!=@ack || @last_state_ready!=ready || @last_state_session!=@session
+        requested=File.file?(path('trainer-active')) && now-File.mtime(path('trainer-active')).to_f<4.0
+        if !@last_state_at || @last_state_at==0 || (requested && now-@last_state_at>=0.75) || @last_state_ack!=@ack || @last_state_ready!=ready || @last_state_session!=@session
           write('state.json',{identity:@config['identity'],session:@session,updated:now,ready:ready,variables:rows,equipment:equipment_rows,ack:@ack,error:@error,quickState:quick_state})
           @last_state_at=now; @last_state_ack=@ack; @last_state_ready=ready; @last_state_session=@session
         end

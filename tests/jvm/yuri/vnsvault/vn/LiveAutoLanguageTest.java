@@ -51,6 +51,13 @@ public class LiveAutoLanguageTest {
    r=s.translate(lines("Bonjour, je parle français ici."));
    ok(r.getJSONObject("translations").length()==1&&unknown.from.get(1).equals("fr"),"Later substantive dialogue can change language");
   }
+  Transport prefetch=new Transport();
+  try(LiveTranslationSession s=new LiveTranslationSession(null,"en","vi","mlkit","","","",prefetch)){
+   JSONObject r=s.translate(lines("The door opens now.","The door closes next.","The door stays locked."),v->{},()->prefetch.calls>=1);
+   ok(prefetch.calls==1&&r.getJSONObject("translations").length()==1&&s.invalidRows.isEmpty(),"Foreground arrival interrupts speculative ML Kit batch after one completed sentence");
+   r=s.translate(lines("The door closes next."));
+   ok(prefetch.calls==2&&r.getJSONObject("translations").length()==1,"Unattempted prediction remains eligible as next visible line");
+  }
   Set<String> saved=new HashSet<>();
   AutoTranslationQueue.Result q=AutoTranslationQueue.run(Arrays.asList("Missing Japanese dialogue","Second English dialogue"),1,b->{if(b.get(0).startsWith("Missing"))throw new ProviderFailure.RowDeferred("ML Kit chưa tải Nhật",false);return Arrays.asList("Bản dịch");},new AutoTranslationQueue.Store(){public boolean has(String s){return saved.contains(s);}public void accept(Map<String,String> values){saved.addAll(values.keySet());}},new AutoTranslationQueue.Control(){public void await(){}public void backoff(long ms,String reason){throw new AssertionError("A missing model cannot trigger network backoff");}public void report(int retries,int failed,String reason){}});
   ok(!q.stopped&&q.remaining==1&&saved.contains("Second English dialogue"),"Full-game queue continues other languages after an unavailable model");

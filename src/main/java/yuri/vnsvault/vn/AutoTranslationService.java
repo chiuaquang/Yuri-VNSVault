@@ -72,7 +72,7 @@ public final class AutoTranslationService extends Service {
   volatile Map<String,String> visibleDictionary=Collections.emptyMap();
   volatile Snapshot snapshot;volatile AutoTranslationService owner;volatile Thread worker;volatile LiveTranslationSession session;
   volatile boolean stopped=false,paused=false,finished=false;volatile long revision=0;long lastSave=0,lastCheck=0,lastNotification=0,lastNativeMerge=0,diskStamp=-1,diskLength=-1;int retries=0,failed=0,doneCount=0,unchangedCount=0;
-  long runtimeCheck=0;int runtimeAdded=0;final Set<String> prioritySeen=new HashSet<>(),excludedLanguage=new HashSet<>();
+  long runtimeCheck=0,lastRgssExport=0;boolean rgssExportPending=false;int runtimeAdded=0;final Set<String> prioritySeen=new HashSet<>(),excludedLanguage=new HashSet<>();
   PowerManager.WakeLock wake;
   Job(Context c,Game game,String source,String target,String provider,String indexModel,int batch,Map<String,String> catalog,int scanErrors,boolean privacy)throws Exception{
    this.c=c;this.game=game;gameJson=game.json().toString();key=key(game,source,target);this.source=source;this.target=target;this.provider=provider;this.indexModel=indexModel;this.scanErrors=scanErrors;this.privacy=privacy;
@@ -98,7 +98,7 @@ public final class AutoTranslationService extends Service {
   synchronized boolean has(String text)throws Exception{if(excludedLanguage.contains(text))return true;long now=System.currentTimeMillis();if(now-lastCheck>=2000){if(file.lastModified()!=diskStamp||file.length()!=diskLength||game.engine.equals("Ren'Py")&&now-lastNativeMerge>=15000)reload();else lastCheck=now;}return dictionary.containsKey(text);}
   synchronized void accept(Map<String,String> values)throws Exception{
    for(Map.Entry<String,String> e:values.entrySet())if(!dictionary.containsKey(e.getKey())){dictionary.put(e.getKey(),e.getValue());pending.put(e.getKey(),e.getValue());if(catalog.containsKey(e.getKey())){doneCount++;if(e.getKey().equals(e.getValue()))unchangedCount++;}}
-   if(Game.rgss(game.engine))RgssTranslationProvider.publishCurrent(c,game,source,target,dictionary);
+   if(Game.rgss(game.engine))RgssTranslationProvider.publishAuto(c,game,source,target,dictionary,values);
    checkpoint(false);
   }
   synchronized void checkpoint(boolean force){
@@ -108,14 +108,20 @@ public final class AutoTranslationService extends Service {
      LinkedHashMap<String,String> merged=ManualDictionary.mergeMissing(file,pending);TranslationReservation.committed(file,pending.keySet(),this);pending.clear();dictionary.clear();dictionary.putAll(merged);
      // Automatic job is pinned to source/target. Only update visible mirrors/patches for that same current pair.
      if(source.equals(AssistConfig.source(c,game))&&target.equals(AssistConfig.target(c,game))){
-      try{AssistConfig.mirrorDictionary(c,game);}catch(Exception ignored){}
-      AssistConfig.scheduleMv(c,game,dictionary);
+      if(Game.rgss(game.engine))rgssExportPending=true;
+      else{try{AssistConfig.mirrorDictionary(c,game);}catch(Exception ignored){}AssistConfig.scheduleMv(c,game,dictionary);}
       if(game.engine.equals("Ren'Py")&&"vi".equals(target))RenpyLocalization.schedule(game,dictionary,source);
 
      }
     }
     diskStamp=file.lastModified();diskLength=file.length();recount();visibleDictionary=Collections.unmodifiableMap(new LinkedHashMap<>(dictionary));revision++;lastSave=now;
    }catch(Exception e){throw new IllegalStateException("Không lưu được tiến độ: "+ProviderFailure.reason(e),e);}
+   // Native Data export and full runtime mirror are expensive on a phone.
+   // Keep 3-second durable checkpoints, but combine these secondary writes.
+   // The pair-pinned fast response above serves each new row immediately.
+   if(rgssExportPending&&(force||now-lastRgssExport>=15000)&&source.equals(AssistConfig.source(c,game))&&target.equals(AssistConfig.target(c,game))){
+    try{AssistConfig.mirrorDictionary(c,game);AssistConfig.scheduleRgss(c,game,dictionary);rgssExportPending=false;lastRgssExport=now;}catch(Exception ignored){}
+   }
   }
   void backoff(long millis,String reason)throws InterruptedException{
    long end=System.currentTimeMillis()+millis;while(!stopped){await();long left=end-System.currentTimeMillis();if(left<=0)return;update("retry",reason+" • thử lại sau "+((left+999)/1000)+" giây");Thread.sleep(Math.min(1000,left));}throw new InterruptedException();

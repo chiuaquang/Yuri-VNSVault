@@ -119,6 +119,15 @@ Dir.mktmpdir('yuri-rgss-trainer') do |dir|
   check('Graphics hook preserves native frame return',tick==:frame)
   TsumigeyaRuntime.instance_variable_set(:@fps_start,Time.now.to_f-1.1)
   tick
+  # No background full-table scan when the Trainer is closed.
+  before=File.stat(File.join(dir,'state.json')).ino
+  TsumigeyaRuntime.instance_variable_set(:@last_state_at,Time.now.to_f-2)
+  TsumigeyaRuntime.instance_variable_set(:@last,0);Graphics.update
+  check('Closed Trainer skips periodic full snapshot',File.stat(File.join(dir,'state.json')).ino==before)
+  File.write(File.join(dir,'trainer-active'),'1')
+  TsumigeyaRuntime.instance_variable_set(:@last,0);Graphics.update
+  check('Trainer request resumes snapshot publication',File.stat(File.join(dir,'state.json')).ino!=before)
+  File.delete(File.join(dir,'trainer-active'))
   fps=JSON.parse(File.read(File.join(dir,'fps.json')))
   check('Fallback update frequency correctly identified',fps['fps'].is_a?(Numeric) && fps['fps']>0 && fps['updated']>0 && fps['source']=='update')
   def Graphics.average_frame_rate; 56.3; end

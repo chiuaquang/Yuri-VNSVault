@@ -56,14 +56,26 @@ public final class RgssTranslationProvider extends ContentProvider {
  /** Small pair-pinned reply for the waiting RGSS message fiber. The full
   * durable dictionary remains authoritative; this is a bounded fast path. */
  static synchronized void publishCurrent(Context c,Game g,String source,String target,Map<String,String> translations){
+  publishRows(c,g,source,target,translations,false);
+ }
+ static void publishAuto(Context c,Game g,String source,String target,Map<String,String> dictionary,Map<String,String> newlyAccepted){
+  LinkedHashMap<String,String> delta=new LinkedHashMap<>(newlyAccepted);
+  try{LinkedHashSet<String> keys=new LinkedHashSet<>(captured(c,g,"current.json",32));keys.addAll(captured(c,g,"prefetch.json",48));keys.addAll(captured(c,g,"recent.json",15));for(String key:keys){String v=dictionary.get(key);if(v!=null)delta.put(key,v);}}catch(Exception ignored){}
+  publishRows(c,g,source,target,delta,true);
+ }
+ private static synchronized void publishRows(Context c,Game g,String source,String target,Map<String,String> translations,boolean liveDelta){
   if(!Game.rgss(g.engine)||translations.isEmpty())return;try{
    if(!source.equals(AssistConfig.source(c,g))||!target.equals(AssistConfig.target(c,g)))return;
-   LinkedHashSet<String> keys=new LinkedHashSet<>(captured(c,g,"current.json",32));keys.addAll(captured(c,g,"prefetch.json",48));keys.addAll(captured(c,g,"recent.json",15));if(keys.isEmpty())return;
+   LinkedHashSet<String> keys=new LinkedHashSet<>(captured(c,g,"current.json",32));keys.addAll(captured(c,g,"prefetch.json",48));keys.addAll(captured(c,g,"recent.json",15));if(keys.isEmpty()&&!liveDelta)return;
    File dir=AssistConfig.directory(c,g);File f=RenpyLocalization.safe(dir,new File(dir,"dialogue-response.json"));
-   JSONObject previous=null;if(f.isFile())try{JSONObject old=new JSONObject(TranslationCore.read(f));if(source.equals(old.optString("source"))&&target.equals(old.optString("target")))previous=old.optJSONObject("translations");}catch(Exception ignored){}
-   // Auto/live may finish different active lines simultaneously. Keep the
-   // already-published lines for this message; never restore unrelated keys.
-   JSONObject reply=new JSONObject();for(String key:keys){String value=translations.get(key);if(value==null&&previous!=null)value=previous.optString(key,null);if(value!=null&&TranslationCore.valid(key,value))reply.put(key,value);}
+   Map<String,String> previous=new LinkedHashMap<>();if(f.isFile())try{JSONObject old=new JSONObject(TranslationCore.read(f));if(source.equals(old.optString("source"))&&target.equals(old.optString("target"))){JSONObject r=old.optJSONObject("translations");if(r!=null)for(Iterator<String> it=r.keys();it.hasNext()&&previous.size()<256;){String k=it.next();String v=r.optString(k,null);if(v!=null)previous.put(k,v);}}}catch(Exception ignored){}
+   // Auto passes the entire durable dictionary; select only the current
+   // priority keys. Live passes a bounded delta of actually completed rows.
+   Map<String,String> delta=translations;
+   if(!liveDelta){delta=new LinkedHashMap<>();for(String k:keys){String v=translations.get(k);if(v!=null)delta.put(k,v);}}
+   boolean changed=false;for(Map.Entry<String,String> row:delta.entrySet())if(!Objects.equals(row.getValue(),previous.get(row.getKey()))){changed=true;break;}
+   if(!changed)return;
+   JSONObject reply=new JSONObject(RgssLivePoll.replyRows(keys,delta,previous));
    if(reply.length()==0)return;
    String body=new JSONObject().put("source",source).put("target",target).put("translations",reply).toString();
    if(f.isFile()&&f.length()==body.getBytes(java.nio.charset.StandardCharsets.UTF_8).length&&TranslationCore.read(f).equals(body))return;
@@ -112,7 +124,7 @@ public final class RgssTranslationProvider extends ContentProvider {
     JSONObject active=new JSONObject(TranslationCore.read(config));
     if(!source.equals(active.optString("sourceLanguage"))||!target.equals(active.optString("targetLanguage")))throw new IOException("Cặp ngôn ngữ đã đổi; mở lại trò chơi.");
     List<String> current=captured(c,g,"current.json",32);out.putBoolean("current",!current.isEmpty());List<String> ahead=captured(c,g,"prefetch.json",48),recent=captured(c,g,"recent.json",15);LinkedHashSet<String> missing=new LinkedHashSet<>(current);
-    missing.addAll(recent);missing.addAll(ahead);
+    missing.addAll(ahead);missing.addAll(recent);
     Session oldSession=existing(g.id);if(oldSession!=null&&oldSession.matches(source,target,choice)&&oldSession.catalogAhead!=null){
      if(!current.isEmpty()&&(oldSession.scenarioCurrent==null||!oldSession.scenarioCurrent.equals(current))){oldSession.scenarioAhead=oldSession.catalogAhead.after(current);oldSession.scenarioCurrent=new ArrayList<>(current);}
      missing.addAll(oldSession.scenarioAhead);
@@ -131,7 +143,7 @@ public final class RgssTranslationProvider extends ContentProvider {
      }
     }
     JSONArray lines=new JSONArray();LinkedHashMap<String,String> immediate=new LinkedHashMap<>();
-    Set<String> currentSet=new HashSet<>(current),aheadSet=new HashSet<>(ahead);aheadSet.addAll(recent);
+    Set<String> currentSet=new HashSet<>(current);
     if(!s.live.lock.tryLock()){out.putBoolean("ok",true);out.putBoolean("busy",true);return out;}
     try{
      s.live.refreshShared();
@@ -148,17 +160,20 @@ public final class RgssTranslationProvider extends ContentProvider {
       if(!RgssLivePoll.addCandidate(lines,t,currentSet,s.live.provider))break;
      }
     }finally{s.live.lock.unlock();}
-    publishCurrent(c,g,source,target,immediate);
+    publishRows(c,g,source,target,immediate,true);
     if(lines.length()==0){
      mirrorThrottled(c,g,s);
      out.putBoolean("ok",true);return out;
     }
     out.putBoolean("work",true);
     JSONObject result=s.live.translate(lines,values->{
-     for(Map.Entry<String,String> e:values.entrySet())if(currentSet.contains(e.getKey())||aheadSet.contains(e.getKey()))immediate.put(e.getKey(),e.getValue());
-     if(s.live.enabled&&existing(g.id)==s&&source.equals(AssistConfig.source(c,g))&&target.equals(AssistConfig.target(c,g)))publishCurrent(c,g,source,target,immediate);
+     immediate.putAll(values);
+     if(s.live.enabled&&existing(g.id)==s&&source.equals(AssistConfig.source(c,g))&&target.equals(AssistConfig.target(c,g)))publishRows(c,g,source,target,immediate,true);
+    },()->{
+     try{return !current.equals(captured(c,g,"current.json",32)) || existing(g.id)!=s;}
+     catch(Exception ignored){return true;}
     });
-    if(s.live.enabled&&existing(g.id)==s&&result.getJSONObject("translations").length()>0){JSONObject accepted=result.getJSONObject("translations");for(Iterator<String> it=accepted.keys();it.hasNext();){String k=it.next();if(currentSet.contains(k)||aheadSet.contains(k))immediate.put(k,accepted.optString(k));}publishCurrent(c,g,source,target,immediate);mirrorThrottled(c,g,s);}
+    if(s.live.enabled&&existing(g.id)==s&&result.getJSONObject("translations").length()>0){JSONObject accepted=result.getJSONObject("translations");for(Iterator<String> it=accepted.keys();it.hasNext();){String k=it.next();immediate.put(k,accepted.optString(k));}publishRows(c,g,source,target,immediate,true);mirrorThrottled(c,g,s);}
     if(existing(g.id)==s)stopped(c,g,s,!s.live.enabled);out.putBoolean("ok",true);out.putString("error",result.optString("error",""));out.putBoolean("stopped",!s.live.enabled);out.putBoolean("busy",result.optBoolean("busy"));
     if(!s.live.enabled&&result.optString("error","").startsWith("ML Kit chưa tải:")){out.putBoolean("modelMissing",true);out.putString("modelSource",s.live.effectiveSource.isEmpty()?source:s.live.effectiveSource);out.putString("modelTarget",target);out.putString("modelChoice",choice);}
     return out;

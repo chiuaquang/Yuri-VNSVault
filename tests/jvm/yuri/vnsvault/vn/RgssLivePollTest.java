@@ -29,9 +29,16 @@ public final class RgssLivePollTest {
    JSONArray active=new JSONArray();Set<String> current=new HashSet<>(List.of("now1","now2","now3","now4","now5"));
    for(int i=1;i<=4;i++)check(RgssLivePoll.addCandidate(active,"now"+i,current,"mlkit"),"ML Kit visible row "+i+" prioritized");
    check(!RgssLivePoll.addCandidate(active,"now5",current,"mlkit")&&!RgssLivePoll.addCandidate(active,"guess",current,"mlkit"),"Bounded visible batch never mixes speculation");
-   JSONArray guess=new JSONArray();check(RgssLivePoll.addCandidate(guess,"guess1",current,"mlkit")&&!RgssLivePoll.addCandidate(guess,"guess2",current,"mlkit"),"Only one speculative ML Kit row before next live poll");
+   JSONArray guess=new JSONArray();for(int i=1;i<=6;i++)check(RgssLivePoll.addCandidate(guess,"guess"+i,current,"mlkit"),"Bounded ML Kit prefetch row "+i);
+   check(!RgssLivePoll.addCandidate(guess,"guess7",current,"mlkit")&&!RgssLivePoll.addCandidate(guess,"now1",current,"mlkit"),"ML Kit prefetch cap and foreground segregation");
    JSONArray online=new JSONArray();check(RgssLivePoll.addCandidate(online,"guess",current,"ai")&&!RgssLivePoll.addCandidate(online,"guess2",current,"ai"),"Online speculative call also bounded");
-   check(RgssLivePoll.idleDelay(false,false)==250&&RgssLivePoll.idleDelay(true,false)==100&&RgssLivePoll.idleDelay(true,true)==0,"Idle polling slowed; work gets immediate next tick");
+   check(RgssLivePoll.idleDelay(false,false)==150&&RgssLivePoll.idleDelay(true,false)==60&&RgssLivePoll.idleDelay(true,true)==0,"Idle polling slowed; work gets immediate next tick");
+   Map<String,String> older=new LinkedHashMap<>();older.put("A previously predicted dialogue","Lời thoại dự đoán");older.put("A newly visible line","Câu cũ");
+   Map<String,String> fresh=Map.of("A newly visible line","Câu mới","Another upcoming line","Câu sắp tới");
+   Map<String,String> reply=RgssLivePoll.replyRows(List.of("A newly visible line"),fresh,older);
+   check(reply.get("A newly visible line").equals("Câu mới")&&reply.containsKey("A previously predicted dialogue")&&reply.containsKey("Another upcoming line"),"Reply keeps prior predictions across changing event with fresh row precedence");
+   Map<String,String> many=new LinkedHashMap<>();for(int i=0;i<1000;i++)many.put("A dialogue number "+i,"Lời thoại số "+i);
+   check(RgssLivePoll.replyRows(List.of("A dialogue number 999"),many,Map.of()).size()==256&&RgssLivePoll.replyRows(List.of("A dialogue number 999"),many,Map.of()).keySet().iterator().next().equals("A dialogue number 999"),"Fast reply bounded with actual foreground first");
    check(RgssLivePoll.checkpointInterval(true)==3000&&RgssLivePoll.checkpointInterval(false)==1000,"RGSS background checkpoint rate reduced only for RGSS");
   }finally{Files.deleteIfExists(f.toPath());Files.deleteIfExists(dir.toPath());}
  }

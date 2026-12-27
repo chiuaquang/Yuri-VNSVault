@@ -2,6 +2,13 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
+## 0.2.49 — Dịch đón trước và giảm tải RPG Maker XP/VX/VX Ace
+- Bản dịch đã lưu hoặc đã dịch trước được dùng ngay ở lần vẽ đầu; không mất câu vừa dịch khi thay chỉ mục từ điển lớn. Giữ phản hồi nhỏ có giới hạn dù người chơi chuyển sự kiện/bản đồ. Dịch trực tiếp và tự động đều ưu tiên sự kiện sắp gặp, hội thoại hiện tại được ưu tiên cao nhất.
+- ML Kit dịch đón trước theo nhóm tối đa 6 câu, dừng nhóm sau câu đang xử lý nếu hội thoại thay đổi; lưu tiến độ một lần mỗi nhóm thay vì ghi cả từ điển sau từng câu. Hạn chế quét bản đồ, truy vấn font, tăng tốc trao đổi bản dịch; giữ nguyên mã điều khiển và lựa chọn ngôn ngữ.
+- Trainer chỉ quét bảng biến/trang bị khi mở giao diện hoặc có lệnh mới, vẫn áp dụng giá trị đã khóa khi đóng. Tách checkpoint bản dịch khỏi việc xuất toàn bộ Data khi tự động dịch: vẫn lưu tiến độ, đồng bộ/xuất theo cụm và lúc kết thúc.
+- Tham khảo luồng dịch nguyên câu trước vẽ chữ của Tsumigeya và tùy chọn hiệu năng mkxp-z. Kiểm thử fixture với 16.430+ câu; chưa xác nhận FPS/tốc độ ML Kit trên điện thoại. Với câu thực sự chưa dịch, không hứa xuất hiện ngay nếu model chưa trả kết quả hoặc thiếu model.
+- Giữ versionCode 1, chữ ký cũ.
+
 ## 0.2.48 — Giảm lag RPG Maker và tương thích save tùy chỉnh
 - XP/VX/VX Ace: tái sử dụng kết quả tra từ điển/đo chữ, giảm tải khi cập nhật từ điển lớn trong vòng vẽ game; chia việc lập chỉ mục thành nhiều khung, giữ bản dịch đang đọc và lựa chọn. Bản dịch câu thoại hoặc chữ vừa hiển thị được chuyển qua phản hồi nhỏ trước khi đồng bộ cả từ điển.
 - Dịch trực tiếp: giảm đọc JSON/IPC lặp khi không có thay đổi, ưu tiên câu hiện tại và chữ mới thấy trước nội dung dự đoán, chỉ dịch một câu dự đoán mỗi lần; giới hạn đồng bộ toàn bộ từ điển và xuất Data nền để giảm tranh CPU/I/O. Giữ mã điều khiển, model, dữ liệu dịch.

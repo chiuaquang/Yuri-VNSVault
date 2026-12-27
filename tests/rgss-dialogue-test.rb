@@ -227,4 +227,15 @@ Dir.mktmpdir do |dir|
   check('Page turn clears stale caption',!caption(dir)['active'])
   win.resume
   check('Game clear hides caption after choice/event navigation',!caption(dir)['active'])
+  # Full-game auto without live mode still predicts map event text, so the
+  # background queue can prioritize it before the window opens.
+  cfg=JSON.parse(File.read(File.join(dir,'config.json')))
+  cfg['live']=false;cfg['auto']=true;cfg['translation']=true;cfg['displayMode']='translated'
+  File.write(File.join(dir,'config.json'),JSON.generate(cfg));tick
+  TsumigeyaRuntime.instance_variable_set(:@prefetch_time,nil)
+  TsumigeyaRuntime.instance_variable_set(:@prefetch_position,nil)
+  future=Game_Interpreter.new([Command.new(401,['Automatic upcoming sentence'])])
+  future.execute_command
+  check('Automatic-only translation asks for upcoming event dialogue',JSON.parse(File.read(File.join(dir,'prefetch.json'))).include?('Automatic upcoming sentence'))
+
 end
