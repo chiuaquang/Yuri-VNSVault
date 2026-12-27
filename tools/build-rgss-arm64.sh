@@ -8,6 +8,14 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 export ARCH=linux-x86_64
 export PATH="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/$ARCH/bin:$PATH"
 jni="$root/third_party/mkxp-z-android-reworked/app/jni"
+# The public repository splits large original assets into verified pieces.
+# Restore before xxd generation; the native build requires icon and font files.
+if [[ ! -s "$jni/mkxp-z/assets/icon.png" || ! -s "$jni/mkxp-z/assets/liberation.ttf" || ! -s "$jni/mkxp-z/assets/wqymicrohei.ttf" ]]; then
+  python3 "$root/restore-packed-assets.py"
+fi
+for asset in icon.png liberation.ttf wqymicrohei.ttf; do
+  test -s "$jni/mkxp-z/assets/$asset"
+done
 out="${1:-$root/build/rgss-native}"
 mkdir -p "$out"
 out="$(cd "$out" && pwd)"
