@@ -121,17 +121,17 @@ public final class AutoTranslationService extends Service {
    long end=System.currentTimeMillis()+millis;while(!stopped){await();long left=end-System.currentTimeMillis();if(left<=0)return;update("retry",reason+" • thử lại sau "+((left+999)/1000)+" giây");Thread.sleep(Math.min(1000,left));}throw new InterruptedException();
   }
   Collection<String> runtimePriorities()throws Exception{
-   if(!Game.rgss(game.engine)||stopped||paused)return Collections.emptyList();
+   if((!Game.rgss(game.engine)&&!game.engine.startsWith("Ren'Py"))||stopped||paused)return Collections.emptyList();
    long now=android.os.SystemClock.elapsedRealtime();if(now-runtimeCheck<1000)return Collections.emptyList();runtimeCheck=now;
    LinkedHashSet<String> visible=new LinkedHashSet<>();
-   try{visible.addAll(RgssTranslationProvider.captured(c,game,"current.json",32));visible.addAll(RgssTranslationProvider.captured(c,game,"prefetch.json",48));visible.addAll(RgssTranslationProvider.captured(c,game,"recent.json",15));visible.addAll(RgssTranslationProvider.captured(c,game,"missing.json",5000));}catch(java.util.concurrent.CancellationException e){throw e;}catch(Exception ignored){}
+   if(game.engine.startsWith("Ren'Py")){try{visible.addAll(RenpyRuntimeCapture.read(c.getFilesDir(),game.id,source).keySet());}catch(java.util.concurrent.CancellationException e){throw e;}catch(Exception ignored){}}else try{visible.addAll(RgssTranslationProvider.captured(c,game,"current.json",32));visible.addAll(RgssTranslationProvider.captured(c,game,"prefetch.json",48));visible.addAll(RgssTranslationProvider.captured(c,game,"recent.json",15));visible.addAll(RgssTranslationProvider.captured(c,game,"missing.json",5000));}catch(java.util.concurrent.CancellationException e){throw e;}catch(Exception ignored){}
    ArrayList<String> priority=new ArrayList<>();LinkedHashMap<String,String> expanded=null;
    for(String text:visible){
-    if(prioritySeen.contains(text)||!RgssTranslationProvider.accepts(game,source,text)||has(text))continue;
+    if(prioritySeen.contains(text)||!(Game.rgss(game.engine)?RgssTranslationProvider.accepts(game,source,text):TranslationCore.safeSource(text,"RenPy runtime")&&(!"en".equals(source)||RenpySourceFilter.englishScript(text)))||has(text))continue;
     if(!catalog.containsKey(text)){
      if(runtimeAdded>=2000)continue;
      if(expanded==null)expanded=new LinkedHashMap<>(catalog);
-     expanded.put(text,"RGSS • Văn bản đang hiển thị");runtimeAdded++;
+     expanded.put(text,(Game.rgss(game.engine)?"RGSS":"RenPy")+" • Văn bản đang hiển thị");runtimeAdded++;
     }
     prioritySeen.add(text);priority.add(text);if(priority.size()>=16)break;
    }

@@ -7,11 +7,13 @@ import java.util.*;
 public final class ReleaseHistory {
  private ReleaseHistory(){}
  public static final class Entry {
-  public final String version,title,details;
+  public final String version,title,subtitle,details;
   Entry(String header,String text){
    title=header;
    int split=header.indexOf(' ');
    version=(split<0?header:header.substring(0,split)).replaceFirst("^v","");
+   String rest=split<0?"":header.substring(split+1).trim();
+   subtitle=rest.replaceFirst("^[—–-]\\s*","");
    details=text.trim();
   }
  }

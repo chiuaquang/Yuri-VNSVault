@@ -42,6 +42,19 @@ public final class WorkshopCacheTest{
   Files.write(mv.toPath(),new JSONObject().put("Start game","Map001.json/event 401/0").put("Not a dialogue","Map001.json/event 355/0").put("Face name","Map001.json/event 101/0").put("Speaker name","Map001.json/event 101/4").toString().getBytes("UTF-8"));
   TranslationCore.Catalog mvCache=WorkshopCache.readCompatible(dir,"mv-old","RPG Maker MV","auto");
   check(mvCache.context.size()==2&&mvCache.rejected.size()==2,"MV old cache retains visible dialogue/speaker and blocks scripts/face assets");
+  File renOld=new File(dir,"catalog-v5/ren-en.json");renOld.getParentFile().mkdirs();
+  Files.write(renOld.toPath(),new JSONObject().put("Truncated phrase","tl/english/script.rpy:9").toString().getBytes("UTF-8"));
+  File renDict=TranslationLanguage.dictionary(dir,"ren","en","vi");ManualDictionary.update(renDict,"Previously translated phrase","Câu đã dịch");
+  check(WorkshopCache.readCompatible(dir,"ren","Ren'Py","en")==null,"Old RenPy parser catalog triggers one re-extraction instead of preserving truncated source");
+  check(ManualDictionary.read(renDict).get("Previously translated phrase").equals("Câu đã dịch"),"RenPy cache migration does not delete existing translations");
+  File renNew=WorkshopCache.catalogFile(dir,"ren","Ren'Py","en");renNew.getParentFile().mkdirs();Files.write(renNew.toPath(),new JSONObject().put("Complete phrase now","tl/english/script.rpy:9").toString().getBytes("UTF-8"));
+  check(WorkshopCache.readCompatible(dir,"ren","Ren'Py","en")==WorkshopCache.readCompatible(dir,"ren","Ren'Py","en"),"Once rebuilt, new RenPy catalog reuses cache on repeat openings");
+  String runtimeId=UUID.randomUUID().toString();
+  RenpyRuntimeCapture.merge(dir,runtimeId,"en",Arrays.asList("Previously unseen visible dialogue.","$invalid_code"));
+  TranslationCore.Catalog staticCatalog=new TranslationCore.Catalog();staticCatalog.context.put("Previously extracted text.","tl/english/chapter.rpy:7");
+  TranslationCore.Catalog refreshed=WorkshopCache.withRenpyRuntime(dir,runtimeId,"Ren'Py","en",staticCatalog);
+  check(refreshed.context.size()==2&&refreshed.context.containsKey("Previously unseen visible dialogue.")&&staticCatalog.context.size()==1,"Stored visible RenPy text merges into reused catalog without altering cached snapshot");
+  check(WorkshopCache.withRenpyRuntime(dir,runtimeId,"Ren'Py","ja",staticCatalog).context.size()==1,"Runtime capture stays scoped to selected source language");
   LinkedHashMap<String,String> c=new LinkedHashMap<>(),dict=new LinkedHashMap<>();for(int i=0;i<100003;i++){String key="Dialogue number "+i;c.put(key,"Map001.json");if(i<80000)dict.put(key,"Câu đã dịch "+i);}
   dict.put("Extra dialogue","Một dòng khác");
   WorkshopPage.Result page=WorkshopPage.build(c,dict,"",999999,true,(x,y)->true);

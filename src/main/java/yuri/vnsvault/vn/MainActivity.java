@@ -280,27 +280,45 @@ public class MainActivity extends Activity {
    }
    Runnable apply=()->{if(!dlg.isShowing()||isFinishing())return;yuri.vnsvault.shared.RpgAssistSettings.save(p,g.id,rgss,tr.isChecked(),trainer.isChecked(),live.isChecked(),selected[0],new String[]{"translated","bilingual","original"}[display.getSelectedItemPosition()],wrap.isChecked(),(50+size.getProgress())/100f);dlg.dismiss();toast("Áp dụng khi mở game");};Runnable verified=()->{if(live.isChecked())OfflineReadinessUi.ensure(this,selected[0],AssistConfig.source(this,g),AssistConfig.target(this,g),apply);else apply.run();};if(live.isChecked()&&yuri.vnsvault.shared.LiveChoices.online(selected[0]))new AlertDialog.Builder(this).setTitle("Bật dịch online?").setMessage("Chỉ văn bản cần dịch được gửi đến model đã chọn. Không gửi save, file game hoặc API key cho dịch vụ khác. Dịch có thể phát sinh phí.").setNegativeButton("Hủy",null).setPositiveButton("Đồng ý",(d,w)->verified.run()).show();else verified.run();});
  }
- void assistMenu(Game g){
-  if(Game.rgss(g.engine)||g.engine.startsWith("RPG Maker M")){rpgAssistMenu(g);return;}
-  chosen=g;boolean renpy=g.engine.equals("Ren'Py");android.content.SharedPreferences p=getSharedPreferences("translation",0);LinearLayout l=ui.panel();
-  final boolean[] only={p.getBoolean(g.id+"-dictionary-only",renpy&&!p.contains(g.id)&&AssistConfig.translationEnabled(this,g))};final String[] selected={ModelSettings.gameChoice(this,g)};
-  CheckBox tr=new CheckBox(this);tr.setText(renpy?(only[0]?"Bật bản dịch đã nhập khi chơi":"Bật dịch trực tiếp khi chơi"):"Bật bản dịch đã chọn khi chơi");tr.setChecked(AssistConfig.translationEnabled(this,g));ui.add(l,tr,0);
-  CheckBox cheat=new CheckBox(this);cheat.setText("Bật Trainer trong game");cheat.setChecked(p.getBoolean(g.id+"-trainer",false));ui.add(l,cheat,0);
-  ui.add(l,ui.label(renpy?"Chọn dịch vụ/model giống RPG Maker MV/MZ. Bật Trainer rồi vào game, bấm icon Yuri để tìm tiền, vật phẩm, thiện cảm hoặc chỉ số an toàn được nhận diện. Sao lưu save trước khi chỉnh.":"Bật dịch chỉ áp dụng từ điển đã có. Nếu vẫn hiện ngôn ngữ gốc, mở Xưởng Việt hóa để chọn ngôn ngữ và dịch. Trainer dùng cho game một người chơi; hãy sao lưu save trước khi thay đổi giá trị.",12,MUTED,false),7);
-  if(renpy){
-   TextView svc=ui.button((only[0]?"Bản dịch đã lưu · Model: ":"")+yuri.vnsvault.shared.LiveChoices.label(selected[0])+" ▾","translate",null,false);
-   svc.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Dịch vụ / Model trực tiếp").setSingleChoiceItems(yuri.vnsvault.shared.LiveChoices.LABELS,yuri.vnsvault.shared.LiveChoices.index(selected[0]),(dialog,index)->{String id=yuri.vnsvault.shared.LiveChoices.IDS[index];dialog.dismiss();selected[0]=id;only[0]=false;tr.setText("Bật dịch trực tiếp khi chơi");svc.setText(yuri.vnsvault.shared.LiveChoices.label(id)+" ▾");}).setNeutralButton("Chỉ dùng bản dịch đã lưu",(d,w)->{only[0]=true;tr.setText("Bật bản dịch đã nhập khi chơi");svc.setText("Bản dịch đã lưu · Model: "+yuri.vnsvault.shared.LiveChoices.label(selected[0])+" ▾");}).setNegativeButton("Hủy",null).show());ui.add(l,svc,7);
-  }
-  ui.add(l,ui.button("Mở xưởng Việt hóa","translate",()->openTranslator(g),false),10);
-  AlertDialog dlg=new AlertDialog.Builder(this).setTitle("Trợ giúp trò chơi").setView(l).setNegativeButton("Hủy",null).setPositiveButton("Lưu",null).create();dlg.show();
+ void renpyAssistMenu(Game g){
+  chosen=g;android.content.SharedPreferences p=getSharedPreferences("translation",0);
+  LinearLayout box=col();box.setPadding(dp(16),dp(8),dp(16),dp(12));ScrollView viewport=new ScrollView(this);viewport.addView(box);
+  LinearLayout status=ui.panel();status.addView(ui.label("Ren’Py",16,TXT,true));ui.add(status,ui.label("Việt hóa & Cheat mod · Plugin Ren’Py",12,MUTED,false),4);ui.add(box,status,0);
+  LinearLayout modes=ui.panel();modes.addView(ui.label("Chức năng trong game",16,TXT,true));
+  CheckBox tr=new CheckBox(this);tr.setText("Bật Việt hóa khi chơi");tr.setChecked(AssistConfig.translationEnabled(this,g));ui.add(modes,tr,5);
+  CheckBox trainer=new CheckBox(this);trainer.setText("Bật Trainer / Cheat mod");trainer.setChecked(p.getBoolean(g.id+"-trainer",false));ui.add(modes,trainer,4);
+  ui.add(modes,ui.label("Bấm icon Yuri trong game để chỉnh tiền, vật phẩm, thiện cảm và chỉ số được hỗ trợ. Nên sao lưu save trước.",12,MUTED,false),4);ui.add(box,modes,10);
+  LinearLayout translate=ui.panel();translate.addView(ui.label("Dịch trực tiếp",16,TXT,true));
+  CheckBox live=new CheckBox(this);live.setText("Tự dịch văn bản chưa có bản dịch");
+  live.setChecked(yuri.vnsvault.shared.RenpyAssistSettings.live(p,g.id,tr.isChecked()));ui.add(translate,live,4);
+  tr.setOnCheckedChangeListener((button,on)->{if(!on)live.setChecked(false);});
+  live.setOnCheckedChangeListener((button,on)->{if(on)tr.setChecked(true);});
+  String[] selected={ModelSettings.gameChoice(this,g)};
+  TextView svc=ui.button(yuri.vnsvault.shared.LiveChoices.label(selected[0])+" ▾","translate",null,false);
+  svc.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Model trực tiếp").setSingleChoiceItems(yuri.vnsvault.shared.LiveChoices.LABELS,yuri.vnsvault.shared.LiveChoices.index(selected[0]),(d,w)->{selected[0]=yuri.vnsvault.shared.LiveChoices.IDS[w];svc.setText(yuri.vnsvault.shared.LiveChoices.label(selected[0])+" ▾");d.dismiss();}).setNegativeButton("Hủy",null).show());ui.add(translate,svc,4);
+  String from=AssistConfig.source(this,g),to=AssistConfig.target(this,g);
+  ui.add(translate,ui.label(TranslationLanguage.label(from)+" → "+TranslationLanguage.label(to)+" · Chỉnh cặp ngôn ngữ trong Xưởng Việt hóa",12,MUTED,false),4);
+  ui.add(translate,ui.label("Model online có thể gửi văn bản hội thoại tới dịch vụ đã chọn, có thể tính phí. Model offline cần tải trước; plugin Ren’Py dùng kho ML Kit riêng.",12,MUTED,false),4);ui.add(box,translate,10);
+  LinearLayout visual=ui.panel();visual.addView(ui.label("Hiển thị bản dịch",16,TXT,true));ui.add(visual,ui.label("Bản dịch trong khung thoại gốc",14,TXT,true),6);ui.add(visual,ui.label("Ren’Py giữ giao diện, kích thước chữ và bố cục của game. Tắt dịch trực tiếp để chỉ sử dụng bản dịch đã lưu.",12,MUTED,false),4);ui.add(box,visual,10);
+  AlertDialog dlg=new AlertDialog.Builder(this).setTitle("Trợ giúp Ren’Py").setView(viewport).setNegativeButton("Hủy",null).setNeutralButton("Xưởng Việt hóa",(d,w)->openTranslator(g)).setPositiveButton("Lưu",null).create();dlg.show();
   dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
-   Runnable save=()->{if(!dlg.isShowing()||isFinishing())return;android.content.SharedPreferences.Editor edit=p.edit().putBoolean(g.id,tr.isChecked()).putBoolean(g.id+"-trainer",cheat.isChecked());if(renpy)edit.putString(g.id+"-renpy-live-choice",selected[0]).putBoolean(g.id+"-dictionary-only",only[0]);edit.apply();dlg.dismiss();toast("Áp dụng lần khởi chạy tiếp theo");};
-   if(renpy&&tr.isChecked()&&!only[0]){
-    if(yuri.vnsvault.shared.LiveChoices.online(selected[0])){new AlertDialog.Builder(this).setTitle(yuri.vnsvault.shared.LiveChoices.label(selected[0])).setMessage("Chỉ văn bản xuất hiện trong game được gửi tới dịch vụ đã chọn khi bật dịch; không gửi save hay file game. Dịch có thể phát sinh phí.").setNegativeButton("Hủy",null).setPositiveButton("Lưu",(d,w)->save.run()).show();return;}
-    if(yuri.vnsvault.shared.LiveChoices.localModel(selected[0])){OfflineReadinessUi.ensure(this,selected[0],AssistConfig.source(this,g),AssistConfig.target(this,g),save);return;}
-   }
+   if(live.isChecked()&&yuri.vnsvault.shared.LiveChoices.localModel(selected[0])&&!OfflineModels.supported(OfflineModels.get(selected[0]),from,to)){toast("Model GGUF cần cặp ngôn ngữ được hỗ trợ (ví dụ Anh → Việt). Chỉnh trong Xưởng Việt hóa.");return;}
+   if(live.isChecked()&&"mlkit".equals(selected[0])&&!TranslationLanguage.mlKitCompatible(from,to)){toast("Cặp ngôn ngữ chưa hỗ trợ ML Kit. Hãy chọn lại trong Xưởng Việt hóa.");return;}
+   Runnable save=()->{if(!dlg.isShowing()||isFinishing())return;yuri.vnsvault.shared.RenpyAssistSettings.save(p,g.id,tr.isChecked(),trainer.isChecked(),live.isChecked(),selected[0]);dlg.dismiss();toast("Áp dụng khi mở game");};
+   if(live.isChecked()&&yuri.vnsvault.shared.LiveChoices.online(selected[0])){new AlertDialog.Builder(this).setTitle("Bật dịch online?").setMessage("Chỉ văn bản cần dịch được gửi tới dịch vụ đã chọn. Không gửi save hay file game. Dịch có thể phát sinh phí.").setNegativeButton("Hủy",null).setPositiveButton("Đồng ý",(d,w)->save.run()).show();return;}
+   if(live.isChecked()&&yuri.vnsvault.shared.LiveChoices.localModel(selected[0])){OfflineReadinessUi.ensure(this,selected[0],from,to,save);return;}
    save.run();
   });
+ }
+ void assistMenu(Game g){
+  if(Game.rgss(g.engine)||g.engine.startsWith("RPG Maker M")){rpgAssistMenu(g);return;}
+  if(g.engine.equals("Ren'Py")){renpyAssistMenu(g);return;}
+  chosen=g;android.content.SharedPreferences p=getSharedPreferences("translation",0);LinearLayout l=ui.panel();
+  CheckBox tr=new CheckBox(this);tr.setText("Bật bản dịch đã chọn khi chơi");tr.setChecked(AssistConfig.translationEnabled(this,g));ui.add(l,tr,0);
+  CheckBox cheat=new CheckBox(this);cheat.setText("Bật Trainer trong game");cheat.setChecked(p.getBoolean(g.id+"-trainer",false));ui.add(l,cheat,0);
+  ui.add(l,ui.label("Bật dịch chỉ áp dụng từ điển đã có. Nếu vẫn hiện ngôn ngữ gốc, mở Xưởng Việt hóa để chọn ngôn ngữ và dịch. Trainer dùng cho game một người chơi; hãy sao lưu save trước khi thay đổi giá trị.",12,MUTED,false),7);
+  ui.add(l,ui.button("Mở xưởng Việt hóa","translate",()->openTranslator(g),false),10);
+  new AlertDialog.Builder(this).setTitle("Trợ giúp trò chơi").setView(l).setNegativeButton("Hủy",null).setPositiveButton("Lưu",(d,w)->{p.edit().putBoolean(g.id,tr.isChecked()).putBoolean(g.id+"-trainer",cheat.isChecked()).apply();toast("Áp dụng lần khởi chạy tiếp theo");}).show();
  }
 
  void runtimePage(){
@@ -330,30 +348,37 @@ public class MainActivity extends Activity {
  void supportPage(String title,String subtitle){settingsSubpageOpen=true;body.removeAllViews();scroll.scrollTo(0,0);LinearLayout heading=row();heading.addView(ui.iconButton("back","Quay về Cài đặt",this::render,false));space(heading,10);TextView name=ui.label(title,25,TXT,true);heading.addView(name,new LinearLayout.LayoutParams(0,-2,1));body.addView(heading);ui.add(body,ui.label(subtitle,13,MUTED,false),8);}
  void showUpdateInfo(){
   final String installed=versionName();
-  supportPage("Thông tin cập nhật","Lịch sử tất cả phiên bản Yuri VNSVault");
-  LinearLayout version=ui.panel();version.addView(ui.label("Đang cài đặt · v"+installed,20,TXT,true));
-  ui.add(version,ui.label("Thông tin bên dưới được lưu trong APK và có thể đọc ngoại tuyến. Xem GitHub để kiểm tra bản phát hành mới hơn.",13,MUTED,false),7);
-  ui.add(version,ui.button("Mở GitHub Releases","download",()->openSupportLink(SupportInfo.GITHUB+"/releases"),true),11);ui.add(body,version,14);
+  supportPage("Thông tin cập nhật","Yuri VNSVault · Nhật ký phát triển");
   List<yuri.vnsvault.shared.ReleaseHistory.Entry> entries;
   try(Reader notes=new InputStreamReader(getAssets().open("Ver.md"),java.nio.charset.StandardCharsets.UTF_8)){entries=yuri.vnsvault.shared.ReleaseHistory.read(notes);}
   catch(IOException e){entries=Collections.emptyList();}
-  if(entries.isEmpty()){
-   ui.add(body,ui.label("Chưa đọc được lịch sử phiên bản đi kèm APK. Xem lịch sử chính thức trên GitHub.",14,MUTED,false),12);return;
-  }
-  final ArrayList<TextView> details=new ArrayList<>(),indicators=new ArrayList<>();final TextView[] toggle={null};
-  toggle[0]=ui.button("Mở tất cả phiên bản ("+entries.size()+")","books",null,false);ui.add(body,toggle[0],12);
-  final boolean[] hasCurrent={false};for(yuri.vnsvault.shared.ReleaseHistory.Entry entry:entries)if(entry.version.equals(installed))hasCurrent[0]=true;
+  LinearLayout hero=ui.panel();hero.setPadding(dp(18),dp(18),dp(18),dp(18));
+  LinearLayout branding=row();ImageView logo=new ImageView(this);logo.setImageResource(R.drawable.yuri_brand);logo.setBackground(ui.shape(SOFT,13,false));logo.setClipToOutline(true);branding.addView(logo,new LinearLayout.LayoutParams(dp(58),dp(58)));space(branding,14);
+  LinearLayout version=col();version.addView(ui.badge("PHIÊN BẢN ĐANG DÙNG",ui.green),new LinearLayout.LayoutParams(-2,-2));ui.add(version,ui.label("v"+installed,30,TXT,true),7);branding.addView(version,new LinearLayout.LayoutParams(0,-2,1));hero.addView(branding);
+  ui.divider(hero);ui.add(hero,ui.label("Lịch sử cập nhật được lưu trong ứng dụng, có thể đọc khi ngoại tuyến.",13,MUTED,false),0);
+  ui.add(hero,ui.button("Kiểm tra bản mới trên GitHub","download",()->openSupportLink(SupportInfo.GITHUB+"/releases"),true),14);ui.add(body,hero,16);
+  if(entries.isEmpty()){ui.add(body,ui.label("Chưa đọc được lịch sử đi kèm APK. Xem các phiên bản chính thức trên GitHub.",14,MUTED,false),14);return;}
+  LinearLayout listHeader=row();listHeader.addView(ui.label("Lịch sử phiên bản",19,TXT,true),new LinearLayout.LayoutParams(0,-2,1));listHeader.addView(ui.badge(entries.size()+" phiên bản",MUTED));ui.add(body,listHeader,22);
+  ui.add(body,ui.label("Từ mới nhất đến cũ nhất · Chạm để xem chi tiết",12,MUTED,false),6);
+  final ArrayList<TextView> details=new ArrayList<>(), indicators=new ArrayList<>();final ArrayList<View> headings=new ArrayList<>();final ArrayList<String> titles=new ArrayList<>();
+  TextView toggle=ui.button("Mở tất cả phiên bản","list",null,false);ui.add(body,toggle,10);
+  LinearLayout history=ui.panel();history.setPadding(dp(12),dp(5),dp(12),dp(5));
+  boolean hasCurrent=false;for(yuri.vnsvault.shared.ReleaseHistory.Entry entry:entries)if(entry.version.equals(installed))hasCurrent=true;
   for(int i=0;i<entries.size();i++){
-   yuri.vnsvault.shared.ReleaseHistory.Entry entry=entries.get(i);boolean current=entry.version.equals(installed),expanded=current||!hasCurrent[0]&&i==0;
-   LinearLayout card=ui.panel(),heading=row();LinearLayout title=col();title.addView(ui.label(entry.title,16,TXT,true));
-   if(current)ui.add(title,ui.label("Phiên bản đang sử dụng",12,ui.green,true),5);
-   heading.addView(title,new LinearLayout.LayoutParams(0,-2,1));space(heading,7);
-   TextView indicator=ui.label(expanded?"−":"+",21,MUTED,true);heading.addView(indicator);heading.setFocusable(true);heading.setMinimumHeight(dp(48));heading.setBackground(ui.actionBg(CARD,8,false));card.addView(heading);
-   TextView text=ui.label(entry.details,13,TXT,false);text.setLineSpacing(dp(4),1);text.setVisibility(expanded?View.VISIBLE:View.GONE);ui.add(card,text,9);details.add(text);indicators.add(indicator);
-   heading.setOnClickListener(v->{boolean show=text.getVisibility()!=View.VISIBLE;text.setVisibility(show?View.VISIBLE:View.GONE);indicator.setText(show?"−":"+");});
-   ui.add(body,card,8);
+   yuri.vnsvault.shared.ReleaseHistory.Entry entry=entries.get(i);boolean current=entry.version.equals(installed),expanded=current||!hasCurrent&&i==0;
+   if(i>0)ui.divider(history);
+   LinearLayout heading=row();heading.setMinimumHeight(dp(66));heading.setPadding(dp(4),dp(6),dp(4),dp(6));heading.setBackground(ui.actionBg(CARD,9,false));heading.setFocusable(true);
+   LinearLayout marker=col();marker.setGravity(Gravity.CENTER);marker.setBackground(ui.shape(current?ui.accentSoft:SOFT,11,false));marker.addView(ui.icon(current?"check":"clock",current?ui.accent:MUTED,22));heading.addView(marker,new LinearLayout.LayoutParams(dp(42),dp(42)));space(heading,12);
+   LinearLayout words=col();LinearLayout versionRow=row();versionRow.addView(ui.label("v"+entry.version,16,TXT,true));if(current){space(versionRow,7);versionRow.addView(ui.badge("Đang dùng",ui.green));}words.addView(versionRow);
+   if(!entry.subtitle.isEmpty())ui.add(words,ui.label(entry.subtitle,13,MUTED,false),5);
+   heading.addView(words,new LinearLayout.LayoutParams(0,-2,1));space(heading,8);
+   TextView indicator=ui.label(expanded?"▴":"▾",20,MUTED,true);heading.addView(indicator);history.addView(heading);
+   TextView notes=ui.label(entry.details,14,TXT,false);notes.setLineSpacing(dp(5),1);notes.setPadding(dp(12),dp(12),dp(12),dp(12));notes.setBackground(ui.shape(SOFT,10,false));notes.setVisibility(expanded?View.VISIBLE:View.GONE);ui.add(history,notes,5);details.add(notes);indicators.add(indicator);headings.add(heading);titles.add(entry.title);
+   heading.setOnClickListener(v->{boolean show=notes.getVisibility()!=View.VISIBLE;notes.setVisibility(show?View.VISIBLE:View.GONE);indicator.setText(show?"▴":"▾");heading.setContentDescription(entry.title+(show?" · Thu gọn":" · Xem chi tiết"));boolean all=true;for(TextView t:details)if(t.getVisibility()!=View.VISIBLE){all=false;break;}toggle.setText(all?"Thu gọn tất cả":"Mở tất cả phiên bản");});
+   heading.setContentDescription(entry.title+(expanded?" · Thu gọn":" · Xem chi tiết"));
   }
-  toggle[0].setOnClickListener(v->{boolean all=true;for(TextView text:details)if(text.getVisibility()!=View.VISIBLE){all=false;break;}boolean show=!all;for(int i=0;i<details.size();i++){details.get(i).setVisibility(show?View.VISIBLE:View.GONE);indicators.get(i).setText(show?"−":"+");}toggle[0].setText(show?"Thu gọn tất cả":"Mở tất cả phiên bản ("+details.size()+")");});
+  ui.add(body,history,10);
+  toggle.setOnClickListener(v->{boolean all=true;for(TextView t:details)if(t.getVisibility()!=View.VISIBLE){all=false;break;}boolean show=!all;for(int i=0;i<details.size();i++){details.get(i).setVisibility(show?View.VISIBLE:View.GONE);indicators.get(i).setText(show?"▴":"▾");headings.get(i).setContentDescription(titles.get(i)+(show?" · Thu gọn":" · Xem chi tiết"));}toggle.setText(show?"Thu gọn tất cả":"Mở tất cả phiên bản");});
  }
  void showUsageGuide(){
   supportPage("Hướng dẫn sử dụng","Bắt đầu từ cơ bản · Hướng dẫn đầy đủ từng bước");

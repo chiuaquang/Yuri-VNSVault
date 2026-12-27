@@ -6,6 +6,11 @@ final class RenpySourceFilter {
  static String visible(String text){
   return TranslationCore.PROTECTED.matcher(text).replaceAll(" ").replaceAll("\\\\[nrt]"," ").trim();
  }
+ static boolean designatedEnglish(String text){
+  String s=visible(text);boolean latin=false;
+  for(int i=0;i<s.length();){int cp=s.codePointAt(i);i+=Character.charCount(cp);if(!Character.isLetter(cp))continue;Character.UnicodeScript sc=Character.UnicodeScript.of(cp);if(sc==Character.UnicodeScript.LATIN)latin=true;else if(sc!=Character.UnicodeScript.COMMON&&sc!=Character.UnicodeScript.INHERITED)return false;}
+  return latin;
+ }
  static boolean englishScript(String text){
   String s=visible(text);boolean latin=false;
   for(int i=0;i<s.length();){int cp=s.codePointAt(i);i+=Character.charCount(cp);if(!Character.isLetter(cp))continue;Character.UnicodeScript sc=Character.UnicodeScript.of(cp);if(sc==Character.UnicodeScript.LATIN)latin=true;else if(sc!=Character.UnicodeScript.COMMON&&sc!=Character.UnicodeScript.INHERITED)return false;}

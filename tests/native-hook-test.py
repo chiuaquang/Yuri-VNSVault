@@ -108,3 +108,36 @@ Bridge.generation_id+=1;module._tick()
 assert late.text==["Chào mừng Alice!"]
 assert module._saved_template("[a][b]", "AB") is None
 print("PASS reviewed interpolation template applied without evaluating game variables or invoking provider")
+
+# Actual screen/history-like paths: a deferred Text constructor, direct text
+# update, multiple strings, and set_text invoking update internally. Test no
+# repeated translation/capture of the replacement on layout redraw.
+recorded=[]
+Bridge.captureOriginal=classmethod(lambda cls,text:recorded.append(text))
+Bridge.translations.clear()
+Bridge.translations["Hello from the library."]="Xin chào từ thư viện."
+Bridge.translations["First paragraph.\nSecond paragraph."]="Đoạn đầu tiên.\nĐoạn thứ hai."
+Bridge.translations["Another history line."]="Một dòng lịch sử khác."
+history=Text();history.set_text(["Hello from the library."],update=False)
+assert history.text==["Xin chào từ thư viện."], "deferred Text must map before layout"
+assert "Hello from the library." in recorded
+history2=Text();history2.text=["Hello from the library."];history2.update()
+assert history2.visible=="Xin chào từ thư viện.", "direct history screen update uses saved translation"
+history2.text=["Another history line."];history2.update()
+assert history2.visible=="Một dòng lịch sử khác.", "custom history rows replaced directly"
+paragraph=Text();paragraph.set_text(["First paragraph.","Second paragraph."])
+assert paragraph.text==["Đoạn đầu tiên.","Đoạn thứ hai."]
+orig=module._original
+def real_set_text(self,text,*args,**kwargs):
+ result=orig(self,text,*args,**kwargs)
+ self.update()
+ return result
+module._original=real_set_text
+recorded.clear();inner=Text();inner.set_text(["Hello from the library."])
+assert inner.text==["Xin chào từ thư viện."] and recorded==["Hello from the library."], "no recursive mapping/capture when engine set_text calls update"
+inner.update();assert recorded==["Hello from the library."]
+module._original=orig
+# Runtime-discovered lines are captured even with no existing dictionary row.
+missing=Text();missing.set_text(["A missing dialogue line from a custom screen."])
+assert "A missing dialogue line from a custom screen." in recorded
+print("PASS display history/direct and deferred updates, complete split paragraph, source-only runtime capture")

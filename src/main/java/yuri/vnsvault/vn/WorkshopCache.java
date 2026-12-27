@@ -37,14 +37,14 @@ final class WorkshopCache {
   * the original cache on disk; revalidate with today's safety rules. */
  static File catalogFile(File files,String id,String engine,String source){
   boolean pair=engine.startsWith("Ren'Py")||Game.rgss(engine);
-  return new File(files,"catalog-v5/"+id+(pair?"-"+source:"")+".json");
+  return new File(files,(engine.startsWith("Ren'Py")?"catalog-renpy-v6/":"catalog-v5/")+id+(pair?"-"+source:"")+".json");
  }
  static TranslationCore.Catalog readCompatible(File files,String id,String engine,String source)throws Exception{
   File target=catalogFile(files,id,engine,source);
   synchronized(compatibleCatalogs){Entry<TranslationCore.Catalog> entry=compatibleCatalogs.get(target.getAbsolutePath());if(entry!=null&&entry.matches(target))return entry.value;}
   boolean renpy=engine.startsWith("Ren'Py"),rgss=Game.rgss(engine);
   List<File> choices=new ArrayList<>();choices.add(target);
-  for(String folder:new String[]{"catalog-v4","catalog-v3","catalog-v2","catalog-v1","catalog"}){
+  for(String folder:renpy?new String[0]:new String[]{"catalog-v4","catalog-v3","catalog-v2","catalog-v1","catalog"}){
    if(renpy||rgss)choices.add(new File(files,folder+"/"+id+"-"+source+".json"));
    if(!renpy||source.equals("en")||source.equals("auto"))choices.add(new File(files,folder+"/"+id+".json"));
   }
@@ -55,7 +55,7 @@ final class WorkshopCache {
     TranslationCore.Catalog safe=new TranslationCore.Catalog();safe.rejected.addAll(parsed.rejected);
     for(Map.Entry<String,String> row:parsed.context.entrySet()){
      TranslationCore.checkInterrupted();
-     if((renpy||rgss)&&"en".equals(source)&&!RenpySourceFilter.englishScript(row.getKey()))safe.rejected.add(row.getKey());
+     if((renpy||rgss)&&"en".equals(source)&&!(renpy&&row.getValue().startsWith("tl/english/")?RenpySourceFilter.designatedEnglish(row.getKey()):RenpySourceFilter.englishScript(row.getKey())))safe.rejected.add(row.getKey());
      else safe.context.put(row.getKey(),row.getValue());
     }
     // Copy *validated structured data*, including excluded context metadata,
@@ -74,6 +74,25 @@ final class WorkshopCache {
    catch(Exception ignored){/* malformed newest data: try compatible old cache */}
   }
   return null;
+ }
+ /** Runtime captures are separately persisted and refreshed on every open,
+  * including valid static catalogs. Never mutate shared cached instances. */
+ static TranslationCore.Catalog withRenpyRuntime(File files,String id,String engine,String source,TranslationCore.Catalog catalog){
+  if(!engine.startsWith("Ren'Py")||catalog==null)return catalog;
+  Map<String,String> rows;try{rows=RenpyRuntimeCapture.read(files,id,source);}catch(java.util.concurrent.CancellationException e){throw e;}catch(Exception e){return catalog;}
+  if(rows.isEmpty())return catalog;
+  TranslationCore.Catalog merged=new TranslationCore.Catalog();merged.context.putAll(catalog.context);merged.errors.addAll(catalog.errors);merged.rejected.addAll(catalog.rejected);merged.migrated=catalog.migrated;
+  for(Map.Entry<String,String> row:rows.entrySet()){
+   TranslationCore.checkInterrupted();String text=row.getKey();
+   if(TranslationCore.safeSource(text,row.getValue())&&(!"en".equals(source)||RenpySourceFilter.englishScript(text))&&!merged.rejected.contains(text))merged.context.putIfAbsent(text,row.getValue());
+  }return merged;
+ }
+ static void migrateRenpyLiteralProgress(TranslationCore.Catalog catalog,File dictionary)throws Exception{
+  Map<String,String> existing=readDictionary(dictionary);if(existing.isEmpty())return;
+  Map<String,String> recovered=new LinkedHashMap<>();
+  for(String key:catalog.context.keySet()){TranslationCore.checkInterrupted();if(existing.containsKey(key))continue;
+   for(char quote:new char[]{'"','\''}){String raw=RenpyLocalization.encode(key,quote);String old=existing.get(raw);if(old==null)continue;String translated=RenpyLocalization.decode(old);if(TranslationCore.valid(key,translated)){recovered.put(key,translated);break;}}
+  }if(!recovered.isEmpty())ManualDictionary.mergeMissing(dictionary,recovered);
  }
  static void migrateEnglishProgress(File files,String id,TranslationCore.Catalog catalog,File dictionary)throws Exception{
   // Earlier installations could use Auto -> Vietnamese and later default to

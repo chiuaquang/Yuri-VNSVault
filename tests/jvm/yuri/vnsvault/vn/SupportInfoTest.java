@@ -12,6 +12,8 @@ public class SupportInfoTest {
    long headings=java.nio.file.Files.readAllLines(java.nio.file.Paths.get("Ver.md")).stream().filter(line->line.startsWith("## ")).count();
    check(entries.size()==headings&&entries.size()>=39&&entries.get(entries.size()-1).version.equals("0.2.0"),"All packaged changelog entries retained, including earliest version");
    check(entries.stream().allMatch(entry->!entry.title.isEmpty()&&!entry.details.isEmpty()),"Every version has its full release notes");
+   check(entries.stream().allMatch(entry->!entry.subtitle.isEmpty()&&!entry.subtitle.startsWith("—")&&entry.title.contains(entry.subtitle)),"Compact history cards retain every release title without the heading delimiter");
+   check(entries.stream().noneMatch(entry->entry.version.startsWith("v")),"Version labels do not duplicate the v prefix");
    check(entries.stream().anyMatch(entry->entry.version.equals("0.2.1")&&entry.details.contains("Khắc phục âm thanh")),"Nested headings preserved in their corresponding version");
   }
   String t=SupportInfo.issueTemplate("0.2.16","15");

@@ -10,6 +10,7 @@ import java.util.*;
 import org.json.*;
 import yuri.vnsvault.shared.TranslationStorage;
 import yuri.vnsvault.shared.RpgAssistSettings;
+import yuri.vnsvault.shared.RenpyAssistSettings;
 import yuri.vnsvault.shared.LiveChoices;
 public final class SavedTranslationLaunchTest {
  static void ok(boolean b,String msg){if(!b)throw new AssertionError(msg);System.out.println("PASS "+msg);}
@@ -149,6 +150,13 @@ public final class SavedTranslationLaunchTest {
    AssistConfig.restoreForLaunch(ctx.getFilesDir(),ren,"en","vi",downloads);
    JSONObject renSaved=AssistConfig.dictionary(ctx,ren,"en","vi");
    ok(renSaved.length()==1&&"Chào người chơi".equals(renSaved.optString("Welcome player")),"RenPy current local tl/vietnamese saved dictionary restored before companion launch");
+   ok(!RenpyAssistSettings.live(p,ren.id,true),"RenPy inferred enablement from stored translations remains dictionary-only");
+   RenpyAssistSettings.save(p,ren.id,true,true,false,"bing");
+   ok(p.getBoolean(ren.id,false)&&p.getBoolean(ren.id+"-trainer",false)&&!RenpyAssistSettings.live(p,ren.id,true)&&"bing".equals(ModelSettings.gameChoice(ctx,ren)),"RenPy help saves offline dictionary and provider independently");
+   RenpyAssistSettings.save(p,ren.id,true,false,true,"mlkit");
+   ok(RenpyAssistSettings.live(p,ren.id,true)&&!p.getBoolean(ren.id+"-trainer",true)&&"mlkit".equals(RenpyNative.liveChoice(ctx,ren)),"RenPy help uses actual runtime model and live preference");
+   RenpyAssistSettings.save(p,ren.id,false,false,false,"index35");
+   ok(!p.getBoolean(ren.id,true)&&!RenpyAssistSettings.live(p,ren.id,false)&&"index35".equals(RenpyNative.liveChoice(ctx,ren)),"RenPy disabling translation preserves selected model");
    File renFallbackRoot=new File(tmp,"Renpy fallback");write(new File(renFallbackRoot,"game/script.rpy"),"label start:\n    pass");
    Game renFallback=Game.detect(renFallbackRoot);setupLegacy(downloads,renFallback,"en-vi");
    AssistConfig.restoreForLaunch(ctx.getFilesDir(),renFallback,"en","vi",downloads);

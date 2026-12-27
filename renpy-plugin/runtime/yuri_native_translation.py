@@ -26,6 +26,8 @@ _original_update = None
 _last_retry = 0.0
 _observed = weakref.WeakKeyDictionary()
 _raw_observed = weakref.WeakKeyDictionary()
+_applied = weakref.WeakKeyDictionary()
+_in_set_text = set()
 _generation = -1
 _source_attempt = None
 
@@ -422,17 +424,39 @@ def _saved_template(raw, shown):
     out.append(translated[pos:])
     return u"".join(out)
 
+def _saved(value):
+    try:
+        result = _bridge.lookupSaved(_string(value))
+        return _string(result) if result is not None else None
+    except Exception:
+        return None
+
+
 def _mapped(values, raw=None):
     if _bridge is None:
         return list(values)
     selected, current = _english_selection()
     if selected is not None and current != selected:
         return list(values)
+    # Some screens (including history) split a single paragraph into multiple
+    # Text strings. Only apply a joined dictionary row if each boundary is
+    # retained. Otherwise keep the individual children and their positions.
+    if len(values) > 1 and all(isinstance(item, string_types) for item in values):
+        joined = u"\n".join(_string(item) for item in values)
+        value = _saved(joined)
+        if value is not None:
+            split = value.split(u"\n")
+            if len(split) == len(values):
+                return split
     output = []
     for index, item in enumerate(values):
         if isinstance(item, string_types) and item.strip():
             try:
                 value = _saved_template(raw[index], item) if raw is not None and index < len(raw) else None
+                if value is None:
+                    # Prefer a reviewed value for the rendered full text before
+                    # asking the async bridge to translate a genuinely new row.
+                    value = _saved(item)
                 if value is None:
                     value = _bridge.translateText(_string(item))
                 output.append(_string(value) if value is not None else item)
@@ -442,12 +466,45 @@ def _mapped(values, raw=None):
             output.append(item)
     return output
 
-def _refresh(obj, values):
+
+def _refresh(obj, values, redraw=True):
     updated = _mapped(values, _raw_observed.get(obj))
+    _applied[obj] = updated
     if list(obj.text) != updated:
         obj.text = updated
         obj.dirty = True
-        renpy.display.render.redraw(obj, 0)
+        if redraw:
+            renpy.display.render.redraw(obj, 0)
+
+
+def _observe(obj, values, raw=None, redraw=True):
+    # Text.text_parameter is a list after substitution on most Ren'Py
+    # releases, but custom screens and older releases can use a scalar.
+    if isinstance(raw, string_types):
+        raw = [raw]
+    if not isinstance(raw, (tuple, list)) or len(raw) != len(values):
+        raw = None
+    _observed[obj] = values
+    if raw is not None:
+        _raw_observed[obj] = list(raw)
+    else:
+        _raw_observed.pop(obj, None)
+    selected, current = _english_selection()
+    if _bridge is not None and (selected is None or current == selected):
+        for i, item in enumerate(values):
+            if not isinstance(item, string_types) or not item.strip():
+                continue
+            try:
+                original = raw[i] if raw is not None and isinstance(raw[i], string_types) else item
+                # Prefer template keys. If a stored template already covers
+                # the rendered text, do not capture each interpolated variant.
+                _bridge.captureOriginal(_string(original))
+                if original != item and _saved_template(original, item) is None:
+                    _bridge.captureOriginal(_string(item))
+            except Exception:
+                pass
+    _ensure_callback()
+    _refresh(obj, values, redraw)
 
 # Dialogue uses offsets from the original text (including tags), even when
 # Text.set_text has already rendered a longer/shorter translation. Change the
@@ -472,8 +529,18 @@ def _layout_offset(original, translated, offset):
     return None
 
 def _patched_update(self, *args, **kwargs):
+    if id(self) in _in_set_text:
+        return _original_update(self, *args, **kwargs)
     try:
         values = _observed.get(self)
+        if ((values is None or (getattr(self, "text", None) is not None and list(self.text) != _applied.get(self))) and not getattr(self, "locked", False)
+                and not getattr(self, "tokenized", False)
+                and not renpy.game.context().init_phase
+                and isinstance(getattr(self, "text", None), (list, tuple))):
+            # History/custom screen Text instances can assign their text and
+            # call update directly without passing through set_text.
+            values = list(self.text)
+            _observe(self, values, getattr(self, "text_parameter", None), False)
     except Exception:
         values = None
     if not values or not getattr(self, "text", None) or not isinstance(values[0], string_types) or not isinstance(self.text[0], string_types):
@@ -504,6 +571,7 @@ def _tick():
         if not _select_english_source():
             _observed.clear()
             _raw_observed.clear()
+            _applied.clear()
             return
         generation = _bridge.generation()
         now = time.time()
@@ -537,35 +605,35 @@ def _ensure_callback():
 
 def _patched(self, *args, **kwargs):
     locked = getattr(self, "locked", False)
-    result = _original(self, *args, **kwargs)
+    # The engine can call Text.update() from inside set_text. Observe only
+    # after the engine completes substitution, never translate/capture twice.
+    marker = id(self)
+    before = list(self.text) if isinstance(getattr(self, "text", None), (list, tuple)) else None
+    _in_set_text.add(marker)
     try:
-        if locked or renpy.game.context().init_phase or getattr(self, "tokenized", False) or kwargs.get("update", True) is False or (len(args) > 3 and args[3] is False):
+        result = _original(self, *args, **kwargs)
+    finally:
+        _in_set_text.discard(marker)
+    try:
+        if locked or renpy.game.context().init_phase or getattr(self, "tokenized", False):
             return result
         if not isinstance(self.text, (list, tuple)):
             return result
         values = list(self.text)
-        # Capture recent actual source text once when the game creates/updates
-        # a Text object. Do not capture while switching to the selected English
-        # localization, and never feed our asynchronous redraw into this history.
-        selected, current = _english_selection()
-        if _bridge is not None and (selected is None or current == selected):
-            for item in values:
-                if isinstance(item, string_types) and item.strip():
-                    try:
-                        _bridge.captureOriginal(_string(item))
-                    except Exception:
-                        pass
-        _ensure_callback()
-        try:
-            _observed[self] = values
-            raw = getattr(self, "text_parameter", None)
-            if isinstance(raw, (tuple, list)) and len(raw) == len(values):
-                _raw_observed[self] = list(raw)
-            else:
-                _raw_observed.pop(self, None)
-        except Exception:
-            pass
-        _refresh(self, values)
+        raw = getattr(self, "text_parameter", None)
+        if raw is None:
+            raw = args[0] if args else kwargs.get("text")
+        # Deferred update=False is common in screen construction. Set only
+        # the text/dirty state; do not redraw an incompletely initialized object.
+        redraw = kwargs.get("update", True) is not False and not (len(args) > 3 and args[3] is False)
+        previous = _observed.get(self)
+        if previous is not None and raw is not None:
+            source = [raw] if isinstance(raw, string_types) else raw
+            prior_raw = _raw_observed.get(self)
+            # set_text may no-op when the same source parameter is reused.
+            if isinstance(source, (list, tuple)) and list(source) == prior_raw and values == before:
+                return result
+        _observe(self, values, raw, redraw)
     except Exception:
         # Never stop a game because of an optional translation hook.
         pass

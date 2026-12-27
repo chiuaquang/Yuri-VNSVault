@@ -23,12 +23,15 @@ public final class NativeDictionaryProvider extends ContentProvider {
   throw new FileNotFoundException("Không tìm thấy game Ren’Py");
  }
  @Override public Bundle call(String method,String arg,Bundle extras){
-  if(!"settings".equals(method)&&!"translate".equals(method)&&!"exportRpy".equals(method)&&!"manualEdit".equals(method)&&!"dictionaryState".equals(method)&&!"modelReady".equals(method))return super.call(method,arg,extras);
+  if(!"settings".equals(method)&&!"translate".equals(method)&&!"exportRpy".equals(method)&&!"manualEdit".equals(method)&&!"dictionaryState".equals(method)&&!"modelReady".equals(method)&&!"capture".equals(method))return super.call(method,arg,extras);
   Bundle out=new Bundle();try{
    Game g=authorizedGame(arg);if(extras==null)throw new IOException("Thiếu cấu hình");
    String s=extras.getString("source","en"),t=extras.getString("target","vi"),choice=extras.getString("choice","mlkit");
    if(!s.equals(TranslationLanguage.normalize(s,true))||!t.equals(TranslationLanguage.normalize(t,false))||s.equals(t)||!yuri.vnsvault.shared.LiveChoices.valid(choice))throw new IOException("Cặp ngôn ngữ hoặc dịch vụ không hợp lệ");
    Context c=getContext();
+   if("capture".equals(method)){
+    ArrayList<String> lines=extras.getStringArrayList("lines");if(lines==null)throw new IOException("Thiếu văn bản");RenpyRuntimeCapture.merge(c.getFilesDir(),g.id,s,lines);out.putBoolean("ok",true);return out;
+   }
    if("modelReady".equals(method)){
     if(!yuri.vnsvault.shared.LiveChoices.localModel(choice))throw new IOException("Chỉ kiểm tra model GGUF tại máy.");
     OfflineModels.Spec spec=OfflineModels.get(choice);OfflineModels.checkPair(spec,s,t);

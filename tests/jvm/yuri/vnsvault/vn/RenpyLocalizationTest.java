@@ -53,6 +53,20 @@ public class RenpyLocalizationTest {
   progress.put("Old Town","Phố cổ");MvPatchWriter.request(mzGame,stable,progress);long until=System.currentTimeMillis()+5000;while(!TranslationCore.read(new File(stable,"data/Map001.json")).contains("Phố cổ")&&System.currentTimeMillis()<until)Thread.sleep(30);ok(TranslationCore.read(new File(stable,"data/Map001.json")).contains("Phố cổ"),"Incremental export automatically updates same native map");
   ok(TranslationCore.read(new File(mz,"data/Map001.json")).contains("Old Town"),"Progressive output does not alter original");
   String longLine="a".repeat(6000);ok(RenpyLocalization.decode(longLine).equals(longLine)&&RenpyLocalization.QUOTE.matcher("\""+longLine+"\"").matches(),"Long text parser does not overflow stack");
+  File multi=new File(root,"multiline");put(new File(multi,"game/script.rpy"),"label start:\n    e \"Original dialogue.\"\n");
+  File enMulti=new File(multi,"game/tl/english/chapter/day2.rpy");
+  put(enMulti,"translate english garden_full:\n    # e \"Original dialogue.\"\n    e \"(Is the garden still open?\n      I hoped [name] would come.)\"\n    e \"First part. \" \"Second part.\"\n    e \"\"\"A long\n        triple quoted message.\"\"\"\n    voice \"audio/voice.ogg\"\n    python:\n        \"Never translate this code.\"\n\ntranslate english strings:\n    old \"Old key\n        continued.\"\n    new \"Menu entry\n        continued.\"\n");
+  Game multiGame=Game.detect(multi);TranslationCore.Catalog mc=new TranslationCore.Catalog();RenpyLocalization.preferred(multiGame,mc);
+  String longSource="(Is the garden still open? I hoped [name] would come.)",adjacent="First part. Second part.",triple="A long triple quoted message.",menu="Menu entry continued.";
+  ok(mc.context.keySet().equals(new LinkedHashSet<>(Arrays.asList(longSource,adjacent,triple,menu))),"Logical statements extract complete multiline/adjacent/triple strings, not code or old keys");
+  ok(mc.context.get(longSource).endsWith("day2.rpy:3"),"Multiline source references start line and original path");
+  Map<String,String> multiDict=new LinkedHashMap<>();multiDict.put(longSource,"(Vườn còn mở không? Tôi mong [name] tới.)");multiDict.put(adjacent,"Phần đầu. Phần hai.");multiDict.put(triple,"Một lời thoại dài.");multiDict.put(menu,"Mục menu tiếp theo.");
+  File multiTarget=new File(RenpyLocalization.write(multiGame,multiDict),"chapter/day2.rpy");String exported=TranslationCore.read(multiTarget);
+  ok(exported.contains("translate vietnamese garden_full:")&&exported.contains("e \"(Vườn còn mở không? Tôi mong [name] tới.)\"")&&!exported.contains("\n      I hoped")&&exported.contains("voice \"audio/voice.ogg\"")&&exported.contains("Never translate this code."),"Native multiline export preserves block ID, controls and code; removes original continuation lines");
+  ok(exported.contains("old \"Old key continued.\"")&&exported.contains("new \"Mục menu tiếp theo.\"")&&RenpyLocalization.readVietnamese(multiGame).equals(multiDict),"Native multilingual old/new keys and round-trip import retained");
+  File plain=new File(root,"base-multi");put(new File(plain,"game/script.rpy"),"label start:\n    e \"First line\n      continued.\"\n    menu:\n        \"Leave the garden\n         now\":\n            pass\n    python:\n        \"Ignored code string.\"\n");
+  TranslationCore.Catalog pc=TranslationCore.extract(Game.detect(plain));
+  ok(pc.context.containsKey("First line continued.")&&pc.context.containsKey("Leave the garden now")&&!pc.context.containsKey("Ignored code string."),"Base English RenPy workshop extracts multiline dialogue/choices, not Python");
   System.out.println("REN'PY LOCALIZATION PASSES: "+n);
  }
 }

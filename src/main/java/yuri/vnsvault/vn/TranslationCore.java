@@ -83,14 +83,23 @@ final class TranslationCore {
  static String renLine(String line,String context,Mapper m){String trimmed=line.trim();if(trimmed.startsWith("#")||trimmed.startsWith("$")||trimmed.isEmpty()||SKIP.contains(trimmed.split("\\s+",2)[0]))return line;Matcher a=REN.matcher(line);if(!a.matches())return line;String literal=a.group(2),inner=literal.substring(1,literal.length()-1);if(!useful(inner))return line;String t=m.map(inner,context);if(t.equals(inner)||!valid(inner,t))return line;char quote=literal.charAt(0);if(t.indexOf('\n')>=0||t.indexOf('\r')>=0)return line;int escaped=0;for(int i=0;i<t.length();i++){char c=t.charAt(i);if(c==quote&&escaped%2==0)return line;escaped=c=='\\'?escaped+1:0;}return line.substring(0,a.start(2))+quote+t+quote+line.substring(a.end(2));}
  static String ren(File f,Mapper m)throws IOException{return ren(f,m,false);}
  static String ren(File f,Mapper m,boolean englishLocalization)throws IOException{
-  String s=read(f);StringBuilder out=new StringBuilder();String[] lines=s.split("(?<=\\n)",-1);int skipIndent=-1;
-  for(int i=0;i<lines.length;i++){checkInterrupted();String l=lines[i],nl=l.endsWith("\r\n")?"\r\n":l.endsWith("\n")?"\n":"";String body=l.substring(0,l.length()-nl.length()),t=body.trim();int indent=0;while(indent<body.length()&&Character.isWhitespace(body.charAt(indent)))indent++;
+  String raw=read(f);String newline=raw.contains("\r\n")?"\r\n":"\n";String[] lines=raw.split("\\r?\\n",-1);StringBuilder out=new StringBuilder();int skipIndent=-1;
+  for(int i=0;i<lines.length;i++){checkInterrupted();String body=lines[i],t=body.trim();int indent=RenpyLocalization.indent(body);
    if(!t.isEmpty()&&!t.startsWith("#")&&skipIndent>=0&&indent<=skipIndent)skipIndent=-1;
-   if(t.matches("translate\\s+[A-Za-z_][A-Za-z0-9_]*\\s+.*:.*")){String lang=t.split("\\s+",3)[1];if(!lang.equals("None")&&!(englishLocalization&&(lang.equalsIgnoreCase("english")||lang.equalsIgnoreCase("en"))))skipIndent=indent;out.append(body).append(nl);continue;}
-   if(skipIndent>=0||t.startsWith("old ")){out.append(body).append(nl);continue;}
-   out.append(renLine(body,f.getName()+":"+(i+1),m)).append(nl);
+   if(skipIndent<0&&t.matches("translate\\s+[A-Za-z_][A-Za-z0-9_]*\\s+.*:.*")){String lang=t.split("\\s+",3)[1];if(!lang.equals("None")&&!(englishLocalization&&(lang.equalsIgnoreCase("english")||lang.equalsIgnoreCase("en"))))skipIndent=indent;}
+   if(skipIndent<0&&t.matches("(?:python|init(?: +python)?|screen|style|transform)(?: +[^:]+)? *:.*"))skipIndent=indent;
+   if(skipIndent<0&&!t.startsWith("old ")&&!SKIP.contains(t.split("\\s+",2)[0])){
+    RenpyLocalization.Entry e=RenpyLocalization.statement(lines,i,lines.length,null,englishLocalization&&t.startsWith("new ")?"new":null,true);
+    if(e!=null){String value=useful(e.text)?m.map(e.text,f.getName()+":"+(i+1)):e.text;
+     if(!e.text.equals(value)&&valid(e.text,value))out.append(e.replace(lines,value));
+     else for(int j=i;j<=e.lastLine;j++){if(j>i)out.append(newline);out.append(lines[j]);}
+     i=e.lastLine;if(i+1<lines.length)out.append(newline);continue;
+    }
+   }
+   out.append(body);if(i+1<lines.length)out.append(newline);
   }return out.toString();
  }
+
  static List<File> files(Game g){ArrayList<File> out=new ArrayList<>();if(g.engine.startsWith("RPG Maker M")){File dir=new Game.Probe(g.webRoot()).find("data");File[] files=dir==null?null:dir.listFiles();if(files!=null)for(File f:files){String n=f.getName();if(n.endsWith(".json")&&(DATABASE.contains(n.substring(0,n.length()-5))||n.matches("Map[0-9]+\\.json")))out.add(f);}}else if(Game.rgss(g.engine)){File[] fs=new File(g.root(),"Data").listFiles();if(fs!=null)for(File f:fs){String n=f.getName();String ext=g.engine.equals("RPG Maker XP")?".rxdata":g.engine.equals("RPG Maker VX")?".rvdata":".rvdata2";if(n.endsWith(ext)&&(DATABASE.contains(n.substring(0,n.length()-ext.length()))||n.matches("Map[0-9]+"+java.util.regex.Pattern.quote(ext))))out.add(f);}}else if(g.engine.startsWith("Ren'Py"))walkRpy(new File(g.root(),"game"),out,0);else if(g.engine.equals("TyranoScript"))walkExt(new File(g.root(),g.entry.startsWith("www/")?"www/data/scenario":"data/scenario"),out,".ks",0);else if(g.engine.equals("RPG Maker 2000/2003")){File f=new File(g.root(),"RPG_RT.ldb");if(!f.isFile())f=new File(g.root(),"rpg_rt.ldb");if(f.isFile())out.add(f);}else if(g.engine.equals("NScripter")){File f=new File(g.root(),g.entry);if(f.isFile()&&(g.entry.equalsIgnoreCase("0.txt")||g.entry.equalsIgnoreCase("00.txt")||g.entry.equalsIgnoreCase("nscript.dat")))out.add(f);}out.sort(Comparator.comparing(File::getName));return out;}
  static void walkRpy(File f,List<File> out,int d){checkInterrupted();if(d>20||f.getName().equalsIgnoreCase("cache")||f.getName().equalsIgnoreCase("saves")||f.getName().equalsIgnoreCase("tl"))return;File[] all=f.listFiles();if(all==null)return;for(File a:all)if(a.isDirectory())walkRpy(a,out,d+1);else if(a.getName().endsWith(".rpy")&&!a.getName().startsWith("zz_lx"))out.add(a);}
  static void walkExt(File f,List<File> out,String ext,int depth){checkInterrupted();if(depth>20||out.size()>10000)return;File[] a=f.listFiles();if(a==null)return;for(File x:a)if(x.isDirectory())walkExt(x,out,ext,depth+1);else if(x.getName().toLowerCase(Locale.ROOT).endsWith(ext))out.add(x);}
