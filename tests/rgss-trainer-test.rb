@@ -120,7 +120,13 @@ Dir.mktmpdir('yuri-rgss-trainer') do |dir|
   TsumigeyaRuntime.instance_variable_set(:@fps_start,Time.now.to_f-1.1)
   tick
   fps=JSON.parse(File.read(File.join(dir,'fps.json')))
-  check('FPS sidecar measures real update frequency',fps['fps'].is_a?(Numeric) && fps['fps']>0 && fps['updated']>0)
+  check('Fallback update frequency correctly identified',fps['fps'].is_a?(Numeric) && fps['fps']>0 && fps['updated']>0 && fps['source']=='update')
+  def Graphics.average_frame_rate; 56.3; end
+  TsumigeyaRuntime.instance_variable_set(:@fps_start,Time.now.to_f-1.1)
+  TsumigeyaRuntime.instance_variable_set(:@fps_count,500)
+  tick
+  fps=JSON.parse(File.read(File.join(dir,'fps.json')))
+  check('Native FPS ignores an inflated update count',fps['fps']==56.3 && fps['source']=='render')
   initial=state(dir)
   check('State ready and category metadata',initial['ready'] && initial['variables'].any? { |r| r['key']=='actor:1:param0' && r['category']=='actors' })
   check('Only numeric variables exposed',initial['variables'].none? { |r| r['key']=='variables:2' })

@@ -33,17 +33,18 @@ public final class RgssRenderSettings {
  private static final String TAG="YuriRgssRender";
  private static AtomicFile file(Context c,String id){String name=(id==null||id.isEmpty())?"default":id.replaceAll("[^A-Za-z0-9._-]","_");if(name.length()>100)name=Integer.toHexString(id.hashCode());return new AtomicFile(new File(AppPaths.runtime(c),"render_"+name+".json"));}
  public static final class Options {
-  public final String filter; public final boolean fastStart,frameSkip,skipLogo;
+  public final String filter; public final boolean fastStart,frameSkip,skipLogo,cap60;
   public Options(String filter,boolean fastStart,boolean frameSkip){this(filter,fastStart,frameSkip,false);}
-  public Options(String filter,boolean fastStart,boolean frameSkip,boolean skipLogo){this.filter=SMOOTH.equals(filter)?SMOOTH:SHARP;this.fastStart=fastStart;this.frameSkip=frameSkip;this.skipLogo=skipLogo;}
+  public Options(String filter,boolean fastStart,boolean frameSkip,boolean skipLogo){this(filter,fastStart,frameSkip,skipLogo,false);}
+  public Options(String filter,boolean fastStart,boolean frameSkip,boolean skipLogo,boolean cap60){this.filter=SMOOTH.equals(filter)?SMOOTH:SHARP;this.fastStart=fastStart;this.frameSkip=frameSkip;this.skipLogo=skipLogo;this.cap60=cap60;}
  }
  public static Options get(Context c,String id){
-  try{JSONObject p=new JSONObject(new String(file(c,id).readFully(),StandardCharsets.UTF_8));return new Options(p.optString("filter",SHARP),p.optBoolean("fastStart"),p.optBoolean("frameSkip"),p.optBoolean("skipLogo"));}
+  try{JSONObject p=new JSONObject(new String(file(c,id).readFully(),StandardCharsets.UTF_8));return new Options(p.optString("filter",SHARP),p.optBoolean("fastStart"),p.optBoolean("frameSkip"),p.optBoolean("skipLogo"),p.optBoolean("cap60"));}
   catch(Exception ignored){return new Options(SHARP,false,false);}
  }
  public static void save(Context c,String id,Options o){
   AtomicFile f=file(c,id);FileOutputStream stream=null;
-  try{byte[] data=new JSONObject().put("filter",o.filter).put("fastStart",o.fastStart).put("frameSkip",o.frameSkip).put("skipLogo",o.skipLogo).toString().getBytes(StandardCharsets.UTF_8);
+  try{byte[] data=new JSONObject().put("filter",o.filter).put("fastStart",o.fastStart).put("frameSkip",o.frameSkip).put("skipLogo",o.skipLogo).put("cap60",o.cap60).toString().getBytes(StandardCharsets.UTF_8);
    stream=f.startWrite();stream.write(data);f.finishWrite(stream);
   }catch(Exception e){if(stream!=null)f.failWrite(stream);throw new IllegalStateException("Không lưu được cấu hình đồ họa",e);}
  }
@@ -59,6 +60,9 @@ public final class RgssRenderSettings {
   conf.put("integerScalingLastMile",true);
   if(!oneShot&&o.frameSkip)conf.put("frameSkip",true);
   else conf.put("frameSkip",false);
+  // Opt-in only. Some RGSS games intentionally change logical FPS;
+  // don't impose a new playback speed on XP/VX/VX Ace by default.
+  if(!oneShot&&o.cap60){conf.put("fixedFramerate",60);conf.put("syncToRefreshrate",false);}
   if(compatibility||o.fastStart)conf.put("pathCache",false);
   conf.put("yuriSkipLogoConfirm",!oneShot&&!compatibility&&o.skipLogo);
   // Missing loose graphics are resolved lazily when full cache is disabled.
@@ -70,7 +74,7 @@ public final class RgssRenderSettings {
   catch(IOException ignored){detail.delete();}
   Log.i(TAG,"filter="+(conf.optBoolean("smoothScaling")?"smooth":"sharp")
    +" frameSkip="+conf.optBoolean("frameSkip")+" pathCache="+conf.optBoolean("pathCache",true)
-   +" integerScaling=false compatibility="+compatibility);
+   +" fixedFramerate="+conf.optInt("fixedFramerate",0)+" integerScaling=false compatibility="+compatibility);
  }
  /**
   * Optional one-time native property assignment after engine initialization, without aliasing
@@ -112,12 +116,14 @@ public final class RgssRenderSettings {
   sharp.setText("Nét (Nearest) · khuyên dùng cho pixel art");smooth.setText("Mượt (Linear) · giảm răng cưa nhưng có thể mờ");
   group.addView(sharp);group.addView(smooth);group.check(SMOOTH.equals(current.filter)?smooth.getId():sharp.getId());box.addView(group);
   CheckBox skip=new CheckBox(a);skip.setText("Giảm vẽ khung hình khi game quá chậm");skip.setChecked(current.frameSkip);box.addView(skip);
+  CheckBox cap=new CheckBox(a);cap.setText("Khóa 60 FPS (thử khi game quá nhanh hoặc giật)");cap.setChecked(current.cap60);box.addView(cap);
+  TextView rateHint=new TextView(a);rateHint.setText("Mặc định giữ nhịp gốc của game. Khóa 60 FPS có thể làm thay đổi tốc độ một số hoạt ảnh hoặc Trainer tăng tốc; nếu game chậm bất thường, hãy tắt.");box.addView(rateHint);
   CheckBox fast=new CheckBox(a);fast.setText("Bỏ quét toàn bộ thư mục lúc khởi chạy");fast.setChecked(current.fastStart);box.addView(fast);
   CheckBox logo=new CheckBox(a);logo.setText("Tự qua logo sau khi nạp (game tương thích)");logo.setChecked(current.skipLogo);box.addView(logo);
   TextView logoHint=new TextView(a);logoHint.setText("Chỉ game có đúng dữ liệu logo đã kiểm tra mới áp dụng. Giữ nguyên phần khởi tạo và menu game; không có tác dụng với game khác.");box.addView(logoHint);
   TextView warning=new TextView(a);warning.setText("Bỏ quét giúp mở game nhiều file nhanh hơn. Khi cần, Yuri thử tìm đúng chữ hoa/thường cho ảnh game bị thiếu, không tự quét toàn bộ thư mục. Một số tài nguyên đóng gói hoặc âm thanh vẫn có thể cần chế độ quét đầy đủ.");box.addView(warning);
   ScrollView sc=new ScrollView(a);sc.addView(box);
   AlertDialog d=new AlertDialog.Builder(a).setTitle("Đồ họa & hiệu năng").setView(sc).setNegativeButton("Hủy",null).setPositiveButton("Lưu",null).create();d.show();
-  d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{try{save(a,id,new Options(group.getCheckedRadioButtonId()==smooth.getId()?SMOOTH:SHARP,fast.isChecked(),skip.isChecked(),logo.isChecked()));d.dismiss();saved.run();android.widget.Toast.makeText(a,"Đã lưu. Áp dụng lần mở game tiếp theo.",android.widget.Toast.LENGTH_LONG).show();}catch(Exception e){android.widget.Toast.makeText(a,"Không lưu được cấu hình",android.widget.Toast.LENGTH_LONG).show();}});
+  d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{try{save(a,id,new Options(group.getCheckedRadioButtonId()==smooth.getId()?SMOOTH:SHARP,fast.isChecked(),skip.isChecked(),logo.isChecked(),cap.isChecked()));d.dismiss();saved.run();android.widget.Toast.makeText(a,"Đã lưu. Áp dụng lần mở game tiếp theo.",android.widget.Toast.LENGTH_LONG).show();}catch(Exception e){android.widget.Toast.makeText(a,"Không lưu được cấu hình",android.widget.Toast.LENGTH_LONG).show();}});
  }
 }

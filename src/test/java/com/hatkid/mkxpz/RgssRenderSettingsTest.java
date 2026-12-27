@@ -29,6 +29,18 @@ public class RgssRenderSettingsTest {
   JSONObject standard=new JSONObject().put("pathCache",true);
   RgssRenderSettings.applyOptions(standard,new RgssRenderSettings.Options(RgssRenderSettings.SHARP,false,false),false,false);assertTrue(standard.getBoolean("pathCache"));assertFalse(standard.getBoolean("smoothScaling"));
  }
+ @Test public void cap60IsOptInAndNativeConfigPreservesOtherGames()throws Exception{
+  JSONObject uncapped=new JSONObject().put("fixedFramerate",0).put("syncToRefreshrate",true);
+  RgssRenderSettings.applyOptions(uncapped,new RgssRenderSettings.Options(RgssRenderSettings.SHARP,false,false),false,false);
+  assertEquals(0,uncapped.getInt("fixedFramerate"));assertTrue(uncapped.getBoolean("syncToRefreshrate"));
+  JSONObject capped=new JSONObject().put("fixedFramerate",0).put("syncToRefreshrate",true);
+  RgssRenderSettings.applyOptions(capped,new RgssRenderSettings.Options(RgssRenderSettings.SHARP,false,false,false,true),false,false);
+  assertEquals(60,capped.getInt("fixedFramerate"));assertFalse(capped.getBoolean("syncToRefreshrate"));
+  Context app=RuntimeEnvironment.getApplication();
+  RgssRenderSettings.save(app,"fps-game",new RgssRenderSettings.Options(RgssRenderSettings.SHARP,false,false,false,true));
+  assertTrue(RgssRenderSettings.get(app,"fps-game").cap60);
+  assertFalse(RgssRenderSettings.get(app,"other-fps-game").cap60);
+ }
  @Test public void wfcryptAndCompatibilityNeverForceRecursiveCache()throws Exception{
   assertFalse(RgssRenderSettings.initialPathCache(true));
   assertTrue(RgssRenderSettings.initialPathCache(false));

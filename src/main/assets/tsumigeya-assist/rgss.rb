@@ -990,13 +990,21 @@ module TsumigeyaRuntime
         @first_frame = true
         health('frame')
       end
-      # Count actual Graphics.update calls, not requested frame_rate. Publish once
-      # per second even if cheat panel is disabled; stale files are ignored by UI.
+      # Graphics.update can return without rendering while frozen or
+      # frame skipping. Native mkxp-z's average is sampled on buffer
+      # redraw, not each Ruby update call. Never show an update burst as FPS.
       @fps_start ||= now
       @fps_count = (@fps_count || 0) + 1
       elapsed = now - @fps_start
       return unless elapsed >= 1.0
-      write('fps.json',{fps:(@fps_count/elapsed).round(1),updated:now})
+      if defined?(Graphics) && Graphics.respond_to?(:average_frame_rate)
+        measured=Graphics.average_frame_rate.to_f
+        fps=measured.finite? && measured>0 && measured<=1000 ? measured.round(1) : -1
+        write('fps.json',{fps:fps,updated:now,source:'render'})
+      else
+        # Old runtime/test backend: only display a clearly labeled update rate.
+        write('fps.json',{fps:(@fps_count/elapsed).round(1),updated:now,source:'update'})
+      end
       @fps_start = now; @fps_count = 0
     rescue StandardError
       @fps_start = now; @fps_count = 0

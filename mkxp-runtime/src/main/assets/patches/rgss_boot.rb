@@ -130,6 +130,9 @@ module YuriRgssBoot
       targets=[]
       targets << [::Game_Interpreter,:command_301,false] if defined?(::Game_Interpreter)
       targets << [::BattleManager,:setup,true] if defined?(::BattleManager)
+      if defined?(::SceneManager)
+        [:run,:exit].each{|m| targets << [::SceneManager,m,true]}
+      end
       if defined?(::Scene_Battle)
         [:start,:create_spriteset,:create_all_windows,:post_start,:terminate].each{|m| targets << [::Scene_Battle,m,false]}
       end
@@ -145,6 +148,9 @@ module YuriRgssBoot
               @battle_active=true if event.event==:call && [:command_301,:start].include?(name)
               if @battle_notes<60
                 note("Battle #{label} #{event.event==:call ? 'enter' : 'leave'}")
+                if name==:exit && event.event==:call
+                  note("Scene exit caller: #{caller_locations(1,4).map{|loc|error_text(loc.to_s,130)}.join(' <- ')}")
+                end
                 @battle_notes+=1
               end
               @battle_active=false if name==:terminate && event.event==:return

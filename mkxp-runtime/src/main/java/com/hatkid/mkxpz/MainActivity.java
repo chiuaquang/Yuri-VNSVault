@@ -392,7 +392,7 @@ public class MainActivity extends SDLActivity
                     if(f.isFile()&&f.length()<=512){
                         JSONObject value=new JSONObject(new String(java.nio.file.Files.readAllBytes(f.toPath()),java.nio.charset.StandardCharsets.UTF_8));
                         double fps=value.optDouble("fps",-1),age=System.currentTimeMillis()/1000.0-value.optDouble("updated",0);
-                        mFpsView.setText(age>=-1&&age<=3&&fps>=0&&fps<=1000?Math.round(fps)+" FPS":"Đang đo FPS…");
+                        mFpsView.setText(age>=-1&&age<=3&&fps>=0&&fps<=1000?Math.round(fps)+("update".equals(value.optString("source"))?" update/s":" FPS"):"Đang đo FPS…");
                     }else mFpsView.setText(RgssHealth.waiting(health));
                 }catch(Exception ignored){mFpsView.setText(RgssHealth.waiting(health));}
             }else if(!mIsOneShot)mFpsView.setText("FPS không có trong chế độ tương thích");
