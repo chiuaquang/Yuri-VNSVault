@@ -182,3 +182,6 @@ The Witch’s House exact script and physical Android gameplay are not yet verif
 PASS 1068 JVM assertions, including 6-row ML Kit prefetch interrupted by foreground, bounded fast response.
 PASS 298 Ruby assertions; fresh staged translations on first native render and retained prefetch across transitions; automatic-only prefetch; closed Trainer skips repeated full state scan.
 PASS 5 JS / 7 Python assertions. Real Samsung A17 gameplay, FPS and ML Kit timing not measured.
+
+=== v0.2.49 update notice supplement ===
+PASS 13 version, release metadata, official APK URL, snooze and backoff fixture checks.

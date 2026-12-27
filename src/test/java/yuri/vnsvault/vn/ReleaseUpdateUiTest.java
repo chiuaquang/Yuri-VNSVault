@@ -1,0 +1,45 @@
+package yuri.vnsvault.vn;
+import android.app.AlertDialog;
+import android.graphics.*;
+import android.os.Looper;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.TextView;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.Robolectric;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.Shadows;
+import org.robolectric.annotation.Config;
+import org.robolectric.annotation.GraphicsMode;
+import java.io.*;
+import static org.junit.Assert.*;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk=34,qualifiers="w393dp-h852dp-xhdpi",shadows=RtpUiTest.StorageShadow.class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+public class ReleaseUpdateUiTest{
+ private boolean contains(View v,String value){
+  if(v instanceof TextView&&((TextView)v).getText().toString().contains(value))return true;
+  if(v instanceof ViewGroup){ViewGroup g=(ViewGroup)v;for(int i=0;i<g.getChildCount();i++)if(contains(g.getChildAt(i),value))return true;}
+  return false;
+ }
+ @Test public void realUpdateDialogWithDemoRelease()throws Exception{
+  MainActivity a=Robolectric.buildActivity(MainActivity.class).setup().get();
+  a.getSharedPreferences("release_update",0).edit().putBoolean("automatic",false).commit();
+  a.getSharedPreferences("appearance",0).edit().putString("mode","Tối").commit();YuriUi.apply(a);a.theme();
+  a.introShowing=false;a.introFirst=false;a.tab="Cài đặt";a.render();a.showUpdateInfo();
+  ReleaseUpdate.Info demo=new ReleaseUpdate.Info("0.2.50","v0.2.50","• Ví dụ: cải thiện tốc độ dịch.\n• Ví dụ: giảm giật khi chơi RPG Maker.\n• Ví dụ: sửa lỗi giao diện.\n\nDữ liệu minh họa, không phải bản phát hành thật.",ReleaseUpdate.REPO+"/releases/tag/v0.2.50",ReleaseUpdate.REPO+"/releases/download/v0.2.50/Yuri-VNSVault-v0.2.50-arm64.apk",null,48900000);
+  AlertDialog d=a.releaseNotice().createDialog(demo);d.show();Shadows.shadowOf(Looper.getMainLooper()).idle();
+  View root=d.getWindow().getDecorView();
+  assertTrue(contains(root,"Có bản cập nhật mới"));assertTrue(contains(root,"v0.2.49"));assertTrue(contains(root,"v0.2.50"));
+  assertTrue(contains(root,"Nội dung cập nhật"));assertTrue(contains(root,"Ví dụ: cải thiện tốc độ dịch."));
+  assertEquals("Tải cập nhật",d.getButton(AlertDialog.BUTTON_POSITIVE).getText().toString().trim());assertNotNull(d.getButton(AlertDialog.BUTTON_NEUTRAL));assertNotNull(d.getButton(AlertDialog.BUTTON_NEGATIVE));
+  float density=a.getResources().getDisplayMetrics().density;int w=Math.round(393*density),h=Math.round(760*density);
+  root.measure(View.MeasureSpec.makeMeasureSpec(w,View.MeasureSpec.AT_MOST),View.MeasureSpec.makeMeasureSpec(h,View.MeasureSpec.AT_MOST));
+  root.layout(0,0,root.getMeasuredWidth(),root.getMeasuredHeight());assertTrue(root.getWidth()>0&&root.getHeight()>0);
+  Bitmap b=Bitmap.createBitmap(root.getWidth(),root.getHeight(),Bitmap.Config.ARGB_8888);Canvas c=new Canvas(b);c.drawColor(0xff181818);root.draw(c);
+  File out=new File("build/update-demo");out.mkdirs();try(FileOutputStream stream=new FileOutputStream(new File(out,"update-dialog-demo.png"))){assertTrue(b.compress(Bitmap.CompressFormat.PNG,100,stream));}
+  d.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();Shadows.shadowOf(Looper.getMainLooper()).idle();assertFalse(d.isShowing());a.finish();
+ }
+}
