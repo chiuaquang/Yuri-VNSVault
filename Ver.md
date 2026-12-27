@@ -2,6 +2,15 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
+## 0.2.38 — Nạp bản dịch đã lưu khi vào RPG Maker
+- Dùng đúng từ điển và cặp ngôn ngữ của phiên chơi MV/MZ và XP/VX/VX Ace. Khôi phục bản sao công khai tương thích khi bộ nhớ riêng chưa có từ điển; không yêu cầu dịch lại, không thay đổi cặp ngôn ngữ hoặc tự gọi model.
+- MV/MZ đọc bản dịch đã lưu ngay cả khi tác vụ tự động đã dừng/xong; cập nhật chữ từ nguồn gốc khi có bản dịch mới, giữ nguyên mã điều khiển và lựa chọn tắt Việt hóa của người dùng.
+- Ren’Py khôi phục từ điển/tl/vietnamese và gửi đúng URI cặp ngôn ngữ tới plugin; nếu chỉ có bản dịch lưu sẵn, ưu tiên chế độ từ điển không gọi model.
+- Nhập gói bản dịch chia sẻ hoặc JSON/CSV hợp lệ sẽ giữ bản đã hiệu đính, kiểm tra mã và bật bản dịch khi chơi.
+- RGSS XP/VX/VX Ace xuống dòng theo chiều rộng bitmap/font và phần chừa ảnh nhân vật; giữ nguyên mã điều khiển, dữ liệu gốc và từ điển. VX Ace dùng phân trang gốc khi hỗ trợ; script tùy biến không xác định được giới hạn giữ cách hiển thị gốc để tránh văng game.
+- RPG Maker lưu từ điển và patch trong thư mục Translations của chính game; Ren’Py lưu trong game/tl/vietnamese. Không tạo thêm bản sao công khai ngoài game. Chuyển thư mục xuất cũ đã nhận diện nếu cùng bộ nhớ và không trùng đích, nếu không thể chuyển an toàn thì giữ nguyên nguồn để bảo toàn dữ liệu.
+- Tích hợp toàn bộ sửa tên thư mục/RTP và cache từ 0.2.36–0.2.37 trong một bản phát hành; không đổi định dạng file dịch. Bản 0.2.37 chỉ là ứng viên nội bộ chưa phát hành APK.
+
 ## 0.2.37 — Giữ nguyên tên game, dữ liệu mkxp-z trong Download/Yuri VNSVault
 - Thư mục game nhập mới và bản dịch dùng tên gốc, không nối ID. Nếu trùng tên thì thêm (2), (3) để giữ riêng từng game. Tự chuyển thư mục bản dịch kiểu cũ có hậu tố đúng ID sang tên sạch nếu nhận diện an toàn; giữ file JSON, patch và bản hiệu đính. Thư mục game cũ không xác định được quyền sở hữu không bị đổi tên tự động.
 - mkxp-z dùng Download/Yuri VNSVault làm vị trí chia sẻ mặc định. RTP mới ưu tiên Download/Yuri VNSVault/RTP; nếu có quyền ghi, bộ RTP đã nhập cũ được sao chép qua vùng staging và xác nhận rồi mới sử dụng, không ghi đè bộ RTP công khai có sẵn. Vẫn nhận RTP và game ở vùng lưu trữ cũ khi cần.

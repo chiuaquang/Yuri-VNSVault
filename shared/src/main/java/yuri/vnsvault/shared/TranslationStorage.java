@@ -19,6 +19,13 @@ public final class TranslationStorage {
   String target=code(to);File dir=beneath(game,new File(game,"tl/"+("vi".equals(target)?"vietnamese":"yuri-"+target.toLowerCase(Locale.ROOT))));
   return beneath(dir,new File(dir,filename(from,to)));
  }
+ /** Keep RPG Maker dictionaries and exported patch data beside the user's
+  * actual game, independent of which volume/folder it lives in. */
+ public static File rpg(File gameRoot,String from,String to)throws IOException{
+  if(gameRoot==null||!gameRoot.isDirectory())throw new IOException("Không tìm thấy thư mục game RPG Maker");
+  File dir=beneath(gameRoot,new File(gameRoot,"Translations"));
+  return beneath(dir,new File(dir,filename(from,to)));
+ }
  private static final String OWNER=".yuri-game-id";
  private static void checkId(String id)throws IOException{if(id==null||!id.matches("[A-Za-z0-9-]{1,56}"))throw new IOException("Game ID không hợp lệ");}
  private static String legacyTitle(String title){
@@ -99,6 +106,30 @@ public final class TranslationStorage {
    catch(FileAlreadyExistsException ignored){}
   }
   throw new IOException("Quá nhiều thư mục bản dịch trùng tên");
+ }
+ /** Move a recognized app-owned old export tree as one directory when
+  * the game is on the same filesystem. Never replace existing game-local
+  * files or remove old data on a failed/cross-volume move. */
+ public static synchronized boolean relocateRpgPublic(File base,File gameRoot,String title,String id)throws IOException{
+  checkId(id);File target=rpg(gameRoot,"en","vi").getParentFile();
+  if(Files.exists(target.toPath(),LinkOption.NOFOLLOW_LINKS)||!gameRoot.canWrite())return false;
+  File root=translationsRoot(base);if(!root.isDirectory())return false;
+  try{migrateLegacy(base,title,id);}catch(IOException|SecurityException ignored){}
+  File source=ownedDirectory(root,cleanTitle(title),id,null);
+  if(source==null||!hasLegacyPayload(source)||!owns(source,id))return false;
+  if(!Files.getFileStore(source.toPath()).equals(Files.getFileStore(target.getParentFile().toPath())))return false;
+  try{Files.move(source.toPath(),target.toPath());return true;}
+  catch(FileAlreadyExistsException ignored){return false;}
+ }
+ public static synchronized boolean relocateRenpyPair(File base,File gameRoot,String title,String id,String from,String to)throws IOException{
+  File target=renpy(gameRoot,from,to);
+  if(Files.exists(target.toPath(),LinkOption.NOFOLLOW_LINKS)||!gameRoot.canWrite())return false;
+  File old=downloadExisting(base,title,id,from,to);
+  if(!old.isFile()||!owns(old.getParentFile(),id)||Files.isSymbolicLink(old.toPath()))return false;
+  File parent=target.getParentFile();if(!parent.isDirectory()&&!parent.mkdirs()&&!parent.isDirectory())return false;
+  if(!Files.getFileStore(old.toPath()).equals(Files.getFileStore(parent.toPath())))return false;
+  try{Files.move(old.toPath(),target.toPath());return true;}
+  catch(FileAlreadyExistsException ignored){return false;}
  }
  /** Allocate only on exports. Existing unowned directories are never
   * claimed, renamed, or overwritten. The hidden marker separates games

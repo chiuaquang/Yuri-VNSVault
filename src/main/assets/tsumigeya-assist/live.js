@@ -109,8 +109,12 @@ function collect(it,kind){
  var list=it._list||[],idx=it._index,first=list[idx]||{},p=first.parameters||[],out=[],j=idx+1;
  if(kind===102)return originalChoices(first);
  if(kind===101&&typeof sourceSpeaker(first)==='string')out.push(sourceSpeaker(first));
- var code=kind===105?405:401;
- while(list[j]&&list[j].code===code){if(list[j].parameters)out.push(originalText(list[j]));j++;}
+ var code=kind===105?405:401, lines=[];
+ while(list[j]&&list[j].code===code){if(list[j].parameters)lines.push(originalText(list[j]));j++;}
+ var cachedBlock=exact(lines.join('\n'));
+ // A saved multi-line block can already render these lines. Only query
+ // the provider for genuinely missing dialogue, speaker or choices.
+ if(typeof cachedBlock!=='string'||cachedBlock.split('\n').length!==lines.length)out=out.concat(lines);
  if(kind===101&&list[j]&&list[j].code===102)out=out.concat(originalChoices(list[j]));
  return out;
 }
@@ -120,7 +124,7 @@ function collect(it,kind){
 function executeOriginal(it,kind,fn,args){
  var list=it._list||[],idx=it._index,first=list[idx],changes=[],previous=executing;
  if(!first||!first.parameters)return fn.apply(it,args);
- var ctx={texts:[],pos:0,choices:null,speaker:""};
+ var ctx={texts:[],covered:[],pos:0,choices:null,speaker:""};
  function set(p,i,value){changes.push([p,i,p[i]]);p[i]=value;}
  function choices(command){if(!command||!command.parameters)return;ctx.choices=originalChoices(command).slice();set(command.parameters,0,ctx.choices.slice());}
  if(kind===102)choices(first);
@@ -129,7 +133,7 @@ function executeOriginal(it,kind,fn,args){
   var j=idx+1,code=kind===105?405:401,commands=[];
   while(list[j]&&list[j].code===code&&list[j].parameters){commands.push(list[j]);ctx.texts.push(originalText(list[j++]));}
   var block=ctx.texts.join('\n'),blockValue=gameMode()!=='original'&&exact(block),blockLines=typeof blockValue==='string'?blockValue.split('\n'):[];
-  commands.forEach(function(c,i){var source=ctx.texts[i],fallback=exact(source)===null&&blockLines.length===ctx.texts.length?blockLines[i]:source;set(c.parameters,0,fallback);});
+  commands.forEach(function(c,i){var source=ctx.texts[i],covered=exact(source)===null&&blockLines.length===ctx.texts.length,fallback=covered?blockLines[i]:source;ctx.covered[i]=covered;set(c.parameters,0,fallback);});
   if(kind===101&&list[j]&&list[j].code===102)choices(list[j]);
  }
  executing=ctx;
@@ -147,9 +151,9 @@ function install(){
  });});
  wrap(Game_Message.prototype,'clear',function(orig,args){activeTexts=[];activeChoices=[];activeSpeaker='';return orig.apply(this,args);});
  wrap(Game_Message.prototype,'add',function(orig,args){
-  var a=Array.prototype.slice.call(args),t=a[0],source=executing&&executing.pos<executing.texts.length?executing.texts[executing.pos++]:t;
+  var a=Array.prototype.slice.call(args),t=a[0],position=executing&&executing.pos<executing.texts.length?executing.pos++:-1,source=position>=0?executing.texts[position]:t,covered=position>=0&&executing.covered[position];
   if(gameMode()!=='original'&&manual.has(source))a[0]=manual.get(source);
-  else if(enabled){var tr=known(source);if(tr!==null)a[0]=tr;else if(useful(source))enqueue(source,true);}
+  else if(enabled&&!covered){var tr=known(source);if(tr!==null)a[0]=tr;else if(useful(source))enqueue(source,true);}
   var index=this._texts?this._texts.length:0,r=orig.apply(this,a);
   activeTexts[index]=source;remember(source,this._texts&&this._texts.length>index&&this._texts[index]!==source?this._texts[index]:exact(source));return r;
  });

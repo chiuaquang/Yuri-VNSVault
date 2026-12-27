@@ -327,22 +327,50 @@ module TsumigeyaRuntime
     rescue StandardError
       false
     end
+    def trim_padding(value)
+      value.gsub(/\A[ \t]+|[ \t]+\z/,'')
+    end
+    def index_variant(key,value)
+      # Only build aliases for padding variants, never normalize control
+      # sequences or guess when two original strings translate differently.
+      return unless key.is_a?(String) && value.is_a?(String)
+      core=trim_padding(key); candidate=trim_padding(value)
+      return if core==key || core.empty? || !safe_translation?(core,candidate)
+      exact=@dictionary[core]
+      if (exact.is_a?(String) && trim_padding(exact)!=candidate) || (@trimmed_dictionary.key?(core) && @trimmed_dictionary[core]!=candidate)
+        @trimmed_dictionary[core]=nil
+      else
+        @trimmed_dictionary[core]=candidate
+      end
+    end
     def dictionary_value(key)
       candidate = @dictionary[key]
-      safe_translation?(key,candidate) ? candidate : nil
+      return candidate if safe_translation?(key,candidate)
+      return nil unless key.is_a?(String)
+      parts=/\A([ \t]*)(.*?)([ \t]*)\z/m.match(key)
+      return nil unless parts && !parts[2].empty?
+      core=parts[2]
+      return nil if @trimmed_dictionary.key?(core) && @trimmed_dictionary[core].nil?
+      source=@dictionary[core]; candidate=source.is_a?(String) ? trim_padding(source) : @trimmed_dictionary[core]
+      return nil unless candidate.is_a?(String)
+      result=parts[1]+candidate+parts[3]
+      safe_translation?(key,result) ? result : nil
+    end
+    def already_target?(value)
+      @target_set.key?(value) || @target_set.key?(trim_padding(value))
     end
     def translate(value, capture = true)
       return value unless value.is_a?(String) && @config['translation']
       key = text(value)
       if capture && key.size.between?(2,4096) && useful_text?(key) &&
-         !@target_set.key?(key)
+         !already_target?(key)
         if @recent.first != key
           @recent.delete(key)
           @recent.unshift(key)
           @recent = @recent.first(15)
           @recent_dirty = true
         end
-        if !@dictionary.key?(key) && !@missing_set.key?(key)
+        if !dictionary_value(key) && !@missing_set.key?(key)
           @missing << key
           @missing_set[key] = true
           if @missing.length > 5000
@@ -514,6 +542,10 @@ module TsumigeyaRuntime
     def current_keys(raw)
       # Keep every separator and page marker; don't send the same paragraph plus
       # every constituent line to a provider. Existing exact paragraph entries win.
+      return [raw] if dictionary_value(raw)
+      if raw.end_with?("\n") && dictionary_value(raw[0...-1])
+        return [raw[0...-1]]
+      end
       parts = raw.split(/(\r\n|\r|\n|\f)/,-1)
       parts.select { |p| useful_text?(p) }.uniq.first(32)
     end
@@ -561,6 +593,150 @@ module TsumigeyaRuntime
     rescue StandardError
       {}
     end
+    # Like the MV/MZ helper, measure with the renderer's own bitmap/font, not
+    # character counts. This changes only the copy consumed by Window_Message;
+    # the dictionary, event parameters and original message remain unchanged.
+    def wrap_dialogue_text(value, bitmap, width, line_limit=nil, controls=false)
+      return value unless value.is_a?(String) && value.valid_encoding? && value.bytesize.between?(1,8192)
+      return value unless width.is_a?(Numeric) && width>=48 && bitmap.respond_to?(:text_size)
+      return value if value.match?(/[\r\x00-\x08\x0b-\x1a\x1c-\x1f]/)
+      # Only known stock escape codes have predictable visible width. Custom
+      # size/position/font/wordwrap commands are left to the original renderer.
+      return value if !controls && value.match?(/[\\\x1b]/)
+      return value if value.match?(/<\/?[A-Za-z][^<>]*>|\{[^{}]*\}/)
+      original=value
+      measured={}
+      calls=0
+      answer=nil
+      with_font(bitmap,value) do
+        size=lambda do |token|
+          return measured[token] if measured.key?(token)
+          calls+=1
+          raise 'Dialogue measure budget' if calls>384
+          measured[token]=case token
+          when /\A\x1b[Cc]\[\d{1,4}\]\z/, /\A\x1b[.$|!><^]\z/ then 0
+          when /\A\x1b[Ii]\[\d{1,4}\]\z/ then 26
+          else
+            raise 'Unknown RPG escape' if token.include?("\x1b") || token.include?("\\")
+            r=TEXT_SIZE.bind(bitmap).call(token)
+            raise 'Invalid bitmap measurement' unless r.respond_to?(:width) && r.width.is_a?(Numeric) && r.width>=0
+            r.width
+          end
+        end
+        output=[]
+        value.split("\n",-1).each do |paragraph|
+          tokens=paragraph.scan(/\x1b(?:[CcIi]\[\d{1,4}\]|[.$|!><^])|\[[^\[\]\n]*\]|[ \t]+|[^\x1b\\\[\s]+|./m)
+          raise 'Invalid dialogue tokens' unless tokens.join==paragraph
+          line=''; line_width=0; gap=''; gap_width=0
+          # Keep a word (including an adjacent control/token) together while
+          # possible. Split very long plain words only at grapheme boundaries.
+          groups=[]
+          tokens.each do |token|
+            space=token.match?(/\A[ \t]+\z/)
+            if groups.last && groups.last[0]==space
+              groups.last[1]<<token
+            else
+              groups<<[space,[token]]
+            end
+          end
+          groups.each do |space,units|
+            length=units.sum { |unit| size.call(unit) }
+            if space
+              gap<<units.join; gap_width+=length
+              next
+            end
+            if !line.empty? && line_width+gap_width+length>width
+              output<<line
+              line='';line_width=0;gap='';gap_width=0
+            end
+            if line.empty? && gap_width+length>width
+              gap='';gap_width=0
+            end
+            line<<gap;line_width+=gap_width;gap='';gap_width=0
+            units.each do |unit|
+              n=size.call(unit)
+              if n>width && !unit.start_with?("\x1b","[")
+                unit.scan(/\X/).each do |glyph|
+                  w=size.call(glyph)
+                  raise 'Glyph wider than dialogue' if w>width
+                  if !line.empty? && line_width+w>width
+                    output<<line;line='';line_width=0
+                  end
+                  line<<glyph;line_width+=w
+                end
+              else
+                raise 'Control or token wider than dialogue' if n>width
+                if !line.empty? && line_width+n>width
+                  output<<line;line='';line_width=0
+                end
+                line<<unit;line_width+=n
+              end
+            end
+          end
+          # Existing trailing whitespace is kept if it fits; no new blank page.
+          line<<gap if line_width+gap_width<=width
+          output<<line
+          raise 'Too many dialogue lines' if output.size>256
+        end
+        # Stock renderers may have a terminal newline. It isn't a further line
+        # of visible dialogue, and we retain it exactly.
+        visible=output.size-(output.last=='' ? 1 : 0)
+        answer=output.join("\n") if !line_limit || visible<=line_limit
+      end
+      answer || original
+    rescue StandardError
+      value
+    end
+    def wrap_native_page(window, rendered, pos)
+      d=@current_dialogue; context=@message_render
+      return unless d && context && d[:window].equal?(window) && context[:fiber].equal?(Fiber.current)
+      return unless @config['wordWrap']!=false && @config['displayMode']!='original'
+      return unless d[:pages].to_i==1 && context[:result].is_a?(String) && context[:result]!=d[:raw]
+      return unless rendered.is_a?(String) && !rendered.frozen? && pos.is_a?(Hash)
+      bitmap=window.contents
+      return unless bitmap && pos[:x].is_a?(Numeric) && pos[:y].is_a?(Numeric) && pos[:height].is_a?(Numeric)
+      return unless pos[:x]>=0 && pos[:y]>=0 && pos[:height]>0
+      available=bitmap.width-pos[:x]-4
+      lines=((bitmap.height-pos[:y])/pos[:height]).floor
+      return if lines<1
+      # Native Ace's own page turn handles inserted plain lines. For a custom
+      # renderer or messages with control codes, fit the original single page.
+      paginates=window.respond_to?(:need_new_page?,true) && window.respond_to?(:process_new_line,true) && window.respond_to?(:input_pause,true)
+      has_controls=rendered.include?("\x1b")
+      limit=paginates && !has_controls ? nil : [rendered.count("\n")+(rendered.end_with?("\n") ? 0 : 1),lines].max
+      wrapped=wrap_dialogue_text(rendered,bitmap,available,limit,true)
+      rendered.replace(wrapped) unless wrapped==rendered
+    rescue StandardError
+      nil
+    end
+    def legacy_wrapped(window, original, translated)
+      return translated unless window && translated.is_a?(String) && translated!=original
+      return translated if @config['wordWrap']==false || @config['displayMode']=='original'
+      xp=@config['edition']=='XP'
+      return translated unless xp || @config['edition']=='VX'
+      message=xp ? $game_temp : $game_message
+      return translated if !message || [:choice?,:num_input?,:item_choice?].any? { |m| message.respond_to?(m) && message.public_send(m) }
+      return translated if [:choice_max,:num_input_variable_id,:num_input_digits_max].any? { |m| message.respond_to?(m) && message.public_send(m).to_i>0 }
+      bitmap=window.contents
+      return translated unless bitmap
+      left = if window.respond_to?(:new_line_x,true)
+        window.send(:new_line_x).to_i
+      elsif xp
+        4
+      elsif message.respond_to?(:face_name)
+        message.face_name.to_s.empty? ? 0 : 112
+      else
+        return translated
+      end
+      height=window.respond_to?(:line_height,true) ? window.send(:line_height).to_i : (xp ? 32 : 24)
+      return translated if height<=0 || left<0
+      available=bitmap.width-left-4
+      lines=(bitmap.height/height).floor
+      return translated if lines<1
+      wrap_dialogue_text(translated,bitmap,available,lines,false)
+    rescue StandardError
+      translated
+    end
     def plain_page_redraw(result)
       d=@current_dialogue
       return false unless d && d[:finished] && d[:pages].to_i==1
@@ -576,6 +752,7 @@ module TsumigeyaRuntime
       return false unless bitmap.respond_to?(:clear_rect) && window.respond_to?(:line_height,true)
       line_height=window.send(:line_height).to_i
       return false unless line_height>0
+      result=wrap_dialogue_text(result,bitmap,geometry[:width]-4,(geometry[:height]/line_height).floor,false) if @config['wordWrap']!=false
       lines=result.split(/\r\n|\r|\n/,-1);lines.pop if lines.last==''
       return false if lines.empty? || lines.length*line_height>geometry[:height]
       drawn=false
@@ -608,7 +785,7 @@ module TsumigeyaRuntime
       nil
     end
     def publish_current(keys)
-      write('current.json',keys.first(32))
+      write('current.json',keys.reject { |key| !@dictionary.key?(key) && dictionary_value(key) }.first(32))
     rescue StandardError
       nil
     end
@@ -633,7 +810,9 @@ module TsumigeyaRuntime
         value=rows[key]
         if !dictionary_value(key) && safe_translation?(key,value)
           @dictionary[key]=value
+          index_variant(key,value)
           @target_set[value]=true
+          @target_set[trim_padding(value)]=true
         end
       end
     rescue StandardError
@@ -732,8 +911,9 @@ module TsumigeyaRuntime
       return unless @config['translation'] && @config['live'] && @config['displayMode']!='original'
       lines=message.respond_to?(:texts) ? message.texts : nil
       return unless lines.is_a?(Array)
-      keys=lines.select { |line| line.is_a?(String) }.flat_map { |line| current_keys(text(line)) }.uniq.first(32)
-      publish_current(keys) unless keys.empty?
+      raw=lines.select { |line| line.is_a?(String) }.map { |line| text(line) }.join("\n")
+      keys=current_keys(raw)
+      publish_current(keys)
     rescue StandardError
       nil
     end
@@ -783,16 +963,25 @@ module TsumigeyaRuntime
       end
       Game_Message.prepend(mod)
     end
-    def translate_message
+    def translate_message(window=nil)
       return unless @config['translation']
       reload_current_response
       if @config['edition'] == 'XP' && defined?($game_temp) && $game_temp && $game_temp.message_text.is_a?(String)
         original = $game_temp.message_text
         translated = translate(original)
-        $game_temp.message_text = translated == original ? original.split("\n", -1).map { |line| translate(line) }.join("\n") : translated
+        $game_temp.message_text = legacy_wrapped(window,original,translated == original ? original.split("\n", -1).map { |line| translate(line) }.join("\n") : translated)
       elsif defined?($game_message) && $game_message && $game_message.respond_to?(:texts)
         lines = $game_message.texts
-        lines.map! { |line| translate(line) } if lines.is_a?(Array)
+        if lines.is_a?(Array)
+          original=lines.join("\n")
+          translated=lines.map { |line| translate(line) }
+          wrapped=legacy_wrapped(window,original,translated.join("\n"))
+          if wrapped!=translated.join("\n")
+            lines.replace(wrapped.split("\n",-1))
+          else
+            lines.replace(translated)
+          end
+        end
       end
       @legacy_current_keys=nil
       publish_current([])
@@ -867,7 +1056,9 @@ module TsumigeyaRuntime
           if page_method
             define_method(:new_page) do |*args,&block|
               TsumigeyaRuntime.message_page(self)
-              super(*args,&block)
+              result=super(*args,&block)
+              TsumigeyaRuntime.wrap_native_page(self,args[0],args[1])
+              result
             end
           end
           define_method(:process_all_text) do |*args,&block|
@@ -904,7 +1095,7 @@ module TsumigeyaRuntime
             return original.bind(self).call(*args, &block) if instance_variable_get(flag)
             begin
               instance_variable_set(flag, true)
-              TsumigeyaRuntime.translate_message
+              TsumigeyaRuntime.translate_message(self)
               super(*args, &block)
             ensure
               instance_variable_set(flag, false)
@@ -1149,11 +1340,16 @@ module TsumigeyaRuntime
         # Reapply it after replacing the full dictionary.
         @response_mtime = nil
         @target_set = {}
-        @dictionary.each_value { |v| @target_set[v] = true }
+        @trimmed_dictionary={}
+        @dictionary.each do |k,v|
+          @target_set[v]=true
+          @target_set[trim_padding(v)]=true
+          index_variant(k,v)
+        end
         @dict_mtime = stat.mtime
         @dict_size = stat.size
         before = @missing.length
-        @missing.reject! { |s| @dictionary.key?(s) || @target_set.key?(s) }
+        @missing.reject! { |s| dictionary_value(s) || already_target?(s) }
         if @missing.length != before
           @missing_set = {}
           @missing.each { |s| @missing_set[s] = true }
@@ -1295,7 +1491,7 @@ module TsumigeyaRuntime
       end
     end
     def install
-      @config = read('config.json'); @dictionary = {}; @target_set = {}; @missing = []; @missing_set = {}; @missing_dirty = true; @recent = []; @recent_dirty = true; @last = 0; reset; reload_dictionary
+      @config = read('config.json'); @dictionary = {}; @trimmed_dictionary={}; @target_set = {}; @missing = []; @missing_set = {}; @missing_dirty = true; @recent = []; @recent_dirty = true; @last = 0; reset; reload_dictionary
     end
   end
 end

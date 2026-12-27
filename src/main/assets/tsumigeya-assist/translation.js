@@ -5,7 +5,7 @@
         var dictionary = assist.read('translations.json');
         if (!dictionary || Array.isArray(dictionary) || typeof dictionary !== 'object') throw new Error('Bản dịch không phải dạng từ điển');
         var has = Object.prototype.hasOwnProperty;
-        var targets = Object.create(null), templates = [], missing = Object.create(null), missingOrder = [], missingHead = 0;
+        var targets = Object.create(null), trimmed = Object.create(null), templates = [], missing = Object.create(null), missingOrder = [], missingHead = 0;
         var dirty = false, fileSystem = null, directory = null, captureSuppressed = 0, dictionaryStat = null, configStat = null;
         var MISSING_LIMIT = 5000;
         var opts = assist.options || {};
@@ -41,11 +41,20 @@
         dictionary=cleanDictionary(dictionary);
         function reindex() {
             targets = Object.create(null);
+            trimmed = Object.create(null);
             templates = [];
             Object.keys(dictionary).forEach(function (key) {
                 var value = dictionary[key];
                 if (typeof value !== 'string') return;
                 targets[value] = true;
+                // Reuse text when an engine adds/removes surrounding horizontal
+                // padding. Do not guess when padded keys disagree.
+                var core=key.replace(/^[ \t]+|[ \t]+$/g,''), v=value.replace(/^[ \t]+|[ \t]+$/g,'');
+                targets[v]=true;
+                if(core!==key&&core&&safePair(core,v)){
+                    if(has.call(dictionary,core)&&dictionary[core].replace(/^[ \t]+|[ \t]+$/g,'')!==v||has.call(trimmed,core)&&trimmed[core]!==v)trimmed[core]=null;
+                    else trimmed[core]=v;
+                }
                 if (key.indexOf('%') < 0 || !/%\d+/.test(key) || !/%\d+/.test(value)) return;
                 var parts = key.split(/(%\d+)/), names = [], pattern = '^';
                 for (var i = 0; i < parts.length; i++) {
@@ -79,7 +88,7 @@
         } catch (ignored) { fileSystem = null; }
 
         function capture(text) {
-            if (captureSuppressed || !safeText(text) || missing[text] || targets[text] || !text.length || text.length > 4096 ||
+            if (captureSuppressed || !safeText(text) || missing[text] || targets[text] || targets[text.replace(/^[ \t]+|[ \t]+$/g,'')] || !text.length || text.length > 4096 ||
                 !/[\u3040-\u30ff\u3400-\u9fffA-Za-z]/.test(text)) return;
             if (missingOrder.length - missingHead >= MISSING_LIMIT) {
                 delete missing[missingOrder[missingHead]];
@@ -142,7 +151,14 @@
         }, 1500);
 
         function addDictionary(next) {
-            dictionary = cleanDictionary(next); reindex();
+            var cleaned=cleanDictionary(next), previous=dictionary, refresh=false;
+            var priorKeys=Object.keys(previous), nextKeys=Object.keys(cleaned), changed=priorKeys.length!==nextKeys.length;
+            for(var k=0;k<priorKeys.length;k++)if(previous[priorKeys[k]]!==cleaned[priorKeys[k]]){changed=true;refresh=true;break;}
+            if(!changed)return;
+            // A new multi-line block must be reapplied to the loaded event
+            // list; simple new lines already translate at the rendering hook.
+            if(!refresh)for(var n=0;n<nextKeys.length;n++)if(!has.call(previous,nextKeys[n])&&nextKeys[n].indexOf('\n')>=0){refresh=true;break;}
+            dictionary = cleaned; reindex();
             var compact = false;
             Object.keys(missing).forEach(function (text) {
                 if (has.call(dictionary, text) || targets[text]) { delete missing[text]; compact = true; dirty = true; }
@@ -152,6 +168,7 @@
                 for (var i = missingHead; i < missingOrder.length; i++) if (missing[missingOrder[i]]) kept.push(missingOrder[i]);
                 missingOrder = kept; missingHead = 0;
             }
+            if(refresh&&assist.translationReady)refreshLoaded();
         }
 
         function fromTemplate(text) {
@@ -166,9 +183,20 @@
             return null;
         }
 
+        function exactStored(text) {
+            if(typeof text!=='string')return null;
+            if(has.call(dictionary,text)&&typeof dictionary[text]==='string')return dictionary[text];
+            var m=/^([ \t]*)([\s\S]*?)([ \t]*)$/.exec(text);
+            if(!m||!m[2])return null;
+            var core=m[2];if(has.call(trimmed,core)&&trimmed[core]===null)return null;
+            var candidate=has.call(dictionary,core)?dictionary[core].replace(/^[ \t]+|[ \t]+$/g,''):trimmed[core];
+            if(typeof candidate!=='string')return null;
+            var result=m[1]+candidate+m[3];
+            return safePair(text,result)?result:null;
+        }
         function lookup(text) {
             if (!safeText(text)) return text;
-            if (has.call(dictionary, text) && typeof dictionary[text] === 'string') return dictionary[text];
+            var saved=exactStored(text);if(saved!==null)return saved;
             if (text.indexOf('\n') >= 0) {
                 var lines = text.split('\n');
                 var anyChanged = false;
@@ -250,7 +278,9 @@
 
         function setDisplayMode(mode) {
             if (mode !== 'translated' && mode !== 'bilingual' && mode !== 'original') return;
+            if(displayMode===mode)return;
             displayMode = mode;
+            if(assist.translationReady)refreshLoaded();
             showModeToast(mode);
         }
 
@@ -272,14 +302,28 @@
         assist.translate = translate;
         assist.replaceDictionary = function (next) { if (next && !Array.isArray(next) && typeof next === "object") addDictionary(next); };
         assist.dictionaryCount = function () { return Object.keys(dictionary).length; };
-        assist.exactText = function(text){return has.call(dictionary,text)&&typeof dictionary[text]==="string"?dictionary[text]:null;};
-        assist.knownText = function(text) { if (has.call(dictionary,text) && typeof dictionary[text]==="string") return dictionary[text]; if(targets[text])return text;return null; };
+        assist.exactText = exactStored;
+        assist.knownText = function(text) { var saved=exactStored(text);if(saved!==null)return saved;if(targets[text]||typeof text==='string'&&targets[text.replace(/^[ \t]+|[ \t]+$/g,'')])return text;return null; };
         assist.mergeDictionary = function(next) { if(!next||typeof next!=="object")return;var merged=Object.assign(Object.create(null),dictionary,next);addDictionary(merged); };
         assist.flushMissing = function () { if(window.TsumigeyaIOSBridge) window.TsumigeyaIOSBridge.syncMissing(Object.keys(missing)); };
         assist.wrapText = wrapText;
         assist.setDisplayMode = setDisplayMode;
         assist.getDisplayMode = function () { return displayMode; };
 
+        // Keep the original game text for safe snapshot refreshes. If a
+        // game plugin actually changes a field later, treat that as its new
+        // source rather than restoring stale text. No game code is replayed.
+        var originalFields=new WeakMap();
+        function field(object,key,dialogue){
+            if(!object||typeof object[key]!=='string')return;
+            var cache=originalFields.get(object);if(!cache){cache=Object.create(null);originalFields.set(object,cache);}
+            var slot=cache[key], value=object[key];
+            if(!slot||slot.last!==value){slot={source:value,last:value};cache[key]=slot;}
+            var next=translate(slot.source,!!dialogue);object[key]=next;slot.last=next;
+        }
+        function refreshLoaded(){
+            ['$dataActors','$dataClasses','$dataSkills','$dataItems','$dataWeapons','$dataArmors','$dataEnemies','$dataStates','$dataSystem','$dataMapInfos','$dataMap','$dataCommonEvents','$dataTroops'].forEach(function(name){if(window[name])database(window[name]);});
+        }
         var fields = ['name', 'nickname', 'profile', 'description', 'message1', 'message2', 'message3', 'message4'];
         function database(object) {
             captureSuppressed++;
@@ -289,23 +333,20 @@
             var knownDatabase = ['$dataActors', '$dataClasses', '$dataSkills', '$dataItems', '$dataWeapons', '$dataArmors', '$dataEnemies', '$dataStates'].some(function (name) { return window[name] === object; });
             if (knownDatabase && Array.isArray(object)) object.forEach(function (row) {
                 if (!row || typeof row !== 'object') return;
-                fields.forEach(function (key) { if (typeof row[key] === 'string') row[key] = translate(row[key], false); });
+                fields.forEach(function (key) { field(row,key,false); });
             });
             if (object === window.$dataSystem) {
-                ['gameTitle', 'currencyUnit'].forEach(function (key) { object[key] = translate(object[key], false); });
+                ['gameTitle', 'currencyUnit'].forEach(function (key) { field(object,key,false); });
                 ['elements', 'skillTypes', 'weaponTypes', 'armorTypes', 'equipTypes'].forEach(function (key) {
-                    if (Array.isArray(object[key])) object[key] = object[key].map(function (v) { return translate(v, false); });
+                    if (Array.isArray(object[key])) object[key].forEach(function(v,i){field(object[key],i,false);});
                 });
                 function terms(value) {
-                    if (typeof value === 'string') return translate(value, false);
-                    if (Array.isArray(value)) return value.map(terms);
-                    if (value && typeof value === 'object') Object.keys(value).forEach(function (k) { value[k] = terms(value[k]); });
-                    return value;
+                    if(value&&typeof value==='object')Object.keys(value).forEach(function(k){if(typeof value[k]==='string')field(value,k,false);else terms(value[k]);});
                 }
                 if (object.terms) terms(object.terms);
             }
             if (object === window.$dataMap) {
-                object.displayName = translate(object.displayName, false);
+                field(object,"displayName",false);
                 (object.events || []).forEach(function (event) { if (event) (event.pages || []).forEach(function (p) { commands(p.list); }); });
             }
             if (object === window.$dataCommonEvents) (object || []).forEach(function (e) { if (e) commands(e.list); });
@@ -347,7 +388,7 @@
                 }
                 if (cmd.code === 102 && Array.isArray(p[0])) {if(!Array.isArray(cmd._yuriOriginalChoices))cmd._yuriOriginalChoices=p[0].slice();p[0]=cmd._yuriOriginalChoices.map(function(c){return translate(c,false);});}
                 if (cmd.code === 101 && p.length > 4) {if(typeof cmd._yuriOriginalSpeaker!=='string')cmd._yuriOriginalSpeaker=p[4];p[4]=translate(cmd._yuriOriginalSpeaker,false);}
-                if ([320, 324, 325].indexOf(cmd.code) >= 0) p[1] = translate(p[1], false);
+                if ([320, 324, 325].indexOf(cmd.code) >= 0) field(p,1,false);
                 i++;
             }
         }

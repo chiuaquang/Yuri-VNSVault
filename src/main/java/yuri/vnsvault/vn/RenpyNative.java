@@ -7,20 +7,47 @@ final class RenpyNative {
  static boolean installed(Context c){try{return c.getPackageManager().getApplicationInfo(PACKAGE,0).enabled&&c.getPackageManager().checkSignatures(c.getPackageName(),PACKAGE)==PackageManager.SIGNATURE_MATCH;}catch(Exception e){return false;}}
  static boolean shared(File f){try{String p=f.getCanonicalPath();return (p.startsWith("/storage/")||p.startsWith("/mnt/media_rw/")||p.startsWith("/sdcard/"))&&!p.contains("/Android/data/")&&!p.contains("/Android/obb/");}catch(IOException e){return false;}}
  static String liveChoice(Context c,Game g){return yuri.vnsvault.shared.LiveChoices.normalize(c.getSharedPreferences("translation",0).getString(g.id+"-renpy-live-choice",ModelSettings.defaultChoice(c,true)));}
- static void launch(Activity c,Game g){
-  Intent i=new Intent().setClassName(PACKAGE,PACKAGE+".LaunchActivity").putExtra("GAME_PATH",g.path).putExtra("GAME_NAME",g.title).putExtra("GAME_ID",g.id).putExtra("SOURCE_LANG",AssistConfig.source(c,g)).putExtra("TARGET_LANG",AssistConfig.target(c,g)).putExtra("LIVE_CHOICE",liveChoice(c,g)).putExtra("USE_TRANSLATION",c.getSharedPreferences("translation",0).getBoolean(g.id,false)).putExtra("DICTIONARY_ONLY",c.getSharedPreferences("translation",0).getBoolean(g.id+"-dictionary-only",false)).putExtra("HAS_TRANSLATION_PREF",c.getSharedPreferences("translation",0).contains(g.id)).putExtra("USE_TRAINER",c.getSharedPreferences("translation",0).getBoolean(g.id+"-trainer",false));
-  if(AssistConfig.dictionaryFile(c,g).isFile())i.putExtra("DICTIONARY_URI","content://yuri.vnsvault.renpy.dictionary/"+g.id);
-  c.startActivity(i);
+ /** Called on the launch worker before starting the signed companion.
+  * Restore only the selected pair. Existing private edits remain authoritative. */
+ static final class LaunchState {
+  final String source,target,uri;final boolean enabled,only,hasPref;
+  LaunchState(String s,String t,String u,boolean on,boolean d,boolean h){source=s;target=t;uri=u;enabled=on;only=d;hasPref=h;}
  }
- static synchronized int mergeCached(Context c,Game g){
+ static LaunchState prepareLaunchState(Context c,Game g){
+  String source=AssistConfig.source(c,g),target=AssistConfig.target(c,g);
+  AssistConfig.restoreForLaunch(c,g,source,target);
+  File dictionary=TranslationLanguage.dictionary(c.getFilesDir(),g.id,source,target);
+  if(!dictionary.isFile()){
+   // A companion from an older version may have translated locally before
+   // the main app persisted a copy. Read its cache, not a model/API.
+   mergeCached(c,g,source,target);
+   if(!dictionary.isFile()&&"en".equals(source)&&"vi".equals(target)&&new File(g.root(),"game/tl/vietnamese").isDirectory()){
+    try{Map<String,String> nativeRows=RenpyLocalization.readVietnamese(g);if(!nativeRows.isEmpty())ManualDictionary.mergeMissing(dictionary,nativeRows);}catch(Exception ignored){}
+   }
+  }
+  SharedPreferences p=c.getSharedPreferences("translation",0);
+  boolean saved=dictionary.isFile()&&dictionary.length()>2,explicit=p.contains(g.id),enabled=explicit?p.getBoolean(g.id,false):saved;
+  // Inferred enablement with an existing dictionary must never start a paid
+  // or offline model for missing text without an explicit live preference.
+  boolean only=p.getBoolean(g.id+"-dictionary-only",!explicit&&saved);
+  return new LaunchState(source,target,saved?"content://yuri.vnsvault.renpy.dictionary/"+g.id+"/"+source+"/"+target:null,enabled,only,explicit||saved);
+ }
+ static Intent prepareLaunch(Context c,Game g){
+  LaunchState state=prepareLaunchState(c,g);SharedPreferences p=c.getSharedPreferences("translation",0);
+  Intent i=new Intent().setClassName(PACKAGE,PACKAGE+".LaunchActivity").putExtra("GAME_PATH",g.path).putExtra("GAME_NAME",g.title).putExtra("GAME_ID",g.id).putExtra("SOURCE_LANG",state.source).putExtra("TARGET_LANG",state.target).putExtra("LIVE_CHOICE",liveChoice(c,g)).putExtra("USE_TRANSLATION",state.enabled).putExtra("DICTIONARY_ONLY",state.only).putExtra("HAS_TRANSLATION_PREF",state.hasPref).putExtra("USE_TRAINER",p.getBoolean(g.id+"-trainer",false));
+  if(state.uri!=null)i.putExtra("DICTIONARY_URI",state.uri);
+  return i;
+ }
+ static synchronized int mergeCached(Context c,Game g){return mergeCached(c,g,AssistConfig.source(c,g),AssistConfig.target(c,g));}
+ static synchronized int mergeCached(Context c,Game g,String source,String target){
   if(!installed(c))return 0;
-  String source=AssistConfig.source(c,g),target=AssistConfig.target(c,g);Uri u=Uri.parse("content://yuri.vnsvault.renpy.cache/"+g.id+"/"+source+"/"+target);
+  Uri u=Uri.parse("content://yuri.vnsvault.renpy.cache/"+g.id+"/"+source+"/"+target);
   try(InputStream in=c.getContentResolver().openInputStream(u);ByteArrayOutputStream out=new ByteArrayOutputStream()){
-   if(in==null)return 0;byte[] buf=new byte[65536];int n,total=0;while((n=in.read(buf))!=-1){total+=n;if(total>32*1024*1024)return 0;out.write(buf,0,n);}JSONObject incoming=new JSONObject(out.toString("UTF-8"));File dest=AssistConfig.dictionaryFile(c,g);
+   if(in==null)return 0;byte[] buf=new byte[65536];int n,total=0;while((n=in.read(buf))!=-1){total+=n;if(total>32*1024*1024)return 0;out.write(buf,0,n);}JSONObject incoming=new JSONObject(out.toString("UTF-8"));File dest=TranslationLanguage.dictionary(c.getFilesDir(),g.id,source,target);
    synchronized(ManualDictionary.class){
     Map<String,String> existing=ManualDictionary.read(dest);Map<String,String> added=new LinkedHashMap<>();Iterator<String> keys=incoming.keys();
     while(keys.hasNext()){String k=keys.next(),v=incoming.optString(k,"");if(!k.isEmpty()&&!v.isEmpty()&&!k.equals(v)&&!existing.containsKey(k)&&TranslationCore.valid(k,v))added.put(k,v);}
-    if(added.isEmpty())return 0;Map<String,String> merged=ManualDictionary.mergeMissing(dest,added);try{AssistConfig.mirrorDictionary(c,g);}catch(Exception ignored){}
+    if(added.isEmpty())return 0;Map<String,String> merged=ManualDictionary.mergeMissing(dest,added);if(source.equals(AssistConfig.source(c,g))&&target.equals(AssistConfig.target(c,g)))try{AssistConfig.mirrorDictionary(c,g);}catch(Exception ignored){}
     if("en".equals(source)&&"vi".equals(target))try{RenpyLocalization.schedule(g,merged);}catch(Exception ignored){}return added.size();
    }
   }catch(Exception ignored){}return 0;

@@ -1,26 +1,97 @@
 package yuri.vnsvault.vn;
-import android.content.*;import java.io.*;import java.nio.charset.StandardCharsets;import org.json.*;
+import android.content.*;import java.io.*;import java.nio.charset.StandardCharsets;import java.util.Map;import org.json.*;
 final class AssistConfig {
  static File directory(Context c,Game g){return new File(c.getFilesDir(),"assist/"+g.id);}
- static JSONObject config(Context c,Game g)throws Exception{SharedPreferences p=c.getSharedPreferences("translation",0);return new JSONObject().put("identity",g.id).put("edition",g.engine.equals("RPG Maker XP")?"XP":g.engine.equals("RPG Maker VX")?"VX":"VX Ace").put("engine",g.engine).put("sourceLanguage",source(c,g)).put("targetLanguage",target(c,g)).put("translation",p.getBoolean(g.id,false)).put("live",p.getBoolean(g.id+"-rgss-live",false)).put("liveProvider",yuri.vnsvault.shared.LiveChoices.provider(yuri.vnsvault.shared.LiveChoices.normalize(p.getString(g.id+"-rgss-live-choice",ModelSettings.defaultChoice(c,false))))).put("auto",AutoTranslationRegistry.translating(g,source(c,g),target(c,g))).put("cheats",p.getBoolean(g.id+"-trainer",false)).put("fontScale",p.getFloat(g.id+"-font",.92f)).put("fontFamily",p.getString(g.id+"-family","sans-serif")).put("wordWrap",p.getBoolean(g.id+"-wrap",true)).put("displayMode",p.getString(g.id+"-display","translated"));}
+ static JSONObject config(Context c,Game g)throws Exception{return config(c,g,source(c,g),target(c,g));}
+ static JSONObject config(Context c,Game g,String source,String target)throws Exception{SharedPreferences p=c.getSharedPreferences("translation",0);return new JSONObject().put("identity",g.id).put("edition",g.engine.equals("RPG Maker XP")?"XP":g.engine.equals("RPG Maker VX")?"VX":"VX Ace").put("engine",g.engine).put("sourceLanguage",source).put("targetLanguage",target).put("translation",translationEnabled(c,g,source,target)).put("live",p.getBoolean(g.id+"-rgss-live",false)).put("liveProvider",yuri.vnsvault.shared.LiveChoices.provider(yuri.vnsvault.shared.LiveChoices.normalize(p.getString(g.id+"-rgss-live-choice",ModelSettings.defaultChoice(c,false))))).put("auto",AutoTranslationRegistry.translating(g,source,target)).put("cheats",p.getBoolean(g.id+"-trainer",false)).put("fontScale",p.getFloat(g.id+"-font",.92f)).put("fontFamily",p.getString(g.id+"-family","sans-serif")).put("wordWrap",p.getBoolean(g.id+"-wrap",true)).put("displayMode",p.getString(g.id+"-display","translated"));}
+ static boolean translationEnabled(Context c,Game g){return translationEnabled(c,g,source(c,g),target(c,g));}
+ static boolean translationEnabled(Context c,Game g,String source,String target){
+  SharedPreferences p=c.getSharedPreferences("translation",0);
+  if(p.contains(g.id))return p.getBoolean(g.id,false); // respect intentional disable
+  if(!(Game.rgss(g.engine)||g.engine.startsWith("RPG Maker M")||g.engine.equals("Ren'Py")))return false;
+  File file=TranslationLanguage.dictionary(c.getFilesDir(),g.id,source,target);return file.isFile()&&file.length()>2; // lightweight default even in UI; runtime filters unsafe rows
+ }
  static String source(Context c,Game g){String saved=c.getSharedPreferences("translation",0).getString(g.id+"-source-lang",null);return TranslationLanguage.normalize(saved!=null?saved:(g.engine.startsWith("Ren'Py")||TesEnglish.has(g))?"en":TranslationLanguage.AUTO,true);}
  static String target(Context c,Game g){return TranslationLanguage.normalize(c.getSharedPreferences("translation",0).getString(g.id+"-target-lang",TranslationLanguage.DEFAULT_TARGET),false);}
  static File dictionaryFile(Context c,Game g){return TranslationLanguage.dictionary(c.getFilesDir(),g.id,source(c,g),target(c,g));}
+ static boolean adjacentGame(Game g){return g.engine.startsWith("RPG Maker")||g.engine.equals("Ren'Py");}
+ static File adjacentFile(Game g,String source,String target)throws IOException{
+  if(g.engine.equals("Ren'Py"))return yuri.vnsvault.shared.TranslationStorage.renpy(g.root(),source,target);
+  return yuri.vnsvault.shared.TranslationStorage.rpg(g.root(),source,target);
+ }
  static File backupFile(Context c,Game g)throws IOException{
-  if(g.engine.equals("Ren'Py"))try{return yuri.vnsvault.shared.TranslationStorage.renpy(g.root(),source(c,g),target(c,g));}catch(IOException ignored){}
+  if(adjacentGame(g))return adjacentFile(g,source(c,g),target(c,g));
   return yuri.vnsvault.shared.TranslationStorage.download(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS),g.title,g.id,source(c,g),target(c,g));
  }
- static File existingBackupFile(Context c,Game g)throws IOException{
-  if(g.engine.equals("Ren'Py"))try{File local=yuri.vnsvault.shared.TranslationStorage.renpy(g.root(),source(c,g),target(c,g));if(local.isFile())return local;}catch(IOException ignored){}
-  return yuri.vnsvault.shared.TranslationStorage.downloadExisting(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS),g.title,g.id,source(c,g),target(c,g));
+ static File existingBackupFile(Context c,Game g)throws IOException{return existingBackupFile(g,source(c,g),target(c,g),android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS));}
+ static File existingBackupFile(Game g,String source,String target,File downloads)throws IOException{
+  if(adjacentGame(g))try{File local=adjacentFile(g,source,target);if(local.isFile())return local;}catch(IOException ignored){}
+  if(downloads==null)throw new IOException("Không đọc được Downloads");
+  return yuri.vnsvault.shared.TranslationStorage.downloadExisting(downloads,g.title,g.id,source,target);
+ }
+ static void relocateOldExport(Game g,String source,String target,File downloads){
+  if(downloads==null||!adjacentGame(g))return;
+  try{File local=adjacentFile(g,source,target);if(local.isFile())return;
+   if(g.engine.equals("Ren'Py"))yuri.vnsvault.shared.TranslationStorage.relocateRenpyPair(downloads,g.root(),g.title,g.id,source,target);
+   else yuri.vnsvault.shared.TranslationStorage.relocateRpgPublic(downloads,g.root(),g.title,g.id);
+  }catch(Exception ignored){}
+ }
+ static void ensureAdjacent(Game g,String source,String target,File dictionary){
+  if(!adjacentGame(g)||!dictionary.isFile())return;
+  try{
+   File local=adjacentFile(g,source,target);
+   if(local.exists()||!g.root().canWrite())return;
+   java.util.Map<String,String> rows=WorkshopCache.readDictionary(dictionary);
+   if(!rows.isEmpty()&&!local.exists())yuri.vnsvault.shared.TranslationStorage.write(local,new JSONObject(rows).toString());
+  }catch(Exception ignored){}
  }
  static File mvPatchDirectory(Context c,Game g)throws IOException{File dir=backupFile(c,g).getParentFile();return RenpyLocalization.safe(dir,new File(dir,"patch-"+source(c,g)+"-"+target(c,g)));}
  static void scheduleMv(Context c,Game g,java.util.Map<String,String> dict){if(!g.engine.startsWith("RPG Maker M"))return;try{MvPatchWriter.request(g,mvPatchDirectory(c,g),dict);}catch(Exception ignored){}}
- static void restoreVisible(Context c,Game g){File dest=dictionaryFile(c,g);if(dest.isFile())return;try{File src=existingBackupFile(c,g);if(!src.isFile())return;JSONObject raw=new JSONObject(TranslationCore.read(src)),valid=new JSONObject();for(java.util.Iterator<String> it=raw.keys();it.hasNext();){String k=it.next();Object v=raw.opt(k);if(v instanceof String&&TranslationCore.valid(k,(String)v))valid.put(k,v);}if(valid.length()>0&&!dest.isFile())yuri.vnsvault.shared.TranslationStorage.write(dest,valid.toString());}catch(Exception ignored){}}
- static File mirrorDictionary(Context c,Game g)throws IOException{if(Game.rgss(g.engine))try{syncRgss(c,g);}catch(Exception ignored){}File f=dictionaryFile(c,g);if(!f.isFile())throw new IOException("Chưa có bản dịch");String json;try{json=dictionary(c,g).toString();}catch(Exception e){throw new IOException("Không đọc được bản dịch an toàn",e);}File dest=backupFile(c,g);try{yuri.vnsvault.shared.TranslationStorage.write(dest,json);return dest;}catch(IOException e){if(!g.engine.equals("Ren'Py"))throw e;File fallback=yuri.vnsvault.shared.TranslationStorage.download(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS),g.title,g.id,source(c,g),target(c,g));yuri.vnsvault.shared.TranslationStorage.write(fallback,json);return fallback;}}
- static JSONObject dictionary(Context c,Game g)throws Exception{File f=dictionaryFile(c,g);java.util.Map<String,String> rows=ManualDictionary.read(f);JSONObject safe=new JSONObject();boolean english=Game.rgss(g.engine)&&"en".equals(source(c,g));for(java.util.Map.Entry<String,String> e:rows.entrySet())if(!english||RenpySourceFilter.englishScript(e.getKey()))safe.put(e.getKey(),e.getValue());return safe;}
+ static void restoreVisible(Context c,Game g){restoreForLaunch(c,g,source(c,g),target(c,g));}
+ static void restoreForLaunch(Context c,Game g,String source,String target){
+  File downloads=null;
+  try{downloads=android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS);}catch(RuntimeException ignored){}
+  restoreForLaunch(c.getFilesDir(),g,source,target,downloads);
+ }
+ static void restoreForLaunch(File files,Game g,String source,String target,File downloads){
+  File dest=TranslationLanguage.dictionary(files,g.id,source,target);
+  synchronized(ManualDictionary.class){
+   try{
+   // Move old public output once when safe, without scanning game data.
+   relocateOldExport(g,source,target,downloads);
+   // An existing dictionary, including an intentionally emptied one, wins.
+   // Do not resurrect entries removed by the user from a stale backup.
+   if(dest.isFile())return;
+   try{
+    File src=existingBackupFile(g,source,target,downloads);
+    Map<String,String> rows=ManualDictionary.read(src);
+    if(!rows.isEmpty()){ManualDictionary.mergeMissing(dest,rows);return;}
+    if(downloads!=null&&adjacentGame(g)){File previous=yuri.vnsvault.shared.TranslationStorage.downloadExisting(downloads,g.title,g.id,source,target);rows=ManualDictionary.read(previous);if(!rows.isEmpty()){ManualDictionary.mergeMissing(dest,rows);return;}}
+   }catch(Exception ignored){}
+   // Old default Auto -> Vietnamese can be migrated only when matching
+   // approved English keys exist in a saved extraction catalog. Never change
+   // the selected language pair or invent a provider request.
+   if((Game.rgss(g.engine)||g.engine.startsWith("RPG Maker M"))&&"en".equals(source)&&"vi".equals(target)){
+    try{
+     TranslationCore.Catalog catalog=WorkshopCache.readCompatible(files,g.id,g.engine,source);
+     if(catalog!=null)WorkshopCache.migrateEnglishProgress(files,g.id,catalog,dest);
+    }catch(Exception ignored){}
+   }
+   }finally{ensureAdjacent(g,source,target,dest);}
+  }
+ }
+ static File mirrorDictionary(Context c,Game g)throws IOException{
+  if(Game.rgss(g.engine))try{syncRgss(c,g);}catch(Exception ignored){}
+  File f=dictionaryFile(c,g);if(!f.isFile())throw new IOException("Chưa có bản dịch");
+  String json;try{json=dictionary(c,g).toString();}catch(Exception e){throw new IOException("Không đọc được bản dịch an toàn",e);}
+  // The authoritative private working dictionary is retained, but do not
+  // create another public backup directory for RPG Maker or Ren'Py.
+  File dest=backupFile(c,g);yuri.vnsvault.shared.TranslationStorage.write(dest,json);return dest;
+ }
+ static JSONObject dictionary(Context c,Game g)throws Exception{return dictionary(c,g,source(c,g),target(c,g));}
+ static JSONObject dictionary(Context c,Game g,String source,String target)throws Exception{File f=TranslationLanguage.dictionary(c.getFilesDir(),g.id,source,target);java.util.Map<String,String> rows=WorkshopCache.readDictionary(f);JSONObject safe=new JSONObject();boolean english=Game.rgss(g.engine)&&"en".equals(source);for(java.util.Map.Entry<String,String> e:rows.entrySet())if(!english||RenpySourceFilter.englishScript(e.getKey()))safe.put(e.getKey(),e.getValue());return safe;}
  static void write(File f,String s)throws Exception{f.getParentFile().mkdirs();try(OutputStream o=new FileOutputStream(f)){o.write(s.getBytes(StandardCharsets.UTF_8));}}
  static void syncRgssConfig(Context c,Game g)throws Exception{synchronized(ManualDictionary.class){if(!Game.rgss(g.engine))return;File dir=directory(c,g),file=new File(dir,"config.json");if(!file.isFile())return;JSONObject conf=config(c,g),old=new JSONObject(TranslationCore.read(file));if(conf.optString("sourceLanguage").equals(old.optString("sourceLanguage"))&&conf.optString("targetLanguage").equals(old.optString("targetLanguage")))yuri.vnsvault.shared.TranslationStorage.write(file,conf.toString());}}
  static void syncRgss(Context c,Game g)throws Exception{synchronized(ManualDictionary.class){if(!Game.rgss(g.engine))return;File dir=directory(c,g);if(!dir.isDirectory()||!new File(dir,"config.json").isFile())return;JSONObject conf=config(c,g);JSONObject old=new JSONObject(TranslationCore.read(new File(dir,"config.json")));if(!conf.optString("sourceLanguage").equals(old.optString("sourceLanguage"))||!conf.optString("targetLanguage").equals(old.optString("targetLanguage")))return;yuri.vnsvault.shared.TranslationStorage.write(new File(dir,"translations.json"),dictionary(c,g).toString());yuri.vnsvault.shared.TranslationStorage.write(new File(dir,"config.json"),conf.toString());}}
- static File prepareRgss(Context c,Game g)throws Exception{JSONObject conf=config(c,g);File dir=directory(c,g);dir.mkdirs();yuri.vnsvault.shared.TranslationStorage.write(new File(dir,"config.json"),conf.toString());yuri.vnsvault.shared.TranslationStorage.write(new File(dir,"translations.json"),dictionary(c,g).toString());File script=new File(dir,"rgss.rb");try(InputStream in=c.getAssets().open("tsumigeya-assist/rgss.rb");OutputStream out=new FileOutputStream(script)){FilesUtil.copy(in,out);}File wrapper=new File(dir,"yuri-preload.rb");yuri.vnsvault.shared.TranslationStorage.write(new File(dir,"health.json"),new JSONObject().put("state","preparing").put("stage","preload").put("updated",System.currentTimeMillis()/1000.0).toString());new File(dir,"fps.json").delete();new File(dir,"current.json").delete();new File(dir,"prefetch.json").delete();new File(dir,"caption.json").delete();new File(dir,"dialogue-response.json").delete();new File(dir,"dialogue-state.json").delete();write(wrapper,"begin\n  load File.join(File.dirname(__FILE__), 'rgss.rb')\nrescue Exception => e\n  # No JSON dependency is assumed here. Report only the bounded error class.\n  klass = e.class.name.to_s.gsub(/[^A-Za-z0-9_:]/,'')[0,80]\n  begin\n    File.binwrite(File.join(File.dirname(__FILE__), 'health.tmp'), '{\"state\":\"failed\",\"stage\":\"preload\",\"errorClass\":\"' + klass + '\",\"updated\":' + Time.now.to_f.to_s + '}')\n    File.rename(File.join(File.dirname(__FILE__), 'health.tmp'), File.join(File.dirname(__FILE__), 'health.json'))\n  rescue Exception\n  end\n  YuriRgssBoot.note('Yuri assistance failed: '+klass) if defined?(YuriRgssBoot) && YuriRgssBoot.respond_to?(:note)\n  print 'Yuri assistance failed: '+klass\nend\n");return wrapper;}
+ static File prepareRgss(Context c,Game g)throws Exception{String source=source(c,g),target=target(c,g);restoreForLaunch(c,g,source,target);JSONObject conf=config(c,g,source,target);File dir=directory(c,g);dir.mkdirs();yuri.vnsvault.shared.TranslationStorage.write(new File(dir,"config.json"),conf.toString());yuri.vnsvault.shared.TranslationStorage.write(new File(dir,"translations.json"),dictionary(c,g,source,target).toString());File script=new File(dir,"rgss.rb");try(InputStream in=c.getAssets().open("tsumigeya-assist/rgss.rb");OutputStream out=new FileOutputStream(script)){FilesUtil.copy(in,out);}File wrapper=new File(dir,"yuri-preload.rb");yuri.vnsvault.shared.TranslationStorage.write(new File(dir,"health.json"),new JSONObject().put("state","preparing").put("stage","preload").put("updated",System.currentTimeMillis()/1000.0).toString());new File(dir,"fps.json").delete();new File(dir,"current.json").delete();new File(dir,"prefetch.json").delete();new File(dir,"caption.json").delete();new File(dir,"dialogue-response.json").delete();new File(dir,"dialogue-state.json").delete();write(wrapper,"begin\n  load File.join(File.dirname(__FILE__), 'rgss.rb')\nrescue Exception => e\n  # No JSON dependency is assumed here. Report only the bounded error class.\n  klass = e.class.name.to_s.gsub(/[^A-Za-z0-9_:]/,'')[0,80]\n  begin\n    File.binwrite(File.join(File.dirname(__FILE__), 'health.tmp'), '{\"state\":\"failed\",\"stage\":\"preload\",\"errorClass\":\"' + klass + '\",\"updated\":' + Time.now.to_f.to_s + '}')\n    File.rename(File.join(File.dirname(__FILE__), 'health.tmp'), File.join(File.dirname(__FILE__), 'health.json'))\n  rescue Exception\n  end\n  YuriRgssBoot.note('Yuri assistance failed: '+klass) if defined?(YuriRgssBoot) && YuriRgssBoot.respond_to?(:note)\n  print 'Yuri assistance failed: '+klass\nend\n");return wrapper;}
 }

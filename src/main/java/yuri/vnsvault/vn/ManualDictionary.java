@@ -25,7 +25,18 @@ final class ManualDictionary {
     private static void invalidate(File f){lookups.remove(f.getAbsolutePath());WorkshopCache.invalidateDictionary(f);}
 
     static synchronized LinkedHashMap<String, String> read(File file) throws Exception {
-        return filtered(readRaw(file));
+        // Reading a legacy dictionary should not discard every valid entry
+        // because one row is an obsolete object/number. Writers still refuse
+        // malformed files rather than destroying that legacy data.
+        LinkedHashMap<String,String> result=new LinkedHashMap<>();
+        if(file.isFile()){
+            JSONObject obj=new JSONObject(TranslationCore.read(file));
+            for(Iterator<String> it=obj.keys();it.hasNext();){
+                String key=it.next();Object value=obj.opt(key);
+                if(value instanceof String&&TranslationCore.valid(key,(String)value))result.put(key,(String)value);
+            }
+        }
+        return result;
     }
     private static LinkedHashMap<String,String> filtered(Map<String,String> raw){
         LinkedHashMap<String,String> result=new LinkedHashMap<>();

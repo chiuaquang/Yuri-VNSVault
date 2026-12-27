@@ -1,12 +1,12 @@
 const fs=require('fs'),vm=require('vm'),assert=require('assert');
 const translations={};
-const assist={options:{liveTranslation:false},knownText(t){
+const assist={options:{liveTranslation:false},exactText(t){return Object.prototype.hasOwnProperty.call(translations,t)?translations[t]:null;},knownText(t){
   if(Object.prototype.hasOwnProperty.call(translations,t))return translations[t];
   return Object.values(translations).includes(t)?t:null;
 },mergeDictionary(next){Object.assign(translations,next);},enableTranslation(){return true;}};
 class GameMessage {constructor(){this._texts=[];this._choices=[];}isBusy(){return false;}add(t){this._texts.push(t);}setSpeakerName(t){this.name=t;}}
 const gm=new GameMessage();
-class Interpreter {constructor(){this._index=0;this._list=[{code:101,parameters:['',0,0,0,'']},{code:401,parameters:['Open the red door.']},{code:102,parameters:[['Yes','No']]}];}command101(){gm.add(this._list[1].parameters[0]);return true;}command102(){return true;}command105(){return true;}}
+class Interpreter {constructor(){this._index=0;this._list=[{code:101,parameters:['',0,0,0,'']},{code:401,parameters:['Open the red door.']},{code:102,parameters:[['Yes','No']]}];}command101(){for(let i=1;this._list[i]&&this._list[i].code===401;i++)gm.add(this._list[i].parameters[0]);return true;}command102(){return true;}command105(){return true;}}
 class Base {drawText(t){return t;}drawTextEx(t){return t;}}
 class MsgWindow extends Base {startMessage(){return gm._texts[0];}}
 let requests=0;const ctx={TsumigeyaAssist:assist,Game_Interpreter:Interpreter,Game_Message:GameMessage,Window_Base:Base,Window_Message:MsgWindow,$gameMessage:gm,__TSUMIGEYA_TOKEN__:'test',
@@ -33,5 +33,12 @@ return {ok:true,json:async()=>({translations:mapped,enabled:true,error:''})};},s
  gm.isBusy=()=>false;gm._texts=[];gi.command101();
  assert.equal(gm._texts[0],'Mở cửa đã sửa.','future appearances use manual review even with live service disabled');
  assert.equal(translations['Open the red door.'],'Mở cửa đã sửa.','manual edit merged into active dictionary');
+ const saved=new Interpreter();saved._list=[{code:101,parameters:['',0,0,0,'']},{code:401,parameters:['Stored paragraph one']},{code:401,parameters:['Stored paragraph two']}];
+ translations['Stored paragraph one\nStored paragraph two']='Đoạn một\nĐoạn hai';
+ gm._texts=[];ctx.__YuriLive.setEnabled(true);
+ assert.equal(saved.command101(),true,'whole saved paragraph skips provider wait');
+ assert.deepEqual(gm._texts,['Đoạn một','Đoạn hai']);
+ await new Promise(r=>setTimeout(r,180));assert.equal(requests,1,'already saved paragraph never sent to provider again');
+ ctx.__YuriLive.setEnabled(false);
  console.log('PASS live MV/MZ interpreter waits, batches dialogue/choices, displays result, caches, and stops');
 })().catch(e=>{console.error(e);process.exitCode=1;});

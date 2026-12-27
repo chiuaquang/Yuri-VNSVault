@@ -89,14 +89,9 @@ final class TranslationShareUi {
    try{
     PortableTranslation.Bundle b=p.bundle;
     File file=TranslationLanguage.dictionary(a.getFilesDir(),a.g.id,b.source,b.target);
-    if(!file.isFile()){
-     // Recover a previously exported dictionary for this pair before merging a portable package.
-     File backup=null;
-     try{
-      backup=a.g.engine.equals("Ren'Py")?TranslationStorage.renpy(a.g.root(),b.source,b.target):TranslationStorage.download(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS),a.g.title,a.g.id,b.source,b.target);
-      if(backup.isFile())ManualDictionary.mergeMissing(file,ManualDictionary.read(backup));
-     }catch(Exception ignored){}
-    }
+    // Restore the exact selected pair from either the clean public folder
+    // or a recognized previous export before merging a shared package.
+    AssistConfig.restoreForLaunch(a,a.g,b.source,b.target);
     int prior=ManualDictionary.read(file).size();Map<String,String> merged=ManualDictionary.mergeMissing(file,p.accepted);final int added=Math.max(0,merged.size()-prior);
     // Persist pair and local-only playback together, never overwrite original game files.
     a.getSharedPreferences("translation",0).edit().putString(a.g.id+"-source-lang",b.source)

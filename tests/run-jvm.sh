@@ -58,3 +58,6 @@ java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.GameTex
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" com.hatkid.mkxpz.TrainerValueScanTest
 
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.RgssAheadTest
+
+java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.SavedTranslationLaunchTest
+java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.RenpySavedLaunchTest

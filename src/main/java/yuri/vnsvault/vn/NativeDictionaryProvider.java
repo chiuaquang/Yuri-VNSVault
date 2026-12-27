@@ -5,9 +5,11 @@ public final class NativeDictionaryProvider extends ContentProvider {
  @Override public boolean onCreate(){return true;}
  @Override public ParcelFileDescriptor openFile(Uri uri,String mode)throws FileNotFoundException{
   List<String> parts=uri.getPathSegments();if(!"r".equals(mode)||(parts.size()!=1&&parts.size()!=3))throw new FileNotFoundException();
-  try{Game g=authorizedGame(parts.get(0));Context c=getContext();File f;
-   if(parts.size()==1)f=AssistConfig.dictionaryFile(c,g);
-   else{String from=parts.get(1),to=parts.get(2);PortableTranslation.checkPair(from,to);f=TranslationLanguage.dictionary(c.getFilesDir(),g.id,from,to);}
+  try{Game g=authorizedGame(parts.get(0));Context c=getContext();
+   String from=parts.size()==1?AssistConfig.source(c,g):parts.get(1),to=parts.size()==1?AssistConfig.target(c,g):parts.get(2);
+   PortableTranslation.checkPair(from,to);
+   AssistConfig.restoreForLaunch(c,g,from,to);
+   File f=TranslationLanguage.dictionary(c.getFilesDir(),g.id,from,to);
    if(f.isFile())return ParcelFileDescriptor.open(f,ParcelFileDescriptor.MODE_READ_ONLY);
   }catch(SecurityException e){throw e;}catch(Exception e){throw new FileNotFoundException("Dictionary unavailable");}throw new FileNotFoundException("Dictionary unavailable");
  }
@@ -28,7 +30,7 @@ public final class NativeDictionaryProvider extends ContentProvider {
    if(!s.equals(TranslationLanguage.normalize(s,true))||!t.equals(TranslationLanguage.normalize(t,false))||s.equals(t)||!yuri.vnsvault.shared.LiveChoices.valid(choice))throw new IOException("Cặp ngôn ngữ hoặc dịch vụ không hợp lệ");
    Context c=getContext();
    if("dictionaryState".equals(method)){
-    SharedPreferences state=c.getSharedPreferences("translation",0);out.putBoolean("ok",true);out.putBoolean("pairMatches",s.equals(AssistConfig.source(c,g))&&t.equals(AssistConfig.target(c,g)));out.putBoolean("dictionaryOnly",state.getBoolean(g.id+"-dictionary-only",false));out.putBoolean("enabled",state.getBoolean(g.id,false));File dictionary=TranslationLanguage.dictionary(c.getFilesDir(),g.id,s,t);out.putString("revision",dictionary.lastModified()+":"+dictionary.length());out.putBoolean("auto",AutoTranslationService.runningFor(g,s,t));return out;
+    SharedPreferences state=c.getSharedPreferences("translation",0);out.putBoolean("ok",true);out.putBoolean("pairMatches",s.equals(AssistConfig.source(c,g))&&t.equals(AssistConfig.target(c,g)));File dictionary=TranslationLanguage.dictionary(c.getFilesDir(),g.id,s,t);out.putBoolean("dictionaryOnly",state.getBoolean(g.id+"-dictionary-only",!state.contains(g.id)&&dictionary.isFile()&&dictionary.length()>2));out.putBoolean("enabled",AssistConfig.translationEnabled(c,g,s,t));out.putString("revision",dictionary.lastModified()+":"+dictionary.length());out.putBoolean("auto",AutoTranslationService.runningFor(g,s,t));return out;
    }
    if("manualEdit".equals(method)){
     String original=extras.getString("text",""),translated=extras.getString("translation","");
@@ -54,6 +56,7 @@ public final class NativeDictionaryProvider extends ContentProvider {
    if(!yuri.vnsvault.shared.LiveChoices.online(choice)&&!yuri.vnsvault.shared.LiveChoices.localModel(choice))throw new IOException("Dịch vụ trực tuyến không hợp lệ");
    String original=extras.getString("text","");if(original.isEmpty()||original.length()>8192)throw new IOException("Văn bản quá dài hoặc rỗng");
    File dictionary=TranslationLanguage.dictionary(c.getFilesDir(),g.id,s,t);
+   AssistConfig.restoreForLaunch(c,g,s,t);
    String existing=ManualDictionary.lookup(dictionary,original);if(existing==null)existing=TranslationReservation.value(dictionary,original);
    if(existing!=null&&TranslationCore.valid(original,existing)){out.putBoolean("ok",true);out.putString("text",existing);return out;}
    Object claim=new Object();List<String> keys=Collections.singletonList(original);

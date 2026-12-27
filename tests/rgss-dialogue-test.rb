@@ -50,8 +50,11 @@ class Window_Message < Window_Base
   def line_height;24;end
   def visible;true;end
   def disposed?;false;end
-  def convert_escape_characters(t);t.gsub('[name]','Hero');end
-  def new_page(text,pos);end
+  def convert_escape_characters(t);t.gsub('[name]','Hero').gsub(/\\C\[(\d+)\]/) { "\x1bC[#{$1}]" };end
+  def new_page(text,pos);pos.merge!(x:new_line_x,y:0,height:line_height);end
+  def need_new_page?(text,pos);pos[:y]+pos[:height]>contents.height;end
+  def process_new_line(text,pos);pos[:y]+=line_height;end
+  def input_pause;end
   def process_all_text
     @renderer_calls+=1
     text=convert_escape_characters($game_message.all_text)
@@ -108,6 +111,36 @@ Dir.mktmpdir do |dir|
   check('Raw game message left intact',$game_message.texts==['Hello [name]','Second sentence'])
   check('Cached translation never draws duplicate caption',!caption(dir)['active'])
   win.resume
+  File.write(File.join(dir,'translations.json'),JSON.generate({"Saved first paragraph\nSaved second paragraph"=>"Đoạn đầu\nĐoạn sau"}));tick
+  $game_message.add('Saved first paragraph');$game_message.add('Saved second paragraph')
+  check('Cached whole paragraph prioritized without enqueuing constituent lines',JSON.parse(File.read(File.join(dir,'current.json')))==["Saved first paragraph\nSaved second paragraph"])
+  win=Window_Message.new;win.start
+  check('Saved paragraph rendered immediately with native line breaks',win.drawn=="Đoạn đầu\nĐoạn sau\n"&&!caption(dir)['active'])
+  win.resume;tick
+  missing=JSON.parse(File.read(File.join(dir,'missing.json')))
+  check('Saved paragraph does not produce missing translation requests',!missing.include?('Saved first paragraph')&&!missing.include?('Saved second paragraph'))
+  long='Đây là một đoạn văn tiếng Việt dài hơn chiều rộng hộp thoại và cần tự động xuống dòng đúng giới hạn'
+  File.write(File.join(dir,'translations.json'),JSON.generate({'Long translation'=>long,'Control wrapping'=>"\\C[1]#{long}"}));tick
+  $game_message.add('Long translation')
+  win=Window_Message.new;win.start
+  lines=win.drawn.lines.map(&:chomp)
+  check('Native translated dialogue wraps measured words within face-safe width',lines.size>1&&lines.all?{|line|win.contents.text_size(line).width<=284}&&lines.join(' ')==long)
+  check('Wrap is render-only and original dictionary unchanged',$game_message.texts==['Long translation']&&JSON.parse(File.read(File.join(dir,'translations.json')))['Long translation']==long)
+  win.resume
+  $game_message.add('\\C[1]Control wrapping')
+  File.write(File.join(dir,'translations.json'),JSON.generate({'\\C[1]Control wrapping'=>"\\C[1]#{long}"}));tick
+  win=Window_Message.new;win.start
+  check('Stock color escape remains intact during native wrapping',win.drawn.scan(/\x1bC\[1\]/).size==1&&win.drawn.lines.size>1&&win.drawn.gsub(/\x1bC\[1\]/,'').lines.map(&:chomp).join(' ')==long)
+  win.resume
+  $game_message.add('Control wrapping')
+  File.write(File.join(dir,'translations.json'),JSON.generate({'Control wrapping'=>long}));tick
+  TsumigeyaRuntime.instance_variable_get(:@config)['wordWrap']=false
+  win=Window_Message.new;win.start
+  check('Disabled word wrap keeps native translated text as one line',win.drawn==long+"\n")
+  win.resume
+  TsumigeyaRuntime.instance_variable_get(:@config)['wordWrap']=true
+  check('Custom escape sequences remain unchanged',TsumigeyaRuntime.wrap_dialogue_text("\x1bCUSTOM[3]"+long,win.contents,100,nil,true)=="\x1bCUSTOM[3]"+long)
+  check('Existing newline and atomic bracket placeholders remain intact',TsumigeyaRuntime.wrap_dialogue_text("Hello\n[BRAVE] is an example",win.contents,100,nil,true).include?("Hello\n[BRAVE]"))
   $game_message.add('Waiting sentence')
   win=Window_Message.new;win.start
   current=JSON.parse(File.read(File.join(dir,'current.json')))
