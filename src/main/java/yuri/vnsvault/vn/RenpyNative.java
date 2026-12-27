@@ -5,6 +5,15 @@ final class RenpyNative {
  static final String PACKAGE="yuri.vnsvault.renpy", PERMISSION="yuri.vnsvault.permission.RENPY_BRIDGE";
  static final String DOWNLOAD="https://github.com/chiuaquang/Yuri-VNSVault/releases/latest";
  static boolean installed(Context c){try{return c.getPackageManager().getApplicationInfo(PACKAGE,0).enabled&&c.getPackageManager().checkSignatures(c.getPackageName(),PACKAGE)==PackageManager.SIGNATURE_MATCH;}catch(Exception e){return false;}}
+ static String installedVersion(Context c){if(!installed(c))return "";try{return c.getPackageManager().getPackageInfo(PACKAGE,0).versionName;}catch(Exception ignored){return "";}}
+ static String runtimeOverride(Context c,Game g){return yuri.vnsvault.shared.RenpyRuntimeVersion.override(c.getSharedPreferences("renpy_runtime",0).getString(g.id,""));}
+ static void setRuntimeOverride(Context c,Game g,String version){String selected=yuri.vnsvault.shared.RenpyRuntimeVersion.override(version);SharedPreferences.Editor e=c.getSharedPreferences("renpy_runtime",0).edit();if(selected.isEmpty())e.remove(g.id);else e.putString(g.id,selected);e.apply();}
+ static final class RuntimeInfo{
+  final String engine,script,override,selected;
+  RuntimeInfo(Context c,Game g){engine=yuri.vnsvault.shared.RenpyRuntimeVersion.engineVersion(g.root());script=yuri.vnsvault.shared.RenpyRuntimeVersion.scriptVersion(g.root());override=runtimeOverride(c,g);String detected=engine.isEmpty()?script:engine;selected=override.isEmpty()?(detected.isEmpty()?null:yuri.vnsvault.shared.RenpyRuntimeVersion.select(detected)):override;}
+  String summary(){return (override.isEmpty()?"Tự nhận diện":"Đã chọn thủ công")+" · "+(selected==null?"Chưa xác định":"Ren’Py "+selected);}
+  String detail(){String out="Engine trong game: "+(engine.isEmpty()?"Không có thông tin":engine)+"\nPhiên bản script: "+(script.isEmpty()?"Không có thông tin":script)+"\nRuntime dùng: "+(selected==null?"Chưa xác định":selected);if(!engine.isEmpty()&&!script.isEmpty()&&!engine.equals(script))out+="\nỨng dụng ưu tiên engine đi kèm thay vì phiên bản script cũ.";return out;}
+ }
  static boolean shared(File f){try{String p=f.getCanonicalPath();return (p.startsWith("/storage/")||p.startsWith("/mnt/media_rw/")||p.startsWith("/sdcard/"))&&!p.contains("/Android/data/")&&!p.contains("/Android/obb/");}catch(IOException e){return false;}}
  static String liveChoice(Context c,Game g){return ModelSettings.gameChoice(c,g);}
  /** Called on the launch worker before starting the signed companion.
@@ -34,7 +43,7 @@ final class RenpyNative {
  }
  static Intent prepareLaunch(Context c,Game g){
   LaunchState state=prepareLaunchState(c,g);SharedPreferences p=c.getSharedPreferences("translation",0);
-  Intent i=new Intent().setClassName(PACKAGE,PACKAGE+".LaunchActivity").putExtra("GAME_PATH",g.path).putExtra("GAME_NAME",g.title).putExtra("GAME_ID",g.id).putExtra("SOURCE_LANG",state.source).putExtra("TARGET_LANG",state.target).putExtra("LIVE_CHOICE",liveChoice(c,g)).putExtra("USE_TRANSLATION",state.enabled).putExtra("DICTIONARY_ONLY",state.only).putExtra("HAS_TRANSLATION_PREF",state.hasPref).putExtra("USE_TRAINER",p.getBoolean(g.id+"-trainer",false));
+  Intent i=new Intent().setClassName(PACKAGE,PACKAGE+".LaunchActivity").putExtra("GAME_PATH",g.path).putExtra("GAME_NAME",g.title).putExtra("GAME_ID",g.id).putExtra("RUNTIME_OVERRIDE",runtimeOverride(c,g)).putExtra("SOURCE_LANG",state.source).putExtra("TARGET_LANG",state.target).putExtra("LIVE_CHOICE",liveChoice(c,g)).putExtra("USE_TRANSLATION",state.enabled).putExtra("DICTIONARY_ONLY",state.only).putExtra("HAS_TRANSLATION_PREF",state.hasPref).putExtra("USE_TRAINER",p.getBoolean(g.id+"-trainer",false));
   if(state.uri!=null)i.putExtra("DICTIONARY_URI",state.uri);
   return i;
  }

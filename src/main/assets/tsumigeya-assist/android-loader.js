@@ -1,13 +1,24 @@
 (function(){'use strict';if(window.TsumigeyaAssist)return;const base='/__yuri_assist__/';const assist=window.TsumigeyaAssist={base:base,errors:[],options:{},version:1};assist.read=function(n){const x=new XMLHttpRequest();x.open('GET',base+n,false);x.send();if(x.status!==200)throw Error('Không thể đọc '+n);return JSON.parse(x.responseText)};
 function load(n){const x=new XMLHttpRequest();x.open('GET',base+n,false);x.send();if(x.status!==200)throw Error('Không thể tải '+n);const s=document.createElement('script');s.textContent=x.responseText;document.head.appendChild(s)};
-const sent=new Set(),sending=new Set();
+const sent=new Set(),pending=new Set();let captureSending=false;
+function pumpCapture(){
+ if(captureSending||!pending.size)return;captureSending=true;
+ const block=Array.from(pending).slice(0,100);
+ fetch('/__lx__/capture',{method:'POST',headers:{'Content-Type':'application/json','X-Tsumigeya-Token':window.__TSUMIGEYA_TOKEN__},body:JSON.stringify({texts:block})})
+  .then(r=>{if(!r.ok)throw Error('capture');block.forEach(t=>{pending.delete(t);sent.add(t);});while(sent.size>10000)sent.delete(sent.values().next().value);return true;})
+  .catch(()=>{block.forEach(t=>pending.delete(t));return false;})
+  .then(ok=>{captureSending=false;if(ok)pumpCapture();});
+}
 window.TsumigeyaIOSBridge={syncMissing:function(lines,cb){
- const todo=Array.from(new Set(lines)).filter(t=>typeof t==="string"&&t.length<=4096&&!sent.has(t)&&!sending.has(t));
- const uploads=[];
- for(let i=0;i<todo.length;i+=100){const block=todo.slice(i,i+100);block.forEach(t=>sending.add(t));uploads.push(fetch('/__lx__/capture',{method:'POST',headers:{'Content-Type':'application/json','X-Tsumigeya-Token':window.__TSUMIGEYA_TOKEN__},body:JSON.stringify({texts:block})}).then(r=>{if(r.ok)block.forEach(t=>sent.add(t));}).catch(()=>{}).finally(()=>block.forEach(t=>sending.delete(t))));}
- Promise.all(uploads).then(()=>fetch(base+'translations.json')).then(r=>r.json()).then(cb||function(){}).catch(()=>{});
+ // Only captures, no full-dictionary download. The revision poll is the
+ // single source of saved translations. Keep at most 5000 pending rows.
+ for(const t of lines){if(typeof t==="string"&&t.length<=4096&&!sent.has(t)&&pending.size<5000)pending.add(t);}
+ pumpCapture();if(cb)cb(null);
 }};
 assist.enableTranslation=function(mode){try{
+ // When already installed, only change the mode. Never synchronously
+ // download a large saved dictionary on the game/render thread.
+ if(assist.translate&&assist.setDisplayMode){assist.setDisplayMode(mode||assist.options.displayMode||'translated');return true;}
  const options=assist.read('config.json');
  if(assist.options.sourceLanguage&&options.sourceLanguage!==assist.options.sourceLanguage||assist.options.targetLanguage&&options.targetLanguage!==assist.options.targetLanguage)return false;
  assist.options=options;
@@ -16,7 +27,7 @@ assist.enableTranslation=function(mode){try{
  if(!alreadyLoaded){load(e==='TyranoScript'?'tyrano-translation.js':'translation.js');}
  if(!assist.translate)return false;
  // The translation module reads the initial saved dictionary itself.
- if(alreadyLoaded&&assist.replaceDictionary)assist.replaceDictionary(assist.read('translations.json'));
+
  if(assist.setDisplayMode)assist.setDisplayMode(mode||options.displayMode||'translated');
  return true;
  }catch(e){assist.errors.push(String(e));return false;}

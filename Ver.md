@@ -2,6 +2,14 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
+## 0.2.43 — Ổn định MV/MZ, con trỏ và Plugin Renpy
+- Sửa lỗi nhận nhầm phiên bản Ren’Py: ưu tiên runtime thật từ thư mục `renpy/`, chỉ dùng `game/script_version.txt` khi không tìm được metadata engine. Ví dụ script 7.4.5 nhưng engine 8.2.3 sẽ chọn 8.2.3.
+- Thêm mục Plugin Renpy ở Chi tiết tác phẩm, Cấu hình và Cài đặt: kiểm tra phiên bản engine/script, chọn tự động hoặc chọn một trong các runtime, lưu riêng từng game; yêu cầu plugin cùng phiên bản ứng dụng.
+- RPG Maker MV/MZ: giảm nguy cơ Android báo không phản hồi khi tải game và mở Việt hóa. Đọc/chuẩn bị bản dịch ngoài luồng giao diện, dùng bản chụp từ điển theo phiên bản, không tải lại toàn bộ từ điển mỗi 1,5 giây; chỉ cập nhật phần thay đổi, giữ tiến độ.
+- Xử lý WebView gặp sự cố không tự tải lại hoặc xóa dữ liệu game; giảm thao tác ghi lặp bản sao từ điển.
+- Sửa nút con trỏ RPG Maker MV/MZ và XP/VX/VX Ace: con trỏ hiện khi bật và giữ vị trí sau khi nhả, di chuyển, nhấp, kéo và giữ mở menu chuột phải; vẫn dùng được khi ẩn phím ảo.
+- APK và companion giữ chữ ký chiuaquang và versionCode = 1; kiểm thử trên Android vật lý vẫn cần xác nhận.
+
 ## 0.2.42 — Điều khiển RPG Maker, bổ sung Ren’Py và ổn định dịch
 - Thay nút ba gạch, menu danh sách trắng MV/MZ và menu ngăn kéo XP/VX/VX Ace bằng biểu tượng tay cầm tròn và cụm điều khiển nổi nhỏ ở cạnh màn hình. Bật/tắt con trỏ, ẩn/hiện phím, 4D/8D, chỉnh phím và bàn phím nhanh; nút khởi động lại riêng ở góc dưới khi mở cụm điều khiển. Các công cụ Việt hóa, Trainer, âm thanh, xoay màn hình và thoát nằm trong bảng icon công cụ; không che toàn bộ màn hình lúc chơi.
 - Bố cục phím mặc định mới gồm Enter/Escape dạng chữ nhật, D-pad tách bốn hướng và Z/X/Shift Left/Space dạng tròn. Bản nâng cấp chỉ tự cập nhật bố cục mặc định nguyên vẹn của bản cũ; giữ các phím tự chỉnh và bố cục trống. Có thể chọn lại bố cục cổ điển hoặc mặc định mới trong trình chỉnh phím.

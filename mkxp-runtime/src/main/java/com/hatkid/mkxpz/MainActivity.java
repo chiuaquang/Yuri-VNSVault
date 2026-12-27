@@ -29,6 +29,7 @@ import com.hatkid.mkxpz.gamepad.GamepadConfig;
 import com.hatkid.mkxpz.analyzer.GameAnalyzer;
 import com.hatkid.mkxpz.touch.TouchLayout;
 import com.hatkid.mkxpz.touch.TouchOverlay;
+import com.hatkid.mkxpz.touch.VirtualPointerView;
 import com.hatkid.mkxpz.oneshot.OneshotBridge;
 import com.hatkid.mkxpz.ui.BackHandler;
 import com.hatkid.mkxpz.ui.QuickGameMenu;
@@ -73,6 +74,7 @@ public class MainActivity extends SDLActivity
     private boolean mGamepadWanted = true;
     // On-screen touch controls (editable, per game)
     private TouchOverlay mTouch;
+    private VirtualPointerView mPointer;
     private String mGameId = "default";
     private JSONObject mAnalysis;
 
@@ -181,7 +183,10 @@ public class MainActivity extends SDLActivity
         mGamepad.attachTo(this, mLayout);
         mGamepad.setVisible(false);
 
+        mPointer=new VirtualPointerView(this,(action,button,x,y)->dispatchVirtualMouse(action,button,x,y));
+        mLayout.addView(mPointer,new RelativeLayout.LayoutParams(RelativeLayout.LayoutParams.MATCH_PARENT,RelativeLayout.LayoutParams.MATCH_PARENT));
         mTouch = new TouchOverlay(this, mGameId, mIsOneShot);
+        mTouch.setPointerView(mPointer);
         mTouch.setGlobal(Prefs.gamepadOpacity(this), Prefs.gamepadScale(this), Prefs.get(this).getBoolean("gamepad_diagonal_"+mGameId,Prefs.gamepadDiagonal(this)));
         mTouch.setListener(new TouchOverlay.Listener() {
             @Override public void onLayoutSaved(TouchLayout layout) {
@@ -539,6 +544,22 @@ public class MainActivity extends SDLActivity
         else if(mTouch!=null)mTouch.releasePressed();
     }
 
+    /** SDL mouse events use the actual surface's pixel coordinates. */
+    private void dispatchVirtualMouse(int action,int button,float x,float y){
+        if(mSurface==null||mPointer==null)return;
+        int converted;
+        switch(action){
+            case VirtualPointerView.MOVE:converted=MotionEvent.ACTION_MOVE;break;
+            case VirtualPointerView.DOWN:converted=MotionEvent.ACTION_DOWN;break;
+            case VirtualPointerView.UP:converted=MotionEvent.ACTION_UP;break;
+            default:return; // SDL generates click/context behavior from real buttons.
+        }
+        int[] origin=new int[2],surface=new int[2];mPointer.getLocationOnScreen(origin);mSurface.getLocationOnScreen(surface);
+        float sx=Math.max(0,Math.min(Math.max(0,mSurface.getWidth()-1),x+origin[0]-surface[0]));
+        float sy=Math.max(0,Math.min(Math.max(0,mSurface.getHeight()-1),y+origin[1]-surface[1]));
+        SDLActivity.onNativeMouse(button,converted,sx,sy,false);
+    }
+
     private void buildOverlay()
     {
         sShowFps = Prefs.get(this).getBoolean("show_fps", false);
@@ -574,7 +595,7 @@ public class MainActivity extends SDLActivity
 
         mDrawer = new QuickGameMenu(this);
         mDrawer.setOnRefresh(this::rebuildDrawer);mDrawer.setOnVisibility(open->mMenuButton.setVisibility(open||mTouch.isEditing()?android.view.View.GONE:android.view.View.VISIBLE));
-        mDrawer.setOnToolsVisibility(open->{if(open){mTouch.closeKeyboard();mTouch.setVisibility(android.view.View.GONE);}else mTouch.setVisibility(mGamepadWanted?android.view.View.VISIBLE:android.view.View.GONE);});
+        mDrawer.setOnToolsVisibility(open->{if(open){mTouch.closeKeyboard();mTouch.setVisibility(android.view.View.GONE);mPointer.enable(false);}else {mTouch.setVisibility(mGamepadWanted?android.view.View.VISIBLE:android.view.View.GONE);mPointer.enable(mTouch.isMouseMode()&&!mTouch.isEditing());}});
         mLayout.addView(mDrawer, new RelativeLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         rebuildDrawer();
@@ -760,8 +781,14 @@ public class MainActivity extends SDLActivity
     }
 
     @Override
+    protected void onResume(){
+        super.onResume();
+        if(mPointer!=null&&mTouch!=null)mPointer.enable(mTouch.isMouseMode()&&!mTouch.isEditing());
+    }
+
+    @Override
     protected void onPause(){
-        if(mTouch!=null)mTouch.releasePressed();if(mDrawer!=null)mDrawer.close();
+        if(mTouch!=null)mTouch.releasePressed();if(mDrawer!=null)mDrawer.close();if(mPointer!=null)mPointer.enable(false);
         super.onPause();
     }
 

@@ -51,6 +51,17 @@ for(const engine of ['RPG Maker MV','RPG Maker MZ']){
  const a=ctx.TsumigeyaAssist;
  assert.equal(a.translationReady,true);assert.equal(a.dictionaryCount(),16430);assert.deepEqual(a.errors,[]);
  assert.equal(reads,1,'large saved dictionary fetched only once at boot');
+ // A live result must validate only its new row, not all 16k existing rows.
+ // Count calls to the expensive regex path from the actual engine context.
+ vm.runInContext("window.__validationCalls=0;(function(){var orig=String.prototype.match;String.prototype.match=function(){window.__validationCalls++;return orig.apply(this,arguments);};})();",context);
+ for(let i=0;i<50;i++)a.mergeDictionary({['Live addition '+i]:'Bản dịch thêm '+i});
+ assert.equal(a.dictionaryCount(),16480);
+ assert.equal(a.knownText('Live addition 49'),'Bản dịch thêm 49');
+ assert(ctx.__validationCalls<1000,'50 live merges must not revalidate 16k existing rows each time: '+ctx.__validationCalls);
+ // Open/change display mode repeatedly without blocking XHR for the dictionary.
+ for(let i=0;i<6;i++)a.enableTranslation(i%2?'translated':'original');
+ assert.equal(reads,1,'mode changes never fetch another large dictionary synchronously');
+
  ctx.$dataMap=dataMap;ctx.DataManager.onLoad(dataMap);
  assert.equal(dataMap.displayName,'Thị trấn','map display name immediately restored');
  const list=dataMap.events[1].pages[0].list;

@@ -77,3 +77,6 @@ java -cp "build/test:$JSON_JAR:build/android-stubs.jar" com.hatkid.mkxpz.touch.T
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" com.hatkid.mkxpz.touch.TouchLayoutUpgradeTest
 
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" com.hatkid.mkxpz.touch.JoiPadKeyboardTest
+
+java -jar "$ECJ_JAR" -source 17 -target 17 -d build/test mkxp-runtime/src/main/java/com/hatkid/mkxpz/touch/PointerGesture.java tests/PointerGestureTest.java
+java -cp build/test com.hatkid.mkxpz.touch.PointerGestureTest

@@ -39,32 +39,31 @@
         }
         assist.safeText=safeText;assist.safePair=safePair;
         dictionary=cleanDictionary(dictionary);
+        var dictionarySize=Object.keys(dictionary).length;
+        function indexEntry(key,value) {
+            if (typeof value !== 'string') return;
+            targets[value] = true;
+            var core=key.replace(/^[ \t]+|[ \t]+$/g,''),v=value.replace(/^[ \t]+|[ \t]+$/g,'');
+            targets[v]=true;
+            if(core!==key&&core&&safePair(core,v)){
+                if(has.call(dictionary,core)&&dictionary[core].replace(/^[ \t]+|[ \t]+$/g,'')!==v||has.call(trimmed,core)&&trimmed[core]!==v)trimmed[core]=null;
+                else trimmed[core]=v;
+            }else if(has.call(trimmed,key)&&trimmed[key]!==v)trimmed[key]=null;
+            if (key.indexOf('%') < 0 || !/%\d+/.test(key) || !/%\d+/.test(value)) return;
+            var parts = key.split(/(%\d+)/), names = [], pattern = '^';
+            // Prevent pathological template regexes from freezing the render
+            // thread. Exact dictionary lookups are unaffected.
+            if(key.length>512||parts.length>9)return;
+            for(var i=0;i<parts.length;i++){
+                if(/^%\d+$/.test(parts[i])){names.push(parts[i]);pattern+='([\\s\\S]+?)';}
+                else pattern+=parts[i].replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+            }
+            try{templates.push({re:new RegExp(pattern+'$'),names:names,target:value,length:key.length,prefix:parts[0],suffix:parts[parts.length-1]});}catch(e){}
+        }
         function reindex() {
-            targets = Object.create(null);
-            trimmed = Object.create(null);
-            templates = [];
-            Object.keys(dictionary).forEach(function (key) {
-                var value = dictionary[key];
-                if (typeof value !== 'string') return;
-                targets[value] = true;
-                // Reuse text when an engine adds/removes surrounding horizontal
-                // padding. Do not guess when padded keys disagree.
-                var core=key.replace(/^[ \t]+|[ \t]+$/g,''), v=value.replace(/^[ \t]+|[ \t]+$/g,'');
-                targets[v]=true;
-                if(core!==key&&core&&safePair(core,v)){
-                    if(has.call(dictionary,core)&&dictionary[core].replace(/^[ \t]+|[ \t]+$/g,'')!==v||has.call(trimmed,core)&&trimmed[core]!==v)trimmed[core]=null;
-                    else trimmed[core]=v;
-                }
-                if (key.indexOf('%') < 0 || !/%\d+/.test(key) || !/%\d+/.test(value)) return;
-                var parts = key.split(/(%\d+)/), names = [], pattern = '^';
-                for (var i = 0; i < parts.length; i++) {
-                    if (/^%\d+$/.test(parts[i])) { names.push(parts[i]); pattern += '([\\s\\S]+?)'; }
-                    else pattern += parts[i].replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-                }
-                try { templates.push({ re: new RegExp(pattern + '$'), names: names, target: value, length: key.length }); }
-                catch (e) { /* 单个模板不合法不影响其它译文。 */ }
-            });
-            templates.sort(function (a, b) { return b.length - a.length; });
+            targets=Object.create(null);trimmed=Object.create(null);templates=[];
+            Object.keys(dictionary).forEach(function(key){indexEntry(key,dictionary[key]);});
+            templates.sort(function(a,b){return b.length-a.length;});
         }
         reindex();
 
@@ -88,7 +87,7 @@
         } catch (ignored) { fileSystem = null; }
 
         function capture(text) {
-            if (captureSuppressed || !safeText(text) || missing[text] || targets[text] || targets[text.replace(/^[ \t]+|[ \t]+$/g,'')] || !text.length || text.length > 4096 ||
+            if (captureSuppressed || missing[text] || targets[text] || !safeText(text) || targets[text.replace(/^[ \t]+|[ \t]+$/g,'')] || !text.length || text.length > 4096 ||
                 !/[\u3040-\u30ff\u3400-\u9fffA-Za-z]/.test(text)) return;
             if (missingOrder.length - missingHead >= MISSING_LIMIT) {
                 delete missing[missingOrder[missingHead]];
@@ -150,31 +149,42 @@
             } catch (e) { /* 写入或热更新失败不影响游戏；下一次轮询重试。 */ }
         }, 1500);
 
-        function addDictionary(next) {
-            var cleaned=cleanDictionary(next), previous=dictionary, refresh=false;
-            var priorKeys=Object.keys(previous), nextKeys=Object.keys(cleaned), changed=priorKeys.length!==nextKeys.length;
-            for(var k=0;k<priorKeys.length;k++)if(previous[priorKeys[k]]!==cleaned[priorKeys[k]]){changed=true;refresh=true;break;}
-            if(!changed)return;
-            // A new multi-line block must be reapplied to the loaded event
-            // list; simple new lines already translate at the rendering hook.
-            if(!refresh)for(var n=0;n<nextKeys.length;n++)if(!has.call(previous,nextKeys[n])&&nextKeys[n].indexOf('\n')>=0){refresh=true;break;}
-            dictionary = cleaned; reindex();
-            var compact = false;
-            Object.keys(missing).forEach(function (text) {
-                if (has.call(dictionary, text) || targets[text]) { delete missing[text]; compact = true; dirty = true; }
+        function addDictionary(next,replace) {
+            var changed=false,refresh=false,rebuild=false,additions=[];
+            // Revision snapshots commonly contain all 16k+ unchanged rows.
+            // Compare values first; run expensive safety validation only for
+            // changed rows. A small live response never clones the dictionary.
+            if(replace!==false)Object.keys(dictionary).forEach(function(key){
+                if(!has.call(next,key)){delete dictionary[key];dictionarySize--;changed=true;refresh=true;rebuild=true;}
             });
-            if (compact) {
-                var kept = [];
-                for (var i = missingHead; i < missingOrder.length; i++) if (missing[missingOrder[i]]) kept.push(missingOrder[i]);
-                missingOrder = kept; missingHead = 0;
+            Object.keys(next).forEach(function(key){
+                var value=next[key],exists=has.call(dictionary,key);
+                if(exists&&dictionary[key]===value)return;
+                if(!safePair(key,value)){
+                    if(replace!==false&&exists){delete dictionary[key];dictionarySize--;changed=true;refresh=true;rebuild=true;}return;
+                }
+                dictionary[key]=value;changed=true;
+                if(exists){refresh=true;rebuild=true;}
+                else{dictionarySize++;additions.push(key);if(key.indexOf('\n')>=0)refresh=true;}
+            });
+            if(!changed)return;
+            if(rebuild)reindex();
+            else{
+                var oldTemplates=templates.length;
+                additions.forEach(function(key){indexEntry(key,dictionary[key]);});
+                if(templates.length!==oldTemplates)templates.sort(function(a,b){return b.length-a.length;});
             }
+            var compact=false;
+            Object.keys(missing).forEach(function(text){if(has.call(dictionary,text)||targets[text]){delete missing[text];compact=true;dirty=true;}});
+            if(compact){var kept=[];for(var i=missingHead;i<missingOrder.length;i++)if(missing[missingOrder[i]])kept.push(missingOrder[i]);missingOrder=kept;missingHead=0;}
+            lookupMemo.clear();
             if(refresh&&assist.translationReady)refreshLoaded();
             if(window.__YuriLive&&window.__YuriLive.dictionaryChanged)window.__YuriLive.dictionaryChanged();
         }
 
         function fromTemplate(text) {
             for (var i = 0; i < templates.length; i++) {
-                var template = templates[i], match = template.re.exec(text);
+                var template=templates[i];if(template.prefix&&!text.startsWith(template.prefix)||template.suffix&&!text.endsWith(template.suffix))continue;var match=template.re.exec(text);
                 if (!match) continue;
                 return template.target.replace(/%(\d+)/g, function (whole, number) {
                     var slot = template.names.indexOf('%' + number);
@@ -195,9 +205,13 @@
             var result=m[1]+candidate+m[3];
             return safePair(text,result)?result:null;
         }
+        var lookupMemo=new Map();
         function lookup(text) {
-            if (!safeText(text)) return text;
+            if(typeof text!=='string')return text;
             var saved=exactStored(text);if(saved!==null)return saved;
+            if(targets[text])return text;
+            if(lookupMemo.has(text)){var value=lookupMemo.get(text);if(value===text&&!captureSuppressed)capture(text);return value;}
+            if (!safeText(text)) return text;
             if (text.indexOf('\n') >= 0) {
                 var lines = text.split('\n');
                 var anyChanged = false;
@@ -209,10 +223,11 @@
                 if (anyChanged) return mapped.join('\n');
                 return text;
             }
-            var applied = fromTemplate(text);
-            if (applied !== null) return applied;
-            capture(text);
-            return text;
+            var applied=text.length<=4096?fromTemplate(text):null;
+            var value=applied===null?text:applied;
+            if(text.length<=512){lookupMemo.set(text,value);if(lookupMemo.size>1024)lookupMemo.delete(lookupMemo.keys().next().value);}
+            if(applied===null)capture(text);
+            return value;
         }
 
         function translate(text, isDialogue) {
@@ -321,10 +336,10 @@
 
         assist.translate = translate;
         assist.replaceDictionary = function (next) { if (next && !Array.isArray(next) && typeof next === "object") addDictionary(next); };
-        assist.dictionaryCount = function () { return Object.keys(dictionary).length; };
+        assist.dictionaryCount = function () { return dictionarySize; };
         assist.exactText = exactStored;
         assist.knownText = function(text) { var saved=exactStored(text);if(saved!==null)return saved;if(targets[text]||typeof text==='string'&&targets[text.replace(/^[ \t]+|[ \t]+$/g,'')])return text;return null; };
-        assist.mergeDictionary = function(next) { if(!next||typeof next!=="object")return;var merged=Object.assign(Object.create(null),dictionary,next);addDictionary(merged); };
+        assist.mergeDictionary = function(next) { if(!next||Array.isArray(next)||typeof next!=="object")return;addDictionary(next,false); };
         assist.flushMissing = function () { if(window.TsumigeyaIOSBridge) window.TsumigeyaIOSBridge.syncMissing(Object.keys(missing)); };
         assist.wrapText = wrapText;
         assist.setDisplayMode = setDisplayMode;

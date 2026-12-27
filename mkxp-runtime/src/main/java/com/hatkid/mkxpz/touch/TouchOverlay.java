@@ -48,6 +48,7 @@ public class TouchOverlay extends FrameLayout
     private final String gameId;
     private final boolean oneshot;
     private TouchLayout layout;
+    private VirtualPointerView pointerView;
     private Listener listener;
 
     /** Global multipliers from the launcher settings. */
@@ -147,6 +148,14 @@ public class TouchOverlay extends FrameLayout
     }
 
 
+    /** Pointer view sits below the controller; route uncovered touches directly so
+     * a virtual key and a mouse gesture can be active on separate fingers. */
+    public void setPointerView(VirtualPointerView pointer){
+        if(pointerView!=null&&pointerView!=pointer)pointerView.enable(false);
+        pointerView=pointer;
+        if(pointer!=null&&!web)pointer.enable(layout.mouseMode&&!editing);
+    }
+
     public boolean isMouseMode() { return layout.mouseMode; }
 
     public void setMouseMode(boolean on)
@@ -154,7 +163,10 @@ public class TouchOverlay extends FrameLayout
         if(web||layout.mouseMode==on)return;
         EditorHistory.Snapshot before=editing?historySnapshot():null;
         layout.mouseMode=on;
-        if(editing)record(before);else layout.save(ctx,gameId);
+        if(editing)record(before);else {
+            layout.save(ctx,gameId);
+            if(pointerView!=null)pointerView.enable(on);
+        }
         invalidate();
     }
 
@@ -228,7 +240,7 @@ public class TouchOverlay extends FrameLayout
             canvas.drawLine(px(selected),0,px(selected),getHeight(),fill);
             canvas.drawLine(0,py(selected),getWidth(),py(selected),fill);
         }
-        if (layout.mouseMode && !editing) {
+        if (layout.mouseMode && !editing && pointerView==null) {
             textP.setTextSize(Ui.dp(ctx, 11));
             textP.setColor(0x99FFFFFF);
             canvas.drawText("🖱", getWidth() / 2f, Ui.dp(ctx, 62), textP);
@@ -394,6 +406,7 @@ public class TouchOverlay extends FrameLayout
     private void releaseAll()
     {
         keyboardReleaseEpoch++;
+        if(pointerView!=null)pointerView.release();
         for (int i = held.size() - 1; i >= 0; i--)
             release(held.keyAt(i));
         for (TouchControl c : layout.controls)
@@ -439,7 +452,11 @@ public class TouchOverlay extends FrameLayout
                     press(c, pid, x, y);
                     return true;
                 }
-                if (layout.mouseMode && mousePointer < 0) {
+                if(pointerView!=null&&pointerView.isPointerEnabled()){
+                    pointerView.begin(pid,x,y);
+                    return true;
+                }
+                if (pointerView==null && layout.mouseMode && mousePointer < 0) {
                     mousePointer = pid;
                     mouseRight = false;
                     mouse(MotionEvent.ACTION_MOVE, x, y);
@@ -461,6 +478,9 @@ public class TouchOverlay extends FrameLayout
                 for (int i = 0; i < e.getPointerCount(); i++) {
                     int id = e.getPointerId(i);
                     float x = e.getX(i), y = e.getY(i);
+                    if(pointerView!=null&&pointerView.ownsPointer(id)){
+                        pointerView.move(id,x,y);continue;
+                    }
                     if (id == mousePointer) {
                         if (longPress != null)
                             handler.removeCallbacks(longPress);
@@ -489,7 +509,9 @@ public class TouchOverlay extends FrameLayout
                     releaseAll();
                     return true;
                 }
-                if (pid == mousePointer) {
+                if(pointerView!=null&&pointerView.ownsPointer(pid)){
+                    pointerView.finish(pid,e.getX(idx),e.getY(idx));
+                }else if (pid == mousePointer) {
                     if (longPress != null)
                         handler.removeCallbacks(longPress);
                     mouse(MotionEvent.ACTION_UP, e.getX(idx), e.getY(idx));
@@ -591,6 +613,7 @@ public class TouchOverlay extends FrameLayout
             return;
         closeKeyboard();
         releaseAll();
+        if(pointerView!=null)pointerView.enable(false);
         editing = true;
         history=new EditorHistory(layout);
         dragBefore=null;dragPointer=-1;
@@ -622,6 +645,7 @@ public class TouchOverlay extends FrameLayout
         history=null;undoIcon=null;editIcon=null;selectedCount=null;
         selected = null;
         invalidate();
+        if(pointerView!=null&&!web)pointerView.enable(layout.mouseMode);
         if (listener != null)
             listener.onEditorClosed();
     }

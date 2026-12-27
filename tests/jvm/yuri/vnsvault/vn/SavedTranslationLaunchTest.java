@@ -116,6 +116,18 @@ public final class SavedTranslationLaunchTest {
     ok("Bắt đầu".equals(dictionary.optString("Start game"))&&"Xin chào \\C[27]".equals(dictionary.optString("Hello \\C[27]"))&&"Lời thoại số 16000".equals(dictionary.optString("Visible dialogue number 16000")),"Actual loopback response preserves representative menu/dialogue/control text");
     ok(TranslationStorage.rpg(large.root(),"en","vi").isFile()&&ManualDictionary.read(TranslationStorage.rpg(large.root(),"en","vi")).size()==16430,"Existing 16,430-row selected dictionary is also saved beside original game without extra public directory");
     ok(AssistConfig.mirrorDictionary(ctx,large).equals(TranslationStorage.rpg(large.root(),"en","vi"))&&!new File(downloads,"Yuri VNSVault/Translations/"+large.title).exists(),"Automatic MV dictionary save is game-local only, no new public backup");
+    LocalServer.DictionarySnapshot initial=boot.dictionarySnapshot();
+    ok(boot.cachedDictionaryCount()==16430&&initial==boot.dictionarySnapshot(),"16,430-row title uses immutable already-encoded snapshot");
+    for(int i=0;i<40;i++)if(boot.cachedDictionaryCount()!=16430||boot.dictionarySnapshot()!=initial)throw new AssertionError("Unchanged dictionary re-encoded");ok(true,"40 menu and dictionary reads reuse one encoded snapshot");
+    File working=TranslationLanguage.dictionary(ctx.getFilesDir(),large.id,"en","vi");
+    for(int i=0;i<20;i++)ManualDictionary.mergeMissing(working,Collections.singletonMap("New visible sentence "+i,"Bản dịch mới "+i));
+    ok(boot.cachedDictionaryCount()==16430,"Menu count remains nonblocking while new dictionary waits for HTTP snapshot");
+    LocalServer.DictionarySnapshot next=boot.dictionarySnapshot();
+    ok(next!=initial&&next==boot.dictionarySnapshot()&&boot.cachedDictionaryCount()==16450&&response(boot,"translations.json").length()==16450,"Twenty live additions update large saved dictionary once and preserve all old rows");
+    ManualDictionary.update(working,"Start game","Khởi đầu");
+    JSONObject revised=response(boot,"translations.json");
+    ok("Khởi đầu".equals(revised.optString("Start game"))&&revised.length()==16450,"Manual edit invalidates cache without deleting previous translations");
+
    }
    String[] variants={"XP","VX","VX Ace"},suffixes={"rxdata","rvdata","rvdata2"};
    for(int i=0;i<variants.length;i++){

@@ -32,8 +32,7 @@ final class LiveTranslationSession implements Closeable {
  void refreshShared()throws Exception{
   if(file==null||!file.isFile())return;
   long stamp=file.lastModified(),size=file.length();if(stamp==diskStamp&&size==diskSize)return;
-  LinkedHashMap<String,String> fresh=ManualDictionary.read(file);cache.clear();translatedValues.clear();
-  for(Map.Entry<String,String> entry:fresh.entrySet())if(TranslationCore.valid(entry.getKey(),entry.getValue())){cache.put(entry.getKey(),entry.getValue());translatedValues.add(entry.getValue());}
+  Map<String,String> fresh=WorkshopCache.readDictionary(file);cache.clear();cache.putAll(fresh);translatedValues.clear();translatedValues.addAll(fresh.values());
   diskStamp=stamp;diskSize=size;
  }
  JSONObject result(JSONObject found,String reason,boolean working)throws JSONException{return new JSONObject().put("translations",found).put("error",reason).put("enabled",enabled).put("busy",working);}
@@ -104,7 +103,7 @@ final class LiveTranslationSession implements Closeable {
  LinkedHashMap<String,String> edit(String original,String translated)throws Exception{
   lock.lock();try{
    LinkedHashMap<String,String> dict=ManualDictionary.update(file,original,translated);
-   cache.clear();translatedValues.clear();for(Map.Entry<String,String> entry:dict.entrySet())if(TranslationCore.valid(entry.getKey(),entry.getValue())){cache.put(entry.getKey(),entry.getValue());translatedValues.add(entry.getValue());}
+   cache.clear();cache.putAll(dict);translatedValues.clear();translatedValues.addAll(dict.values());
    if(backupFile!=null)try{yuri.vnsvault.shared.TranslationStorage.write(backupFile,new JSONObject(dict).toString());}catch(Exception ignored){}
    if(patchGame!=null&&patchDirectory!=null)MvPatchWriter.request(patchGame,patchDirectory,dict);
    return dict;
@@ -172,6 +171,16 @@ final class LiveTranslationSession implements Closeable {
    try(InputStream in=h.getInputStream();ByteArrayOutputStream b=new ByteArrayOutputStream()){byte[] block=new byte[8192];int n,total=0;while((n=in.read(block))!=-1){total+=n;if(total>2*1024*1024)throw new IOException("Dữ liệu dịch vụ quá lớn");b.write(block,0,n);}return b.toString("UTF-8");}
   }finally{connection=null;h.disconnect();}
  }
+ private static final java.util.concurrent.ScheduledExecutorService MIRROR=java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r->{Thread t=new Thread(r,"yuri-live-mirror");t.setDaemon(true);return t;});
+ private final java.util.concurrent.atomic.AtomicBoolean mirrorQueued=new java.util.concurrent.atomic.AtomicBoolean();
+ private void scheduleMirror(){
+  File dest=backupFile;if(dest==null||!mirrorQueued.compareAndSet(false,true))return;
+  MIRROR.schedule(()->{mirrorQueued.set(false);try{synchronized(ManualDictionary.class){
+   // The private dictionary is durable before any response. Coalesce the
+   // optional game-local copy, reading the latest authoritative contents.
+   Map<String,String> latest=ManualDictionary.read(file);yuri.vnsvault.shared.TranslationStorage.write(dest,new JSONObject(latest).toString());
+  }}catch(Exception ignored){}},1500,java.util.concurrent.TimeUnit.MILLISECONDS);
+ }
  void save(Map<String,String> incoming)throws Exception{
   if(!enabled||file==null)return;
   synchronized(ManualDictionary.class){
@@ -179,9 +188,9 @@ final class LiveTranslationSession implements Closeable {
    // The atomic merge already read and validated the durable dictionary. Reuse
    // its result rather than parsing the whole JSON a second time for every line.
    cache.clear();cache.putAll(merged);translatedValues.clear();translatedValues.addAll(merged.values());diskStamp=file.lastModified();diskSize=file.length();
-   if(backupFile!=null)try{yuri.vnsvault.shared.TranslationStorage.write(backupFile,new JSONObject(cache).toString());}catch(Exception ignored){}
    if(patchGame!=null&&patchDirectory!=null)MvPatchWriter.request(patchGame,patchDirectory,cache);
   }
+  scheduleMirror();
  }
  public void close(){enabled=false;if(provider.equals("bing"))new Thread(bing::close,"stop-bing").start();HttpURLConnection h=connection;if(h!=null)new Thread(()->{try{h.disconnect();}catch(Exception ignored){}},"stop-live").start();}
 }
