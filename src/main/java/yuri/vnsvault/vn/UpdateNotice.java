@@ -11,14 +11,41 @@ import java.util.Locale;
 final class UpdateNotice {
  private final MainActivity activity;
  private final SharedPreferences prefs;
- private boolean running,manualRequested,showing,pendingManual;
+ private boolean running,manualRequested,showing,pendingManual,notificationPermissionPending,notificationPermissionManual;
  private ReleaseUpdate.Info pending;
  UpdateNotice(MainActivity a){activity=a;prefs=a.getSharedPreferences("release_update",0);}
  boolean automatic(){return prefs.getBoolean("automatic",true);}
  void setAutomatic(boolean enabled){prefs.edit().putBoolean("automatic",enabled).apply();if(enabled)onFocus();}
+ boolean background(){return UpdateNotificationJob.backgroundEnabled(activity);}
+ void setBackground(boolean enabled){
+  UpdateNotificationJob.setEnabled(activity,enabled);
+  if(enabled&&!UpdateNotificationJob.permission(activity)){
+   prefs.edit().putBoolean("notification_permission_asked",true).apply();
+   notificationPermissionManual=true;requestNotificationPermission();
+  }else if(enabled&&!UpdateNotificationJob.notificationsAllowed(activity)){
+   activity.toast("Hãy bật quyền thông báo Yuri trong cài đặt Android.");
+   try{activity.startActivity(new android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,activity.getPackageName()));}catch(Exception ignored){}
+  }
+ }
+ private void requestNotificationPermission(){
+  if(notificationPermissionPending)return;notificationPermissionPending=true;
+  activity.requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},UpdateNotificationJob.PERMISSION_REQUEST);
+ }
+ void onNotificationPermissionResult(){
+  notificationPermissionPending=false;
+  UpdateNotificationJob.setEnabled(activity,UpdateNotificationJob.permission(activity));
+  if(notificationPermissionManual&&!activity.isFinishing()&&activity.settingsSubpageOpen)activity.showUpdateInfo();notificationPermissionManual=false;
+ }
  private boolean ready(){return !activity.isFinishing()&&!activity.isDestroyed()&&activity.hasWindowFocus()&&!activity.introShowing&&!activity.busy&&!activity.returningFromGame;}
  void onFocus(){
-  if(!ready()||showing)return;
+  if(!ready()||showing||notificationPermissionPending)return;
+  // Ask after the existing onboarding/storage permission flow, not during a game.
+  if(background()&&activity.importAccess()&&!UpdateNotificationJob.permission(activity)&&!prefs.getBoolean("notification_permission_asked",false)){
+   prefs.edit().putBoolean("notification_permission_asked",true).apply();
+   requestNotificationPermission();return;
+  }
+  UpdateNotificationJob.sync(activity);
+  if(activity.consumeUpdateNotification()){check(true);return;}
   if(pending!=null&&(automatic()||pendingManual)){ReleaseUpdate.Info info=pending;boolean manual=pendingManual;pending=null;pendingManual=false;offer(info,manual);return;}
   if(!automatic())return;
   if(running)return;
@@ -54,7 +81,7 @@ final class UpdateNotice {
   // Avoid repeatedly interrupting the library if dismissed or tapped.
   prefs.edit().putString("snoozed",info.version).putLong("snoozed_at",System.currentTimeMillis()).apply();
   dialog.setOnDismissListener(d->showing=false);
-  dialog.show();
+  dialog.show();UpdateNotificationJob.markSeen(activity,info.version);
  }
  /** Builds the exact production dialog; isolated UI tests supply release metadata. */
  AlertDialog createDialog(ReleaseUpdate.Info info){

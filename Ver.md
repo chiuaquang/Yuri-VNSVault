@@ -3,6 +3,7 @@
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
 ## 0.2.49 — Dịch đón trước và giảm tải RPG Maker XP/VX/VX Ace
+- Thông báo nổi Android: xin quyền thông báo sau quyền bộ nhớ, kiểm tra nền định kỳ khoảng 1 giờ khi có mạng (Android có thể trì hoãn); một thông báo mỗi phiên bản. Có thể tắt trong Cài đặt; chạm thông báo để xem nội dung và tải, không chạy dịch vụ thường trực.
 - Bổ sung cùng phiên bản: tự kiểm tra bản ổn định trên GitHub Releases khi mở Yuri; hiển thị phiên bản đang dùng, phiên bản mới, dung lượng và nội dung cập nhật, nút Tải cập nhật / Chi tiết / Để sau. Có kiểm tra thủ công và bật/tắt trong Cài đặt → Thông tin cập nhật; không tự tải hoặc cài APK.
 - Bản dịch đã lưu hoặc đã dịch trước được dùng ngay ở lần vẽ đầu; không mất câu vừa dịch khi thay chỉ mục từ điển lớn. Giữ phản hồi nhỏ có giới hạn dù người chơi chuyển sự kiện/bản đồ. Dịch trực tiếp và tự động đều ưu tiên sự kiện sắp gặp, hội thoại hiện tại được ưu tiên cao nhất.
 - ML Kit dịch đón trước theo nhóm tối đa 6 câu, dừng nhóm sau câu đang xử lý nếu hội thoại thay đổi; lưu tiến độ một lần mỗi nhóm thay vì ghi cả từ điển sau từng câu. Hạn chế quét bản đồ, truy vấn font, tăng tốc trao đổi bản dịch; giữ nguyên mã điều khiển và lựa chọn ngôn ngữ.
