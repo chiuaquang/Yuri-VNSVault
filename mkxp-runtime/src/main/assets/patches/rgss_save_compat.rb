@@ -6,7 +6,7 @@
 module YuriRgssSaveCompat
   ROOT = (File.realpath(Dir.pwd) rescue nil) unless const_defined?(:ROOT)
   SAVE_FOLDERS = %w[save saves savedata save_data].freeze unless const_defined?(:SAVE_FOLDERS)
-  SAVE_EXT = /\.(?:rxdata|rvdata|rvdata2|sav|cdat|dat)\z/i unless const_defined?(:SAVE_EXT)
+  SAVE_EXT = /\.(?:rxdata|rvdata|rvdata2|sav|cdat|dat|png|bmp|jpe?g|gif|webp)\z/i unless const_defined?(:SAVE_EXT)
   MAX_BYTES = 512 * 1024 * 1024 unless const_defined?(:MAX_BYTES)
   PHYSFS_ERROR = defined?(::PHYSFSError) ? ::PHYSFSError : Errno::ENOENT unless const_defined?(:PHYSFS_ERROR)
   class << self
@@ -33,8 +33,15 @@ module YuriRgssSaveCompat
       nil
     end
     def select_child(dir,name)
+      # Common exact spelling uses a single stat instead of enumerating a
+      # directory (potentially thousands of files on shared Android storage).
+      begin
+        File.lstat(File.join(dir,name))
+        return [name,false]
+      rescue Errno::ENOENT, Errno::ENOTDIR
+        # Windows-style names need a bounded case lookup only on a miss.
+      end
       entries=Dir.entries(dir)
-      return [name,false] if entries.include?(name)
       matches=entries.select{|entry| fold(entry)==fold(name)}
       [matches.length==1 ? matches.first : nil,matches.length>1]
     end
@@ -176,18 +183,11 @@ module YuriRgssSaveCompat
       return nil unless native_missing || stale_path
       file=bitmap_file(name)
       return nil unless file
-      # Use the actual current filename. For a newly written screenshot,
-      # PhysFS's resource path cache may still need one explicit rebuild.
+      # Native runtime opens current loose save images directly without
+      # rebuilding the recursive path cache. Retry only the true filename.
       path=relative(file)
-      return nil if !defined?(System) || !System.respond_to?(:reload_cache)
-      @bitmap_refresh ||= {}
-      stat=File.stat(file)
-      stamp=[stat.mtime,stat.ctime,stat.size]
-      return nil if @bitmap_refresh[file]==stamp || path.include?('\\')
-      @bitmap_refresh.clear if @bitmap_refresh.size>=256
-      @bitmap_refresh[file]=stamp
-      System.reload_cache
-      YuriRgssBoot.note('RGSS save image cache refreshed') if defined?(YuriRgssBoot)
+      return nil if path.include?('\\')
+      YuriRgssBoot.note('RGSS save image resolved directly') if defined?(YuriRgssBoot)
       path
     rescue StandardError, PHYSFS_ERROR
       nil

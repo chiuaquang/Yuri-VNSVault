@@ -585,6 +585,10 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
     @Override
     protected void onDestroy() {
         Log.v(TAG, "onDestroy()");
+        synchronized(this){
+            messageBoxesClosed=true;
+            if(activeMessageBox!=null)activeMessageBox.complete(-1);
+        }
 
         if (mHIDDeviceManager != null) {
             HIDDeviceManager.release(mHIDDeviceManager);
@@ -1432,8 +1436,20 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
 
     // Messagebox
 
-    /** Result of current messagebox. Also used for blocking the calling thread. */
-    protected final int[] messageboxSelection = new int[1];
+    // One result per native dialog. A latch retains a dismissal that occurs
+    // before SDL starts waiting, and destruction wakes the engine before join.
+    private static final class MessageBoxResult {
+        private final java.util.concurrent.CountDownLatch latch=new java.util.concurrent.CountDownLatch(1);
+        private int selection=-1;
+        synchronized void complete(int id){
+            if(latch.getCount()==0)return;
+            selection=id;
+            latch.countDown();
+        }
+        int await() throws InterruptedException {latch.await();return selection;}
+    }
+    private volatile MessageBoxResult activeMessageBox;
+    private volatile boolean messageBoxesClosed;
 
     /**
      * This method is called by SDL using JNI.
@@ -1454,12 +1470,15 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
             final String[] buttonTexts,
             final int[] colors) {
 
-        messageboxSelection[0] = -1;
-
-        // sanity checks
-
-        if ((buttonFlags.length != buttonIds.length) && (buttonIds.length != buttonTexts.length)) {
-            return -1; // implementation broken
+        // A blocking native dialog must not run on the Android UI thread.
+        if(android.os.Looper.myLooper()==android.os.Looper.getMainLooper())return -1;
+        if(buttonFlags==null||buttonIds==null||buttonTexts==null||
+                buttonFlags.length!=buttonIds.length||buttonIds.length!=buttonTexts.length||
+                buttonIds.length==0||(colors!=null&&colors.length!=5))return -1;
+        final MessageBoxResult result=new MessageBoxResult();
+        synchronized(this){
+            if(messageBoxesClosed||activeMessageBox!=null)return -1;
+            activeMessageBox=result;
         }
 
         // collect arguments for Dialog
@@ -1473,32 +1492,24 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
         args.putStringArray("buttonTexts", buttonTexts);
         args.putIntArray("colors", colors);
 
-        // trigger Dialog creation on UI thread
-
-        runOnUiThread(new Runnable() {
-            @Override
-            public void run() {
-                messageboxCreateAndShow(args);
-            }
-        });
-
-        // block the calling thread
-
-        synchronized (messageboxSelection) {
-            try {
-                messageboxSelection.wait();
-            } catch (InterruptedException ex) {
-                ex.printStackTrace();
-                return -1;
-            }
+        // Native SDL thread can wait safely even if the UI has already
+        // dismissed the dialog; a destroyed activity never leaves it blocked.
+        try {
+            runOnUiThread(() -> {
+                if(messageBoxesClosed||isFinishing()){result.complete(-1);return;}
+                try{messageboxCreateAndShow(args,result);}
+                catch(RuntimeException e){Log.w(TAG,"Unable to show SDL message box",e);result.complete(-1);}
+            });
+            return result.await();
+        } catch(InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            return -1;
+        } finally {
+            synchronized(this){if(activeMessageBox==result)activeMessageBox=null;}
         }
-
-        // return selected value
-
-        return messageboxSelection[0];
     }
 
-    protected void messageboxCreateAndShow(Bundle args) {
+    private void messageboxCreateAndShow(Bundle args,MessageBoxResult result) {
 
         // TODO set values from "flags" to messagebox dialog
 
@@ -1533,9 +1544,7 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
         dialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
             @Override
             public void onDismiss(DialogInterface unused) {
-                synchronized (messageboxSelection) {
-                    messageboxSelection.notify();
-                }
+                result.complete(-1);
             }
         });
 
@@ -1566,7 +1575,7 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
             button.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
-                    messageboxSelection[0] = id;
+                    result.complete(id);
                     dialog.dismiss();
                 }
             });

@@ -2,6 +2,14 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
+## 0.2.50 — Tối ưu native RGSS, save và hiển thị thoại đã dịch
+- RPG Maker XP/VX/VX Ace: mở trực tiếp tệp save/ảnh save mới theo đường dẫn hiện tại, không quét lại toàn bộ cache tài nguyên khi đang chơi. Giữ cache tĩnh cho Graphics/Audio/RTP, không tạo save giả, không sửa dữ liệu game.
+- Dùng bản dịch đã lưu với biến thể CRLF/LF và dấu xuống dòng cuối, giữ nguyên mã điều khiển và dấu phân trang. Nhận thay đổi file từ điển được ghi nguyên tử kể cả kích thước và thời gian giống nhau. Ưu tiên câu đã dịch trước lần vẽ thoại.
+- Giảm kiểm tra lặp trên bitmap không có vùng chữ cần cập nhật, tránh đo glyph khi cửa sổ thoại vẽ từng ký tự. Không chặn luồng game để đợi model dịch; không dịch lại câu có bản dịch hợp lệ.
+- Sửa chờ hộp thoại SDL để không mất tín hiệu khi đóng nhanh hoặc khi Activity kết thúc; bổ sung chẩn đoán lỗi Ruby nghiêm trọng và thời gian khung trợ giúp bất thường.
+- Đối chiếu cách tìm tài nguyên của mã nguồn mở JoiPlay mkxp, cấu hình RPG Maker trong bộ nguồn anh cung cấp; không đưa mã giải ngược vào repo, không tự thay runtime Ruby của game.
+- Giữ versionCode 1, chữ ký cũ; cần kiểm tra thiết bị Android thực tế để xác nhận độ mượt và crash cụ thể.
+
 ## 0.2.49 — Dịch đón trước và giảm tải RPG Maker XP/VX/VX Ace
 - Thông báo nổi Android: xin quyền thông báo sau quyền bộ nhớ, kiểm tra nền định kỳ khoảng 1 giờ khi có mạng (Android có thể trì hoãn); một thông báo mỗi phiên bản. Có thể tắt trong Cài đặt; chạm thông báo để xem nội dung và tải, không chạy dịch vụ thường trực.
 - Bổ sung cùng phiên bản: tự kiểm tra bản ổn định trên GitHub Releases khi mở Yuri; hiển thị phiên bản đang dùng, phiên bản mới, dung lượng và nội dung cập nhật, nút Tải cập nhật / Chi tiết / Để sau. Có kiểm tra thủ công và bật/tắt trong Cài đặt → Thông tin cập nhật; không tự tải hoặc cài APK.

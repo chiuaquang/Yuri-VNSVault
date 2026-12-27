@@ -20,6 +20,7 @@
 */
 
 #include "filesystem.h"
+#include "yuri-save-resource.h"
 
 #include "util/boost-hash.h"
 #include "util/debugwriter.h"
@@ -445,7 +446,7 @@ static PHYSFS_EnumerateCallbackResult cacheEnumCB(void *d, const char *origdir,
   strTolower(lowerCase);
 
   PHYSFS_Stat stat;
-  PHYSFS_stat(fullPath, &stat);
+  if (!PHYSFS_stat(fullPath, &stat)) return PHYSFS_ENUM_OK;
 
   if (stat.filetype == PHYSFS_FILETYPE_DIRECTORY) {
     /* Create a new list for this directory */
@@ -639,13 +640,25 @@ openReadEnumCB(void *d, const char *dirpath, const char *filename) {
 
 void FileSystem::openRead(OpenHandler &handler, const char *filename) {
   std::string filename_nm = normalize(filename, false, false);
+  if (isDynamicSaveResource(filename_nm)) {
+    // PhysFS sees loose writes immediately. A wrong-case/missing name keeps
+    // the existing cache behavior; Ruby's save-only resolver can then retry
+    // its real spelling. Native decoder errors are still reported normally.
+    PHYSFS_File *phys = PHYSFS_openRead(filename_nm.c_str());
+    if (phys) {
+      SDL_RWops ops;
+      initReadOps(phys, ops, false);
+      handler.tryRead(ops, findExt(filename_nm.c_str()));
+      return;
+    }
+  }
   char buffer[512];
   size_t len = strcpySafe(buffer, filename_nm.c_str(), sizeof(buffer), -1);
   char *delim;
 
   if (p->havePathCache)
     for (size_t i = 0; i < len; ++i)
-      buffer[i] = tolower(buffer[i]);
+      buffer[i] = tolower(static_cast<unsigned char>(buffer[i]));
 
   /* Find the deliminator separating directory and file name */
   for (delim = buffer + len; delim > buffer; --delim)

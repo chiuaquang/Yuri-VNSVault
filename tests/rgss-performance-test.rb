@@ -69,6 +69,13 @@ Dir.mktmpdir do |dir|
   rows['Known town']='Thị trấn'
   rows['  Padded dialogue  ']='  Lời thoại  '
   rows['Code \C[1] remains']='Mã \C[1] giữ nguyên'
+  rows["Cat says hello\nSave the game?"]="Mèo chào bạn\nLưu game?"
+  rows["Choice with newline\r\nNext line"]="Lựa chọn\r\nDòng tiếp"
+  rows["One trailing line"]="Một dòng"
+  rows['Invalid \C[1]']="Không giữ mã"
+  rows["Ambiguous\rOne"]="Một\rA"
+  rows["Ambiguous\r\nOne"]="Hai\r\nA"
+
   write_json(dir,'translations.json',rows)
   load File.join(dir,'rgss.rb')
   tick
@@ -76,6 +83,17 @@ Dir.mktmpdir do |dir|
   known=Window_Message.new;known.update
   check('16434-row dictionary available on initial native VX message',known.drawn==['Mở cửa'])
   check('Saved padding alias is intact',TsumigeyaRuntime.dictionary_value('Padded dialogue')=='Lời thoại')
+  check('Already translated CRLF page uses saved LF without changing native breaks',
+    TsumigeyaRuntime.resolve_dialogue("Cat says hello\r\nSave the game?")==["Mèo chào bạn\r\nLưu game?",true])
+  check('Native final newline is preserved when dictionary stores only sentence',
+    TsumigeyaRuntime.resolve_dialogue("One trailing line\r\n")==["Một dòng\r\n",true])
+  check('Saved CRLF matches runtime LF',TsumigeyaRuntime.dictionary_value("Choice with newline\nNext line")=="Lựa chọn\nDòng tiếp")
+  check('Conflicting layout variants are not guessed',TsumigeyaRuntime.dictionary_value("Ambiguous\nOne").nil?)
+  check('Invalid saved control token is still rejected',TsumigeyaRuntime.dictionary_value('Invalid \C[1]').nil?)
+  $game_message.texts=["Cat says hello","Save the game?"]
+  page=Window_Message.new;page.update
+  check('Already saved cat-page text is translated on its first native VX draw',page.drawn==["Mèo chào bạn\nLưu game?"])
+
   started=clock
   iterations=(ENV["LOOKUPS"] || "20000").to_i
   iterations.times { TsumigeyaRuntime.dictionary_value('Code \C[1] remains');TsumigeyaRuntime.dictionary_value('New visible line') }
@@ -135,4 +153,13 @@ Dir.mktmpdir do |dir|
   stat=File.stat(File.join(dir,'current.json')).ino
   TsumigeyaRuntime.publish_current(['Fresh current dialogue'])
   check('Identical foreground queue not rewritten to disk',File.stat(File.join(dir,'current.json')).ino==stat)
+  response_path=File.join(dir,'dialogue-response.json')
+  write_json(dir,'dialogue-response.json',{'source'=>'en','target'=>'vi','translations'=>{'Same size one'=>'Câu một'}})
+  TsumigeyaRuntime.reload_current_response
+  old_stat=File.stat(response_path)
+  write_json(dir,'dialogue-response.json',{'source'=>'en','target'=>'vi','translations'=>{'Same size two'=>'Câu hai'}})
+  File.utime(old_stat.atime,old_stat.mtime,response_path)
+  TsumigeyaRuntime.reload_current_response
+  check('Atomic same-size and same-time response is not missed',TsumigeyaRuntime.dictionary_value('Same size two')=='Câu hai')
+
 end

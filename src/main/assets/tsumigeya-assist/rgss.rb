@@ -406,6 +406,10 @@ module TsumigeyaRuntime
       if @dict_stage && !@dictionary.key?(key)
         staged=@dict_stage[:dictionary][key]
         return staged if safe_translation?(key,staged)
+        if key.include?("\r") || key.include?("\n")
+          staged=dictionary_value_from(key,@dict_stage[:dictionary],{})
+          return staged if staged
+        end
       end
       return dictionary_value_from(key,@dictionary,@trimmed_dictionary) if key.bytesize>4096
       if @lookup_revision!=@dictionary_revision || !@lookup_cache
@@ -420,6 +424,31 @@ module TsumigeyaRuntime
       candidate = dictionary[key]
       return candidate if safe_translation?(key,candidate)
       return nil unless key.is_a?(String)
+      # VX custom windows and XP often append a terminal newline or normalize
+      # CRLF. Look up saved exact text before any new provider work. Restore
+      # the native page separators and never accept conflicting variants.
+      if key.include?("\r") || key.include?("\n")
+        source_breaks=key.scan(/\r\n|\r|\n/)
+        tail=key[/((?:\r\n|\r|\n)+)\z/].to_s
+        body=tail.empty? ? key : key[0...-tail.length]
+        result=[]
+        [key,body].uniq.each do |shape|
+          canonical=shape.gsub(/\r\n|\r|\n/,"\n")
+          [shape,canonical,canonical.gsub("\n","\r\n"),canonical.gsub("\n","\r")].uniq.each do |form|
+            next if form==key
+            value=dictionary[form]
+            next unless safe_translation?(form,value)
+            output=value.gsub(/\r\n|\r|\n/,"\n")
+            output += tail.gsub(/\r\n|\r|\n/,"\n") if shape==body && !tail.empty?
+            next unless output.count("\n")==source_breaks.size
+            index=0
+            output=output.gsub("\n"){ sep=source_breaks[index];index+=1;sep }
+            result << output if safe_translation?(key,output)
+          end
+        end
+        return result.first if !result.empty? && result.uniq.size==1
+        return nil if result.uniq.size>1
+      end
       unless key.match?(/\A[ \t]|[ \t]\z/)
         alias_value=trimmed[key]
         return safe_translation?(key,alias_value) ? alias_value : nil unless candidate.is_a?(String)
@@ -645,6 +674,14 @@ module TsumigeyaRuntime
     def before_bitmap_draw(bitmap,args,index,original,rendered)
       state=bitmap_state(bitmap)
       return unless state
+      # Legacy engines paint many individual glyphs per frame. Native
+      # Window_Message handles their translation before rendering; deferred
+      # bitmap repaint cannot safely replace a glyph stream. Invalidate any
+      # reservations instead of making a TTF measurement for every glyph.
+      if original.is_a?(String) && original.length<=1
+        bitmap_mutation(bitmap,:unknown,[])
+        return
+      end
       unless native_bitmap_path?(bitmap,:draw_text,DRAW_TEXT)
         bitmap_mutation(bitmap,:unknown,[])
         return
@@ -1388,9 +1425,9 @@ module TsumigeyaRuntime
       file = path('dialogue-response.json')
       return unless File.file?(file)
       stat = File.stat(file)
-      return if @response_mtime == stat.mtime && @response_size == stat.size
+      return if @response_mtime == stat.mtime && @response_size == stat.size && @response_ino == stat.ino
       response = read('dialogue-response.json')
-      @response_mtime=stat.mtime; @response_size=stat.size
+      @response_mtime=stat.mtime; @response_size=stat.size; @response_ino=stat.ino
       return unless response.is_a?(Hash) && response['source']==@config['sourceLanguage'] && response['target']==@config['targetLanguage']
       rows=response['translations']
       return unless rows.is_a?(Hash)
@@ -1602,7 +1639,7 @@ module TsumigeyaRuntime
       return unless original.is_a?(String) && !original.empty?
       previous=@current_dialogue
       return if previous && previous[:legacy]==edition && previous[:window].equal?(window) &&
-        previous[:legacy_queue]==original && !previous[:finished]
+        previous[:legacy_queue]==original && (!previous[:finished] || legacy_page_active?(previous))
       keys=current_keys(original)
       # Read any already-arrived foreground/prefetch response before the native
       # renderer starts. Missing rows must never suspend Window_Message#update:
@@ -2071,7 +2108,7 @@ module TsumigeyaRuntime
     def reload_config
       file = path('config.json')
       stat = File.stat(file)
-      return if @config_mtime == stat.mtime && @config_size == stat.size
+      return if @config_mtime == stat.mtime && @config_size == stat.size && @config_ino == stat.ino
       next_config = read('config.json')
       return unless next_config.is_a?(Hash) && next_config['identity'] == @config['identity'] &&
         next_config['sourceLanguage'] == @config['sourceLanguage'] && next_config['targetLanguage'] == @config['targetLanguage']
@@ -2087,7 +2124,7 @@ module TsumigeyaRuntime
       end
       @visible_draw_keys=[] unless next_config['live'] || next_config['auto']
       @config = next_config
-      @config_mtime = stat.mtime; @config_size = stat.size
+      @config_mtime = stat.mtime; @config_size = stat.size; @config_ino = stat.ino
     rescue StandardError
       # A partial or mismatched config must not interrupt the game.
     end
@@ -2096,7 +2133,7 @@ module TsumigeyaRuntime
     end
     def new_dictionary_stage(dictionary,stat)
       {dictionary:dictionary,keys:dictionary.keys,offset:0,targets:{},trimmed:{},
-        missing:@missing.dup,missing_offset:0,resolved_missing:{},mtime:stat.mtime,size:stat.size}
+        missing:@missing.dup,missing_offset:0,resolved_missing:{},mtime:stat.mtime,size:stat.size,ino:stat.ino}
     end
     # On initial launch saved translations must be ready before the renderer
     # starts. Hot reloads of large dictionaries are different: construct the
@@ -2145,7 +2182,7 @@ module TsumigeyaRuntime
       @dictionary_revision=(@dictionary_revision || 0)+1
       # Foreground replies may have arrived while indexing. Reapply the
       # current tiny response after the atomic durable snapshot swap.
-      @dict_mtime=stage[:mtime];@dict_size=stage[:size]
+      @dict_mtime=stage[:mtime];@dict_size=stage[:size];@dict_ino=stage[:ino]
       before=@missing.length;resolved=stage[:resolved_missing]
       @missing.reject! { |key| resolved.key?(key) }
       if @missing.length!=before
@@ -2168,7 +2205,7 @@ module TsumigeyaRuntime
     def reload_dictionary
       return if @dict_stage
       file=path('translations.json');stat=File.stat(file)
-      return if @dict_mtime==stat.mtime && @dict_size==stat.size
+      return if @dict_mtime==stat.mtime && @dict_size==stat.size && @dict_ino==stat.ino
       raise 'Tệp trợ giúp quá lớn' if stat.size>32*1024*1024
       if %w[XP VX].include?(@config['edition']) && (@config['live'] || @config['auto'])
         now=Process.clock_gettime(Process::CLOCK_MONOTONIC)
@@ -2426,8 +2463,10 @@ Bitmap.prepend(Module.new do
       end
       begin
         @yuri_observed_mutation=true
+        tracked=TsumigeyaRuntime.bitmap_state(self)
+        return super(*args,&block) unless tracked || name==:clear
         native=TsumigeyaRuntime.native_bitmap_path?(self,name,original)
-        TsumigeyaRuntime.bitmap_mutation(self,native ? name : :unknown,args)
+        TsumigeyaRuntime.bitmap_mutation(self,native ? name : :unknown,args) if tracked
         result=super(*args,&block)
         TsumigeyaRuntime.remember_bitmap_clear(self) if name==:clear && native
         result
@@ -2442,7 +2481,13 @@ module TsumigeyaGraphics
     return TsumigeyaRuntime::GRAPHICS_UPDATE.call(*args) if @tsumigeya_updating
     begin
       @tsumigeya_updating = true
+      started=Process.clock_gettime(Process::CLOCK_MONOTONIC)
       TsumigeyaRuntime.tick
+      elapsed=Process.clock_gettime(Process::CLOCK_MONOTONIC)-started
+      if elapsed>=0.035 && defined?(YuriRgssBoot) && (!@yuri_last_slow || started-@yuri_last_slow>=5.0)
+        @yuri_last_slow=started
+        YuriRgssBoot.note("RGSS assistance slow frame: #{(elapsed*1000).round} ms")
+      end
       super(*args)
     ensure
       @tsumigeya_updating = false

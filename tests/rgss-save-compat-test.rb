@@ -27,7 +27,11 @@ class Bitmap
   def initialize(*args)
     return @path=args if args.length==2
     name=args.first
-    actual=$bitmap_cache[name.downcase]
+    actual=if name.start_with?('Save/') && File.file?(File.expand_path(name))
+      name
+    else
+      $bitmap_cache[name.downcase]
+    end
     raise Errno::ENOENT,name unless actual
     raise PHYSFSError,'PhysFS: stale cached file' unless File.file?(File.expand_path(actual))
     raise RuntimeError,'broken decoder' if File.binread(actual,3)!='PNG' && !File.binread(actual,8).start_with?("\x89PNG".b)
@@ -100,13 +104,13 @@ Dir.mktmpdir do |base|
     png="\x89PNG\r\n\x1a\nsynthetic thumbnail".b
     File.binwrite('Save/preview.cdat',png)
     check('New thumbnail exists physically but not in native bitmap cache',File.file?('Save/preview.cdat') && !$bitmap_cache.key?('save/preview.cdat'))
-    check('Native Bitmap save thumbnail exact-case cache miss recovers the real file',Bitmap.new('Save/preview.cdat').path=='Save/preview.cdat' && $bitmap_reloads==1)
-    check('Native Bitmap repeated thumbnail never reloads cache again when visible',Bitmap.new('save/PREVIEW.CDAT').path=='Save/preview.cdat' && $bitmap_reloads==1)
+    check('Native Bitmap save thumbnail direct lookup loads newly written image',Bitmap.new('Save/preview.cdat').path=='Save/preview.cdat' && $bitmap_reloads==0)
+    check('Native Bitmap case correction never reloads cache',Bitmap.new('save/PREVIEW.CDAT').path=='Save/preview.cdat' && $bitmap_reloads==0)
     File.binwrite('Save/3.cdat',png)
-    check('Next runtime-created thumbnail loads after a single targeted cache refresh',Bitmap.new('Save/3.cdat').path=='Save/3.cdat' && $bitmap_reloads==2)
-    check('Missing bitmap save remains missing without unnecessary full cache scan',raises(Errno::ENOENT){Bitmap.new('Save/absent.cdat')} && $bitmap_reloads==2)
+    check('Next runtime-created thumbnail loads without a full cache refresh',Bitmap.new('Save/3.cdat').path=='Save/3.cdat' && $bitmap_reloads==0)
+    check('Missing bitmap save remains missing without unnecessary full cache scan',raises(Errno::ENOENT){Bitmap.new('Save/absent.cdat')} && $bitmap_reloads==0)
     File.binwrite('Save/notimage.cdat','not an image')
-    check('Non-image save cannot be misinterpreted or regenerated as a thumbnail',raises(Errno::ENOENT){Bitmap.new('Save/notimage.cdat')} && $bitmap_reloads==2)
+    check('Non-image save cannot be misinterpreted or regenerated as a thumbnail',raises(RuntimeError){Bitmap.new('Save/notimage.cdat')} && $bitmap_reloads==0)
     check('Non-save bitmap and numeric constructor remain native',raises(Errno::ENOENT){Bitmap.new('Graphics/absent.png')} && Bitmap.new(32,32).path==[32,32])
     # Existing save attribute emulation is advisory only: the game sees a
     # successful hidden/archive flag without altering Linux file permissions.
@@ -119,11 +123,12 @@ Dir.mktmpdir do |base|
     check('Windows attributes never grant fake missing file or chmod permissions',attrs.call('Save/absent.cdat',2)==0 && get_attrs.call('Save/absent.cdat')==0xffffffff && attrs.call('Save/preview.cdat',1)==0 && File.stat('Save/preview.cdat').mode==before_mode)
     # Recreate thumbnail with different actual case. PhysFS cached path now
     # points to deleted slot and emits PHYSFSError, not ENOENT.
+    $bitmap_cache['save/3.cdat']='Save/3.cdat'
     File.unlink(File.join(root,'Save/3.cdat'))
     File.binwrite(File.join(root,'Save/3.CDAT'),png)
-    check('Stale PhysFS cached filename after deletion/recreation is refreshed',Bitmap.new('Save/3.cdat').path=='Save/3.CDAT' && $bitmap_reloads==3)
+    check('Stale PhysFS cached filename is corrected after deletion/recreation',Bitmap.new('Save/3.cdat').path=='Save/3.CDAT' && $bitmap_reloads==0)
     File.unlink(File.join(root,'Save/3.CDAT'))
-    check('Deleted bitmap remains absent and no fake cached save is recreated',raises(PHYSFSError){Bitmap.new('Save/3.cdat')} && $bitmap_reloads==3 && !File.exist?('Save/3.cdat'))
+    check('Deleted bitmap remains absent and no fake cached save is recreated',raises(PHYSFSError){Bitmap.new('Save/3.cdat')} && $bitmap_reloads==0 && !File.exist?('Save/3.cdat'))
     check('Missing custom slot stays missing, no fabricated file',raises(Errno::ENOENT){load_data('Save/999.cdat')} && !File.exist?('Save/999.cdat'))
     check('save_data cannot manufacture missing parent',raises(Errno::ENOENT){save_data(:x,'Saves/1.cdat')} && !Dir.exist?('Saves'))
     File.binwrite('Save/bad.cdat','bad')

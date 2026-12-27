@@ -89,7 +89,10 @@ module YuriRgssBoot
         begin
           error=event.raised_exception
           system_exit=error.is_a?(SystemExit)
-          next unless system_exit || (@battle_active && @raise_count<24)
+          fatal_class=error.is_a?(SystemStackError) || error.is_a?(NoMemoryError)
+          # A custom script may catch a critical exception or show a dialog
+          # itself then exit. Record bounded classes and section locations.
+          next unless system_exit || fatal_class || (@battle_active && @raise_count<24)
           @raise_count+=1 unless system_exit
           kind=error.class.name
           details=if system_exit
@@ -111,6 +114,7 @@ module YuriRgssBoot
             end
           end.join(" <- ")
           note("Ruby raise #{kind}#{details} at #{frames}")
+          record_exception(error) if fatal_class || (system_exit && error.status!=0)
         rescue StandardError
           nil
         end
@@ -218,5 +222,11 @@ YuriRgssBoot.note("Ruby preload reached; RGSS scripts decoded")
 YuriRgssBoot.trace
 YuriRgssBoot.watch_fatal_handler
 YuriRgssBoot.watch_exit
+at_exit do
+  error=$!
+  if error && (!error.is_a?(SystemExit) || error.status!=0)
+    YuriRgssBoot.record_exception(error)
+  end
+end
 # Do not prepend/alias Graphics.update. RGSS plugins commonly alias update
 # after preload; a prepended probe would then call itself recursively.
