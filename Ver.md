@@ -2,6 +2,12 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
+## 0.2.35 — Dịch trước hội thoại RGSS (XP/VX/VX Ace)
+- Đọc trước nội dung thoại và lựa chọn từ danh sách sự kiện gần vị trí hiện tại; chỉ đọc lệnh văn bản được phép, không chạy script hay sửa dữ liệu game.
+- Ưu tiên lời thoại đang chờ, trả bản dịch nhỏ về renderer ngay khi có, tiếp tục dịch trước khi người chơi đọc; giảm thời gian chờ giữa các lượt.
+- Dùng hộp thoại gốc, không phủ lớp bản dịch Android lớn; nếu bản dịch quá muộn và không thể vẽ lại an toàn, giữ nguyên hộp thoại rồi dùng bản đã lưu lần sau.
+- 134 kiểm tra Ruby trên dữ liệu mô phỏng đã qua; cần kiểm tra độ trễ trên thiết bị thật.
+
 ## 0.2.34 — Sửa lỗi văng trận và chỉ số Bitmap trong VX Ace
 - Theo traceback thực tế: lớp popup LNX/SVXP trả về trước khi khởi tạo Sprite native; khi vào trận, dispose gây MKXPError. Khôi phục nhánh khởi tạo popup ẩn đã có sẵn của plugin, giữ nguyên popup chiến đấu và không che lỗi khác.
 - Menu chỉ số dùng mẫu biểu thức có tác dụng vẽ; mkxp-z trả Bitmap sau draw_text, khiến template in thêm #<Bitmap:0x…>. Bỏ đúng giá trị trả về Bitmap trong template; số, chuỗi và lỗi thật vẫn giữ nguyên.

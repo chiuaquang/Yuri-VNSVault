@@ -41,11 +41,11 @@ public final class RgssTranslationUi {
    if(b.getBoolean("stopped",false)){pollPaused=true;return;}
    // A local model occupied by background translation is a queue delay,
    // not a provider failure. Give the current dialogue another quick chance.
-   if(b.getBoolean("busy",false)){nextPoll=now+250;return;}
+   if(b.getBoolean("busy",false)){nextPoll=now+100;return;}
    // Transient IPC/network errors are retried, not permanently disabling the mode.
    if(!b.getBoolean("ok",false)||!error.isEmpty()){nextPoll=now+Math.min(30000,1000L<<Math.min(5,failures++));}
-   else {failures=0;nextPoll=b.getBoolean("current",false)?0:android.os.SystemClock.elapsedRealtime()+300;}
-  },100,120,TimeUnit.MILLISECONDS);control.scheduleWithFixedDelay(()->{if(!closed&&menuOpen)refresh();},1000,1500,TimeUnit.MILLISECONDS);}
+   else {failures=0;nextPoll=b.getBoolean("work",false)?0:android.os.SystemClock.elapsedRealtime()+(b.getBoolean("current",false)?80:220);}
+  },60,60,TimeUnit.MILLISECONDS);control.scheduleWithFixedDelay(()->{if(!closed&&menuOpen)refresh();},1000,1500,TimeUnit.MILLISECONDS);}
   void close(){closed=true;live.shutdownNow();control.shutdownNow();a.runOnUiThread(()->{if(dialog!=null)dialog.dismiss();});new Thread(()->call("detach",null),"rgss-detach").start();}
   void toast(String text){a.runOnUiThread(()->{if(!closed&&!a.isFinishing())Toast.makeText(a,text,Toast.LENGTH_SHORT).show();});}
   void submit(String method,Bundle extras,Runnable after){if(closed)return;try{control.execute(()->{Bundle b=call(method,extras);if(!b.getBoolean("ok",false)){toast(b.getString("error","Không thực hiện được"));}else{error="";if("settings".equals(method)){pollPaused=false;liveMode=b.getInt("mode")==2;failures=0;nextPoll=0;}state=b;if(after!=null)a.runOnUiThread(after);}refresh();});}catch(RejectedExecutionException ignored){}}

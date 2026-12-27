@@ -405,6 +405,61 @@ module TsumigeyaRuntime
         end
       end
     end
+    # Read upcoming visible event parameters only. Never run an event, evaluate
+    # script commands, alter a branch, or replace the interpreter's list.
+    def prefetch_event(interpreter)
+      return unless @config['translation'] && @config['live'] && @config['displayMode'] != 'original'
+      list=interpreter.instance_variable_get(:@list)
+      index=interpreter.instance_variable_get(:@index)
+      return unless list.is_a?(Array) && index.is_a?(Integer) && index>=0
+      # Sample once per event position, not on every graphics frame.
+      signature=[interpreter.object_id,list.object_id,index]
+      return if @prefetch_position==signature
+      @prefetch_position=signature
+      keys=[]
+      (list[index,96] || []).each do |command|
+        params=command.parameters
+        next unless params.is_a?(Array)
+        candidates=case command.code
+        when 401,405 then [params[0]]
+        when 101 then @config['edition']=='XP' ? [params[0]] : []
+        when 102 then params[0].is_a?(Array) ? params[0] : []
+        else []
+        end
+        candidates.each do |value|
+          next unless value.is_a?(String)
+          key=text(value)
+          next unless key.size.between?(2,4096) && useful_text?(key) && !@target_set.key?(key)
+          keys << key unless keys.include?(key)
+          break if keys.size>=24
+        end
+        break if keys.size>=24
+      end
+      return if keys==@prefetch_keys
+      @prefetch_keys=keys
+      write('prefetch.json',keys)
+    rescue StandardError
+      nil
+    end
+    def hook_prefetch
+      klass=defined?(Game_Interpreter) ? Game_Interpreter : (defined?(Interpreter) ? Interpreter : nil)
+      return unless klass && (klass.method_defined?(:execute_command) || klass.private_method_defined?(:execute_command))
+      return if @prefetch_class==klass.object_id
+      @prefetch_class=klass.object_id
+      original=klass.instance_method(:execute_command)
+      klass.prepend(Module.new do
+        define_method(:execute_command) do |*args,&block|
+          return original.bind(self).call(*args,&block) if @yuri_prefetch_running
+          begin
+            @yuri_prefetch_running=true
+            TsumigeyaRuntime.prefetch_event(self)
+            super(*args,&block)
+          ensure
+            @yuri_prefetch_running=false
+          end
+        end
+      end)
+    end
     def current_keys(raw)
       # Keep every separator and page marker; don't send the same paragraph plus
       # every constituent line to a provider. Existing exact paragraph entries win.
@@ -507,13 +562,12 @@ module TsumigeyaRuntime
       nil
     end
     def clear_dialogue
-      return unless @current_dialogue
       @current_dialogue = nil
       publish_current([])
       publish_caption(false)
     end
     def reload_current_response
-      return unless @current_dialogue
+      return unless @current_dialogue || @prefetch_keys
       file = path('dialogue-response.json')
       return unless File.file?(file)
       stat = File.stat(file)
@@ -523,7 +577,7 @@ module TsumigeyaRuntime
       return unless response.is_a?(Hash) && response['source']==@config['sourceLanguage'] && response['target']==@config['targetLanguage']
       rows=response['translations']
       return unless rows.is_a?(Hash)
-      @current_dialogue[:keys].each do |key|
+      ((@current_dialogue ? @current_dialogue[:keys] : []) + (@prefetch_keys || [])).uniq.each do |key|
         value=rows[key]
         if !dictionary_value(key) && safe_translation?(key,value)
           @dictionary[key]=value
@@ -552,12 +606,12 @@ module TsumigeyaRuntime
         return
       end
       pending=!complete && (@config['live'] || @config['auto'])
-      active=pending || !translated.empty?
+      active=pending
       now=Time.now.to_f
       if @current_dialogue[:caption_text]!=translated || @current_dialogue[:caption_pending]!=pending || !@last_caption || now-@last_caption>=1.0
         @current_dialogue[:caption_text]=translated
         @current_dialogue[:caption_pending]=pending
-        publish_caption(active,pending,translated)
+        publish_caption(active,pending,'')
       end
     end
     def begin_message(window)
@@ -573,7 +627,6 @@ module TsumigeyaRuntime
       return context[:result].dup if context[:result]
       keys=current_keys(raw)
       keys.each { |key| translate(key) }
-      clear_dialogue
       @current_dialogue={raw:raw.dup,keys:keys,sequence:YuriRgssJson.nonce,late:false,window:context[:window],pages:0,finished:false}
       @response_mtime=nil
       publish_current(keys)
@@ -605,6 +658,15 @@ module TsumigeyaRuntime
       context[:result]=raw.dup if context
       raw
     end
+    def capture_queued_message(message)
+      return unless @config['translation'] && @config['live'] && @config['displayMode']!='original'
+      lines=message.respond_to?(:texts) ? message.texts : nil
+      return unless lines.is_a?(Array)
+      keys=lines.select { |line| line.is_a?(String) }.flat_map { |line| current_keys(text(line)) }.uniq.first(32)
+      publish_current(keys) unless keys.empty?
+    rescue StandardError
+      nil
+    end
     def hook_game_message
       return unless defined?(Game_Message)
       return if @game_message_class==Game_Message.object_id
@@ -619,6 +681,20 @@ module TsumigeyaRuntime
             TsumigeyaRuntime.all_message_text(super(*args,&block))
           ensure
             @yuri_all_text=false
+          end
+        end
+      end
+      if Game_Message.method_defined?(:add)
+        original_add=Game_Message.instance_method(:add)
+        mod.define_method(:add) do |*args,&block|
+          return original_add.bind(self).call(*args,&block) if @yuri_early_add
+          begin
+            @yuri_early_add=true
+            result=super(*args,&block)
+            TsumigeyaRuntime.capture_queued_message(self)
+            result
+          ensure
+            @yuri_early_add=false
           end
         end
       end
@@ -639,6 +715,7 @@ module TsumigeyaRuntime
     end
     def translate_message
       return unless @config['translation']
+      reload_current_response
       if @config['edition'] == 'XP' && defined?($game_temp) && $game_temp && $game_temp.message_text.is_a?(String)
         original = $game_temp.message_text
         translated = translate(original)
@@ -696,6 +773,7 @@ module TsumigeyaRuntime
         return
       end
       # Legacy XP/VX: capture before drawing.
+      hook_game_message
       [:refresh, :start_message].each do |name|
         next unless Window_Message.method_defined?(name)
         original = Window_Message.instance_method(name)
@@ -929,6 +1007,10 @@ module TsumigeyaRuntime
       clear_cheats if @config['cheats'] && !next_config['cheats']
       @extract_requested = true if next_config['translation'] && !@config['translation']
       @visual_dirty = true if next_config['translation'] != @config['translation'] || next_config['displayMode'] != @config['displayMode']
+      if @config['live'] && !next_config['live']
+        @prefetch_keys=nil; @prefetch_position=nil
+        write('prefetch.json',[])
+      end
       @config = next_config
       @config_mtime = stat.mtime; @config_size = stat.size
     rescue StandardError
@@ -1024,6 +1106,8 @@ module TsumigeyaRuntime
           reload_dictionary
         end
         hook_messages
+        hook_prefetch
+        reload_current_response
         hook_rich_text
         update_caption
         refresh_visible_commands

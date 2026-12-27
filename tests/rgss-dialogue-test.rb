@@ -32,6 +32,13 @@ class Game_Message
   def item_choice?;false;end
   def all_text;@texts.inject(''){|r,t|r+t+"\n"};end
 end
+Command=Struct.new(:code,:parameters)
+class Game_Interpreter
+  attr_reader :calls
+  def initialize(list);@list=list;@index=0;@calls=0;end
+  def execute_command;@calls+=1; true;end
+  def next_command;@index+=1;end
+end
 class Window_Base; end
 class Window_Message < Window_Base
   attr_reader :drawn,:log,:renderer_calls,:contents
@@ -81,6 +88,20 @@ Dir.mktmpdir do |dir|
   File.write(File.join(dir,'translations.json'),JSON.generate({'Hello [name]'=>'Chào [name]','Second sentence'=>'Câu thứ hai'}))
   load File.join(dir,'rgss.rb')
   tick
+  # Prefetch happens before text is displayed and never executes or edits
+  # the event's script/comment/metadata commands.
+  list=[Command.new(355,['dangerous_script()']),Command.new(108,['Internal comment']),Command.new(101,['FaceAsset',0]),Command.new(401,['Upcoming dialogue']),Command.new(102,[['Choose a path','Keep walking']])]
+  interpreter=Game_Interpreter.new(list)
+  check('Interpreter result unchanged and command executes once',interpreter.execute_command==true&&interpreter.calls==1)
+  check('Only visible future text is queued, no code or asset names',JSON.parse(File.read(File.join(dir,'prefetch.json')))==['Upcoming dialogue','Choose a path','Keep walking'])
+  check('Original event strings unchanged',list[3].parameters==['Upcoming dialogue'])
+  reply(dir,{'Upcoming dialogue'=>'Lời thoại sắp tới','Choose a path'=>'Chọn đường đi'})
+  tick
+  $game_message.add('Upcoming dialogue')
+  check('Queued message is prioritized before renderer starts',JSON.parse(File.read(File.join(dir,'current.json')))==['Upcoming dialogue'])
+  win=Window_Message.new;win.start
+  check('Prefetched translation renders instantly in native text box',win.drawn=="Lời thoại sắp tới\n"&&!caption(dir)['active'])
+  win.resume
   $game_message.add('Hello [name]');$game_message.add('Second sentence')
   win=Window_Message.new;win.start
   check('Actual all_text alias chain displays full translated lines, not char fragments',win.drawn=="Chào Hero\nCâu thứ hai\n"&&win.log==[win.drawn]&&win.renderer_calls==1)
@@ -117,7 +138,7 @@ Dir.mktmpdir do |dir|
   win=Window_Message.new;win.start;sleep 1.7;win.resume
   reply(dir,{'\\C[1]Late controlled sentence'=>'\\C[1]Câu có màu'});tick
   data=caption(dir)
-  check('Late controlled text uses same-location fallback, never replaying controls',data['active']&&!data['pending']&&data['translated']=='Câu có màu'&&data['x']==144&&data['y']==292&&data['screenWidth']==544&&win.contents.cleared.empty?&&win.renderer_calls==1)
+  check('Late controlled text never covers the original box or replays controls',!data['active']&&!data['pending']&&data['translated']==''&&win.contents.cleared.empty?&&win.renderer_calls==1)
   win.new_page('',{});tick
   check('Page turn clears stale caption',!caption(dir)['active'])
   win.resume
