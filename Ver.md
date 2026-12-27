@@ -3,6 +3,7 @@
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
 ## 0.2.50 — Tối ưu native RGSS, save và hiển thị thoại đã dịch
+- Sửa crash native khi khởi chạy game có tên UTF-8/ANSI trong Game.ini: kiểm tra UTF-8 trước khi dò encoding, kiểm tra kết quả iconv_open trước khi chuyển mã và có phương án Windows-1252 chỉ cho tên hiển thị. Log Traumerei Chapter 1 chỉ ra SIGSEGV trong libiconv / Config::readGameINI; đã kiểm tra lại đúng byte tiêu đề trên máy phát triển, không sửa file Game.ini của game.
 - RPG Maker XP/VX/VX Ace: mở trực tiếp tệp save/ảnh save mới theo đường dẫn hiện tại, không quét lại toàn bộ cache tài nguyên khi đang chơi. Giữ cache tĩnh cho Graphics/Audio/RTP, không tạo save giả, không sửa dữ liệu game.
 - Dùng bản dịch đã lưu với biến thể CRLF/LF và dấu xuống dòng cuối, giữ nguyên mã điều khiển và dấu phân trang. Nhận thay đổi file từ điển được ghi nguyên tử kể cả kích thước và thời gian giống nhau. Ưu tiên câu đã dịch trước lần vẽ thoại.
 - Giảm kiểm tra lặp trên bitmap không có vùng chữ cần cập nhật, tránh đo glyph khi cửa sổ thoại vẽ từng ký tự. Không chặn luồng game để đợi model dịch; không dịch lại câu có bản dịch hợp lệ.

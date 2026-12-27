@@ -393,7 +393,7 @@ void Config::readGameINI() {
         game.title = gameTitleOverride;
     
     try {
-        game.title = Encoding::convertString(game.title);
+        game.title = Encoding::convertGameTitle(game.title);
         convSuccess = true;
     }
     catch (const Exception &e) {
