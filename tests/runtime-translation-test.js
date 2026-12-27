@@ -45,3 +45,38 @@ const narrowed=narrower.wrapText('Chào các bạn',16,s=>s.length);
 assert.equal(narrowed,'Chào các\nbạn','50% of visible width wraps earlier');
 assert(narrowed.split('\n').every(l=>l.length<=8));
 console.log('PASS selected Word Wrap width is applied to MV/MZ measured renderer');
+
+// Native message-conversion path measures inline enlargement without permanently
+// changing the font or discarding explicit page separators.
+const assist3={read:()=>({}),options:{displayMode:'translated',fontScale:1},errors:[]};
+class SizedBitmap {
+    constructor(){this.fontSize=48;}
+    measureTextWidth(t){return t.length*this.fontSize/4;}
+    drawText(){}
+}
+class MessageBase {
+    convertEscapeCharacters(t){return t;}
+    resetFontSettings(){}
+}
+class WindowMessage extends MessageBase {
+    constructor(){super();this.contents=new SizedBitmap();}
+    contentsWidth(){return 100;}
+    newLineX(){return 0;}
+    standardFontSize(){return 24;}
+}
+const ctx3={...ctx,TsumigeyaAssist:assist3,Bitmap:SizedBitmap,Window_Base:MessageBase,Window_Message:WindowMessage,Game_Message:class {add(t){this.text=t;}setChoices(){} }};
+ctx3.window=ctx3;vm.runInNewContext(source,ctx3);
+const win=new WindowMessage();
+for (const sizeCode of ['\x1b{','\x1bFS[36]']) {
+    const input=sizeCode+'abcdefghijklm nop';
+    const actual=win.convertEscapeCharacters(input);
+    assert(actual.includes('\n'),'native message wraps enlarged font');
+    assert(actual.replace(sizeCode,'').split('\n').every(s=>s.length*9<=96),'enlarged glyphs fit native width');
+    assert.equal(actual.replace(/\n/g,'').replace(/ /g,''),input.replace(/ /g,''),'escape and every glyph retained');
+    assert.equal(win.contents.fontSize,48,'measurement restores prior game font');
+}
+const pages='Before\fAfter';
+assert.equal(win.convertEscapeCharacters(pages),pages,'explicit page boundary survives');
+const positioned='\x1bPX[10]abcdefghijklm nop';
+assert.equal(win.convertEscapeCharacters(positioned),positioned,'absolute-position plugin text left unchanged');
+console.log('PASS native MV/MZ inline sizes and page/control boundaries');

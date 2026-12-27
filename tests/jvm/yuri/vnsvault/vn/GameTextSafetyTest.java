@@ -16,6 +16,11 @@ public class GameTextSafetyTest {
         String[] denied={"【T01】 B1F","【T01】 2F","【D07】 B1F","A12","Map003","B2F","2F","x_code","hero_hp","立ち絵H(特定)_ハコ-","---開始1---","◆◆戦闘カットイン文章②◆◆","①Hイベント開始①","\\CE[148]","\\SE[ba__ガラスが割れる1]","foo.png","Graphics/Characters/Actor1","// marker","$game_variables[2] = 1","let x = 3","battlebacks2","<name>"};
         for(int i=0;i<denied.length;i++)if(TranslationCore.useful(denied[i]))throw new AssertionError("Standalone code accepted at index "+i);
         ok(true,"Reject standalone map IDs, paths, annotations and engine expressions");
+        String[] rubyCode={"if $game_switches[1]","unless @finished","SceneManager::Scene_Map","RPG::Actor","module Graphics","def refresh","Audio.bgm_play \"Theme\"","return true","foo();","Hello world\n$game_variables[3] = 4","battleback 2"};
+        for(String code:rubyCode)if(TranslationCore.useful(code))throw new AssertionError("Ruby or mixed script accepted: "+code);
+        ok(true,"Reject Ruby commands and embedded executable lines, not only JavaScript");
+        ok(TranslationCore.useful("If you have time, help me.")&&TranslationCore.useful("Return to the village.")&&TranslationCore.useful("End")&&TranslationCore.useful("End of story."),"Keep ordinary conditional dialogue and menu labels");
+        ok(!TranslationCore.valid("Hello there","return true"),"Reject code-shaped model output before dictionary or export");
         String[] accepted={"Let me go.","Hello world","Yes","No","Well-being","Open the door, please.","Open Map003 now","Hi [player_name]","Use \\C[27] red text","Find the entrance to 【T01】 B1F."};
         for(int i=0;i<accepted.length;i++)if(!TranslationCore.useful(accepted[i]))throw new AssertionError("Natural dialogue rejected at index "+i);
         ok(true,"Keep ordinary dialogue and mixed inline tokens");

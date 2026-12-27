@@ -152,3 +152,10 @@ Additional 0.2.46 RGSS candidate regression checks:
 - Legacy text encoded as binary UTF-8 and US-ASCII tag: runtime key capture, safe native export, private/custom dialogue wrappers; original and bilingual mode transitions tested.
 - Real game-specific VX save issue requires the user-provided original ZIP or save/script files; native fallback tested with synthetic existing/missing/corrupt save paths only, never invents data.
 - Pokémon Rizu XP actual authorized Data-only test: 1,976 -> 15,813 catalog rows, 0 errors, ~4.1s extraction. Both message tables parsed; sample patch preserved 10,691 core and 5,140 game lookup keys. Shared keys remain unchanged and use runtime dictionary. No game data committed.
+
+Further 0.2.46 regression cases (host only):
+- XP/VX/VX Ace custom native Marshal and .rbdata visible fields; script/save/config/non-Marshal excluded. VX System::Terms, CP932 dictionary-only read; original encoding preserved.
+- Shared safety validation and Ruby runtime tests reject code-shaped rows and unsafe target strings; preserve inline resources, variables and normal dialogue.
+- XP/VX legacy raw color commands wrap using visible width. MV/MZ inline font-size, page-break and absolute-position control tests; font state restored. No unsafe automatic pagination on legacy RGSS.
+- Ruby suite: 231 PASS lines. JavaScript runtime, live translation, late dialogue, auto-refresh, saved dictionary boot and audio bridge fixtures tested. No physical-device gameplay verification.
+- Integrated JVM suite: 998 PASS lines on host (optional native CAB fixture checked in CI).

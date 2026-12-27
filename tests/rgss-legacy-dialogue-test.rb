@@ -75,6 +75,20 @@ Dir.mktmpdir do |dir|
     output=wrapped.drawn.first
     check("#{edition} translated words wrap within visible page",output&&output.lines.size>1&&output.lines.map(&:chomp).join(' ')==long_translation&&output.lines.all?{|t|wrapped.contents.text_size(t.chomp).width<=112})
     check("#{edition} dictionary remains original unwrapped content",JSON.parse(File.read(File.join(dir,'translations.json')))[long_source]==long_translation)
+
+    colored_source="\\C[1]#{long_source}"
+    colored_translation="\\C[1]#{long_translation}"
+    File.write(File.join(dir,'translations.json'),JSON.generate({colored_source=>colored_translation}))
+    TsumigeyaRuntime.instance_variable_set(:@dict_mtime,nil)
+    TsumigeyaRuntime.instance_variable_set(:@last,0);Graphics.update
+    $game_temp.message_text=edition=='XP' ? colored_source : nil
+    $game_message.texts=edition=='VX' ? [colored_source] : []
+    colored=Window_Message.new;colored.update
+    rendered=colored.drawn.first
+    check("#{edition} stock raw color control wraps within native width",rendered && rendered.lines.size>1 && rendered.scan(/\\C\[1\]/).size==1 && rendered.gsub(/\\C\[1\]/,'').lines.map(&:chomp).join(' ')==long_translation)
+    custom="\\CUSTOM[3]#{long_translation}"
+    check("#{edition} unknown raw controls never reflowed",TsumigeyaRuntime.legacy_wrapped(colored,'different',custom)==custom)
+
     binary_source="I'm not ready…".b
     File.write(File.join(dir,'translations.json'),JSON.generate({"I'm not ready…"=>"Tôi chưa sẵn sàng…"}))
     TsumigeyaRuntime.instance_variable_set(:@dict_mtime,nil)
@@ -146,4 +160,8 @@ Dir.mktmpdir do |dir|
   check('Essentials XP script message translated before placeholder replacement',MessageTypes.getFromHash(24,'Hello {1}!')=='Xin chào {1}!')
   check('Essentials XP map message uses saved dictionary',MessageTypes.getFromMapHash(3,'Look here')=='Nhìn đây')
   check('Essentials XP unrelated lookup category stays unchanged',MessageTypes.getFromHash(1,'Look here')=='Look here')
+  check('RGSS Ruby script lines excluded from capture',!TsumigeyaRuntime.useful_text?('if $game_switches[1]') && !TsumigeyaRuntime.useful_text?('RPG::Actor') && !TsumigeyaRuntime.useful_text?("Hello\n$game_variables[1] = 5"))
+  check('RGSS ordinary conditional dialogue and menu labels retained',TsumigeyaRuntime.useful_text?('If you have time, help me.') && TsumigeyaRuntime.useful_text?('End'))
+  check('RGSS rejects code-shaped dictionary value',!TsumigeyaRuntime.safe_translation?('Hello there','return true'))
+  check('RGSS inline resource paths kept byte-for-byte',TsumigeyaRuntime.safe_translation?('Open Graphics/Pictures/door.png','Mở Graphics/Pictures/door.png') && !TsumigeyaRuntime.safe_translation?('Open Graphics/Pictures/door.png','Mở cửa.png'))
 end

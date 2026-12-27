@@ -316,11 +316,24 @@ module TsumigeyaRuntime
     # Match game control tokens before translating visible strings. The Java
     # broker has the stricter engine-independent guard; this prevents unsafe
     # dictionary entries from ever reaching a Ruby message renderer.
-    TEXT_TOKENS = /\\(?:[A-Za-z]+(?:\[[^\]\r\n]*\])?|#\[[^\]\r\n]*\]|[^\r\n])|#(?:[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})\b|%\{[^{}\r\n]+\}|\{\{[^{}\r\n]*\}\}|\{[^{}\r\n]*\}|\[[^\[\]\r\n]*\]|<[\/!?]?[A-Za-z_][^<>\r\n]*>|%(?:\([^)]+\))?(?:\d+\$)?[#0 +\-]*[0-9]*(?:\.[0-9]+)?[sdifoxXegc%]|%\d+|\$[A-Za-z_][A-Za-z_0-9]*(?:\.[A-Za-z_][A-Za-z_0-9]*)*|【[A-Z]{1,8}[-_]?\d{1,8}[A-Z]*】|[①-⑳◆◇■□]|(?<![\p{L}\p{N}_])(?:[\p{L}\p{N}]+(?:_[\p{L}\p{N}-]+)+|[A-Za-z]{1,8}\d{1,8}[A-Za-z]{0,5}|B?\d{1,4}F|[A-Za-z]{1,8}[-_]\d{1,8})(?![\p{L}\p{N}_])/u
+    TEXT_TOKENS = /\\(?:[A-Za-z]+(?:\[[^\]\r\n]*\])?|#\[[^\]\r\n]*\]|[^\r\n])|#(?:[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})\b|%\{[^{}\r\n]+\}|\{\{[^{}\r\n]*\}\}|\{[^{}\r\n]*\}|\[[^\[\]\r\n]*\]|<[\/!?]?[A-Za-z_][^<>\r\n]*>|%(?:\([^)]+\))?(?:\d+\$)?[#0 +\-]*[0-9]*(?:\.[0-9]+)?[sdifoxXegc%]|%\d+|\$[A-Za-z_][A-Za-z_0-9]*(?:\.[A-Za-z_][A-Za-z_0-9]*)*|【[A-Z]{1,8}[-_]?\d{1,8}[A-Z]*】|[①-⑳◆◇■□]|(?<![\p{L}\p{N}_])(?:[\p{L}\p{N}]+(?:_[\p{L}\p{N}-]+)+|[A-Za-z]{1,8}\d{1,8}[A-Za-z]{0,5}|B?\d{1,4}F|[A-Za-z]{1,8}[-_]\d{1,8})(?![\p{L}\p{N}_])|(?i:(?:https?:\/\/|file:\/\/)[^\s<>]+|(?:[A-Za-z]:)?(?:[\p{L}\p{N}_-]+\\)+[\p{L}\p{N}_.-]+|(?:img|audio|Graphics|Audio|Data|Scripts|game|www|assets|plugins|tl)\/[\p{L}\p{N}_.\/-]+|(?:[\p{L}\p{N}_-]+\/){2,}[\p{L}\p{N}_.-]+|[\p{L}\p{N}_-]+\.(?:png|jpe?g|webp|gif|bmp|ogg|m4a|wav|mp3|mid|avi|mp4|webm|ttf|otf|js|json|rb|rpyc?|rpa|rvdata2?|rxdata|rgss[23]?a|rpgm[vom]|exe|dll|ini|dat|zip|7z|rar))(?![\p{L}\p{N}_])/u
+    # Reject standalone engine/script commands without rejecting natural
+    # dialogue such as "If you have time" or mixed inline control codes.
+    def code_line?(value)
+      return false unless value.is_a?(String)
+      value.split(/\r\n|\r|\n/,-1).any? do |line|
+        t=line.strip
+        next false if t.gsub(TEXT_TOKENS, '').empty?
+        t.match?(/\A(?:[@$]|\/\/|\/\*|\*\/|<!--|(?:function|var|let|const)\s+\w+\s*[=;(:]|[A-Za-z_][\w.:]*\s*\([^)]*\)\s*;?\z|[A-Za-z_$][\w.$\[\]']*\s*(?:=|\+=|-=|==|===|=>)\s*.+)/m) ||
+        t.match?(/\A(?:(?:if|unless|elsif|while|until|case|when|return|yield)\s+(?:[$@][A-Za-z_].*|(?:true|false|nil)\b.*|[A-Za-z_]\w*(?:::[A-Za-z_]\w*)+.*|[A-Za-z_][\w.]*\s*(?:==|!=|<=|>=|=>).*)|(?:class|module)\s+[A-Z][\w:]*(?:\s*<.*)?|def\s+[a-z_][\w.!?=]*(?:\([^)]*\))?|[A-Z]\w*(?:::[A-Za-z_]\w*)+(?:\.[A-Za-z_]\w*[!?]?)?;?|(?:[A-Za-z_][\w]*\.)+[A-Za-z_]\w*[!?]?\s+(?:[$@].*|['"].*|[0-9]+(?:\s*,.*)?)|(?:end|else|begin|rescue|ensure)\s*;)\z/m)
+      end
+    rescue StandardError
+      false
+    end
     def useful_text?(value)
       return false unless value.is_a?(String) && value.size.between?(1,8192)
       t = value.strip
-      return false if t.empty? || t.match?(/\A(?:[@#]|\/\/|\/\*|\*\/|<!--|\$[A-Za-z_]|(?:function|def|class)\s+\w+\s*[(:]|(?:var|let|const)\s+\w+\s*[=;]|(?:if|while|for|switch|eval)\s*\(|[A-Za-z_][\w.:]*\s*\([^)]*\)\s*;?\z|[A-Za-z_$][\w.$\[\]']*\s*(?:=|\+=|-=|==|===|=>)\s*.+)/im)
+      return false if t.empty? || code_line?(t) || t.match?(/\Abattlebacks?\s*[12]?\z/i) || t.match?(/\A(?:[@#]|\/\/|\/\*|\*\/|<!--|\$[A-Za-z_]|(?:function|def|class)\s+\w+\s*[(:]|(?:var|let|const)\s+\w+\s*[=;]|(?:if|while|for|switch|eval)\s*\(|[A-Za-z_][\w.:]*\s*\([^)]*\)\s*;?\z|[A-Za-z_$][\w.$\[\]']*\s*(?:=|\+=|-=|==|===|=>)\s*.+)/im)
       return false if t.match?(/\A(?:[-—]{2,}|[①-⑳◆◇■□]).*(?:[-—]{2,}|[①-⑳◆◇■□])\z/m)
       return false if t.match?(/\A\S*[_$]\S*\z|\A\S+\.(?:png|jpe?g|webp|gif|bmp|ogg|wav|mp3|rb|rpyc?|json|rvdata2?|rxdata|exe|dll|ini|dat)\z/i)
       residue = t.gsub(TEXT_TOKENS,' ').strip
@@ -332,7 +345,7 @@ module TsumigeyaRuntime
     end
     def safe_translation?(original, translated)
       useful_text?(original) && translated.is_a?(String) && !translated.strip.empty? &&
-        translated.size <= 16384 && original.scan(TEXT_TOKENS) == translated.scan(TEXT_TOKENS) &&
+        translated.size <= 16384 && !code_line?(translated) && original.scan(TEXT_TOKENS) == translated.scan(TEXT_TOKENS) &&
         original.scan(/\r\n|\r|\n|\f/) == translated.scan(/\r\n|\r|\n|\f/)
     rescue StandardError
       false
@@ -1004,6 +1017,9 @@ module TsumigeyaRuntime
           raise 'Dialogue measure budget' if calls>384
           measured[token]=case token
           when /\A\x1b[Cc]\[\d{1,4}\]\z/, /\A\x1b[.$|!><^]\z/ then 0
+          when /\A\\[Cc]\[\d{1,4}\]\z/
+            raise 'Unexpected raw RPG escape' unless controls==:legacy
+            0
           when /\A\x1b[Ii]\[\d{1,4}\]\z/ then 26
           else
             raise 'Unknown RPG escape' if token.include?("\x1b") || token.include?("\\")
@@ -1014,7 +1030,7 @@ module TsumigeyaRuntime
         end
         output=[]
         value.split("\n",-1).each do |paragraph|
-          tokens=paragraph.scan(/\x1b(?:[CcIi]\[\d{1,4}\]|[.$|!><^])|\[[^\[\]\n]*\]|[ \t]+|[^\x1b\\\[\s]+|./m)
+          tokens=paragraph.scan(/\\[Cc]\[\d{1,4}\]|\x1b(?:[CcIi]\[\d{1,4}\]|[.$|!><^])|\[[^\[\]\n]*\]|[ \t]+|[^\x1b\\\[\s]+|./m)
           raise 'Invalid dialogue tokens' unless tokens.join==paragraph
           line=''; line_width=0; gap=''; gap_width=0
           # Keep a word (including an adjacent control/token) together while
@@ -1034,7 +1050,7 @@ module TsumigeyaRuntime
               gap<<units.join; gap_width+=length
               next
             end
-            if !line.empty? && line_width+gap_width+length>width
+            if line_width>0 && line_width+gap_width+length>width
               output<<line
               line='';line_width=0;gap='';gap_width=0
             end
@@ -1048,14 +1064,14 @@ module TsumigeyaRuntime
                 unit.scan(/\X/).each do |glyph|
                   w=size.call(glyph)
                   raise 'Glyph wider than dialogue' if w>width
-                  if !line.empty? && line_width+w>width
+                  if line_width>0 && line_width+w>width
                     output<<line;line='';line_width=0
                   end
                   line<<glyph;line_width+=w
                 end
               else
                 raise 'Control or token wider than dialogue' if n>width
-                if !line.empty? && line_width+n>width
+                if line_width>0 && line_width+n>width
                   output<<line;line='';line_width=0
                 end
                 line<<unit;line_width+=n
@@ -1195,7 +1211,10 @@ module TsumigeyaRuntime
       available=right-left-4
       lines=(bottom/height).floor
       return translated if lines<1
-      wrap_dialogue_text(translated,bitmap,available,lines,false)
+      # Stock XP/VX color changes do not occupy a glyph. Preserve them
+      # byte-for-byte while measuring the visible text; any other raw
+      # escape (variables, script/plugin commands) is still left untouched.
+      wrap_dialogue_text(translated,bitmap,available,lines,:legacy)
     rescue StandardError
       translated
     end

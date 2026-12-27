@@ -18,16 +18,31 @@ public final class GameTextSafety {
             "|"+MARKER+
             "|(?<![\\p{L}\\p{N}_])(?:[\\p{L}\\p{N}]+(?:_[\\p{L}\\p{N}-]+)+|"+ID+")(?![\\p{L}\\p{N}_])"+
             "|(?i:(?:https?://|file://)[^\\s<>]+|(?:[A-Za-z]:)?(?:[\\p{L}\\p{N}_-]+\\\\)+[\\p{L}\\p{N}_.-]+|(?:img|audio|Graphics|Audio|Data|Scripts|game|www|assets|plugins|tl)/[\\p{L}\\p{N}_.\\/-]+|(?:[\\p{L}\\p{N}_-]+/){2,}[\\p{L}\\p{N}_.-]+|[\\p{L}\\p{N}_-]+\\."+EXT+")(?![\\p{L}\\p{N}_])");
-    private static final Pattern STANDALONE_ID = Pattern.compile("(?i)(?:"+ID+"|battlebacks?[12]?|autotiles|tilesets|[a-z][a-z0-9]*_[a-z0-9_-]+)");
+    private static final Pattern STANDALONE_ID = Pattern.compile("(?i)(?:"+ID+"|battlebacks?\\s*[12]?|autotiles|tilesets|[a-z][a-z0-9]*_[a-z0-9_-]+)");
     private static final Pattern FILE_NAME = Pattern.compile("(?i)\\S+\\."+EXT+"(?:\\s*)$");
     private static final Pattern SCRIPT = Pattern.compile(
             "(?is)^(?:[@#]|//|/\\*|\\*/|<!--|\\$[A-Za-z_]|(?:function|def|class)\\s+[A-Za-z_][\\w.]*\\s*[(:]|(?:var|let|const)\\s+[A-Za-z_][\\w.]*\\s*[=;]|(?:if|while|for|switch|eval)\\s*\\(|[A-Za-z_][\\w.:]*\\s*\\([^)]*\\)\\s*;?|[A-Za-z_$][\\w.$\\[\\]']*\\s*(?:=|\\+=|-=|==|===|=>)\\s*.+|(?:return|yield|require|import|include)\\s+['\"]).*");
+    // Ruby/RGSS command syntax that is not covered by JS-style if(...)
+    // detection. Require syntactic markers; ordinary English "If you..."
+    // and UI labels such as "End" or "Return" remain visible text.
+    private static final Pattern RUBY_STATEMENT = Pattern.compile(
+            "(?s)^(?:(?:if|unless|elsif|while|until|case|when|return|yield)\\s+(?:[$@][A-Za-z_].*|(?:true|false|nil)\\b.*|[A-Za-z_]\\w*(?:::[A-Za-z_]\\w*)+.*|[A-Za-z_][\\w.]*\\s*(?:==|!=|<=|>=|=>).*)|(?:module|class)\\s+[A-Z][\\w:]*(?:\\s*<.*)?|def\\s+[a-z_][\\w.!?=]*(?:\\([^)]*\\))?|[A-Z]\\w*(?:::[A-Za-z_]\\w*)+(?:\\.[A-Za-z_]\\w*[!?]?)?;?|(?:[A-Za-z_][\\w]*\\.)+[A-Za-z_]\\w*[!?]?\\s+(?:[$@].*|['\"].*|[0-9]+(?:\\s*,.*)?)|(?:end|else|begin|rescue|ensure)\\s*;)$");
+    private static boolean codeLine(String value){
+        if(value==null)return false;
+        for(String row:value.split("[\\r\\n]",-1)){
+            String trimmed=row.trim();
+            // An unchanged standalone interpolation may occupy its own dialogue line.
+            if(PROTECTED.matcher(trimmed).matches())continue;
+            if(!trimmed.isEmpty()&&(SCRIPT.matcher(trimmed).matches()||RUBY_STATEMENT.matcher(trimmed).matches()))return true;
+        }
+        return false;
+    }
     private static final Pattern DECORATED = Pattern.compile("(?s)^(?:[-—]{2,}|[◆◇■□①-⑳]).*(?:[-—]{2,}|[◆◇■□①-⑳])$");
     private static final Pattern SINGLE_CODE = Pattern.compile("(?s)^(?:\\S*[_$]\\S*|[A-Za-z0-9]+[-:][A-Za-z0-9_-]*\\d[A-Za-z0-9_-]*|\\S*\\d[-_]\\S*|\\S*[_-](?:[\\p{IsHan}\\p{IsHiragana}\\p{IsKatakana}][\\S]*)|[\\p{IsHan}\\p{IsHiragana}\\p{IsKatakana}]+[-_]\\S*)$");
     public static boolean useful(String source){
         if(source==null||source.length()>8192)return false;
         String t=source.trim();
-        if(t.isEmpty()||SCRIPT.matcher(t).matches()||DECORATED.matcher(t).matches()||FILE_NAME.matcher(t).matches()||
+        if(t.isEmpty()||codeLine(t)||DECORATED.matcher(t).matches()||FILE_NAME.matcher(t).matches()||
                 STANDALONE_ID.matcher(t).matches()||SINGLE_CODE.matcher(t).matches())return false;
         // Strip all inline engine tokens. If nothing linguistic remains, this is
         // code, floor/map ID, a file path, placeholders or a decorative marker.
@@ -41,7 +56,7 @@ public final class GameTextSafety {
         return result;
     }
     public static boolean valid(String original,String translated){
-        return useful(original)&&translated!=null&&!translated.trim().isEmpty()&&translated.length()<=16384&&
+        return useful(original)&&translated!=null&&!translated.trim().isEmpty()&&translated.length()<=16384&&!codeLine(translated)&&
                 lineBreaks(original).equals(lineBreaks(translated))&&tokens(original).equals(tokens(translated));
     }
     private static List<String> lineBreaks(String s){

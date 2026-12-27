@@ -2,7 +2,7 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
-## 0.2.46 — Sửa nhập RTP XP và game RPG Maker trong bộ cài EXE
+## 0.2.46 — Hoàn thiện RPG Maker XP/VX/VX Ace, nhập RTP và Word Wrap
 - RTP RPG Maker XP: chấp nhận riêng dòng thư mục Inno Setup không kèm kích thước, đối chiếu an toàn với danh sách file, giữ RTP đang dùng nếu lỗi. Tái hiện lỗi bằng chính `xp_rtp104e.exe` người dùng cung cấp; bản sửa nhập 881 tệp, 21.310.413 byte trên máy kiểm thử.
 - Nhập trò chơi: khi ZIP/RAR/7z không chứa game trực tiếp, tìm bộ cài tự giải nén RPG Maker XP/VX/VX Ace chứa CAB độc lập. Đọc CAB bằng cabextract ARM64 1.12, không chạy EXE Windows, kiểm tra đường dẫn/kích thước, giải nén vào thư mục tạm, nhận đúng engine và dọn bản sao bộ cài sau khi xác minh. Hỗ trợ tên ASCII/UTF-8; không giải nén bộ cài đa phần hoặc định dạng EXE không phải CAB.
 - Tái hiện bằng file Creepypasta Land RAR của người dùng: bên trong chứa EXE CAB, giải nén 1.213 tệp/515.411.460 byte và nhận đúng RPG Maker VX Ace (không phải VX). Không đưa file game hoặc RTP vào mã nguồn.
@@ -10,6 +10,9 @@ Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 - Sửa hiển thị thoại XP/VX với chuỗi legacy có dấu câu UTF-8 và phương thức `start_message`/`refresh` private; không nhầm custom `process_all_text` của VX là fiber VX Ace. Cho phép đọc dòng text US-ASCII hợp lệ vào từ điển, nhưng không xuất đè chuỗi có encoding không tương thích. Khi chọn dịch trong game, thoát chế độ chỉ hiện nguyên bản, giữ lựa chọn song ngữ nếu đã đặt.
 - Sửa đọc/ghi save RGSS tùy chỉnh: nếu bộ đọc native không tìm thấy tệp, thử đọc tệp save thực trong thư mục game theo tên khớp duy nhất (kể cả .cdat), không tạo dữ liệu save giả hoặc đụng file game khác. Hỗ trợ sao lưu/phục hồi .cdat trong thư mục save. Kiểm thử mô phỏng đạt; chưa xác nhận trực tiếp The Witch’s House 1.09a trên Android.
 - XP Pokémon Essentials: nhận thêm `Data/messages_core.dat`, `Data/messages_game.dat`, chỉ đọc giá trị hiển thị (không sửa khóa tra cứu). Bản dịch script/map được áp dụng trước khi game thay biến `{1}`. Xuất DAT gốc với giá trị thay được an toàn; giá trị dùng chung object với khóa vẫn dịch bằng từ điển khi chơi. File Pokémon Rizu của người dùng tăng từ 1.976 lên 15.813 mục, không có lỗi trích xuất. Kiểm thử xuất DAT bằng dữ liệu mẫu giữ toàn bộ khóa tra cứu hai bảng.
+- RPG Maker XP/VX/VX Ace: nhận thêm database tùy chỉnh có phần mở rộng native tương ứng (.rxdata/.rvdata/.rvdata2) hoặc .rbdata khi xác minh được cấu trúc Ruby Marshal và trường văn bản hiển thị; bổ sung thuật ngữ System::Terms của VX và đọc chuỗi tiếng Nhật CP932 legacy vào từ điển (không ghi UTF-8 đè encoding cũ). Không quét bừa file script/save/config hoặc dữ liệu không nhận diện.
+- Tăng lọc mã Ruby, lệnh script/plugin, khóa tài nguyên và chuỗi định danh; kiểm tra cả bản dịch đầu ra, giữ nguyên biến, mã điều khiển, đường dẫn, ký hiệu và xuống dòng. Bản dịch cũ được kiểm tra lại; không xóa từ điển hoặc sửa Data gốc.
+- Word Wrap RPG Maker: XP/VX đo độ rộng chữ thực, không tính mã màu \C[n] như văn bản; MV/MZ đo theo cỡ chữ thay đổi trong câu, giữ nguyên mã, ngắt trang và tọa độ riêng của plugin. Không tự chia trang XP/VX nếu có nguy cơ làm đổi trình tự sự kiện game.
 - Chưa kiểm tra trực tiếp trên thiết bị Android của người dùng.
 
 ## 0.2.45 — Ren’Py 7.3.5 và icon mới

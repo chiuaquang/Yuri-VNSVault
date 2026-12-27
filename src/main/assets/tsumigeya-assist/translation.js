@@ -244,19 +244,29 @@
         }
 
         // 按窗口可用宽度对译文自动折行，保护控制符不被截断并避免中文标点落到行首。
-        function wrapText(text, maxWidth, measureFn, iconWidth) {
+        function wrapText(text, maxWidth, measureFn, iconWidth, initialFontSize) {
             if (typeof text !== 'string' || !text || !(maxWidth > 0) || typeof measureFn !== 'function') return text;
             maxWidth = Math.min(maxWidth, Math.max(1, Math.floor(maxWidth * wrapWidth)));
             iconWidth = iconWidth > 0 ? iconWidth : 34;
-            var output = [];
+            var output = [], fontSize = initialFontSize;
+            // Explicit page breaks and cursor positioning belong to the game.
+            // A custom absolute-position command cannot be safely reflowed.
+            if (/[\\\x1b](?:PX|PY)\[/i.test(text)) return text;
+            function measure(s) { return measureFn(s, fontSize); }
             // Work with whole words, preserve original whitespace and keep both raw
             // backslash codes and RPG Maker's converted ESC codes atomic.
-            text.split('\n').forEach(function (para) {
+            text.split(/(\n|\f)/).forEach(function (para, index) {
+                if (index % 2) {
+                    output.push(para);
+                    if (para === '\f') fontSize = initialFontSize;
+                    return;
+                }
+                var lines = [];
                 var line = '', width = 0, part = '', partWidth = 0, gap = '', gapWidth=0;
                 function flush() {
                     if (!part) return;
                     if (width > 0 && width + gapWidth + partWidth > maxWidth) {
-                        output.push(line); line = ''; width = 0;
+                        lines.push(line); line = ''; width = 0;
                         // Replace the separating whitespace with a visual line break.
                         // A leading/trailing gap must not force an over-wide line.
                         gap=''; gapWidth=0;
@@ -277,6 +287,15 @@
                         // commands remain attached to the next text, never split.
                         if (w) flush();
                         glyph(code, w); i += code.length;
+                        // MV/MZ measure the following glyphs using the new
+                        // size. Do not call the game's escape processor here:
+                        // it can trigger side effects in custom plugins.
+                        if (typeof fontSize === 'number') {
+                            if (/^[\\\x1b]\{$/.test(code) && fontSize <= 96) fontSize += 12;
+                            if (/^[\\\x1b]\}$/.test(code) && fontSize >= 24) fontSize -= 12;
+                            var sizeMatch = /^[\\\x1b]FS\[(\d+)\]$/i.exec(code);
+                            if (sizeMatch) fontSize = Number(sizeMatch[1]);
+                        }
                         if (w) flush();
                         continue;
                     }
@@ -287,15 +306,15 @@
                     // East Asian text benefits from normal character boundaries;
                     // English/Vietnamese use natural whitespace boundaries.
                     if (space) {
-                        flush(); gap += ch; gapWidth += measureFn(ch);
+                        flush(); gap += ch; gapWidth += measure(ch);
                     } else if (/[\u3040-\u30ff\u3400-\u9fff]/.test(ch)) {
-                        flush(); glyph(ch, measureFn(ch)); flush();
-                    } else glyph(ch, measureFn(ch));
+                        flush(); glyph(ch, measure(ch)); flush();
+                    } else glyph(ch, measure(ch));
                     i += ch.length;
                 }
-                flush(); if(width+gapWidth<=maxWidth)line+=gap; output.push(line);
+                flush(); if(width+gapWidth<=maxWidth)line+=gap; lines.push(line); output.push(lines.join('\n'));
             });
-            return output.join('\n');
+            return output.join('');
         }
 
         function showModeToast(mode) {
@@ -490,7 +509,23 @@
                     var maxW = this.contentsWidth() - faceOffset - 4;
                     if (maxW > 80) {
                         var self = this;
-                        converted = wrapText(converted, maxW, function (s) { return rawMeasureTextWidth.call(self.contents, s); }, window.ImageManager && (ImageManager.iconWidth || ImageManager._iconWidth || 32) + 2);
+                        var originalSize = self.contents.fontSize;
+                        // Native rendering resets fonts after conversion; use
+                        // the message's standard size rather than the previous
+                        // page's last temporary size where possible.
+                        var baseSize = originalSize, standard = false;
+                        if (typeof self.standardFontSize === 'function') { baseSize = self.standardFontSize(); standard = true; }
+                        else if (window.$gameSystem && typeof $gameSystem.mainFontSize === 'function') { baseSize = $gameSystem.mainFontSize(); standard = true; }
+                        if (standard && typeof baseSize === 'number' && fontScale !== 1) {
+                            baseSize = Math.max(8, Math.round(baseSize * fontScale));
+                        }
+                        try {
+                            converted = wrapText(converted, maxW, function (s, size) {
+                                if (typeof size === 'number') self.contents.fontSize = size;
+                                return rawMeasureTextWidth.call(self.contents, s);
+                            }, window.ImageManager && (ImageManager.iconWidth || ImageManager._iconWidth || 32) + 2, baseSize);
+                        } catch (ignored) { /* Keep original converted text if custom measurement fails. */ }
+                        finally { self.contents.fontSize = originalSize; }
                     }
                 }
                 return converted;

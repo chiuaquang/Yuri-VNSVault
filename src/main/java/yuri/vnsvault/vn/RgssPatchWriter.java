@@ -17,6 +17,23 @@ final class RgssPatchWriter {
  private static final Map<String,State> STATES=new LinkedHashMap<>();
  static String extension(Game g){return "RPG Maker XP".equals(g.engine)?".rxdata":"RPG Maker VX".equals(g.engine)?".rvdata":".rvdata2";}
  static boolean nativeName(String name,String ext){if(".rxdata".equals(ext)&&EssentialsMessages.name(name))return true;if(!name.toLowerCase(Locale.ROOT).endsWith(ext))return false;String base=name.substring(0,name.length()-ext.length());if(base.matches("(?i)Map[0-9]+"))return true;for(String allowed:TranslationCore.DATABASE)if(allowed.equalsIgnoreCase(base))return true;return false;}
+ /** Custom database names appear in plugins and localized RGSS editions.
+  * Do not trust the suffix alone: inspect only bounded Marshal Data files
+  * and accept them if an existing visible RPG field or event is present. */
+ static boolean customName(String name,String ext){
+  String lower=name.toLowerCase(Locale.ROOT);if(nativeName(name,ext)||!(lower.endsWith(ext)||lower.endsWith(".rbdata")))return false;
+  String stem=lower.substring(0,lower.lastIndexOf('.'));
+  return stem.length()>0&&stem.length()<=160&&!stem.startsWith(".")&&stem.indexOf('\\')<0&&stem.indexOf('/')<0&&stem.indexOf(':')<0&&!stem.matches(".*[\\p{Cntrl}*?<>|].*")&&!stem.matches("(?i)^(?:script|plugin|save|autosave|quicksave|config|setting|cache|persistent|global|debug|log|backup).*" );
+ }
+ private static final class ProbeBudget {int count;long bytes;}
+ private static boolean customVisible(Source source,ProbeBudget budget){
+  long length=source.file!=null?source.file.length():source.entry.size;
+  if(length<=2||length>8L*1024*1024||budget.count>=128||length>128L*1024*1024-budget.bytes)return false;
+  budget.count++;budget.bytes+=length;
+  try{TranslationCore.checkInterrupted();byte[] bytes=source.read();if(bytes[0]!=4||bytes[1]!=8)return false;
+   for(MarshalScanner.Field field:new MarshalScanner(bytes,true).fields())if(TranslationCore.safeSource(field.text,source.name+field.context))return true;
+  }catch(java.util.concurrent.CancellationException e){throw e;}catch(Exception ignored){}return false;
+ }
  static final class Source {
   final String name;final File file;final RgssArchive archive;final RgssArchive.Entry entry;
   Source(String name,File file,RgssArchive archive,RgssArchive.Entry entry){this.name=name;this.file=file;this.archive=archive;this.entry=entry;}
@@ -24,22 +41,26 @@ final class RgssPatchWriter {
  }
  static List<Source> sources(Game g)throws Exception{
   if(!Game.rgss(g.engine))throw new IOException("Không phải RPG Maker XP/VX/VX Ace");
-  String ext=extension(g);Map<String,Source> out=new TreeMap<>();
-  // An unpacked loose Data file takes priority over its archived counterpart.
+  String ext=extension(g);Map<String,Source> out=new TreeMap<>();Set<String> loose=new HashSet<>();ProbeBudget budget=new ProbeBudget();
+  // An unpacked loose Data file takes priority over its archived counterpart,
+  // including an unrecognized custom file the game may intentionally replace.
   File data=new Game.Probe(g.root()).find("Data");File[] files=data==null?null:data.listFiles();
-  if(files!=null)for(File f:files){
-   TranslationCore.checkInterrupted();if(f.isFile()&&nativeName(f.getName(),ext)&&!Files.isSymbolicLink(f.toPath())){
-    File canonical=RenpyLocalization.safe(g.root(),f);out.put(f.getName().toLowerCase(Locale.ROOT),new Source(f.getName(),canonical,null,null));
-   }
-  }
+  if(files!=null){Arrays.sort(files,Comparator.comparing(File::getName,String.CASE_INSENSITIVE_ORDER));for(File f:files){
+   TranslationCore.checkInterrupted();String name=f.getName();boolean standard=nativeName(name,ext);
+   if(!f.isFile()||(!standard&&!customName(name,ext))||Files.isSymbolicLink(f.toPath()))continue;
+   File canonical=RenpyLocalization.safe(g.root(),f);String key=name.toLowerCase(Locale.ROOT);if(!loose.add(key))continue;
+   Source src=new Source(name,canonical,null,null);if(standard||customVisible(src,budget))out.put(key,src);
+  }}
   RgssArchive archive=null;
   try{archive=TranslationCore.rgssArchive(g);}catch(IOException e){if(out.isEmpty())throw e;}
   if(archive!=null){
    RenpyLocalization.safe(g.root(),archive.file);
    for(RgssArchive.Entry e:archive.entries){
     TranslationCore.checkInterrupted();String[] parts=e.name.replace('\\','/').split("/",-1);
-    if(parts.length!=2||!parts[0].equalsIgnoreCase("Data")||!nativeName(parts[1],ext))continue;
-    out.putIfAbsent(parts[1].toLowerCase(Locale.ROOT),new Source(parts[1],null,archive,e));
+    if(parts.length!=2||!parts[0].equalsIgnoreCase("Data"))continue;
+    String name=parts[1],key=name.toLowerCase(Locale.ROOT);boolean standard=nativeName(name,ext);
+    if(loose.contains(key)||out.containsKey(key)||(!standard&&!customName(name,ext)))continue;
+    Source src=new Source(name,null,archive,e);if(standard||customVisible(src,budget))out.put(key,src);
    }
   }
   return new ArrayList<>(out.values());
