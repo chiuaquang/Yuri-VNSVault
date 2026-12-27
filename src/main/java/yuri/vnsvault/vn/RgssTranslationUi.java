@@ -50,7 +50,7 @@ public final class RgssTranslationUi {
    if(b.getBoolean("busy",false)){nextPoll=now+(error.startsWith(LiveAutoLanguage.WAITING)?500:100);return;}
    // Transient IPC/network errors are retried, not permanently disabling the mode.
    if(!b.getBoolean("ok",false)||!error.isEmpty()){nextPoll=now+Math.min(30000,1000L<<Math.min(5,failures++));}
-   else {failures=0;nextPoll=b.getBoolean("work",false)?0:android.os.SystemClock.elapsedRealtime()+(b.getBoolean("current",false)?30:90);}
+   else {failures=0;nextPoll=android.os.SystemClock.elapsedRealtime()+RgssLivePoll.idleDelay(b.getBoolean("current",false),b.getBoolean("work",false));}
   },40,40,TimeUnit.MILLISECONDS);control.scheduleWithFixedDelay(()->{if(!closed&&menuOpen)refresh();},1000,1500,TimeUnit.MILLISECONDS);}
   void close(){closed=true;live.shutdownNow();control.shutdownNow();a.runOnUiThread(()->{if(dialog!=null)dialog.dismiss();});new Thread(()->call("detach",null),"rgss-detach").start();}
   void toast(String text){a.runOnUiThread(()->{if(!closed&&!a.isFinishing())Toast.makeText(a,text,Toast.LENGTH_SHORT).show();});}

@@ -331,6 +331,17 @@ module TsumigeyaRuntime
       false
     end
     def useful_text?(value)
+      return false unless value.is_a?(String) && value.bytesize<=32768
+      return useful_text_uncached?(value) if value.bytesize>4096
+      language=@config && @config['sourceLanguage']
+      if @useful_language!=language || !@useful_cache
+        @useful_language=language;@useful_cache={}
+      end
+      return @useful_cache[value] if @useful_cache.key?(value)
+      @useful_cache.clear if @useful_cache.size>=4096
+      @useful_cache[value]=useful_text_uncached?(value)
+    end
+    def useful_text_uncached?(value)
       return false unless value.is_a?(String) && value.size.between?(1,8192)
       t = value.strip
       return false if t.empty? || code_line?(t) || t.match?(/\Abattlebacks?\s*[12]?\z/i) || t.match?(/\A(?:[@#]|\/\/|\/\*|\*\/|<!--|\$[A-Za-z_]|(?:function|def|class)\s+\w+\s*[(:]|(?:var|let|const)\s+\w+\s*[=;]|(?:if|while|for|switch|eval)\s*\(|[A-Za-z_][\w.:]*\s*\([^)]*\)\s*;?\z|[A-Za-z_$][\w.$\[\]']*\s*(?:=|\+=|-=|==|===|=>)\s*.+)/im)
@@ -344,37 +355,74 @@ module TsumigeyaRuntime
       false
     end
     def safe_translation?(original, translated)
-      useful_text?(original) && translated.is_a?(String) && !translated.strip.empty? &&
-        translated.size <= 16384 && !code_line?(translated) && original.scan(TEXT_TOKENS) == translated.scan(TEXT_TOKENS) &&
+      return false unless original.is_a?(String) && translated.is_a?(String) &&
+        original.bytesize<=32768 && translated.bytesize<=65536
+      return safe_translation_uncached?(original,translated) if original.bytesize>4096 || translated.bytesize>8192
+      language=@config && @config['sourceLanguage']
+      if @validation_language!=language || !@validation_cache
+        @validation_language=language;@validation_cache={}
+      end
+      cached=@validation_cache[original]
+      return cached[1] if cached && cached[0]==translated
+      result=safe_translation_uncached?(original,translated)
+      @validation_cache.clear if @validation_cache.size>=2048
+      @validation_cache[original]=[translated.dup.freeze,result]
+      result
+    end
+    def safe_translation_uncached?(original, translated)
+      translated.is_a?(String) && !translated.strip.empty? && translated.size <= 16384 &&
+        useful_text?(original) && !code_line?(translated) && original.scan(TEXT_TOKENS) == translated.scan(TEXT_TOKENS) &&
         original.scan(/\r\n|\r|\n|\f/) == translated.scan(/\r\n|\r|\n|\f/)
     rescue StandardError
       false
     end
     def trim_padding(value)
-      value.gsub(/\A[ \t]+|[ \t]+\z/,'')
+      value.match?(/\A[ \t]|[ \t]\z/) ? value.gsub(/\A[ \t]+|[ \t]+\z/,'') : value
     end
-    def index_variant(key,value)
+    def index_variant(key,value,dictionary=@dictionary,trimmed=@trimmed_dictionary)
       # Only build aliases for padding variants, never normalize control
       # sequences or guess when two original strings translate differently.
       return unless key.is_a?(String) && value.is_a?(String)
-      core=trim_padding(key); candidate=trim_padding(value)
-      return if core==key || core.empty? || !safe_translation?(core,candidate)
-      exact=@dictionary[core]
-      if (exact.is_a?(String) && trim_padding(exact)!=candidate) || (@trimmed_dictionary.key?(core) && @trimmed_dictionary[core]!=candidate)
-        @trimmed_dictionary[core]=nil
+      core=trim_padding(key)
+      return if core==key || core.empty?
+      candidate=trim_padding(value)
+      return unless safe_translation?(core,candidate)
+      exact=dictionary[core]
+      if (exact.is_a?(String) && trim_padding(exact)!=candidate) || (trimmed.key?(core) && trimmed[core]!=candidate)
+        trimmed[core]=nil
       else
-        @trimmed_dictionary[core]=candidate
+        trimmed[core]=candidate
       end
     end
+    # Native bitmap text_size/draw_text, resolver and prefetch can ask for
+    # the same key several times per frame. Keep only bounded lookup results;
+    # every dictionary revision (including tiny provider replies) invalidates
+    # positive/negative memo entries so manual corrections are never hidden.
     def dictionary_value(key)
-      candidate = @dictionary[key]
+      return nil unless key.is_a?(String) && key.bytesize<=32768
+      return dictionary_value_from(key,@dictionary,@trimmed_dictionary) if key.bytesize>4096
+      if @lookup_revision!=@dictionary_revision || !@lookup_cache
+        @lookup_revision=@dictionary_revision
+        @lookup_cache={}
+      end
+      return @lookup_cache[key] if @lookup_cache.key?(key)
+      @lookup_cache.clear if @lookup_cache.size>=4096
+      @lookup_cache[key]=dictionary_value_from(key,@dictionary,@trimmed_dictionary)
+    end
+    def dictionary_value_from(key,dictionary,trimmed)
+      candidate = dictionary[key]
       return candidate if safe_translation?(key,candidate)
       return nil unless key.is_a?(String)
+      unless key.match?(/\A[ \t]|[ \t]\z/)
+        alias_value=trimmed[key]
+        return safe_translation?(key,alias_value) ? alias_value : nil unless candidate.is_a?(String)
+        return nil
+      end
       parts=/\A([ \t]*)(.*?)([ \t]*)\z/m.match(key)
       return nil unless parts && !parts[2].empty?
       core=parts[2]
-      return nil if @trimmed_dictionary.key?(core) && @trimmed_dictionary[core].nil?
-      source=@dictionary[core]; candidate=source.is_a?(String) ? trim_padding(source) : @trimmed_dictionary[core]
+      return nil if trimmed.key?(core) && trimmed[core].nil?
+      source=dictionary[core]; candidate=source.is_a?(String) ? trim_padding(source) : trimmed[core]
       return nil unless candidate.is_a?(String)
       result=parts[1]+candidate+parts[3]
       safe_translation?(key,result) ? result : nil
@@ -458,7 +506,7 @@ module TsumigeyaRuntime
     end
     def translate_drawn(value,capture=true)
       # Never coerce Bitmap, Color, numeric values or custom objects to text.
-      return value unless @config['translation'] && value.is_a?(String) && value.length>1
+      return value unless @config['translation'] && @config['displayMode']!='original' && value.is_a?(String) && value.length>1
       sync_draw_scene if capture
       @draw_cache ||= {}
       if @draw_cache_revision!=@dictionary_revision || @draw_cache_mode!=@config['displayMode']
@@ -539,6 +587,27 @@ module TsumigeyaRuntime
       state[:occupied] << rect
       blank
     end
+    # Native text_size is the expensive SDL_ttf measurement path, shared by
+    # wrapping, fitting and repaint tracking. Reuse dimensions for the same
+    # string/font signature; a font/style change naturally misses the cache.
+    def cached_native_dimensions(bitmap,measured)
+      font=bitmap.respond_to?(:font) ? bitmap.font : nil
+      family=font.name if font && font.respond_to?(:name)
+      size=font.size if font && font.respond_to?(:size)
+      unless (family.is_a?(String) || (family.is_a?(Array) && family.all? { |n| n.is_a?(String) })) && size.is_a?(Integer) && measured.is_a?(String) && measured.bytesize<=4096
+        native=TEXT_SIZE.bind(bitmap).call(measured)
+        return [native.width,native.height]
+      end
+      key=[family,size,(font.bold if font.respond_to?(:bold)),(font.italic if font.respond_to?(:italic)),measured]
+      @region_measurements||={}
+      cached=@region_measurements[key]
+      return cached if cached
+      native=TEXT_SIZE.bind(bitmap).call(measured)
+      result=[native.width,native.height].freeze
+      @region_measurements.clear if @region_measurements.size>=256
+      copied=family.is_a?(Array) ? family.map { |n| n.dup.freeze }.freeze : family.dup.freeze
+      @region_measurements[[copied,*key[1,3],measured.dup.freeze].freeze]=result
+    end
     def draw_region(bitmap,rect,value,align=0)
       return nil unless rect && bitmap.respond_to?(:width) && bitmap.respond_to?(:height) && bitmap.respond_to?(:font)
       x,y,w,h=rect
@@ -549,16 +618,16 @@ module TsumigeyaRuntime
       # coerce an arbitrary Ruby object, Bitmap or game-defined class.
       measured=value.is_a?(String) ? value : ((value.instance_of?(Integer) || value.instance_of?(Float)) ? value.to_s : nil)
       return [x,[0,y-8].max,w,[bitmap.height,y+h+8].min-[0,y-8].max] unless measured && measured.size<=4096
-      measure=TEXT_SIZE.bind(bitmap).call(measured)
-      return nil unless measure.respond_to?(:height) && measure.height.is_a?(Integer) && measure.height>0
+      width_measured,height_measured=cached_native_dimensions(bitmap,measured)
+      return nil unless height_measured.is_a?(Integer) && height_measured>0
       # mkxp native drawText vertically centers the raw glyph surface,
       # then may add one pixel shadow and two pixels outline.
       extra=(bitmap.font.respond_to?(:shadow) && bitmap.font.shadow ? 1 : 0)+(bitmap.font.respond_to?(:outline) && bitmap.font.outline ? 2 : 0)
       # Reserve the whole row if the glyph fits; otherwise reserve its
       # actual native vertical extent. Adjacent non-overlapping rows work.
-      gy=y+((h-measure.height)/2.0).floor
-      top=[0,[y,gy].min].max; bottom=[bitmap.height,[y+h,gy+measure.height+extra].max].min
-      width=measure.respond_to?(:width) && measure.width.is_a?(Integer) ? [w,measure.width+extra+2].min : w
+      gy=y+((h-height_measured)/2.0).floor
+      top=[0,[y,gy].min].max; bottom=[bitmap.height,[y+h,gy+height_measured+extra].max].min
+      width=width_measured.is_a?(Integer) ? [w,width_measured+extra+2].min : w
       left=align==1 ? x+(w-width)/2 : align==2 ? x+w-width : x
       left=[x,left-2].max; right=[bitmap.width,x+w,left+width+4].min
       return nil unless right>left && bottom>top
@@ -694,11 +763,10 @@ module TsumigeyaRuntime
         translated.match?(/\s/) && !translated.match?(/[\\\r\n\f]/) &&
         bitmap.respond_to?(:font) && bitmap.font.size.is_a?(Integer) && safe_h>=bitmap.font.size*2+6
       wrap_w=wrap_width_limit(safe_w)
-      measure=lambda { |line| TEXT_SIZE.bind(bitmap).call(line) }
-      single=measure.call(translated)
-      return [fallback] unless single.respond_to?(:width) && single.respond_to?(:height) &&
-        single.width>wrap_w && single.height>0
-      line_height=single.height+4
+      measure=lambda { |line| cached_native_dimensions(bitmap,line) }
+      single_width,single_height=measure.call(translated)
+      return [fallback] unless single_width>wrap_w && single_height>0
+      line_height=single_height+4
       max_lines=[safe_h/line_height,8].min
       return [fallback] if max_lines<2
       lines=[]; line=''
@@ -706,11 +774,11 @@ module TsumigeyaRuntime
       # controls stay byte-for-byte and are never split by this path.
       translated.scan(/\[[^\]\r\n]*\]|\S+/).each do |word|
         candidate=line.empty? ? word : line+' '+word
-        if measure.call(candidate).width<=wrap_w
+        if measure.call(candidate)[0]<=wrap_w
           line=candidate
         elsif !line.empty?
           lines << line
-          return [fallback] if lines.size>=max_lines || measure.call(word).width>wrap_w
+          return [fallback] if lines.size>=max_lines || measure.call(word)[0]>wrap_w
           line=word
         else
           return [fallback]
@@ -743,10 +811,10 @@ module TsumigeyaRuntime
         r=draw_rect(args); value=args[index]
         if r && value.is_a?(String) && !value.match?(/[\\\r\n\x1b]/) && bitmap.respond_to?(:font)
           font=bitmap.font; prior=font.size
-          measured=TEXT_SIZE.bind(bitmap).call(value)
+          measured_width,_=cached_native_dimensions(bitmap,value)
           width=[r[2]-4,1].max
-          if prior.is_a?(Integer) && prior>8 && measured.respond_to?(:width) && measured.width>width
-            size=[8,(prior*width.to_f/measured.width).floor].max
+          if prior.is_a?(Integer) && prior>8 && measured_width.is_a?(Numeric) && measured_width>width
+            size=[8,(prior*width.to_f/measured_width).floor].max
             if size<prior
               font.size=size; changed=true
             end
@@ -762,6 +830,11 @@ module TsumigeyaRuntime
         begin; font.size=prior if changed; rescue StandardError; end
       end
     end
+    def available_font?(name)
+      @frame_font_exists||={}
+      return @frame_font_exists[name] if @frame_font_exists.key?(name)
+      @frame_font_exists[name]=Font.exist?(name)
+    end
     def with_font(bitmap, value)
       # Only touch the font when a valid non-ASCII string needs it. Failure
       # resolving or applying an optional font must not cancel a battle draw.
@@ -771,16 +844,18 @@ module TsumigeyaRuntime
       begin
         if value.is_a?(String) && (@config['selectedFont'] || (@config['translation'] && text(value).match?(/[^\u0000-\u007f]/))) && bitmap.respond_to?(:font) && defined?(Font)
           preferred = @config['fontFamily'].is_a?(String) && !@config['fontFamily'].strip.empty? ? @config['fontFamily'].strip : nil
-          chosen = if preferred && Font.exist?(preferred)
+          chosen = if preferred && available_font?(preferred)
             preferred
-          elsif Font.exist?('Arial Unicode MS')
+          elsif available_font?('Arial Unicode MS')
             'Arial Unicode MS'
           end
           if chosen
             font = bitmap.font
             prior = font.name
-            font.name = chosen
-            changed = true
+            unless prior==chosen || (prior.is_a?(Array) && prior.first==chosen)
+              font.name=chosen
+              changed=true
+            end
           end
         end
       rescue StandardError
@@ -834,6 +909,7 @@ module TsumigeyaRuntime
     # load maps from disk, run a page, evaluate branching, or touch scripts.
     def prefetch_map
       return unless @config['translation'] && @config['live'] && @config['displayMode']!='original'
+      return if unresolved_legacy_dialogue?
       return unless defined?($game_map) && $game_map && defined?($game_player) && $game_player
       return if in_battle?
       events=$game_map.respond_to?(:events) ? $game_map.events : nil
@@ -867,6 +943,7 @@ module TsumigeyaRuntime
     end
     def prefetch_event(interpreter)
       return unless @config['translation'] && @config['live'] && @config['displayMode'] != 'original'
+      return if unresolved_legacy_dialogue?
       list=interpreter.instance_variable_get(:@list)
       index=interpreter.instance_variable_get(:@index)
       return unless list.is_a?(Array) && index.is_a?(Integer) && index>=0
@@ -1285,7 +1362,10 @@ module TsumigeyaRuntime
       nil
     end
     def publish_current(keys)
-      write('current.json',keys.reject { |key| !@dictionary.key?(key) && dictionary_value(key) }.first(32))
+      keys=keys.reject { |key| !@dictionary.key?(key) && dictionary_value(key) }.first(32)
+      return if @published_current==keys
+      write('current.json',keys)
+      @published_current=keys.map(&:dup)
     rescue StandardError
       nil
     end
@@ -1296,7 +1376,7 @@ module TsumigeyaRuntime
       publish_caption(false)
     end
     def reload_current_response
-      return unless @current_dialogue || @prefetch_keys || @legacy_current_keys
+      return unless @current_dialogue || @prefetch_keys || @legacy_current_keys || (@recent && !@recent.empty?)
       file = path('dialogue-response.json')
       return unless File.file?(file)
       stat = File.stat(file)
@@ -1306,9 +1386,10 @@ module TsumigeyaRuntime
       return unless response.is_a?(Hash) && response['source']==@config['sourceLanguage'] && response['target']==@config['targetLanguage']
       rows=response['translations']
       return unless rows.is_a?(Hash)
-      ((@current_dialogue ? @current_dialogue[:keys] : []) + (@prefetch_keys || []) + (@legacy_current_keys || [])).uniq.each do |key|
+      ((@current_dialogue ? @current_dialogue[:keys] : []) + (@prefetch_keys || []) + (@legacy_current_keys || []) + (@recent || []).first(15)).uniq.each do |key|
         value=rows[key]
         if !dictionary_value(key) && safe_translation?(key,value)
+          @visual_dirty = true if @recent && @recent.include?(key)
           @dictionary[key]=value
           @dictionary_revision=(@dictionary_revision || 0)+1
           index_variant(key,value)
@@ -1319,7 +1400,7 @@ module TsumigeyaRuntime
     rescue StandardError
       nil
     end
-    def update_caption
+    def update_caption(response_checked=false)
       return unless @current_dialogue
       legacy=@current_dialogue[:legacy]
       inactive=if legacy
@@ -1332,7 +1413,7 @@ module TsumigeyaRuntime
         clear_dialogue
         return
       end
-      reload_current_response
+      reload_current_response unless response_checked
       # The legacy original remains playable while translation is outstanding.
       # Only re-resolve on a new dictionary revision or once native rendering
       # reaches a safe finished page; never repeatedly measure the same page.
@@ -1998,14 +2079,75 @@ module TsumigeyaRuntime
     rescue StandardError
       # A partial or mismatched config must not interrupt the game.
     end
+    def unresolved_legacy_dialogue?
+      !!(@current_dialogue && @current_dialogue[:legacy] && @current_dialogue[:late])
+    end
+    def new_dictionary_stage(dictionary,stat)
+      {dictionary:dictionary,keys:dictionary.keys,offset:0,targets:{},trimmed:{},
+        missing:@missing.dup,missing_offset:0,resolved_missing:{},mtime:stat.mtime,size:stat.size}
+    end
+    # On initial launch saved translations must be ready before the renderer
+    # starts. Hot reloads of large dictionaries are different: construct the
+    # indices in a private staging object over several native frame callbacks.
+    # This avoids replacing a complete live dictionary with a half-built one.
+    def index_dictionary_rows(stage,limit,deadline)
+      now=Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      dictionary=stage[:dictionary];keys=stage[:keys];targets=stage[:targets];trimmed=stage[:trimmed]
+      while limit>0 && stage[:offset]<keys.size && (deadline.nil? || now<deadline)
+        key=keys[stage[:offset]];value=dictionary[key]
+        raise 'Invalid translation dictionary row' unless key.is_a?(String) && value.is_a?(String)
+        targets[value]=true;targets[trim_padding(value)]=true
+        index_variant(key,value,dictionary,trimmed)
+        stage[:offset]+=1;limit-=1
+        now=Process.clock_gettime(Process::CLOCK_MONOTONIC) if (stage[:offset]&31)==0
+      end
+      return false if stage[:offset]<keys.size
+      # Prune the old missing queue in slices as well. New missing rows that
+      # arrive while indexing stay queued for the next revision/provider.
+      missing=stage[:missing]
+      while limit>0 && stage[:missing_offset]<missing.size && (deadline.nil? || now<deadline)
+        key=missing[stage[:missing_offset]]
+        if targets.key?(key) || targets.key?(trim_padding(key)) || dictionary_value_from(key,dictionary,trimmed)
+          stage[:resolved_missing][key]=true
+        end
+        stage[:missing_offset]+=1;limit-=1
+        now=Process.clock_gettime(Process::CLOCK_MONOTONIC) if (stage[:missing_offset]&31)==0
+      end
+      stage[:missing_offset]>=missing.size
+    end
+    def install_dictionary_snapshot(stage)
+      dictionary=stage[:dictionary]
+      @visual_dirty = true if @recent && @recent.any? { |key| @dictionary[key] != dictionary[key] }
+      @dictionary=dictionary;@target_set=stage[:targets];@trimmed_dictionary=stage[:trimmed]
+      @dictionary_revision=(@dictionary_revision || 0)+1
+      # Foreground replies may have arrived while indexing. Reapply the
+      # current tiny response after the atomic durable snapshot swap.
+      @response_mtime=nil
+      @dict_mtime=stage[:mtime];@dict_size=stage[:size]
+      before=@missing.length;resolved=stage[:resolved_missing]
+      @missing.reject! { |key| resolved.key?(key) }
+      if @missing.length!=before
+        @missing_set={};@missing.each { |key| @missing_set[key]=true }
+        @missing_dirty=true
+      end
+    end
+    def step_dictionary_index
+      stage=@dict_stage
+      return unless stage
+      # Yield a small fixed budget to Ruby/native rendering every frame.
+      if index_dictionary_rows(stage,512,Process.clock_gettime(Process::CLOCK_MONOTONIC)+0.002)
+        @dict_stage=nil
+        install_dictionary_snapshot(stage)
+        reload_current_response
+      end
+    rescue StandardError
+      @dict_stage=nil
+    end
     def reload_dictionary
-      file = path('translations.json')
-      stat = File.stat(file)
-      return if @dict_mtime == stat.mtime && @dict_size == stat.size
-      # XP/VX can receive a durable mirror after each live batch. Parsing and
-      # rebuilding the full dictionary is render-thread work; coalesce closely
-      # spaced writes. The bounded current-message response is still read every
-      # tick and before rendering, so this does not delay a foreground result.
+      return if @dict_stage
+      file=path('translations.json');stat=File.stat(file)
+      return if @dict_mtime==stat.mtime && @dict_size==stat.size
+      raise 'Tệp trợ giúp quá lớn' if stat.size>32*1024*1024
       if %w[XP VX].include?(@config['edition']) && (@config['live'] || @config['auto'])
         now=Process.clock_gettime(Process::CLOCK_MONOTONIC)
         return if @dict_mtime && @dict_reload_at && now-@dict_reload_at<2.0
@@ -2013,33 +2155,18 @@ module TsumigeyaRuntime
       else
         @dict_reload_at=nil
       end
-      next_dictionary = read('translations.json')
-      if next_dictionary.is_a?(Hash) && next_dictionary.all? { |k,v| k.is_a?(String) && v.is_a?(String) }
-        @visual_dirty = true if @recent && @recent.any? { |key| @dictionary[key] != next_dictionary[key] }
-        @dictionary = next_dictionary
-        @dictionary_revision=(@dictionary_revision || 0)+1
-        # A newer current-message response may arrive before the durable snapshot.
-        # Reapply it after replacing the full dictionary.
-        @response_mtime = nil
-        @target_set = {}
-        @trimmed_dictionary={}
-        @dictionary.each do |k,v|
-          @target_set[v]=true
-          @target_set[trim_padding(v)]=true
-          index_variant(k,v)
-        end
-        @dict_mtime = stat.mtime
-        @dict_size = stat.size
-        before = @missing.length
-        @missing.reject! { |s| dictionary_value(s) || already_target?(s) }
-        if @missing.length != before
-          @missing_set = {}
-          @missing.each { |s| @missing_set[s] = true }
-          @missing_dirty = true
-        end
+      # String-only dictionaries do not need recursive number normalization.
+      # Validate every key/value during indexing before publishing any row.
+      dictionary=YuriRgssJson::PARSER.call(File.binread(file))
+      return unless dictionary.is_a?(Hash)
+      stage=new_dictionary_stage(dictionary,stat)
+      if @dict_mtime && dictionary.size>=4096
+        @dict_stage=stage
+      elsif index_dictionary_rows(stage,stage[:keys].size+stage[:missing].size+1,nil)
+        install_dictionary_snapshot(stage)
       end
     rescue StandardError
-      # 译文损坏不阻断游戏或独立的状态编辑；保留已有字典，稍后重试。
+      # Invalid snapshots leave the complete previously active dictionary intact.
     end
     # Privacy-safe health metadata lets the user distinguish an empty saved
     # dictionary, disabled translation and an unsupported message renderer.
@@ -2105,9 +2232,27 @@ module TsumigeyaRuntime
     rescue StandardError
       @fps_start = now; @fps_count = 0
     end
+    # Poll only the tiny foreground response around every 70 ms while a
+    # legacy page is awaiting translation. Do not tie it to full dictionary,
+    # prefetch or extraction work. A second native input/update never stalls.
+    def service_legacy_response
+      return unless unresolved_legacy_dialogue?
+      now=Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      return if @foreground_poll_at && now-@foreground_poll_at<0.07
+      @foreground_poll_at=now
+      revision=@dictionary_revision
+      reload_current_response
+      ready=legacy_page_finished?(@current_dialogue)
+      update_caption(true) if revision!=@dictionary_revision || @current_dialogue[:redraw_ready]!=ready
+    rescue StandardError
+      nil
+    end
     def tick
       now = Time.now.to_f
       measure_fps(now)
+      @frame_font_exists.clear if @frame_font_exists
+      service_legacy_response
+      step_dictionary_index
       return if now - @last < 0.25
       @last = now
       begin
@@ -2157,7 +2302,7 @@ module TsumigeyaRuntime
           @extract_requested = false
           extract
         end
-        step_extract
+        step_extract unless unresolved_legacy_dialogue? && (@config['live'] || @config['auto'])
         return unless @config['cheats']
         hook_player
         if @no_encounter && ready? && defined?($game_player) && $game_player

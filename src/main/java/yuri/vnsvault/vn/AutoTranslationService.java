@@ -102,7 +102,7 @@ public final class AutoTranslationService extends Service {
    checkpoint(false);
   }
   synchronized void checkpoint(boolean force){
-   long now=System.currentTimeMillis();if(!force&&now-lastSave<1000&&pending.size()<24)return;
+   long now=System.currentTimeMillis();if(!force&&now-lastSave<RgssLivePoll.checkpointInterval(Game.rgss(game.engine))&&pending.size()<24)return;
    if(!pending.isEmpty())try{
     synchronized(ManualDictionary.class){
      LinkedHashMap<String,String> merged=ManualDictionary.mergeMissing(file,pending);TranslationReservation.committed(file,pending.keySet(),this);pending.clear();dictionary.clear();dictionary.putAll(merged);

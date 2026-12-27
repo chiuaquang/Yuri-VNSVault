@@ -218,6 +218,15 @@ module YuriWin32
             write_bytes(dst, src.byteslice(0, [[size.to_i, 0].max, dst.bytesize].min))
           end
           return 0
+        when "setfileattributes", "setfileattributesa", "setfileattributesw"
+          # Existing game-local saves may be marked hidden/archive on Windows.
+          # Emulate only their advisory metadata, never mutate filesystem
+          # permissions or claim a missing save exists on Android.
+          return 0 unless defined?(YuriRgssSaveCompat)
+          return YuriRgssSaveCompat.set_attributes(decode(args[0],f.end_with?("w")),args[1])
+        when "getfileattributes", "getfileattributesa", "getfileattributesw"
+          return 0xffffffff unless defined?(YuriRgssSaveCompat)
+          return YuriRgssSaveCompat.attributes(decode(args[0],f.end_with?("w")))
         when "gettickcount", "gettickcount64" then return ticks
         when "queryperformancecounter", "queryperformancefrequency"
           n = f == "queryperformancefrequency" ? 1000 : ticks

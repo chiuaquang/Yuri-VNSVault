@@ -93,6 +93,10 @@ Dir.mktmpdir do |dir|
   tick
   check('Visible missing string captured',JSON.parse(File.read(File.join(dir,'missing.json'))).include?('New runtime sentence'))
   check('Original recent history includes translated and missing text',JSON.parse(File.read(File.join(dir,'recent.json'))).include?('Hello world'))
+  File.write(File.join(dir,'dialogue-response.json'),JSON.generate({'source'=>'en','target'=>'vi','translations'=>{'New runtime sentence'=>'Câu vừa dịch'}}))
+  TsumigeyaRuntime.reload_current_response
+  bmp.draw_text(0,0,100,20,'New runtime sentence')
+  check('Recent on-screen bitmap uses small reply before durable dictionary mirror',bmp.drawn=='Câu vừa dịch')
   File.write(File.join(dir,'translations.json'),JSON.generate({'Hello world'=>'Bản sửa','New runtime sentence'=>'Câu mới','Start journey'=>'Bắt đầu hành trình'}))
   tick
   bmp.draw_text(0,0,100,20,'New runtime sentence')

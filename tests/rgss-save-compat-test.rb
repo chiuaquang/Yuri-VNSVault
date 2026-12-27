@@ -19,6 +19,27 @@ module Kernel
   end
   module_function :load_data,:save_data
 end
+# Native cached resource decoder sees only names at startup or reload.
+# Use a synthetic 1x1 image header; no external game data.
+class PHYSFSError < Exception; end
+class Bitmap
+  attr_reader :path
+  def initialize(*args)
+    return @path=args if args.length==2
+    name=args.first
+    actual=$bitmap_cache[name.downcase]
+    raise Errno::ENOENT,name unless actual
+    raise PHYSFSError,'PhysFS: stale cached file' unless File.file?(File.expand_path(actual))
+    raise RuntimeError,'broken decoder' if File.binread(actual,3)!='PNG' && !File.binread(actual,8).start_with?("\x89PNG".b)
+    @path=actual
+  end
+end
+module System
+  def self.reload_cache
+    $bitmap_reloads+=1
+    $bitmap_cache=Dir.glob('Save/**/*').select{|f|File.file?(f)}.each_with_object({}){|name,map|map[name.downcase]=name}
+  end
+end
 class MissingInsideMarshal
   def _dump(depth); ''; end
   def self._load(value)
@@ -44,7 +65,7 @@ Dir.mktmpdir do |base|
   root=File.join(base,'game');Dir.mkdir(root)
   outside=File.join(base,'outside');Dir.mkdir(outside)
   Dir.chdir(root) do
-    $native_reads=[];$native_writes=[];$custom_loads=0
+    $native_reads=[];$native_writes=[];$custom_loads=0;$bitmap_reloads=0;$bitmap_cache={}
     $virtual_snapshot={'Data/System.rvdata'=>Marshal.dump(:native_data), 'Save/inside.cdat'=>Marshal.dump(MissingInsideMarshal.new)}
     Dir.mkdir('Save');Dir.mkdir('Data')
     # Install before a game calls save_data; normal writes create real files.
@@ -57,10 +78,52 @@ Dir.mktmpdir do |base|
     check('Raw binary save reads identical bytes',Kernel.load_data('Save/1.cdat',true)==File.binread('Save/1.cdat'))
     check('Case-insensitive fallback reads unique physical filename',load_data('save/1.CDAT')=={'switch'=>true})
     check('Windows backslash path resolves inside game',load_data('Save\\1.cdat')=={'switch'=>true})
-    check('Case-corrected writer preserves existing slot',Kernel.save_data(:updated,'save\\1.CDAT').nil? && $native_writes.last=='Save/1.cdat' && load_data('Save/1.cdat')==:updated && !File.exist?('save/1.CDAT'))
+    check('Case-corrected writer preserves existing slot',Kernel.save_data(:updated,'save\\1.CDAT').nil? && $native_writes.last=='Save/1.cdat' && load_data('Save/1.cdat')==:updated && !File.exist?(File.join(root,'save/1.CDAT')))
     check('New requested slot under existing folder writes real file',save_data(:new_slot,'save\\2.cdat').nil? && File.file?('Save/2.cdat') && load_data('Save/2.cdat')==:new_slot)
-    File.binwrite('Save\\old.cdat',Marshal.dump(:old_literal))
-    check('Old literal backslash save remains readable without migration',load_data('Save/old.cdat')==:old_literal && !File.exist?('Save/old.cdat') && File.exist?('Save\\old.cdat'))
+    File.binwrite(File.join(root,'Save\\old.cdat'),Marshal.dump(:old_literal))
+    check('Old literal backslash save remains readable without migration',load_data('Save/old.cdat')==:old_literal && !File.exist?(File.join(root,'Save/old.cdat')) && File.exist?('Save\\old.cdat'))
+    # Test Windows-style direct Ruby file operations used by custom RGSS saves.
+    File.open('save\\direct.cdat','wb'){|io|io.write('native save bytes')}
+    check('Direct Ruby File.open creates requested slot under existing canonical save folder',File.binread('Save/direct.cdat')=='native save bytes' && !File.exist?(File.join(root,'save\\direct.cdat')))
+    check('File and FileTest checks agree with normalized direct read',File.exist?('SAVE\\DIRECT.CDAT') && FileTest.exist?('save/direct.cdat') && File.exists?('SAVE/direct.cdat') && FileTest.file?('SAVE/direct.cdat'))
+    direct_io=File.new('SAVE\\DIRECT.CDAT','rb');direct_bytes=direct_io.read;direct_io.close
+    check('File.read and File.new use canonical current save',File.read('SAVE/DIRECT.CDAT')=='native save bytes' && direct_bytes=='native save bytes')
+    File.rename('SAVE\\DIRECT.CDAT','save\\renamed.cdat')
+    check('Direct save rename moves exact current slot without duplicate',File.binread('Save/renamed.cdat')=='native save bytes' && !File.exist?(File.join(root,'Save/direct.cdat')))
+    File.delete('SAVE\\RENAMED.CDAT')
+    check('Direct save deletion does not leave phantom existing slot',!FileTest.exist?('save/renamed.cdat') && raises(Errno::ENOENT){File.binread('Save/renamed.cdat')})
+    File.binwrite('SAVE\\bytes.cdat','raw')
+    check('Direct File.binwrite creates canonical save only',File.binread('Save/bytes.cdat')=='raw' && !File.exist?(File.join(root,'SAVE\\bytes.cdat')))
+    check('Old literal backslash save writes back to the same physical slot',save_data(:old_updated,'Save/old.cdat').nil? && load_data('Save/old.cdat')==:old_updated && !File.exist?(File.join(root,'Save/old.cdat')))
+    # The Witch-style error can also come from a save thumbnail rather than
+    # Kernel.load_data. Native Bitmap reads use stale PhysFS path enumeration.
+    png="\x89PNG\r\n\x1a\nsynthetic thumbnail".b
+    File.binwrite('Save/preview.cdat',png)
+    check('New thumbnail exists physically but not in native bitmap cache',File.file?('Save/preview.cdat') && !$bitmap_cache.key?('save/preview.cdat'))
+    check('Native Bitmap save thumbnail exact-case cache miss recovers the real file',Bitmap.new('Save/preview.cdat').path=='Save/preview.cdat' && $bitmap_reloads==1)
+    check('Native Bitmap repeated thumbnail never reloads cache again when visible',Bitmap.new('save/PREVIEW.CDAT').path=='Save/preview.cdat' && $bitmap_reloads==1)
+    File.binwrite('Save/3.cdat',png)
+    check('Next runtime-created thumbnail loads after a single targeted cache refresh',Bitmap.new('Save/3.cdat').path=='Save/3.cdat' && $bitmap_reloads==2)
+    check('Missing bitmap save remains missing without unnecessary full cache scan',raises(Errno::ENOENT){Bitmap.new('Save/absent.cdat')} && $bitmap_reloads==2)
+    File.binwrite('Save/notimage.cdat','not an image')
+    check('Non-image save cannot be misinterpreted or regenerated as a thumbnail',raises(Errno::ENOENT){Bitmap.new('Save/notimage.cdat')} && $bitmap_reloads==2)
+    check('Non-save bitmap and numeric constructor remain native',raises(Errno::ENOENT){Bitmap.new('Graphics/absent.png')} && Bitmap.new(32,32).path==[32,32])
+    # Existing save attribute emulation is advisory only: the game sees a
+    # successful hidden/archive flag without altering Linux file permissions.
+    load File.join(File.dirname(patch),'win32api.rb')
+    attrs=Win32API.new('kernel32','SetFileAttributes','pi','i')
+    get_attrs=Win32API.new('kernel32','GetFileAttributes','p','i')
+    before_mode=File.stat('Save/preview.cdat').mode
+    check('Windows SetFileAttributes accepts existing save hidden/archive without touching mode',attrs.call('save\\PREVIEW.CDAT',0x22)==1 && get_attrs.call('Save/preview.cdat')==0x22 && File.stat('Save/preview.cdat').mode==before_mode)
+    check('Windows save directory hidden flag and normal reset are advisory',attrs.call('SAVE',2)==1 && get_attrs.call('Save')==0x12 && attrs.call('save',0x80)==1 && get_attrs.call('Save')==0x10)
+    check('Windows attributes never grant fake missing file or chmod permissions',attrs.call('Save/absent.cdat',2)==0 && get_attrs.call('Save/absent.cdat')==0xffffffff && attrs.call('Save/preview.cdat',1)==0 && File.stat('Save/preview.cdat').mode==before_mode)
+    # Recreate thumbnail with different actual case. PhysFS cached path now
+    # points to deleted slot and emits PHYSFSError, not ENOENT.
+    File.unlink(File.join(root,'Save/3.cdat'))
+    File.binwrite(File.join(root,'Save/3.CDAT'),png)
+    check('Stale PhysFS cached filename after deletion/recreation is refreshed',Bitmap.new('Save/3.cdat').path=='Save/3.CDAT' && $bitmap_reloads==3)
+    File.unlink(File.join(root,'Save/3.CDAT'))
+    check('Deleted bitmap remains absent and no fake cached save is recreated',raises(PHYSFSError){Bitmap.new('Save/3.cdat')} && $bitmap_reloads==3 && !File.exist?('Save/3.cdat'))
     check('Missing custom slot stays missing, no fabricated file',raises(Errno::ENOENT){load_data('Save/999.cdat')} && !File.exist?('Save/999.cdat'))
     check('save_data cannot manufacture missing parent',raises(Errno::ENOENT){save_data(:x,'Saves/1.cdat')} && !Dir.exist?('Saves'))
     File.binwrite('Save/bad.cdat','bad')

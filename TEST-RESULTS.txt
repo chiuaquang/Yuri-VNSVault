@@ -172,3 +172,8 @@ PASS 259 Ruby assertions covering XP/VX immediate dialogue, safe late replacemen
 PASS 5 JavaScript assertions including MV/MZ selected-font rendering
 PASS 7 native-hook Python assertions; RenPy font selection and saved translation
 Physical Android gameplay and Pokemon Rizu native crash remain unverified.
+
+=== v0.2.48 candidate ===
+PASS 1058 JVM assertions (including 15 capture polling and visible priority assertions)
+PASS RGSS host benchmark: 16k dictionary, bounded staged indexing, small recent response, save compatibility
+The Witch’s House exact script and physical Android gameplay are not yet verified.

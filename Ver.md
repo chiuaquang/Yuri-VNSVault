@@ -2,6 +2,13 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
+## 0.2.48 — Giảm lag RPG Maker và tương thích save tùy chỉnh
+- XP/VX/VX Ace: tái sử dụng kết quả tra từ điển/đo chữ, giảm tải khi cập nhật từ điển lớn trong vòng vẽ game; chia việc lập chỉ mục thành nhiều khung, giữ bản dịch đang đọc và lựa chọn. Bản dịch câu thoại hoặc chữ vừa hiển thị được chuyển qua phản hồi nhỏ trước khi đồng bộ cả từ điển.
+- Dịch trực tiếp: giảm đọc JSON/IPC lặp khi không có thay đổi, ưu tiên câu hiện tại và chữ mới thấy trước nội dung dự đoán, chỉ dịch một câu dự đoán mỗi lần; giới hạn đồng bộ toàn bộ từ điển và xuất Data nền để giảm tranh CPU/I/O. Giữ mã điều khiển, model, dữ liệu dịch.
+- Tương thích save XP/VX/VX Ace: xử lý tên thư mục/save Windows theo đường dẫn đã xác minh, nhất là .cdat đang tồn tại; đọc/ghi cùng tệp cũ thay vì tạo slot trùng, làm mới cache ảnh save native khi cần. Bổ sung thuộc tính Windows ẩn/archive cho save hiện có, không thay quyền hay dữ liệu file. Không tạo save giả khi tệp thực sự bị thiếu.
+- Kiểm thử mô phỏng hơn 16.000 bản dịch và các đường đọc/ghi save, chưa xác nhận The Witch’s House 1.09a trên Android hoặc đo FPS thực tế. Khi cần chẩn đoán tiếp, nhật ký phân biệt đường đọc save và trạng thái tệp có thật.
+- Giữ versionCode 1, chữ ký cũ và các tính năng v0.2.47.
+
 ## 0.2.47 — Dịch trực tiếp, hiệu năng RPG Maker và Fonts
 - ML Kit tự nhận diện nguồn theo từng câu, dùng ngữ cảnh khi câu ngắn hoặc chưa đủ rõ; hỗ trợ nội dung nhiều ngôn ngữ. Thiếu gói ngôn ngữ hoặc chưa nhận diện được một câu không chặn các câu khác. Chọn nguồn cụ thể thì bỏ qua văn bản nhận diện chắc chắn thuộc ngôn ngữ khác, giữ nguyên nội dung kỹ thuật.
 - RPG Maker XP/VX: không khóa vòng cập nhật khung thoại 12–35 giây khi chưa có bản dịch. Hiển thị câu gốc ngay, cập nhật bản dịch đến sau khi trang thoại còn phù hợp; giữ mã điều khiển, lựa chọn và tiến trình game.
