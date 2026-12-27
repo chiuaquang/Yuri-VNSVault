@@ -74,6 +74,33 @@ public class PointerOverlayEventTest {
   touch.setVisibility(View.GONE);layout(root);events.clear();tap(root,410,170);assertTrue(events.contains("3:1"));
   touch.setMouseMode(false);assertFalse(pointer.isPointerEnabled());a.finish();
  }
+ @Test public void explicitMouseButtonsStayAtCursorAndReleaseSafely(){
+  Activity a=Robolectric.buildActivity(Activity.class).setup().get();FrameLayout root=new FrameLayout(a);a.setContentView(root);
+  List<String> events=new ArrayList<>();
+  VirtualPointerView pointer=new VirtualPointerView(a,(action,button,x,y)->events.add(action+":"+button+":"+(int)x+":"+(int)y));
+  root.addView(pointer,new FrameLayout.LayoutParams(-1,-1));TouchOverlay touch=new TouchOverlay(a,"pointer-bar-rgss-test",false);
+  touch.setPointerView(pointer);root.addView(touch,new FrameLayout.LayoutParams(-1,-1));
+  touch.setMouseMode(true);touch.setVisibility(View.GONE);layout(root);
+  tap(root,390,150);events.clear();
+  float radius=20*a.getResources().getDisplayMetrics().density,by=H-radius-10*a.getResources().getDisplayMetrics().density;
+  float step=radius*2+8*a.getResources().getDisplayMetrics().density;
+  Bitmap b=Bitmap.createBitmap(W,H,Bitmap.Config.ARGB_8888);pointer.draw(new Canvas(b));
+  for(int i=-1;i<=1;i++)assertTrue("button bar drawn when gamepad is hidden",Color.alpha(b.getPixel((int)(W/2f+step*i),(int)by))!=0);
+  tap(root,W/2f-step,by);tap(root,W/2f,by);tap(root,W/2f+step,by);
+  for(int button:new int[]{VirtualPointerView.LEFT,VirtualPointerView.MIDDLE,VirtualPointerView.RIGHT}){
+   assertTrue(events.contains("1:"+button+":390:150"));assertTrue(events.contains("2:"+button+":390:150"));
+  }
+  assertTrue(events.contains("3:4:390:150"));assertTrue(events.contains("4:2:390:150"));
+  assertEquals(390,pointer.cursorX(),.01f);assertEquals(150,pointer.cursorY(),.01f);
+  events.clear();assertTrue(pointer.begin(1,W/2f,by));assertTrue(pointer.begin(2,430,170));
+  pointer.move(2,450,175);pointer.finish(2,450,175);pointer.finish(1,W/2f,by);
+  assertTrue(events.contains("0:4:450:175"));assertTrue(events.contains("2:4:450:175"));
+  assertFalse(events.contains("3:4:450:175")); // drag is not a click
+  events.clear();assertTrue(pointer.begin(3,W/2f+step,by));pointer.release();
+  assertTrue(events.contains("2:2:450:175"));assertFalse(events.contains("4:2:450:175"));
+  pointer.enable(false);assertEquals(View.GONE,pointer.getVisibility());assertFalse(pointer.begin(4,W/2f,by));
+  a.finish();
+ }
  @Test public void webAdapterUsesBothMouseAndPointerEventsWithCorrectButtonState(){
   String down=WebPointerView.script(VirtualPointerView.DOWN,VirtualPointerView.RIGHT,200,100,800,400);
   assertTrue(down.contains("innerWidth*0.25"));assertTrue(down.contains("mousedown"));assertTrue(down.contains("pointerdown"));assertTrue(down.contains("button:2,buttons:2"));
@@ -82,5 +109,9 @@ public class PointerOverlayEventTest {
   String up=WebPointerView.script(VirtualPointerView.UP,VirtualPointerView.RIGHT,200,100,800,400);
   assertTrue(up.contains("button:2,buttons:0"));
   assertTrue(WebPointerView.script(VirtualPointerView.CLICK,VirtualPointerView.LEFT,1,1,10,10).contains("detail:1"));
+  assertTrue(WebPointerView.script(VirtualPointerView.DOWN,VirtualPointerView.MIDDLE,1,1,10,10).contains("button:1,buttons:4"));
+  assertTrue(WebPointerView.script(VirtualPointerView.UP,VirtualPointerView.MIDDLE,1,1,10,10).contains("button:1,buttons:0"));
+  assertTrue(WebPointerView.script(VirtualPointerView.MOVE,VirtualPointerView.MIDDLE,1,1,10,10).contains("button:0,buttons:4"));
+  assertTrue(WebPointerView.script(VirtualPointerView.CLICK,VirtualPointerView.MIDDLE,1,1,10,10).contains("auxclick"));
  }
 }

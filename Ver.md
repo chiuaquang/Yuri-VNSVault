@@ -7,7 +7,7 @@ Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 - Thêm mục Plugin Renpy ở Chi tiết tác phẩm, Cấu hình và Cài đặt: kiểm tra phiên bản engine/script, chọn tự động hoặc chọn một trong các runtime, lưu riêng từng game; yêu cầu plugin cùng phiên bản ứng dụng.
 - RPG Maker MV/MZ: giảm nguy cơ Android báo không phản hồi khi tải game và mở Việt hóa. Đọc/chuẩn bị bản dịch ngoài luồng giao diện, dùng bản chụp từ điển theo phiên bản, không tải lại toàn bộ từ điển mỗi 1,5 giây; chỉ cập nhật phần thay đổi, giữ tiến độ.
 - Xử lý WebView gặp sự cố không tự tải lại hoặc xóa dữ liệu game; giảm thao tác ghi lặp bản sao từ điển.
-- Sửa nút con trỏ RPG Maker MV/MZ và XP/VX/VX Ace: con trỏ hiện khi bật và giữ vị trí sau khi nhả, di chuyển, nhấp, kéo và giữ mở menu chuột phải; vẫn dùng được khi ẩn phím ảo.
+- Sửa nút con trỏ RPG Maker MV/MZ và XP/VX/VX Ace: con trỏ hiện khi bật và giữ vị trí sau khi nhả, di chuyển, nhấp, kéo và giữ mở menu chuột phải; vẫn dùng được khi ẩn phím ảo. Bổ sung cụm L/M/R bo góc phía dưới màn hình, gửi nút trái/giữa/phải tại vị trí con trỏ; tự ẩn khi tắt chế độ con trỏ.
 - APK và companion giữ chữ ký chiuaquang và versionCode = 1; kiểm thử trên Android vật lý vẫn cần xác nhận.
 
 ## 0.2.42 — Điều khiển RPG Maker, bổ sung Ren’Py và ổn định dịch

@@ -14,11 +14,11 @@ final class WebPointerView extends VirtualPointerView {
    case MOVE:type="mousemove";pointerType="pointermove";break;
    case DOWN:type="mousedown";pointerType="pointerdown";break;
    case UP:type="mouseup";pointerType="pointerup";break;
-   case CLICK:type="click";break;
+   case CLICK:type=button==MIDDLE?"auxclick":"click";break;
    case CONTEXT_MENU:type="contextmenu";break;
    default:return "";
   }
-  int domButton=button==RIGHT?2:0,buttons=(action==UP||action==CLICK)?0:button==RIGHT?2:button==LEFT?1:0;
+  int domButton=button==RIGHT?2:button==MIDDLE?1:0,buttons=(action==UP||action==CLICK||action==CONTEXT_MENU)?0:button;
   if(action==MOVE)domButton=0; // movement never means a new button press
   return "(function(){var x=innerWidth*"+fx+",y=innerHeight*"+fy+",t=document.elementFromPoint(x,y)||document.body;"
    +"while(t&&t.shadowRoot&&t.shadowRoot.elementFromPoint){var q=t.shadowRoot.elementFromPoint(x,y);if(!q||q===t)break;t=q;}"
