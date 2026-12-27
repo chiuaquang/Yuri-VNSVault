@@ -95,6 +95,14 @@ public final class RgssPatchWriterTest {
    byte[] legacyEncoding=tagged.toByteArray();List<MarshalScanner.Field> visible=new MarshalScanner(legacyEncoding).fields();
    ok(visible.size()==1&&visible.get(0).text.equals("Read this sign")&&!visible.get(0).writableUtf8,"Visible US-ASCII tagged text is extracted for XP/VX runtime dictionary");
    ok(Arrays.equals(legacyEncoding,new MarshalScanner(legacyEncoding).patch(Collections.singletonMap("Read this sign","Đọc biển này"),"Map002.rvdata",true)),"Native export preserves incompatible explicit encoding tag and payload");
+   ByteArrayOutputStream table=new ByteArrayOutputStream();table.write(new byte[]{4,8});table.write('[');MarshalScanner.length(table,2);table.write('[');MarshalScanner.length(table,0);table.write('{');MarshalScanner.length(table,2);
+   CoreTest.str(table,"Lookup key");CoreTest.str(table,"Read this message");CoreTest.str(table,"Shared key");table.write('@');MarshalScanner.length(table,5);
+   byte[] messages=table.toByteArray();File essentials=new File(base,"essentials");essentials.mkdirs();Game ep=new Game("Essentials","RPG Maker XP",essentials,"Game.exe");put(new File(essentials,"Data/messages_game.dat"),messages);
+   TranslationCore.Catalog ec=TranslationCore.extract(ep);ok(ec.context.containsKey("Read this message")&&ec.context.containsKey("Shared key")&&!ec.context.containsKey("Lookup key"),"Essentials extracts visible table values, not lookup keys");
+   Map<String,String> messageDict=new HashMap<>();messageDict.put("Read this message","Đọc tin nhắn");messageDict.put("Shared key","Khóa chung");messageDict.put("Lookup key","Không đổi khóa");
+   File output=new File(essentials,"Translations/patch-en-vi");RgssPatchWriter.Result epResult=RgssPatchWriter.writeNow(ep,output,messageDict,true);MarshalScanner.Node exportedMessages=new MarshalScanner(Files.readAllBytes(new File(output,"Data/messages_game.dat").toPath())).parse().list.get(1);
+   ok(epResult.changed==1&&exportedMessages.keys.get(0).s.equals("Lookup key")&&exportedMessages.list.get(0).s.equals("Đọc tin nhắn"),"Native Essentials DAT export translates only a distinct value");
+   ok(exportedMessages.keys.get(1).s.equals("Shared key")&&exportedMessages.list.get(1).s.equals("Shared key"),"Shared lookup key object is preserved for runtime translation");
    byte[] metadata=events(101);
    ok(Arrays.equals(metadata,new MarshalScanner(metadata).patch(Collections.singletonMap("Open the door.","Mở cửa."),"Map001.rvdata2",true)),"VX/Ace face metadata code 101 never translated");
   }finally{FilesUtil.remove(base);}

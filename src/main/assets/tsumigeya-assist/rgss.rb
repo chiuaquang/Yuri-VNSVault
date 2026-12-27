@@ -1570,6 +1570,26 @@ module TsumigeyaRuntime
     rescue StandardError
       false
     end
+    def hook_essentials_messages
+      return unless @config['edition']=='XP' && defined?(MessageTypes) && MessageTypes.respond_to?(:getFromHash) && MessageTypes.respond_to?(:getFromMapHash) && MessageTypes.const_defined?(:SCRIPT_TEXTS)
+      return if @essentials_message_class==MessageTypes.object_id
+      @essentials_message_class=MessageTypes.object_id
+      script_type=MessageTypes.const_get(:SCRIPT_TEXTS)
+      event_type=MessageTypes.const_defined?(:EVENT_TEXTS) ? MessageTypes.const_get(:EVENT_TEXTS) : nil
+      MessageTypes.singleton_class.prepend(Module.new do
+        define_method(:getFromHash) do |type,key,*args,&block|
+          result=super(type,key,*args,&block)
+          # Localize only explicit script/event-text lookups, before the game
+          # replaces {1}, {2}, etc. Keep item/species identifiers and key intact.
+          type==script_type || type==event_type ? TsumigeyaRuntime.translate(result) : result
+        end
+        define_method(:getFromMapHash) do |*args,&block|
+          TsumigeyaRuntime.translate(super(*args,&block))
+        end
+      end)
+    rescue StandardError
+      nil
+    end
     def hook_messages
       return unless @config['translation'] && defined?(Window_Message)
       return if @message_class == Window_Message.object_id
@@ -1972,6 +1992,7 @@ module TsumigeyaRuntime
         end
         sync_draw_scene
         hook_messages
+        hook_essentials_messages
         hook_prefetch
         prefetch_map
         publish_prefetch if @config['translation'] && @config['live'] && @config['displayMode']!='original'

@@ -132,4 +132,18 @@ Dir.mktmpdir do |dir|
   TsumigeyaRuntime.instance_variable_set(:@dict_mtime,nil);TsumigeyaRuntime.instance_variable_set(:@last,0);Graphics.update
   $game_message.texts=['Read this sign'];w=Window_Message.new;w.update
   check('VX custom process_all_text does not suppress private legacy start_message',w.drawn==['Đọc biển này'] && w.private_methods.include?(:start_message))
+  # Essentials explicitly localizes map/script text before replacing dynamic
+  # placeholders. Other categories (e.g. gameplay identifiers) stay intact.
+  module MessageTypes
+    SCRIPT_TEXTS=24
+    EVENT_TEXTS=0
+    def self.getFromHash(type,key);key;end
+    def self.getFromMapHash(map,key);key;end
+  end
+  TsumigeyaRuntime.instance_variable_get(:@config)['edition']='XP'
+  File.write(File.join(dir,'translations.json'),JSON.generate({'Hello {1}!'=>'Xin chào {1}!','Look here'=>'Nhìn đây'}))
+  TsumigeyaRuntime.instance_variable_set(:@dict_mtime,nil);TsumigeyaRuntime.instance_variable_set(:@last,0);Graphics.update
+  check('Essentials XP script message translated before placeholder replacement',MessageTypes.getFromHash(24,'Hello {1}!')=='Xin chào {1}!')
+  check('Essentials XP map message uses saved dictionary',MessageTypes.getFromMapHash(3,'Look here')=='Nhìn đây')
+  check('Essentials XP unrelated lookup category stays unchanged',MessageTypes.getFromHash(1,'Look here')=='Look here')
 end

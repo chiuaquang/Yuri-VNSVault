@@ -16,7 +16,7 @@ final class RgssPatchWriter {
  private static final ScheduledExecutorService WORK=Executors.newSingleThreadScheduledExecutor(r->{Thread t=new Thread(r,"yuri-rgss-data-export");t.setDaemon(true);t.setPriority(Thread.MIN_PRIORITY);return t;});
  private static final Map<String,State> STATES=new LinkedHashMap<>();
  static String extension(Game g){return "RPG Maker XP".equals(g.engine)?".rxdata":"RPG Maker VX".equals(g.engine)?".rvdata":".rvdata2";}
- static boolean nativeName(String name,String ext){if(!name.toLowerCase(Locale.ROOT).endsWith(ext))return false;String base=name.substring(0,name.length()-ext.length());if(base.matches("(?i)Map[0-9]+"))return true;for(String allowed:TranslationCore.DATABASE)if(allowed.equalsIgnoreCase(base))return true;return false;}
+ static boolean nativeName(String name,String ext){if(".rxdata".equals(ext)&&EssentialsMessages.name(name))return true;if(!name.toLowerCase(Locale.ROOT).endsWith(ext))return false;String base=name.substring(0,name.length()-ext.length());if(base.matches("(?i)Map[0-9]+"))return true;for(String allowed:TranslationCore.DATABASE)if(allowed.equalsIgnoreCase(base))return true;return false;}
  static final class Source {
   final String name;final File file;final RgssArchive archive;final RgssArchive.Entry entry;
   Source(String name,File file,RgssArchive archive,RgssArchive.Entry entry){this.name=name;this.file=file;this.archive=archive;this.entry=entry;}
@@ -73,8 +73,8 @@ final class RgssPatchWriter {
     TranslationCore.checkInterrupted();
     try{
      byte[] original=f.read();MarshalScanner scanner=new MarshalScanner(original,true);
-     for(MarshalScanner.Field field:scanner.fields())if(TranslationCore.safeSource(field.text,f.name+field.context)&&(!english||RenpySourceFilter.englishScript(field.text)))index.computeIfAbsent(field.text,k->new LinkedHashSet<>()).add(f);
-     byte[] patched=new MarshalScanner(original).patch(dict,f.name,english);
+     for(MarshalScanner.Field field:EssentialsMessages.name(f.name)?EssentialsMessages.fields(original):scanner.fields())if(TranslationCore.safeSource(field.text,f.name+field.context)&&(!english||RenpySourceFilter.englishScript(field.text)))index.computeIfAbsent(field.text,k->new LinkedHashSet<>()).add(f);
+     byte[] patched=EssentialsMessages.name(f.name)?EssentialsMessages.patch(original,dict,f.name,english):new MarshalScanner(original).patch(dict,f.name,english);
      // Ensure the generated stream has a valid Marshal object graph before publication.
      new MarshalScanner(patched,true).parse();
      File dest=RenpyLocalization.safe(root,new File(root,"Data/"+f.name));if(!dest.isFile()||dest.length()!=patched.length||dest.length()>LIMIT||!Arrays.equals(TranslationCore.bytes(dest),patched))atomic(dest,patched);

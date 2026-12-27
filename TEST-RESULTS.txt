@@ -151,3 +151,4 @@ Additional 0.2.46 RGSS candidate regression checks:
 - XP/VX/VX Ace mixed loose and packed maps (case variants, correct extension): tested complete extraction without script parameters.
 - Legacy text encoded as binary UTF-8 and US-ASCII tag: runtime key capture, safe native export, private/custom dialogue wrappers; original and bilingual mode transitions tested.
 - Real game-specific VX save issue requires the user-provided original ZIP or save/script files; native fallback tested with synthetic existing/missing/corrupt save paths only, never invents data.
+- Pokémon Rizu XP actual authorized Data-only test: 1,976 -> 15,813 catalog rows, 0 errors, ~4.1s extraction. Both message tables parsed; sample patch preserved 10,691 core and 5,140 game lookup keys. Shared keys remain unchanged and use runtime dictionary. No game data committed.
