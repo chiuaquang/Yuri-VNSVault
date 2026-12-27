@@ -124,7 +124,7 @@ public final class AutoTranslationService extends Service {
    if(!Game.rgss(game.engine)||stopped||paused)return Collections.emptyList();
    long now=android.os.SystemClock.elapsedRealtime();if(now-runtimeCheck<1000)return Collections.emptyList();runtimeCheck=now;
    LinkedHashSet<String> visible=new LinkedHashSet<>();
-   try{visible.addAll(RgssTranslationProvider.captured(c,game,"current.json",32));visible.addAll(RgssTranslationProvider.captured(c,game,"prefetch.json",24));visible.addAll(RgssTranslationProvider.captured(c,game,"recent.json",15));visible.addAll(RgssTranslationProvider.captured(c,game,"missing.json",5000));}catch(java.util.concurrent.CancellationException e){throw e;}catch(Exception ignored){}
+   try{visible.addAll(RgssTranslationProvider.captured(c,game,"current.json",32));visible.addAll(RgssTranslationProvider.captured(c,game,"prefetch.json",48));visible.addAll(RgssTranslationProvider.captured(c,game,"recent.json",15));visible.addAll(RgssTranslationProvider.captured(c,game,"missing.json",5000));}catch(java.util.concurrent.CancellationException e){throw e;}catch(Exception ignored){}
    ArrayList<String> priority=new ArrayList<>();LinkedHashMap<String,String> expanded=null;
    for(String text:visible){
     if(prioritySeen.contains(text)||!RgssTranslationProvider.accepts(game,source,text)||has(text))continue;

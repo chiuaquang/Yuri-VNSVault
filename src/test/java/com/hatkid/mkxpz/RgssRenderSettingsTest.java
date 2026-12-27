@@ -41,6 +41,21 @@ public class RgssRenderSettingsTest {
   assertTrue(RgssRenderSettings.get(app,"fps-game").cap60);
   assertFalse(RgssRenderSettings.get(app,"other-fps-game").cap60);
  }
+ @Test public void startupLogoPreservedByDefaultAndAutoConfirmIsPerGameOptIn()throws Exception{
+  Context app=RuntimeEnvironment.getApplication();
+  assertFalse(RgssRenderSettings.get(app,"new-logo-game").skipLogo);
+  JSONObject config=new JSONObject().put("yuriSkipLogoConfirm",true);
+  RgssRenderSettings.applyOptions(config,RgssRenderSettings.get(app,"new-logo-game"),false,false);
+  assertFalse(config.getBoolean("yuriSkipLogoConfirm"));
+  RgssRenderSettings.save(app,"old-logo-game",new RgssRenderSettings.Options(RgssRenderSettings.SHARP,false,false,true));
+  assertTrue(RgssRenderSettings.get(app,"old-logo-game").skipLogo);
+  RgssRenderSettings.applyOptions(config,RgssRenderSettings.get(app,"old-logo-game"),false,false);
+  assertTrue(config.getBoolean("yuriSkipLogoConfirm"));
+  RgssRenderSettings.applyOptions(config,RgssRenderSettings.get(app,"old-logo-game"),true,false);
+  assertFalse(config.getBoolean("yuriSkipLogoConfirm"));
+  RgssRenderSettings.applyOptions(config,RgssRenderSettings.get(app,"old-logo-game"),false,true);
+  assertFalse(config.getBoolean("yuriSkipLogoConfirm"));
+ }
  @Test public void wfcryptAndCompatibilityNeverForceRecursiveCache()throws Exception{
   assertFalse(RgssRenderSettings.initialPathCache(true));
   assertTrue(RgssRenderSettings.initialPathCache(false));

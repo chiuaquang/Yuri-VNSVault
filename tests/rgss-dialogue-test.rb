@@ -128,14 +128,31 @@ Dir.mktmpdir do |dir|
   $game_message.add('Reviewed text');win=Window_Message.new;win.start
   check('Reviewed durable result wins over an old fast response',win.drawn=="Bản đã sửa\n")
   win.resume
-  $game_message.add('Late plain sentence')
+  $game_message.add('Slow but valid response')
   win=Window_Message.new;win.start;sleep 1.7;win.resume
+  check('Normal provider delay beyond old 1.6 second limit does not draw English',win.drawn.empty?)
+  reply(dir,{'Slow but valid response'=>'Đã có bản dịch'});tick;win.resume
+  check('Delayed reply appears in native dialogue without English flash',win.drawn=="Đã có bản dịch\n"&&win.renderer_calls==1)
+  win.resume
+  MapEvent=Struct.new(:x,:y)
+  near=MapEvent.new(1,1);near.instance_variable_set(:@list,[Command.new(355,['bad_code()']),Command.new(401,['Nearby dialogue'])])
+  far=MapEvent.new(100,100);far.instance_variable_set(:@list,[Command.new(401,['Far away dialogue'])])
+  $game_map=Struct.new(:events,:map_id).new({1=>near,2=>far},2)
+  $game_player=Struct.new(:x,:y).new(0,0)
+  tick
+  ahead=JSON.parse(File.read(File.join(dir,'prefetch.json')))
+  check('Nearby loaded map dialogue is queued before interacting, not far or script',ahead.include?('Nearby dialogue')&&!ahead.include?('Far away dialogue')&&!ahead.include?('bad_code()'))
+  $game_map=nil;$game_player=nil
+  # Test timeout fallback using a short synthetic deadline, not production wait.
+  def TsumigeyaRuntime.live_wait_seconds;0.05;end
+  $game_message.add('Late plain sentence')
+  win=Window_Message.new;win.start;sleep 0.08;win.resume
   check('Bounded wait returns original when provider is late',win.drawn=="Late plain sentence\n"&&caption(dir)['pending'])
   reply(dir,{'Late plain sentence'=>'Đã dịch muộn'});tick
   check('Late plain page redraw replaces only text-area pixels, no event replay',win.contents.drawn==['Đã dịch muộn']&&win.contents.cleared==[[112,0,288,96]]&&win.renderer_calls==1&&!caption(dir)['active'])
   win.resume
   $game_message.add('\\C[1]Late controlled sentence')
-  win=Window_Message.new;win.start;sleep 1.7;win.resume
+  win=Window_Message.new;win.start;sleep 0.08;win.resume
   reply(dir,{'\\C[1]Late controlled sentence'=>'\\C[1]Câu có màu'});tick
   data=caption(dir)
   check('Late controlled text never covers the original box or replays controls',!data['active']&&!data['pending']&&data['translated']==''&&win.contents.cleared.empty?&&win.renderer_calls==1)

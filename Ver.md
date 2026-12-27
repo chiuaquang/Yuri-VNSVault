@@ -2,6 +2,13 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
+## 0.2.36 — Ưu tiên dịch trước, giữ logo mở đầu RGSS
+- Đọc trước đối thoại, lựa chọn của sự kiện đang chạy và sự kiện gần nhân vật trên bản đồ đã nạp. Tận dụng catalog TES từng trích xuất để dự đoán câu kế tiếp trong cùng scenario, không quét lại game trong lúc chơi.
+- Dùng nhanh bản dịch trong hộp thoại gốc; VX Ace chờ kết quả trong fiber, XP/VX trì hoãn mở cửa sổ thoại chuẩn nếu chưa có bản dịch. Vòng lặp game vẫn chạy. Không ép hiển thị tiếng Anh sau 1,6 giây; có giới hạn chờ và thoát an toàn nếu provider ngừng hoạt động, không ghi đè mã game.
+- Áp dụng chung mọi model hỗ trợ RGSS; tăng nhịp xử lý IPC, ưu tiên câu đang đọc, đẩy kết quả sớm và giảm tần suất sao chép từ điển đầy đủ. Từ điển chính vẫn lưu mỗi lượt, không dịch lại câu đã có.
+- Tùy chọn tự xác nhận logo không bỏ qua màn mở đầu nữa: logo xuất hiện trước menu, chỉ tự xác nhận sau thời gian và khung hình tối thiểu; mặc định tắt, giữ thao tác xác nhận của game.
+- Kiểm thử mô phỏng JVM/Ruby; cần kiểm tra tốc độ và hình ảnh trên điện thoại thật.
+
 ## 0.2.35 — Dịch trước hội thoại RGSS (XP/VX/VX Ace)
 - Đọc trước nội dung thoại và lựa chọn từ danh sách sự kiện gần vị trí hiện tại; chỉ đọc lệnh văn bản được phép, không chạy script hay sửa dữ liệu game.
 - Ưu tiên lời thoại đang chờ, trả bản dịch nhỏ về renderer ngay khi có, tiếp tục dịch trước khi người chơi đọc; giảm thời gian chờ giữa các lượt.

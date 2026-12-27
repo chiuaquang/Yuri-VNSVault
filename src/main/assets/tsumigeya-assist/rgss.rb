@@ -407,6 +407,69 @@ module TsumigeyaRuntime
     end
     # Read upcoming visible event parameters only. Never run an event, evaluate
     # script commands, alter a branch, or replace the interpreter's list.
+    def prefetch_candidates(list, from, keys, limit, deadline)
+      return unless list.is_a?(Array)
+      (list[from,128] || []).each do |command|
+        break if keys.size>=limit || Process.clock_gettime(Process::CLOCK_MONOTONIC)>=deadline
+        params=command.parameters
+        next unless params.is_a?(Array)
+        candidates=case command.code
+        when 401,405 then [params[0]]
+        when 101 then @config['edition']=='XP' ? [params[0]] : []
+        when 102 then params[0].is_a?(Array) ? params[0] : []
+        else []
+        end
+        candidates.each do |value|
+          next unless value.is_a?(String)
+          key=text(value)
+          next unless key.size.between?(2,4096) && useful_text?(key) && !@target_set.key?(key)
+          next if dictionary_value(key)
+          keys << key unless keys.include?(key)
+          break if keys.size>=limit
+        end
+      end
+    end
+    def publish_prefetch
+      keys=((@event_ahead || []) + (@map_ahead || [])).uniq.first(48)
+      return if keys==@prefetch_keys
+      @prefetch_keys=keys
+      write('prefetch.json',keys)
+    end
+    # Sample only loaded, active map event pages near the player. Do not
+    # load maps from disk, run a page, evaluate branching, or touch scripts.
+    def prefetch_map
+      return unless @config['translation'] && @config['live'] && @config['displayMode']!='original'
+      return unless defined?($game_map) && $game_map && defined?($game_player) && $game_player
+      return if in_battle?
+      events=$game_map.respond_to?(:events) ? $game_map.events : nil
+      return unless events.is_a?(Hash)
+      now=Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      return if @map_ahead_time && now-@map_ahead_time<0.75
+      @map_ahead_time=now
+      map_id=$game_map.respond_to?(:map_id) ? $game_map.map_id : $game_map.object_id
+      if @ahead_map_id!=map_id
+        @ahead_map_id=map_id; @event_ahead=[]; @prefetch_position=nil
+      end
+      px=$game_player.x; py=$game_player.y
+      deadline=now+0.004
+      nearby=[]
+      events.each_value do |e|
+        break if Process.clock_gettime(Process::CLOCK_MONOTONIC)>=deadline
+        next unless e && e.respond_to?(:x) && e.respond_to?(:y)
+        distance=(px-e.x).abs+(py-e.y).abs
+        nearby << [distance,e] if distance<=9
+      end
+      keys=[]
+      nearby.sort_by { |pair| pair[0] }.first(12).each do |pair|
+        e=pair[1]
+        prefetch_candidates(e.instance_variable_get(:@list),0,keys,48,deadline)
+        break if keys.size>=48 || Process.clock_gettime(Process::CLOCK_MONOTONIC)>=deadline
+      end
+      @map_ahead=keys
+      publish_prefetch
+    rescue StandardError
+      nil
+    end
     def prefetch_event(interpreter)
       return unless @config['translation'] && @config['live'] && @config['displayMode'] != 'original'
       list=interpreter.instance_variable_get(:@list)
@@ -423,28 +486,9 @@ module TsumigeyaRuntime
       @prefetch_time=now
       deadline=now+0.003
       keys=[]
-      (list[index,96] || []).each do |command|
-        break if Process.clock_gettime(Process::CLOCK_MONOTONIC)>=deadline
-        params=command.parameters
-        next unless params.is_a?(Array)
-        candidates=case command.code
-        when 401,405 then [params[0]]
-        when 101 then @config['edition']=='XP' ? [params[0]] : []
-        when 102 then params[0].is_a?(Array) ? params[0] : []
-        else []
-        end
-        candidates.each do |value|
-          next unless value.is_a?(String)
-          key=text(value)
-          next unless key.size.between?(2,4096) && useful_text?(key) && !@target_set.key?(key)
-          keys << key unless keys.include?(key)
-          break if keys.size>=24
-        end
-        break if keys.size>=24
-      end
-      return if keys==@prefetch_keys
-      @prefetch_keys=keys
-      write('prefetch.json',keys)
+      prefetch_candidates(list,index,keys,32,deadline)
+      @event_ahead=keys
+      publish_prefetch
     rescue StandardError
       nil
     end
@@ -570,11 +614,12 @@ module TsumigeyaRuntime
     end
     def clear_dialogue
       @current_dialogue = nil
+      @legacy_current_keys=nil
       publish_current([])
       publish_caption(false)
     end
     def reload_current_response
-      return unless @current_dialogue || @prefetch_keys
+      return unless @current_dialogue || @prefetch_keys || @legacy_current_keys
       file = path('dialogue-response.json')
       return unless File.file?(file)
       stat = File.stat(file)
@@ -584,7 +629,7 @@ module TsumigeyaRuntime
       return unless response.is_a?(Hash) && response['source']==@config['sourceLanguage'] && response['target']==@config['targetLanguage']
       rows=response['translations']
       return unless rows.is_a?(Hash)
-      ((@current_dialogue ? @current_dialogue[:keys] : []) + (@prefetch_keys || [])).uniq.each do |key|
+      ((@current_dialogue ? @current_dialogue[:keys] : []) + (@prefetch_keys || []) + (@legacy_current_keys || [])).uniq.each do |key|
         value=rows[key]
         if !dictionary_value(key) && safe_translation?(key,value)
           @dictionary[key]=value
@@ -628,6 +673,23 @@ module TsumigeyaRuntime
       @message_render=nil if @message_render && @message_render[:window].equal?(window)
       @current_dialogue[:finished]=true if @current_dialogue && @current_dialogue[:window].equal?(window)
     end
+    def live_wait_seconds
+      # A slow provider must not force English into a page after 1.6 s.
+      # The selected dialogue fiber yields to the normal game loop each frame.
+      @config['liveProvider']=='mlkit' ? 12.0 : 35.0
+    end
+    def live_wait_stopped?
+      now=Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      return @live_stopped if @live_state_check && now-@live_state_check<0.25
+      @live_state_check=now; @live_stopped=false
+      return false unless File.file?(path('dialogue-state.json'))
+      state=read('dialogue-state.json')
+      @live_stopped=state.is_a?(Hash) && state['stopped']==true &&
+        state['source']==@config['sourceLanguage'] && state['target']==@config['targetLanguage'] &&
+        state['provider']==@config['liveProvider'] && Time.now.to_f-state['updated'].to_f<40.0
+    rescue StandardError
+      false
+    end
     def all_message_text(raw)
       context=@message_render
       return raw unless context && context[:fiber].equal?(Fiber.current) && raw.is_a?(String) && @config['translation']
@@ -645,14 +707,15 @@ module TsumigeyaRuntime
       # from that exact fiber, never block the render thread or a main-fiber plugin.
       actual=context[:window].instance_variable_get(:@fiber)
       if !complete && (@config['live'] || @config['auto']) && actual && actual.equal?(Fiber.current)
-        deadline=Process.clock_gettime(Process::CLOCK_MONOTONIC)+1.6
+        deadline=Process.clock_gettime(Process::CLOCK_MONOTONIC)+live_wait_seconds
         publish_caption(true,true,'')
-        while !complete && Process.clock_gettime(Process::CLOCK_MONOTONIC)<deadline
+        while !complete && @config['translation'] && @config['displayMode']!='original' && (@config['live'] || @config['auto']) && (@config['auto'] || !live_wait_stopped?) && Process.clock_gettime(Process::CLOCK_MONOTONIC)<deadline
           Fiber.yield
           reload_current_response
           result,complete,_=current_translation
         end
       end
+      result=raw if !@config['translation'] || @config['displayMode']=='original'
       context[:result]=result.dup
       @current_dialogue[:late]=!complete
       if complete
@@ -731,6 +794,8 @@ module TsumigeyaRuntime
         lines = $game_message.texts
         lines.map! { |line| translate(line) } if lines.is_a?(Array)
       end
+      @legacy_current_keys=nil
+      publish_current([])
     end
     def hook_rich_text
       return unless @config['translation'] && defined?(Window_Base) && Window_Base.method_defined?(:draw_text_ex)
@@ -749,6 +814,46 @@ module TsumigeyaRuntime
           end
         end
       end)
+    end
+    def legacy_wait?(window)
+      return false unless @config['translation'] && @config['displayMode']!='original' && (@config['live'] || @config['auto'])
+      # Only stock idle-window signatures. Custom windows without these fields
+      # keep their existing update/draw path; never delay battle or scene updates.
+      raw=nil
+      if @config['edition']=='XP' && defined?($game_temp) && $game_temp &&
+         window.instance_variable_defined?(:@contents_showing) &&
+         window.instance_variable_get(:@contents_showing)==false &&
+         !$game_temp.nil? && $game_temp.respond_to?(:message_text)
+        raw=$game_temp.message_text
+      elsif @config['edition']=='VX' && defined?($game_message) && $game_message &&
+         window.respond_to?(:openness) && window.openness==0 &&
+         window.instance_variable_defined?(:@text) && window.instance_variable_get(:@text).nil? &&
+         !window.instance_variable_get(:@opening) && !window.instance_variable_get(:@closing) &&
+         $game_message.respond_to?(:texts)
+        lines=$game_message.texts
+        raw=lines.join("\n") if lines.is_a?(Array) && lines.all? { |line| line.is_a?(String) }
+      end
+      unless raw.is_a?(String) && !raw.empty?
+        window.instance_variable_set(:@yuri_legacy_wait,nil)
+        return false
+      end
+      keys=current_keys(raw)
+      return false if keys.empty? || keys.all? { |key| dictionary_value(key) }
+      wait=window.instance_variable_get(:@yuri_legacy_wait)
+      now=Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      if !wait || wait[0]!=raw
+        wait=[raw.dup,now+live_wait_seconds]
+        window.instance_variable_set(:@yuri_legacy_wait,wait)
+        keys.each { |key| translate(key) }
+        @legacy_current_keys=keys
+        @response_mtime=nil
+        publish_current(keys)
+      end
+      reload_current_response
+      return false if resolve_dialogue(raw)[1] || (!@config['auto'] && live_wait_stopped?)
+      now<wait[1]
+    rescue StandardError
+      false
     end
     def hook_messages
       return unless @config['translation'] && defined?(Window_Message)
@@ -779,8 +884,17 @@ module TsumigeyaRuntime
         end)
         return
       end
-      # Legacy XP/VX: capture before drawing.
+      # Legacy XP/VX: defer only an idle stock window. Other windows and the
+      # normal scene continue updating while the provider works.
       hook_game_message
+      if Window_Message.method_defined?(:update)
+        Window_Message.prepend(Module.new do
+          def update(*args,&block)
+            return if TsumigeyaRuntime.legacy_wait?(self)
+            super(*args,&block)
+          end
+        end)
+      end
       [:refresh, :start_message].each do |name|
         next unless Window_Message.method_defined?(name)
         original = Window_Message.instance_method(name)
@@ -1015,7 +1129,7 @@ module TsumigeyaRuntime
       @extract_requested = true if next_config['translation'] && !@config['translation']
       @visual_dirty = true if next_config['translation'] != @config['translation'] || next_config['displayMode'] != @config['displayMode']
       if @config['live'] && !next_config['live']
-        @prefetch_keys=nil; @prefetch_position=nil
+        @prefetch_keys=nil; @prefetch_position=nil; @event_ahead=nil; @map_ahead=nil
         write('prefetch.json',[])
       end
       @config = next_config
@@ -1114,6 +1228,7 @@ module TsumigeyaRuntime
         end
         hook_messages
         hook_prefetch
+        prefetch_map
         reload_current_response
         hook_rich_text
         update_caption

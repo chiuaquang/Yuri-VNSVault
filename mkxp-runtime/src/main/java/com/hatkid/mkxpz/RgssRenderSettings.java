@@ -119,8 +119,8 @@ public final class RgssRenderSettings {
   CheckBox cap=new CheckBox(a);cap.setText("Khóa 60 FPS (thử khi game quá nhanh hoặc giật)");cap.setChecked(current.cap60);box.addView(cap);
   TextView rateHint=new TextView(a);rateHint.setText("Mặc định giữ nhịp gốc của game. Khóa 60 FPS có thể làm thay đổi tốc độ một số hoạt ảnh hoặc Trainer tăng tốc; nếu game chậm bất thường, hãy tắt.");box.addView(rateHint);
   CheckBox fast=new CheckBox(a);fast.setText("Bỏ quét toàn bộ thư mục lúc khởi chạy");fast.setChecked(current.fastStart);box.addView(fast);
-  CheckBox logo=new CheckBox(a);logo.setText("Tự qua logo sau khi nạp (game tương thích)");logo.setChecked(current.skipLogo);box.addView(logo);
-  TextView logoHint=new TextView(a);logoHint.setText("Chỉ game có đúng dữ liệu logo đã kiểm tra mới áp dụng. Giữ nguyên phần khởi tạo và menu game; không có tác dụng với game khác.");box.addView(logoHint);
+  CheckBox logo=new CheckBox(a);logo.setText("Tự xác nhận sau khi hiện logo (game tương thích)");logo.setChecked(current.skipLogo);box.addView(logo);
+  TextView logoHint=new TextView(a);logoHint.setText("Mặc định tắt: giữ nguyên logo và nút xác nhận của game. Khi bật, chỉ game đã kiểm tra mới tự xác nhận sau khi mỗi màn logo hiện ít nhất 1 giây; không bỏ phần khởi tạo hoặc menu.");box.addView(logoHint);
   TextView warning=new TextView(a);warning.setText("Bỏ quét giúp mở game nhiều file nhanh hơn. Khi cần, Yuri thử tìm đúng chữ hoa/thường cho ảnh game bị thiếu, không tự quét toàn bộ thư mục. Một số tài nguyên đóng gói hoặc âm thanh vẫn có thể cần chế độ quét đầy đủ.");box.addView(warning);
   ScrollView sc=new ScrollView(a);sc.addView(box);
   AlertDialog d=new AlertDialog.Builder(a).setTitle("Đồ họa & hiệu năng").setView(sc).setNegativeButton("Hủy",null).setPositiveButton("Lưu",null).create();d.show();

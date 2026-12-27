@@ -8,6 +8,30 @@ module YuriStartMapConfirm
     rescue StandardError
       nil
     end
+    # The optional shortcut must never pass an intro page on its first update.
+    # Leave time for the original image to render rather than flashing through it.
+    # Do not wrap Graphics.update or block its render loop.
+    def ready?(page)
+      frame = Graphics.frame_count
+      now = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      @logo_starts ||= {}
+      start = @logo_starts[page]
+      if !start || frame < start[0]
+        @logo_starts[page] = [frame, now]
+        return false
+      end
+      # Two separate gates each get their own visible interval. A slow first
+      # frame or a very high game update rate cannot satisfy both conditions.
+      frame - start[0] >= 12 && now - start[1] >= 1.0
+    rescue StandardError
+      false
+    end
+    def confirm_or_ready?(page)
+      # Keep the game's original confirmation control available.
+      Input.press?(13) || ready?(page)
+    rescue StandardError
+      ready?(page)
+    end
     def apply_once
       return false unless defined?($game_map) && $game_map && $game_map.map_id == 3
       event = $game_map.events[2]
@@ -28,14 +52,15 @@ module YuriStartMapConfirm
       begin
         # RGSS command 111 branch 12 evaluates Ruby condition. Only these
         # two exact post-initialization confirm checks are replaced.
-        a.replace([12,"true"])
-        b.replace([12,"true"])
+        @logo_starts = {}
+        a.replace([12,"YuriStartMapConfirm.confirm_or_ready?(1)"])
+        b.replace([12,"YuriStartMapConfirm.confirm_or_ready?(2)"])
       rescue StandardError
         a.replace([11,13]) unless a.frozen?
         b.replace([11,13]) unless b.frozen?
         return false
       end
-      note("Optional logo confirm bypass applied; initialization preserved")
+      note("Optional timed logo confirm applied; original logo and initialization preserved")
       true
     rescue StandardError
       note("Logo confirm unchanged: incompatible startup map")
