@@ -179,6 +179,9 @@
     var toggle = el('button', 'Trợ giúp trò chơi', root);
     toggle.id = 'toggle';
     toggle.type = 'button';
+    // Yuri's native floating palette is the only launcher inside RPG Maker.
+    // Preserve hotkeys and panel controls, but avoid a second overlapping pill.
+    toggle.style.display = 'none';
     toggle.title = 'Mở hoặc thu gọn Trainer (Ctrl+Shift+G / Alt+Shift+G / Shift+F8)';
 
     var panel = el('div', undefined, root);
@@ -464,6 +467,7 @@
         selectTab(activeTab);
         syncControls();
     }
+    assist.openYuriPanel = function () { if (panel.hidden) open(); };
     toggle.onclick = open;
     closeBtn.onclick = open;
 

@@ -2,6 +2,13 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
+## 0.2.42 — Giao diện điều khiển nổi RPG Maker
+- Thay nút ba gạch, menu danh sách trắng MV/MZ và menu ngăn kéo XP/VX/VX Ace bằng biểu tượng tay cầm tròn và cụm điều khiển nổi nhỏ ở cạnh màn hình. Bật/tắt con trỏ, ẩn/hiện phím, 4D/8D, chỉnh phím và bàn phím nhanh; nút khởi động lại riêng ở góc dưới khi mở cụm điều khiển. Các công cụ Việt hóa, Trainer, âm thanh, xoay màn hình và thoát nằm trong bảng icon công cụ; không che toàn bộ màn hình lúc chơi.
+- Bố cục phím mặc định mới gồm Enter/Escape dạng chữ nhật, D-pad tách bốn hướng và Z/X/Shift Left/Space dạng tròn. Giữ bố cục đã lưu, cho phép chọn lại bố cục cổ điển hoặc mặc định mới trong trình chỉnh phím.
+- Trình chỉnh phím có lưới và cụm nút tròn di chuyển được: tạo phím, chỉnh phím đã chọn, hoàn tác, lưu, hủy. Có thể đổi nhãn, kích thước, độ mờ, xóa. Hủy không ghi đè cấu hình cũ; hoàn tác giới hạn 40 thao tác.
+- Bỏ nút “Trợ giúp trò chơi” trùng lặp trên MV/MZ; mở Trainer từ bảng công cụ thống nhất. Giữ nguyên bản dịch, cấu hình, save và model đang chọn.
+- Giữ chữ ký chiuaquang và versionCode = 1. Cần xác nhận trải nghiệm thiết bị thực tế.
+
 ## 0.2.41 — Tùy chỉnh phím ảo RPG Maker và bản dịch vừa khung
 - RPG Maker MV, MZ, XP, VX và VX Ace: mở menu điều khiển trong game → Tạo / chỉnh phím ảo. Thêm phím chữ A–Z, số 0–9, phím chức năng và phím đặc biệt; kéo vị trí theo lưới, chỉnh kích thước/độ trong suốt, xóa, đặt lại hoặc hủy thay đổi; lưu riêng từng trò chơi.
 - Bàn phím nhanh mở trong game, không cần khởi động lại; giữ chức năng ẩn/hiện phím ảo. Phím MV/MZ đi vào bộ nhận sự kiện bàn phím Web, phím XP/VX/VX Ace đi vào runtime SDL; nhả phím khi thoát hoặc ẩn để tránh kẹt phím.

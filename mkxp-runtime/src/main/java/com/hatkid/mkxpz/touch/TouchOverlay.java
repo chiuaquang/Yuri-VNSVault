@@ -19,7 +19,6 @@ import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
-import android.widget.HorizontalScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
 
@@ -59,13 +58,19 @@ public class TouchOverlay extends FrameLayout
     private boolean editing;
     private boolean autoHidden;
     private TouchControl selected;
-    private LinearLayout toolbar;
-    private boolean toolbarBottom;
+    private FrameLayout editorPanel;
+    private View undoIcon,editIcon;
+    private TextView selectedCount;
+    private EditorHistory history;
+    private EditorHistory.Snapshot dragBefore;
+    private int dragPointer=-1;
+    private boolean panelMoved;
+    private float panelFractionX,panelFractionY;
+    private int panelWidth,panelHeight;
+    private float panelDragX,panelDragY,panelStartX,panelStartY;
+    private boolean panelDragging;
     private LinearLayout keyboardPanel;
     private boolean keyboardOnly;
-    private SeekBar sizeBar;
-    private SeekBar alphaBar;
-    private TextView selLabel;
 
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -77,7 +82,8 @@ public class TouchOverlay extends FrameLayout
     private final SparseArray<int[]> dpadKeys = new SparseArray<>();
     private int mousePointer = -1;
     private boolean mouseRight;
-    private float dragDx, dragDy;
+    private float dragDx, dragDy,dragStartX,dragStartY;
+    private boolean dragMoved;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private Runnable longPress;
 
@@ -119,15 +125,21 @@ public class TouchOverlay extends FrameLayout
         invalidate();
     }
 
+    public boolean isDiagonal(){return diagonal;}
+    public void setDiagonal(boolean enabled){
+        if(diagonal==enabled)return;
+        releaseAll();diagonal=enabled;invalidate();
+    }
+
     public TouchLayout getLayout() { return layout; }
     /** Effective hit bounds in parent coordinates, including the hit slop. */
     public java.util.ArrayList<int[]> menuObstacles(int width,int height)
     {
         java.util.ArrayList<int[]> out=new java.util.ArrayList<>();
         for(TouchControl c:layout.controls){
-            float r=radius(c)*1.15f,cx=clampPixels(c.x*width,r/1.15f,width),cy=clampPixels(c.y*height,r/1.15f,height);
+            float rx=radiusX(c)*1.15f,r=radius(c)*1.15f,cx=clampPixels(c.x*width,rx/1.15f,width),cy=clampPixels(c.y*height,r/1.15f,height);
             if(!Float.isFinite(r)||!Float.isFinite(cx)||!Float.isFinite(cy)||r<=0)continue;
-            out.add(new int[]{(int)Math.floor(cx-r),(int)Math.floor(cy-r),(int)Math.ceil(cx+r),(int)Math.ceil(cy+r)});
+            out.add(new int[]{(int)Math.floor(cx-rx),(int)Math.floor(cy-r),(int)Math.ceil(cx+rx),(int)Math.ceil(cy+r)});
         }
         return out;
     }
@@ -137,8 +149,10 @@ public class TouchOverlay extends FrameLayout
 
     public void setMouseMode(boolean on)
     {
-        layout.mouseMode = on;
-        layout.save(ctx, gameId);
+        if(web||layout.mouseMode==on)return;
+        EditorHistory.Snapshot before=editing?historySnapshot():null;
+        layout.mouseMode=on;
+        if(editing)record(before);else layout.save(ctx,gameId);
         invalidate();
     }
 
@@ -157,13 +171,14 @@ public class TouchOverlay extends FrameLayout
 
     // ------------------------------------------------------------ geometry
 
-    private float px(TouchControl c) { return clampPixels(c.x*getWidth(),radius(c),getWidth()); }
+    private float px(TouchControl c) { return clampPixels(c.x*getWidth(),radiusX(c),getWidth()); }
     private float py(TouchControl c) { return clampPixels(c.y*getHeight(),radius(c),getHeight()); }
     static float clampPixels(float value,float r,int extent) {
         float pad=Math.min(Math.max(0,r),extent/2f);
         return Math.max(pad,Math.min(extent-pad,value));
     }
     private float radius(TouchControl c) { return Ui.dp(ctx, c.size) * (editing ? 1f : globalScale) / 2f; }
+    private float radiusX(TouchControl c){return radius(c)*(TouchControl.WIDE.equals(c.shape)?2.8f:1f);}
 
     private TouchControl hit(float x, float y)
     {
@@ -173,7 +188,8 @@ public class TouchOverlay extends FrameLayout
             float r = radius(c) * 1.15f;
             float dx = x - px(c), dy = y - py(c);
             float d = dx * dx + dy * dy;
-            if (d <= r * r && d < bestD) {
+            boolean inside=TouchControl.WIDE.equals(c.shape)?Math.abs(dx)<=radiusX(c)*1.15f&&Math.abs(dy)<=r:d<=r*r;
+            if (inside && (d < bestD || (editing && d==bestD && c==selected))) {
                 best = c;
                 bestD = d;
             }
@@ -193,10 +209,15 @@ public class TouchOverlay extends FrameLayout
             return;
         if(editing){
             int step=Math.max(1,Ui.dp(ctx,16));
-            fill.setColor(0x33FFFFFF);
-            fill.setStrokeWidth(1f);
-            for(int x=0;x<getWidth();x+=step) canvas.drawLine(x,0,x,getHeight(),fill);
-            for(int y=0;y<getHeight();y+=step) canvas.drawLine(0,y,getWidth(),y,fill);
+            fill.setColor(0x39000000);
+            canvas.drawRect(0,0,getWidth(),getHeight(),fill);
+            fill.setStrokeWidth(Math.max(1,Ui.dp(ctx,1)));
+            for(int x=0,i=0;x<getWidth();x+=step,i++){
+                fill.setColor(i%4==0?0x55FFFFFF:0x35FFFFFF);canvas.drawLine(x,0,x,getHeight(),fill);
+            }
+            for(int y=0,i=0;y<getHeight();y+=step,i++){
+                fill.setColor(i%4==0?0x55FFFFFF:0x35FFFFFF);canvas.drawLine(0,y,getWidth(),y,fill);
+            }
         }
         for (TouchControl c : layout.controls)
             drawControl(canvas, c);
@@ -222,6 +243,11 @@ public class TouchOverlay extends FrameLayout
         textP.setAlpha(Math.min(255, alpha + 60));
 
         if (TouchControl.DPAD.equals(c.type)) {
+            if(TouchControl.SEGMENTED.equals(c.shape)){
+                float half=r*.30f,tip=r*.72f;android.graphics.Path arrow=new android.graphics.Path();
+                for(int j=0;j<4;j++){cv.save();cv.rotate(j*90,cx,cy);arrow.reset();arrow.moveTo(cx-half,cy-r*.73f);arrow.lineTo(cx,cy-r);arrow.lineTo(cx+half,cy-r*.73f);arrow.lineTo(cx+half,cy-r*.16f);arrow.lineTo(cx-half,cy-r*.16f);arrow.close();cv.drawPath(arrow,fill);if(editing)cv.drawPath(arrow,stroke);cv.restore();}
+                textP.setTextSize(r*.24f);cv.drawText("▲",cx,cy-tip+r*.12f,textP);cv.drawText("▼",cx,cy+tip+r*.12f,textP);cv.drawText("◀",cx-tip,cy+r*.12f,textP);cv.drawText("▶",cx+tip,cy+r*.12f,textP);return;
+            }
             float w = r * 0.36f;
             // cross
             rect.set(cx - w, cy - r, cx + w, cy + r);
@@ -240,10 +266,11 @@ public class TouchOverlay extends FrameLayout
         }
         if (TouchControl.MOUSE.equals(c.type) && layout.mouseMode)
             fill.setColor(0xFFF5C542);
-        cv.drawCircle(cx, cy, r, fill);
-        cv.drawCircle(cx, cy, r, stroke);
+        if(TouchControl.WIDE.equals(c.shape)){
+            float rx=radiusX(c);rect.set(cx-rx,cy-r,cx+rx,cy+r);stroke.setStrokeWidth(Ui.dp(ctx,c==selected?3:2.8f));cv.drawRoundRect(rect,Ui.dp(ctx,4),Ui.dp(ctx,4),fill);cv.drawRoundRect(rect,Ui.dp(ctx,4),Ui.dp(ctx,4),stroke);
+        }else{cv.drawCircle(cx,cy,r,fill);cv.drawCircle(cx,cy,r,stroke);}
         String t = TouchControl.MOUSE.equals(c.type) ? "🖱" : c.label;
-        float ts = r * (t.length() <= 2 ? 0.8f : t.length() <= 4 ? 0.5f : 0.38f);
+        float ts = r * (TouchControl.WIDE.equals(c.shape)?0.70f:t.length() <= 2 ? 0.75f : t.length() <= 5 ? 0.56f : 0.34f);
         textP.setTextSize(ts);
         cv.drawText(t, cx, cy + ts * 0.35f, textP);
         if (c.toggle) {
@@ -522,8 +549,10 @@ public class TouchOverlay extends FrameLayout
         closeKeyboard();
         releaseAll();
         editing = true;
+        history=new EditorHistory(layout);
+        dragBefore=null;dragPointer=-1;
         setVisibility(VISIBLE);
-        buildToolbar();
+        buildEditorPanel();
         select(null);
         invalidate();
     }
@@ -532,6 +561,7 @@ public class TouchOverlay extends FrameLayout
     {
         if (!editing)
             return;
+        if(dragBefore!=null)finishDrag(false);
         if(save&&!layout.save(ctx,gameId)){
             android.widget.Toast.makeText(ctx,"Không lưu được phím ảo",android.widget.Toast.LENGTH_LONG).show();
             return;
@@ -541,12 +571,12 @@ public class TouchOverlay extends FrameLayout
             if (listener != null)
                 listener.onLayoutSaved(layout);
         } else {
-            layout = loadLayout();
+            layout = history!=null?EditorHistory.copy(history.original().layout):loadLayout();
         }
-        if (toolbar != null) {
-            removeView(toolbar);
-            toolbar = null;
+        if (editorPanel != null) {
+            removeView(editorPanel);editorPanel=null;
         }
+        history=null;undoIcon=null;editIcon=null;selectedCount=null;
         selected = null;
         invalidate();
         if (listener != null)
@@ -571,121 +601,216 @@ public class TouchOverlay extends FrameLayout
         return b;
     }
 
-    private void buildToolbar()
-    {
-        toolbar = new LinearLayout(ctx);
-        toolbar.setOrientation(LinearLayout.VERTICAL);
-        toolbar.setBackgroundColor(0xE0101010);
-        int p = Ui.dp(ctx, 6);
-        toolbar.setPadding(p, p, p, p);
-
-        LinearLayout row1 = new LinearLayout(ctx);
-        row1.setGravity(Gravity.CENTER_VERTICAL);
-        row1.addView(tb("↕",v->{toolbarBottom=!toolbarBottom;FrameLayout.LayoutParams dock=(FrameLayout.LayoutParams)toolbar.getLayoutParams();dock.gravity=toolbarBottom?Gravity.BOTTOM:Gravity.TOP;toolbar.setLayoutParams(dock);}));
-        row1.addView(tb(ctx.getString(R.string.touch_add), v -> addDialog()));
-        row1.addView(tb(ctx.getString(R.string.touch_edit_button), v -> { if (selected != null) editDialog(selected); }));
-        row1.addView(tb(ctx.getString(R.string.touch_delete), v -> {
-            if (selected != null) {
-                layout.controls.remove(selected);
-                select(null);
+    /** Compact, movable cluster. Transparent gaps still let the user drag game controls. */
+    private void buildEditorPanel(){
+        editorPanel=new FrameLayout(ctx);
+        editorPanel.setClipChildren(false);
+        editorPanel.setClickable(false);
+        editorPanel.setContentDescription("Công cụ chỉnh phím ảo");
+        int d=Ui.dp(ctx,49),g=Ui.dp(ctx,5),step=d+g;
+        panelWidth=2*step+d;panelHeight=step+d;
+        undoIcon=editorIcon("↶","Hoàn tác",0,0,d,()->undo());
+        editorIcon("✓","Lưu phím ảo",2*step,0,d,()->stopEditor(true));
+        editorIcon("+","Tạo phím ảo",0,step,d,this::addDialog);
+        editorIcon("×","Hủy thay đổi",step,step,d,()->stopEditor(false));
+        editIcon=editorIcon("✎","Chỉnh phím đang chọn",2*step,step,d,()->{if(selected!=null)editDialog(selected);});
+        selectedCount=Ui.text(ctx,"0",18,Color.WHITE);
+        selectedCount.setGravity(Gravity.CENTER);
+        selectedCount.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        selectedCount.setShadowLayer(Ui.dp(ctx,2),0,Ui.dp(ctx,1),Color.BLACK);
+        selectedCount.setContentDescription("0 phím đang chọn. Kéo để di chuyển cụm nút; chạm để mở tùy chọn.");
+        selectedCount.setFocusable(true);selectedCount.setClickable(true);
+        selectedCount.setOnClickListener(v->editorOptions());
+        FrameLayout.LayoutParams countParams=new FrameLayout.LayoutParams(d,d,Gravity.TOP|Gravity.LEFT);
+        countParams.leftMargin=step;editorPanel.addView(selectedCount,countParams);
+        selectedCount.setOnTouchListener((v,e)->{
+            switch(e.getActionMasked()){
+                case MotionEvent.ACTION_DOWN:
+                    panelDragging=false;panelDragX=e.getRawX();panelDragY=e.getRawY();
+                    panelStartX=editorPanel.getLeft();panelStartY=editorPanel.getTop();return true;
+                case MotionEvent.ACTION_MOVE:
+                    float dx=e.getRawX()-panelDragX,dy=e.getRawY()-panelDragY;
+                    if(!panelDragging&&Math.hypot(dx,dy)>Ui.dp(ctx,5))panelDragging=true;
+                    if(panelDragging&&editorPanel!=null){
+                        int nx=EditorPanelGeometry.clamp(Math.round(panelStartX+dx),getWidth(),panelWidth);
+                        int ny=EditorPanelGeometry.clamp(Math.round(panelStartY+dy),getHeight(),panelHeight);
+                        panelMoved=true;
+                        panelFractionX=nx/(float)Math.max(1,getWidth()-panelWidth);
+                        panelFractionY=ny/(float)Math.max(1,getHeight()-panelHeight);
+                        movePanel(nx,ny);
+                    }
+                    return true;
+                case MotionEvent.ACTION_UP:
+                    if(!panelDragging)v.performClick();
+                    return true;
+                case MotionEvent.ACTION_CANCEL:return true;
+                default:return true;
             }
-        }));
-        CheckBox mouse = new CheckBox(ctx);
-        mouse.setText(R.string.touch_mouse_mode);
-        mouse.setTextColor(Color.WHITE);
-        mouse.setChecked(layout.mouseMode);
-        mouse.setOnCheckedChangeListener((b, on) -> layout.mouseMode = on);
-        if(!web)row1.addView(mouse);
-        row1.addView(tb(ctx.getString(R.string.touch_reset), v -> {
-            layout = web ? TouchLayout.webDefault() : oneshot ? TouchLayout.oneshotDefault() : TouchLayout.genericDefault();
-            mouse.setChecked(layout.mouseMode);
-            select(null);
-        }));
-        HorizontalScrollView hscroll=new HorizontalScrollView(ctx);
-        hscroll.setFillViewport(true);hscroll.addView(row1);toolbar.addView(hscroll);
-
-        LinearLayout row2 = new LinearLayout(ctx);
-        row2.setGravity(Gravity.CENTER_VERTICAL);
-        selLabel = Ui.text(ctx, "", 12, Color.WHITE);
-        selLabel.setPadding(Ui.dp(ctx, 4), 0, Ui.dp(ctx, 8), 0);
-        selLabel.setMaxWidth(Ui.dp(ctx,110));selLabel.setSingleLine(true);selLabel.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        row2.addView(selLabel);
-        row2.addView(Ui.text(ctx, ctx.getString(R.string.touch_size), 12, Color.LTGRAY));
-        sizeBar = new SeekBar(ctx);
-        sizeBar.setMax(260); // 30..290 dp
-        sizeBar.setOnSeekBarChangeListener(new Seek(v -> { if (selected != null) { selected.size = 30 + v; invalidate(); } }));
-        row2.addView(sizeBar, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        row2.addView(Ui.text(ctx, ctx.getString(R.string.touch_opacity), 12, Color.LTGRAY));
-        alphaBar = new SeekBar(ctx);
-        alphaBar.setMax(100);
-        alphaBar.setOnSeekBarChangeListener(new Seek(v -> { if (selected != null) { selected.opacity = Math.max(5, v); invalidate(); } }));
-        row2.addView(alphaBar, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        toolbar.addView(row2);
-        LinearLayout actions=new LinearLayout(ctx);actions.setGravity(Gravity.END);
-        actions.addView(tb(ctx.getString(R.string.cancel),v->stopEditor(false)));
-        actions.addView(tb(ctx.getString(R.string.touch_done),v->stopEditor(true)));
-        toolbar.addView(actions);
-
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT, toolbarBottom?Gravity.BOTTOM:Gravity.TOP);
-        addView(toolbar, lp);
+        });
+        setTooltip(selectedCount,"Tùy chọn · kéo để di chuyển");
+        addView(editorPanel,new FrameLayout.LayoutParams(panelWidth,panelHeight,Gravity.TOP|Gravity.LEFT));
+        positionEditorPanel();
     }
 
-    private static class Seek implements SeekBar.OnSeekBarChangeListener
-    {
-        interface F { void set(int v); }
-        private final F f;
-        Seek(F f) { this.f = f; }
-        @Override public void onProgressChanged(SeekBar s, int v, boolean user) { if (user) f.set(v); }
-        @Override public void onStartTrackingTouch(SeekBar s) {}
-        @Override public void onStopTrackingTouch(SeekBar s) {}
+    private View editorIcon(String glyph,String description,int x,int y,int size,Runnable click){
+        android.widget.ImageButton icon=new android.widget.ImageButton(ctx);
+        icon.setImageDrawable(new EditorSymbol(glyph));
+        icon.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+        int pad=Ui.dp(ctx,12);icon.setPadding(pad,pad,pad,pad);
+        icon.setContentDescription(description);
+        icon.setFocusable(true);icon.setClickable(true);setTooltip(icon,description);
+        android.graphics.drawable.GradientDrawable idle=new android.graphics.drawable.GradientDrawable();
+        idle.setShape(android.graphics.drawable.GradientDrawable.OVAL);idle.setColor(0xB5222222);
+        android.graphics.drawable.GradientDrawable down=new android.graphics.drawable.GradientDrawable();
+        down.setShape(android.graphics.drawable.GradientDrawable.OVAL);down.setColor(0xDD555555);
+        android.graphics.drawable.StateListDrawable bg=new android.graphics.drawable.StateListDrawable();
+        bg.addState(new int[]{android.R.attr.state_pressed},down);bg.addState(new int[]{},idle);
+        icon.setBackground(bg);icon.setOnClickListener(v->click.run());
+        FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(size,size,Gravity.TOP|Gravity.LEFT);
+        lp.leftMargin=x;lp.topMargin=y;editorPanel.addView(icon,lp);
+        return icon;
+    }
+    /** Original line icons, independent of keyboard fonts and glyph fallback. */
+    private static final class EditorSymbol extends android.graphics.drawable.Drawable{
+        private final String glyph;
+        private final Paint ink=new Paint(Paint.ANTI_ALIAS_FLAG);
+        EditorSymbol(String glyph){this.glyph=glyph;ink.setColor(Color.WHITE);ink.setStyle(Paint.Style.STROKE);ink.setStrokeWidth(3);ink.setStrokeCap(Paint.Cap.ROUND);ink.setStrokeJoin(Paint.Join.ROUND);}
+        @Override public void draw(Canvas canvas){
+            android.graphics.Rect b=getBounds();canvas.save();canvas.translate(b.left,b.top);canvas.scale(b.width()/24f,b.height()/24f);
+            android.graphics.Path p=new android.graphics.Path();
+            switch(glyph){
+                case "↶":
+                    p.moveTo(21,17);p.cubicTo(20,8,12,6,5,12);canvas.drawPath(p,ink);
+                    p.reset();p.moveTo(5,5);p.lineTo(5,12);p.lineTo(12,12);break;
+                case "✓":
+                    p.moveTo(4,12);p.lineTo(10,18);p.lineTo(21,6);break;
+                case "×":
+                    p.moveTo(5,5);p.lineTo(19,19);p.moveTo(19,5);p.lineTo(5,19);break;
+                case "+":
+                    p.moveTo(12,4);p.lineTo(12,20);p.moveTo(4,12);p.lineTo(20,12);break;
+                case "✎":
+                    p.moveTo(5,19);p.lineTo(6,13);p.lineTo(16,3);p.lineTo(21,8);p.lineTo(11,18);p.close();
+                    p.moveTo(13,6);p.lineTo(18,11);break;
+            }
+            canvas.drawPath(p,ink);canvas.restore();
+        }
+        @Override public void setAlpha(int alpha){ink.setAlpha(alpha);}
+        @Override public void setColorFilter(android.graphics.ColorFilter f){ink.setColorFilter(f);}
+        @Override public int getOpacity(){return android.graphics.PixelFormat.TRANSLUCENT;}
+        @Override public int getIntrinsicWidth(){return 24;}
+        @Override public int getIntrinsicHeight(){return 24;}
     }
 
-    private void select(TouchControl c)
-    {
-        selected = c;
-        if (selLabel != null) {
-            selLabel.setText(c == null ? ctx.getString(R.string.touch_hint)
-                : (TouchControl.DPAD.equals(c.type) ? "D-pad" : TouchControl.MOUSE.equals(c.type) ? "🖱" : c.label));
-            sizeBar.setEnabled(c != null);
-            alphaBar.setEnabled(c != null);
-            if (c != null) {
-                sizeBar.setProgress((int) c.size - 30);
-                alphaBar.setProgress(c.opacity);
-            }
+    private static void setTooltip(View v,String description){v.setTooltipText(description);}
+
+    private void movePanel(int x,int y){
+        if(editorPanel==null)return;
+        FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)editorPanel.getLayoutParams();
+        if(lp.leftMargin!=x||lp.topMargin!=y){lp.leftMargin=x;lp.topMargin=y;editorPanel.setLayoutParams(lp);}
+    }
+    private void positionEditorPanel(){
+        if(editorPanel==null||getWidth()<=0||getHeight()<=0)return;
+        if(panelMoved){
+            movePanel(EditorPanelGeometry.clamp(Math.round(panelFractionX*Math.max(0,getWidth()-panelWidth)),getWidth(),panelWidth),
+                EditorPanelGeometry.clamp(Math.round(panelFractionY*Math.max(0,getHeight()-panelHeight)),getHeight(),panelHeight));
+        }else{
+            int[] p=EditorPanelGeometry.initial(getWidth(),getHeight(),panelWidth,panelHeight,Ui.dp(ctx,8),menuObstacles(getWidth(),getHeight()));
+            movePanel(p[0],p[1]);
+        }
+    }
+    @Override protected void onSizeChanged(int w,int h,int oldw,int oldh){
+        super.onSizeChanged(w,h,oldw,oldh);
+        if(editing)post(this::positionEditorPanel);
+    }
+
+    private void editorOptions(){
+        finishDrag(true);
+        java.util.ArrayList<String> choices=new java.util.ArrayList<>();
+        choices.add("Khôi phục bố cục mặc định");
+        choices.add("Đưa cụm công cụ về vị trí tự động");
+        if(!oneshot)choices.add("Bố cục RPG Maker cổ điển");
+        if(selected!=null)choices.add("Xóa phím đang chọn");
+        if(!web)choices.add(layout.mouseMode?"Tắt chế độ chuột":"Bật chế độ chuột");
+        Ui.dialog(ctx).setTitle("Tùy chọn chỉnh phím").setItems(choices.toArray(new String[0]),(d,w)->{
+            String s=choices.get(w);
+            if(w==0){
+                EditorHistory.Snapshot before=historySnapshot();
+                layout=web?TouchLayout.webDefault():oneshot?TouchLayout.oneshotDefault():TouchLayout.genericDefault();
+                select(null);record(before);
+            }else if(w==1){panelMoved=false;positionEditorPanel();}
+            else if(s.startsWith("Bố cục")){EditorHistory.Snapshot before=historySnapshot();layout=web?TouchLayout.classicWebDefault():TouchLayout.classicRgssDefault();select(null);record(before);}
+            else if(s.startsWith("Xóa"))deleteSelected();
+            else if(!web)setMouseMode(!layout.mouseMode);
+        }).setNegativeButton(R.string.cancel,null).show();
+    }
+
+    private EditorHistory.Snapshot historySnapshot(){return EditorHistory.snapshot(layout,selected);}
+    private void record(EditorHistory.Snapshot before){if(history!=null)history.record(before,layout);refreshEditorPanel();}
+    private void undo(){
+        finishDrag(true);
+        if(history==null)return;
+        EditorHistory.Snapshot state=history.pop();
+        if(state!=null){layout=EditorHistory.copy(state.layout);select(state.selection(layout));}
+        refreshEditorPanel();
+    }
+    private void deleteSelected(){
+        finishDrag(true);
+        if(selected==null)return;
+        EditorHistory.Snapshot before=historySnapshot();
+        layout.controls.remove(selected);select(null);record(before);
+    }
+    private void refreshEditorPanel(){
+        if(undoIcon!=null){boolean active=history!=null&&history.canUndo();undoIcon.setEnabled(active);undoIcon.setAlpha(active?1f:.4f);}
+        if(editIcon!=null){editIcon.setEnabled(selected!=null);editIcon.setAlpha(selected!=null?1f:.4f);}
+        if(selectedCount!=null){
+            selectedCount.setText(selected==null?"0":"1");
+            selectedCount.setContentDescription((selected==null?"0 phím đang chọn":("1 phím đang chọn: "+(TouchControl.DPAD.equals(selected.type)?"D-pad":selected.label)))+
+                ". Kéo để di chuyển cụm nút; chạm để mở tùy chọn.");
         }
         invalidate();
     }
 
+    private void select(TouchControl c){selected=c;refreshEditorPanel();}
+
+    private void finishDrag(boolean keep){
+        if(dragBefore!=null){
+            if(keep)record(dragBefore);
+            else{layout=EditorHistory.copy(dragBefore.layout);select(dragBefore.selection(layout));}
+        }
+        dragBefore=null;dragPointer=-1;dragMoved=false;
+    }
     private boolean editTouch(MotionEvent e)
     {
-        float x = e.getX(), y = e.getY();
-        switch (e.getActionMasked()) {
-            case MotionEvent.ACTION_DOWN: {
-                TouchControl c = hit(x, y);
+        switch(e.getActionMasked()){
+            case MotionEvent.ACTION_DOWN:
+                finishDrag(false);
+                TouchControl c=hit(e.getX(),e.getY());
                 select(c);
-                if (c != null) {
-                    dragDx = px(c) - x;
-                    dragDy = py(c) - y;
-                }
+                if(c!=null){dragPointer=e.getPointerId(0);dragBefore=historySnapshot();dragStartX=e.getX();dragStartY=e.getY();dragDx=px(c)-dragStartX;dragDy=py(c)-dragStartY;}
                 return true;
-            }
             case MotionEvent.ACTION_MOVE:
-                if (selected != null && getWidth() > 0 && getHeight() > 0) {
+                int i=e.findPointerIndex(dragPointer);
+                if(i>=0&&selected!=null&&getWidth()>0&&getHeight()>0){
+                    if(!dragMoved&&Math.hypot(e.getX(i)-dragStartX,e.getY(i)-dragStartY)<=Ui.dp(ctx,4))return true;
+                    dragMoved=true;
                     float step=Math.max(1,Ui.dp(ctx,16)),r=radius(selected);
-                    selected.x=clampPixels(Math.round((x+dragDx)/step)*step,r,getWidth())/getWidth();
-                    selected.y=clampPixels(Math.round((y+dragDy)/step)*step,r,getHeight())/getHeight();
+                    selected.x=clampPixels(Math.round((e.getX(i)+dragDx)/step)*step,radiusX(selected),getWidth())/getWidth();
+                    selected.y=clampPixels(Math.round((e.getY(i)+dragDy)/step)*step,r,getHeight())/getHeight();
                     invalidate();
                 }
                 return true;
+            case MotionEvent.ACTION_UP:case MotionEvent.ACTION_POINTER_UP:
+                if(dragPointer==e.getPointerId(e.getActionIndex()))finishDrag(true);
+                return true;
+            case MotionEvent.ACTION_CANCEL:
+                finishDrag(false);return true;
+            default:return true;
         }
-        return true;
     }
-
-    private static float clamp(float v) { return Math.max(0.02f, Math.min(0.98f, v)); }
 
     private void addDialog()
     {
+        finishDrag(true);
         if(layout.controls.size()>=TouchLayout.MAX_CONTROLS){android.widget.Toast.makeText(ctx,"Tối đa "+TouchLayout.MAX_CONTROLS+" phím",android.widget.Toast.LENGTH_SHORT).show();return;}
         final Object[][] choices=web?TouchLayout.WEB_KEYS:TouchLayout.KEYS;
         final int offset=web?1:2;
@@ -705,37 +830,46 @@ public class TouchOverlay extends FrameLayout
                 String label = ((String) k[0]).replaceAll(" \\(.*\\)", "");
                 c = new TouchControl(TouchControl.BUTTON, (Integer) k[1], label, 0.5f, 0.5f, 54);
             }
-            layout.controls.add(c);
-            select(c);
-            if (TouchControl.BUTTON.equals(c.type))
-                editDialog(c);
+            EditorHistory.Snapshot before=historySnapshot();
+            layout.controls.add(c);select(c);record(before);
         }).setNegativeButton(R.string.cancel, null).show();
     }
 
-    /** Change the text and the hold-toggle of a button. */
-    private void editDialog(TouchControl c)
-    {
-        if (!TouchControl.BUTTON.equals(c.type))
-            return;
-        LinearLayout box = new LinearLayout(ctx);
-        box.setOrientation(LinearLayout.VERTICAL);
-        int p = Ui.dp(ctx, 18);
-        box.setPadding(p, Ui.dp(ctx, 8), p, 0);
-        EditText name = new EditText(ctx);
-        name.setSingleLine(true);
-        name.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(24)});
-        name.setText(c.label);
-        box.addView(name);
-        CheckBox toggle = new CheckBox(ctx);
-        toggle.setText(R.string.touch_toggle);
-        toggle.setChecked(c.toggle);
-        box.addView(toggle);
+    /** Edit a selected button, D-pad or mouse toggle. Changes are applied as one undo step. */
+    private void editDialog(TouchControl c){
+        finishDrag(true);
+        LinearLayout box=new LinearLayout(ctx);box.setOrientation(LinearLayout.VERTICAL);
+        int p=Ui.dp(ctx,18);box.setPadding(p,Ui.dp(ctx,8),p,0);
+        EditText name=new EditText(ctx);CheckBox toggle=new CheckBox(ctx);
+        boolean button=TouchControl.BUTTON.equals(c.type);
+        if(button){
+            name.setSingleLine(true);name.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(24)});
+            name.setText(c.label);box.addView(name);
+            toggle.setText(R.string.touch_toggle);toggle.setChecked(c.toggle);box.addView(toggle);
+        }
+        TextView sizeLabel=Ui.text(ctx,ctx.getString(R.string.touch_size)+" · "+Math.round(c.size)+" dp",14,Color.WHITE);
+        SeekBar size=new SeekBar(ctx);size.setMax(260);size.setProgress(Math.round(c.size)-30);
+        TextView alphaLabel=Ui.text(ctx,ctx.getString(R.string.touch_opacity)+" · "+c.opacity+"%",14,Color.WHITE);
+        SeekBar alpha=new SeekBar(ctx);alpha.setMax(95);alpha.setProgress(c.opacity-5);
+        size.setOnSeekBarChangeListener(new EditorSeek(v->sizeLabel.setText(ctx.getString(R.string.touch_size)+" · "+(v+30)+" dp")));
+        alpha.setOnSeekBarChangeListener(new EditorSeek(v->alphaLabel.setText(ctx.getString(R.string.touch_opacity)+" · "+(v+5)+"%")));
+        box.addView(sizeLabel);box.addView(size);box.addView(alphaLabel);box.addView(alpha);
         Ui.dialog(ctx).setTitle(R.string.touch_edit_button).setView(box)
-            .setPositiveButton(android.R.string.ok, (d, w) -> {
-                c.label = name.getText().toString().trim();
-                c.toggle = toggle.isChecked();
-                invalidate();
+            .setPositiveButton(android.R.string.ok,(d,w)->{
+                if(!editing||selected!=c)return;
+                EditorHistory.Snapshot before=historySnapshot();
+                if(button){c.label=name.getText().toString().trim();c.toggle=toggle.isChecked();}
+                c.size=30+size.getProgress();c.opacity=5+alpha.getProgress();record(before);
             })
-            .setNegativeButton(R.string.cancel, null).show();
+            .setNeutralButton(R.string.touch_delete,(d,w)->{if(selected==c)deleteSelected();})
+            .setNegativeButton(R.string.cancel,null).show();
+    }
+
+    private static class EditorSeek implements SeekBar.OnSeekBarChangeListener{
+        interface Change{void update(int value);}
+        final Change change;EditorSeek(Change c){change=c;}
+        @Override public void onProgressChanged(SeekBar bar,int n,boolean user){change.update(n);}
+        @Override public void onStartTrackingTouch(SeekBar bar){}
+        @Override public void onStopTrackingTouch(SeekBar bar){}
     }
 }

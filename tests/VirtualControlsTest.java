@@ -29,12 +29,15 @@ public final class VirtualControlsTest {
         check(rgss.containsAll(all),"all literal keys available on RGSS");
         check(WebKeySpec.forAndroid(-1)==null,"invalid key rejected");
         TouchLayout web=TouchLayout.webDefault(),nativeLayout=TouchLayout.genericDefault();
-        check(web.controls.size()==5&&web.controls.get(1).key==KeyEvent.KEYCODE_ENTER,"MV/MZ default controls preserved");
-        check(nativeLayout.controls.size()==12&&nativeLayout.controls.get(3).key==KeyEvent.KEYCODE_Z,"RGSS default binds A to Z");
+        check(web.controls.size()==7&&web.controls.get(1).key==KeyEvent.KEYCODE_ENTER&&TouchControl.WIDE.equals(web.controls.get(1).shape)&&TouchControl.SEGMENTED.equals(web.controls.get(0).shape),"MV/MZ modern layout has wide Enter and segmented D-pad");
+        check(TouchLayout.classicWebDefault().controls.size()==5,"classic web preset available");
+        check(nativeLayout.controls.size()==7&&nativeLayout.controls.get(3).key==KeyEvent.KEYCODE_Z,"RGSS modern default sends literal Z");
+        check(TouchLayout.classicRgssDefault().controls.size()==12,"classic RGSS preset retains all old keys");
         TouchControl added=new TouchControl(TouchControl.BUTTON,KeyEvent.KEYCODE_T,"My T",.35f,.44f,74);
         web.controls.add(added);added.toggle=true;added.opacity=55;
         TouchLayout copy=TouchLayout.fromJson(new JSONObject(web.toJson().toString()));
         TouchControl got=copy.controls.get(copy.controls.size()-1);
+        check(TouchControl.WIDE.equals(copy.controls.get(1).shape)&&TouchControl.SEGMENTED.equals(copy.controls.get(0).shape),"custom shape roundtrip");
         check(got.key==added.key&&got.label.equals(added.label)&&got.x==added.x&&got.y==added.y&&got.toggle&&got.opacity==55&&got.size==74,"custom control position/size/label/toggle/alpha survives JSON");
         check(!TouchLayout.webId("game1").equals(TouchLayout.webId("game2"))&&!TouchLayout.webId("game1").equals("game1"),"separate web game and RGSS identifiers");
         TouchControl invalid=TouchControl.fromJson(new JSONObject("{\"x\":99,\"y\":-1,\"size\":9000,\"opacity\":-1}"));

@@ -31,7 +31,7 @@ import com.hatkid.mkxpz.touch.TouchLayout;
 import com.hatkid.mkxpz.touch.TouchOverlay;
 import com.hatkid.mkxpz.oneshot.OneshotBridge;
 import com.hatkid.mkxpz.ui.BackHandler;
-import com.hatkid.mkxpz.ui.SideDrawer;
+import com.hatkid.mkxpz.ui.QuickGameMenu;
 import com.hatkid.mkxpz.ui.Ui;
 
 import java.io.File;
@@ -77,7 +77,7 @@ public class MainActivity extends SDLActivity
     private JSONObject mAnalysis;
 
     // In-game Android menu
-    private SideDrawer mDrawer;
+    private QuickGameMenu mDrawer;
     private RgssCaption mCaption;
     private ImageButton mMenuButton;
     private FloatingYuriMenu mFloatingMenu;
@@ -182,7 +182,7 @@ public class MainActivity extends SDLActivity
         mGamepad.setVisible(false);
 
         mTouch = new TouchOverlay(this, mGameId, mIsOneShot);
-        mTouch.setGlobal(Prefs.gamepadOpacity(this), Prefs.gamepadScale(this), Prefs.gamepadDiagonal(this));
+        mTouch.setGlobal(Prefs.gamepadOpacity(this), Prefs.gamepadScale(this), Prefs.get(this).getBoolean("gamepad_diagonal_"+mGameId,Prefs.gamepadDiagonal(this)));
         mTouch.setListener(new TouchOverlay.Listener() {
             @Override public void onLayoutSaved(TouchLayout layout) {
                 Toast.makeText(MainActivity.this, R.string.touch_done, Toast.LENGTH_SHORT).show();
@@ -557,19 +557,10 @@ public class MainActivity extends SDLActivity
         mLayout.addView(mFpsView, flp);
         refreshFpsTimer();
 
-        // The same circular Yuri icon used by the launcher.
-        mMenuButton = new ImageButton(this);
-        int brand = getResources().getIdentifier("yuri_brand", "drawable", getPackageName());
-        mMenuButton.setImageResource(brand != 0 ? brand : R.drawable.ic_menu);
-        mMenuButton.setBackground(Ui.rounded(0xe6232230, Ui.dp(this, mIsOneShot?21:24)));
-        mMenuButton.setClipToOutline(true);
-        mMenuButton.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
-        mMenuButton.setAlpha(0.90f);
-        int p = Ui.dp(this, brand != 0 ? 1 : 8);
-        mMenuButton.setPadding(p, p, p, p);
-        mMenuButton.setContentDescription("Mở menu Yuri • Việt hóa và Trainer");
+        // Circular quick-control launcher, shared look with MV/MZ. Keep drag support.
+        mMenuButton = QuickGameMenu.iconButton(this,QuickGameMenu.PAD,"Mở điều khiển game",false);
         mMenuButton.setId(android.view.View.generateViewId());
-        mMenuButton.setOnClickListener(v -> mDrawer.toggle());
+        mMenuButton.setOnClickListener(v -> {if(mTouch!=null)mTouch.releasePressed();if(!mDrawer.isOpen()&&!mGamepadWanted&&mTouch!=null){mGamepadWanted=true;Prefs.get(this).edit().putBoolean("show_gamepad_"+mGameId,true).apply();mTouch.setVisibility(android.view.View.VISIBLE);}rebuildDrawer();mDrawer.setAnchor(mMenuButton);mDrawer.toggle();});
         int menuSize=Ui.dp(this,mIsOneShot?40:48);
         RelativeLayout.LayoutParams lp = new RelativeLayout.LayoutParams(menuSize,menuSize);
         lp.addRule(RelativeLayout.ALIGN_PARENT_TOP);
@@ -581,13 +572,14 @@ public class MainActivity extends SDLActivity
         File captionDir=assistDirectory();
         if(captionDir!=null&&mLayout instanceof RelativeLayout)mCaption=new RgssCaption(this,(RelativeLayout)mLayout,captionDir,mMenuButton);
 
-        mDrawer = new SideDrawer(this);
+        mDrawer = new QuickGameMenu(this);
+        mDrawer.setOnRefresh(this::rebuildDrawer);mDrawer.setOnVisibility(open->mMenuButton.setVisibility(open||mTouch.isEditing()?android.view.View.GONE:android.view.View.VISIBLE));
         mLayout.addView(mDrawer, new RelativeLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         rebuildDrawer();
     }
 
-    /** View id of the ☰ button, so other overlay buttons can sit next to it. */
+    /** View id of the round launcher, so adjacent overlay buttons stay aligned. */
     public int menuButtonId()
     {
         return mMenuButton != null ? mMenuButton.getId() : android.view.View.NO_ID;
@@ -595,80 +587,47 @@ public class MainActivity extends SDLActivity
 
     public void rebuildDrawer()
     {
-        mDrawer.clearItems();
-        mDrawer.addHeader(mGameTitle, "Yuri VNSVault · RPG Maker");
-        mDrawer.addSection("TRỢ GIÚP TRONG GAME");
-        File assist = assistDirectory();
-        if (assist != null) {
-            mDrawer.addItem(R.drawable.ic_book,"Dịch / Việt hóa trực tiếp",()->translationBridge("show"));
-            mDrawer.addItem(R.drawable.ic_settings,"Trainer / Cheat mod",()->YuriTrainer.show(this,assist));
-            mDrawer.addItem(R.drawable.ic_info,"Trạng thái trợ giúp RGSS",()->{
+        if(mDrawer==null||mTouch==null)return;
+        java.util.ArrayList<QuickGameMenu.Action> quick=new java.util.ArrayList<>(),tools=new java.util.ArrayList<>();
+        quick.add(new QuickGameMenu.Action(QuickGameMenu.CURSOR,mTouch.isMouseMode()?"Tắt con trỏ":"Bật con trỏ",()->mTouch.setMouseMode(!mTouch.isMouseMode()),mTouch.isMouseMode()));
+        quick.add(new QuickGameMenu.Action(QuickGameMenu.STAR,"Công cụ trò chơi",null));
+        quick.add(new QuickGameMenu.Action(mGamepadWanted?QuickGameMenu.PAD_HIDDEN:QuickGameMenu.PAD,getString(mGamepadWanted?R.string.hide_gamepad:R.string.show_gamepad),()->{
+            mGamepadWanted=!mGamepadWanted;Prefs.get(this).edit().putBoolean("show_gamepad_"+mGameId,mGamepadWanted).apply();mTouch.closeKeyboard();mTouch.setVisibility(mGamepadWanted?android.view.View.VISIBLE:android.view.View.GONE);
+        }));
+        quick.add(new QuickGameMenu.Action(mTouch.isDiagonal()?QuickGameMenu.DIAGONAL:QuickGameMenu.FOUR,mTouch.isDiagonal()?"Chuyển 4 hướng":"Chuyển 8 hướng",()->{boolean next=!mTouch.isDiagonal();mTouch.setDiagonal(next);Prefs.get(this).edit().putBoolean("gamepad_diagonal_"+mGameId,next).apply();},mTouch.isDiagonal()));
+        quick.add(new QuickGameMenu.Action(QuickGameMenu.EDIT,"Tạo / chỉnh phím ảo",()->{if(mMenuButton!=null)mMenuButton.setVisibility(android.view.View.GONE);mTouch.startEditor();}));
+        quick.add(new QuickGameMenu.Action(QuickGameMenu.KEYBOARD,mTouch.isKeyboardOpen()?"Đóng bàn phím":"Bàn phím",mTouch::toggleKeyboard,mTouch.isKeyboardOpen()));
+        quick.add(new QuickGameMenu.Action(QuickGameMenu.RESET,"Khởi động lại F12",this::requestGameReset));
+        File assist=assistDirectory();
+        if(assist!=null){
+            tools.add(new QuickGameMenu.Action(QuickGameMenu.TRANSLATE,"Việt hóa trực tiếp",()->translationBridge("show")));
+            tools.add(new QuickGameMenu.Action(QuickGameMenu.TRAINER,"Trainer",()->YuriTrainer.show(this,assist)));
+            tools.add(new QuickGameMenu.Action(QuickGameMenu.INFO,"Trạng thái dịch",()->{
                 JSONObject health=RgssHealth.read(assist);String issue=RgssHealth.error(health);
                 String status=!issue.isEmpty()?issue:"ready".equals(health.optString("state"))?
-                    ("Ruby đã nạp cầu nối • "+health.optString("backend","mkxp-z")+
-                     "\nTrạng thái: "+("frame".equals(health.optString("stage"))?"Đã nhận khung hình":"Chờ khung hình đầu")):RgssHealth.waiting(health);
+                    ("Ruby đã nạp cầu nối • "+health.optString("backend","mkxp-z")+"\nTrạng thái: "+("frame".equals(health.optString("stage"))?"Đã nhận khung hình":"Chờ khung hình đầu")):RgssHealth.waiting(health);
                 Ui.dialog(this).setTitle("Kiểm tra dịch / Trainer").setMessage(status).setPositiveButton("OK",null).show();
-            });
-        } else {
-            mDrawer.addItem(R.drawable.ic_info,"Trợ giúp đang tắt (tương thích)",()->Toast.makeText(this,"Thoát game rồi mở chế độ bình thường để sử dụng.",Toast.LENGTH_LONG).show());
-        }
-        mDrawer.addSection("ĐIỀU KHIỂN");
-        mDrawer.addItem(R.drawable.ic_play, getString(R.string.resume), () -> {});
-        mDrawer.addItem(R.drawable.ic_gamepad, getString(mGamepadWanted ? R.string.hide_gamepad : R.string.show_gamepad),
-            () -> {
-                mGamepadWanted = !mGamepadWanted;
-                Prefs.get(this).edit().putBoolean("show_gamepad_"+mGameId,mGamepadWanted).apply();
-                if (mTouch != null) {
-                    mTouch.closeKeyboard();mTouch.setVisibility(mGamepadWanted ? android.view.View.VISIBLE : android.view.View.GONE);
-                }
-                rebuildDrawer();
-            });
-        mDrawer.addItem(R.drawable.ic_gamepad, "Tạo / chỉnh phím ảo", () -> {
-            if (mTouch == null) return;
-            if (mMenuButton != null) mMenuButton.setVisibility(android.view.View.GONE);
-            mTouch.startEditor();
-        });
-        if(mTouch!=null)mDrawer.addItem(R.drawable.ic_gamepad,mTouch.isKeyboardOpen()?"Đóng bàn phím":"Bàn phím",()->{
-            mTouch.toggleKeyboard();rebuildDrawer();
-        });
-        if (mTouch != null)
-            mDrawer.addItem(R.drawable.ic_info, getString(mTouch.isMouseMode() ? R.string.mouse_on : R.string.mouse_off), () -> {
-                mTouch.setMouseMode(!mTouch.isMouseMode());
-                rebuildDrawer();
-            });
-        if (mOneshot != null) {
-            mDrawer.addSection("OneShot");
-            mDrawer.addItem(R.drawable.ic_book, "_______  (" + getString(R.string.journal) + ")", mOneshot::toggleJournal);
-            mDrawer.addItem(R.drawable.ic_desktop, getString(R.string.desktop), mOneshot::showDesktop);
-        }
-        mDrawer.addSection(getString(R.string.tools));
-        mDrawer.addItem(R.drawable.ic_settings, "Hình ảnh / hiệu năng", ()->RgssRenderSettings.show(this,mGameId,()->rebuildDrawer()));
-        mDrawer.addItem(R.drawable.ic_audio, "Âm lượng game", this::showGameVolume);
-        mDrawer.addItem(R.drawable.ic_play, "Khởi động lại theo game (F12)", this::requestGameReset);
-        mDrawer.addItem(R.drawable.ic_info, getString(sShowFps ? R.string.hide_fps : R.string.show_fps), () -> {
-            sShowFps = !sShowFps;
-            Prefs.get(this).edit().putBoolean("show_fps", sShowFps).apply();
-            if (mFpsView != null)
-                mFpsView.setVisibility(sShowFps ? android.view.View.VISIBLE : android.view.View.GONE);
-            refreshFpsTimer();
-            if(mFloatingMenu!=null)mLayout.post(mFloatingMenu::reposition);
-            rebuildDrawer();
-        });
-        mDrawer.addItem(R.drawable.ic_file, getString(R.string.export_log), this::exportLog);
-        mDrawer.addItem(R.drawable.ic_info, getString(R.string.game_analysis), () -> {
-            JSONObject a = mAnalysis != null ? mAnalysis : GameAnalyzer.loadOrAnalyze(this, new File(GAME_PATH), mGameId, false);
-            com.hatkid.mkxpz.ui.Ui.dialog(this).setTitle(R.string.game_analysis)
-                .setMessage(GameAnalyzer.summary(a) + "\n\n" + GameAnalyzer.fileFor(this, mGameId).getAbsolutePath())
-                .setPositiveButton(android.R.string.ok, null).show();
-        });
-        mDrawer.addItem(R.drawable.ic_folder, getString(R.string.file_manager), () -> {
-            Intent i = new Intent(this, FileManagerActivity.class);
-            i.putExtra(FileManagerActivity.EXTRA_FROM_GAME, true);
-            File start = mIsOneShot ? AppPaths.documents(this) : new File(GAME_PATH);
-            i.putExtra(FileManagerActivity.EXTRA_START_PATH, start.getAbsolutePath());
-            startActivity(i);
-        });
-        mDrawer.addItem(R.drawable.ic_exit, getString(R.string.quit), this::requestQuit);
+            }));
+        }else tools.add(new QuickGameMenu.Action(QuickGameMenu.INFO,"Trợ giúp tương thích",()->Toast.makeText(this,"Thoát game rồi mở chế độ bình thường để sử dụng.",Toast.LENGTH_LONG).show()));
+        tools.add(new QuickGameMenu.Action(QuickGameMenu.SETTINGS,"Hình ảnh / hiệu năng",()->RgssRenderSettings.show(this,mGameId,()->rebuildDrawer())));
+        tools.add(new QuickGameMenu.Action(QuickGameMenu.AUDIO,"Âm lượng",this::showGameVolume));
+        tools.add(new QuickGameMenu.Action(QuickGameMenu.ROTATE,"Xoay màn hình",()->setRequestedOrientation(getRequestedOrientation()==ActivityInfo.SCREEN_ORIENTATION_PORTRAIT?ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE:ActivityInfo.SCREEN_ORIENTATION_PORTRAIT)));
+        tools.add(new QuickGameMenu.Action(QuickGameMenu.RESET,"Khởi động lại F12",this::requestGameReset));
+        tools.add(new QuickGameMenu.Action(QuickGameMenu.FPS,sShowFps?"Ẩn FPS":"Hiện FPS",()->{
+            sShowFps=!sShowFps;Prefs.get(this).edit().putBoolean("show_fps",sShowFps).apply();
+            if(mFpsView!=null)mFpsView.setVisibility(sShowFps?android.view.View.VISIBLE:android.view.View.GONE);refreshFpsTimer();if(mFloatingMenu!=null)mLayout.post(mFloatingMenu::reposition);
+        },sShowFps));
+        tools.add(new QuickGameMenu.Action(QuickGameMenu.FILE,"Xuất nhật ký",this::exportLog));
+        tools.add(new QuickGameMenu.Action(QuickGameMenu.INFO,"Phân tích game",()->{
+            JSONObject a=mAnalysis!=null?mAnalysis:GameAnalyzer.loadOrAnalyze(this,new File(GAME_PATH),mGameId,false);
+            Ui.dialog(this).setTitle(R.string.game_analysis).setMessage(GameAnalyzer.summary(a)+"\n\n"+GameAnalyzer.fileFor(this,mGameId).getAbsolutePath()).setPositiveButton(android.R.string.ok,null).show();
+        }));
+        tools.add(new QuickGameMenu.Action(QuickGameMenu.FOLDER,"Quản lý tệp",()->{
+            Intent i=new Intent(this,FileManagerActivity.class);i.putExtra(FileManagerActivity.EXTRA_FROM_GAME,true);File start=mIsOneShot?AppPaths.documents(this):new File(GAME_PATH);i.putExtra(FileManagerActivity.EXTRA_START_PATH,start.getAbsolutePath());startActivity(i);
+        }));
+        if(mOneshot!=null){tools.add(new QuickGameMenu.Action(QuickGameMenu.FILE,getString(R.string.journal),mOneshot::toggleJournal));tools.add(new QuickGameMenu.Action(QuickGameMenu.INFO,getString(R.string.desktop),mOneshot::showDesktop));}
+        tools.add(new QuickGameMenu.Action(QuickGameMenu.EXIT,"Thoát game",this::requestQuit));
+        mDrawer.setControls(quick,tools);
     }
 
     private File assistDirectory() {
@@ -723,8 +682,7 @@ public class MainActivity extends SDLActivity
         if(mTouch!=null&&mTouch.isKeyboardOpen()){mTouch.closeKeyboard();rebuildDrawer();return;}
         if (mOneshot != null && mOneshot.onBack())
             return;
-        if (mDrawer != null)
-            mDrawer.toggle();
+        if (mDrawer != null){if(!mDrawer.back()){rebuildDrawer();mDrawer.setAnchor(mMenuButton);mDrawer.open();}}
     }
 
     /** Game drawer "Quit": games that block exiting get an in-game quit request. */
@@ -802,7 +760,7 @@ public class MainActivity extends SDLActivity
 
     @Override
     protected void onPause(){
-        if(mTouch!=null)mTouch.releasePressed();
+        if(mTouch!=null)mTouch.releasePressed();if(mDrawer!=null)mDrawer.close();
         super.onPause();
     }
 

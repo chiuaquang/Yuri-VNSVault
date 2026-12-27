@@ -126,7 +126,7 @@ public class TouchLayout
     }
 
     /** Standard RPG Maker layout: D-pad + A B C X Y Z L R + modifiers. */
-    public static TouchLayout genericDefault()
+    public static TouchLayout classicRgssDefault()
     {
         TouchLayout l = new TouchLayout();
         l.controls.add(new TouchControl(TouchControl.DPAD, 0, "", 0.13f, 0.68f, 150));
@@ -145,7 +145,7 @@ public class TouchLayout
     }
 
     /** Web games keep the established confirm/cancel/run/space bindings. */
-    public static TouchLayout webDefault() {
+    public static TouchLayout classicWebDefault() {
         TouchLayout l=new TouchLayout();
         l.controls.add(new TouchControl(TouchControl.DPAD,0,"",0.20f,0.79f,130));
         l.controls.add(b(KeyEvent.KEYCODE_ENTER,"A",0.94f,0.78f));
@@ -154,6 +154,24 @@ public class TouchLayout
         l.controls.add(b(KeyEvent.KEYCODE_SPACE,"Y",0.85f,0.78f));
         return l;
     }
+
+    private static TouchControl shaped(String type,int key,String label,float x,float y,float size,String shape){
+        TouchControl c=new TouchControl(type,key,label,x,y,size);c.shape=shape;return c;
+    }
+    /** Literal PC key labels and spacing, shared by MV/MZ and the RGSS family. */
+    private static TouchLayout modernDefault(){
+        TouchLayout l=new TouchLayout();
+        l.controls.add(shaped(TouchControl.DPAD,0,"",.118f,.778f,132,TouchControl.SEGMENTED));
+        l.controls.add(shaped(TouchControl.BUTTON,KeyEvent.KEYCODE_ENTER,"ENTER",.10f,.50f,40,TouchControl.WIDE));
+        l.controls.add(shaped(TouchControl.BUTTON,KeyEvent.KEYCODE_ESCAPE,"ESCAPE",.855f,.50f,40,TouchControl.WIDE));
+        l.controls.add(shaped(TouchControl.BUTTON,KeyEvent.KEYCODE_Z,"Z",.80f,.685f,54,TouchControl.CIRCLE));
+        l.controls.add(shaped(TouchControl.BUTTON,KeyEvent.KEYCODE_X,"X",.89f,.685f,54,TouchControl.CIRCLE));
+        l.controls.add(shaped(TouchControl.BUTTON,KeyEvent.KEYCODE_SHIFT_LEFT,"SHIFT LEFT",.80f,.86f,54,TouchControl.CIRCLE));
+        l.controls.add(shaped(TouchControl.BUTTON,KeyEvent.KEYCODE_SPACE,"SPACE",.89f,.86f,54,TouchControl.CIRCLE));
+        return l;
+    }
+    public static TouchLayout webDefault(){return modernDefault();}
+    public static TouchLayout genericDefault(){return modernDefault();}
 
     /** OneShot: every key the PC version uses. */
     public static TouchLayout oneshotDefault()

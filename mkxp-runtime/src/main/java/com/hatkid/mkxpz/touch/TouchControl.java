@@ -11,6 +11,8 @@ public class TouchControl
     public static final String MOUSE = "mouse";
 
     public String type = BUTTON;
+    public static final String CIRCLE="circle", WIDE="wide", SEGMENTED="segmented";
+    public String shape=CIRCLE;
     /** Android key code sent to the game (BUTTON only). */
     public int key;
     public String label = "";
@@ -44,6 +46,7 @@ public class TouchControl
     {
         JSONObject o = new JSONObject();
         o.put("type", type);
+        if(!CIRCLE.equals(shape))o.put("shape",shape);
         o.put("key", key);
         o.put("label", label);
         o.put("x", (double) x);
@@ -62,6 +65,8 @@ public class TouchControl
     {
         TouchControl c = new TouchControl();
         c.type = o.optString("type", BUTTON);
+        String style=o.optString("shape",CIRCLE);
+        c.shape=TouchControl.BUTTON.equals(c.type)&&WIDE.equals(style)?WIDE:TouchControl.DPAD.equals(c.type)&&SEGMENTED.equals(style)?SEGMENTED:CIRCLE;
         c.key = o.optInt("key", 0);
         c.label = o.optString("label", "");
         if(c.label.length()>24) c.label=c.label.substring(0,24);
