@@ -1,0 +1,32 @@
+name: Refresh README badges
+on:
+  schedule:
+    - cron: '17 */6 * * *'
+  release:
+    types: [published, edited]
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: yuri-readme-badges
+  cancel-in-progress: false
+jobs:
+  badges:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Refresh repository metrics
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 tools/update-readme-badges.py
+      - name: Commit changed badges only
+        run: |
+          git add docs/badges/*.svg
+          git diff --cached --quiet && exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "docs: refresh README badges"
+          git push origin HEAD:main
