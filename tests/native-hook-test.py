@@ -10,7 +10,16 @@ class Bridge:
  def generation(cls):return cls.generation_id
 class Text:
  tokenized=False
- def set_text(self,text,*args,**kwargs):self.text=list(text)
+ start=None
+ end=None
+ locked=False
+ def set_text(self,text,*args,**kwargs):
+  if self.locked:return False
+  self.text=list(text)
+ def update(self):
+  # Match real Ren'Py 7/8 Text.update layout slicing; source offsets are
+  # supplied by the game's dialogue controller and must remain unchanged.
+  self.visible=self.text[0] if self.start is None else self.text[0][self.start:self.end]
 renpy=types.ModuleType("renpy")
 renpy.game=types.SimpleNamespace(context=lambda:types.SimpleNamespace(init_phase=False))
 renpy.config=types.SimpleNamespace(periodic_callbacks=[])
@@ -50,3 +59,52 @@ assert obj2.text==["Xin chào"],"English text translated after switch"
 module._tick();assert calls==["english"],"No repeated language switch"
 print("PASS native English source selection")
 print("PASS native Ren'Py hook: original visible, result updates in-place, disabling restores original")
+
+# Full late result must not be sliced at source length.
+dialogue=Text()
+dialogue.set_text(["Hello!"])
+dialogue.start=0;dialogue.end=6
+dialogue.update();assert dialogue.visible=="Hello!"
+Bridge.translations["Hello!"]="Xin chào bạn!"
+Bridge.generation_id+=1;module._tick()
+dialogue.update()
+assert dialogue.visible=="Xin chào bạn!" and dialogue.end==6, "layout uses mapped end only, game cursor stays source"
+# Exact cached string is immediately usable, even when controller sets its
+# offsets after set_text. Pause markers map to the same tag in translation.
+page=Text()
+source="Hello{w}Bye"
+target="Xin chào{w}Tạm biệt"
+Bridge.translations[source]=target
+page.set_text([source]);page.start=0;page.end=5
+page.update()
+assert page.visible=="Xin chào" and page.end==5
+page.start=8;page.end=len(source);page.update()
+assert page.visible=="Tạm biệt" and page.start==8 and page.end==len(source)
+# Unknown custom offsets cannot safely be guessed. Keep exact source slice.
+page.start=1;page.end=3;page.update()
+assert page.visible=="el" and page.text==[target]
+# A locked Text.set_text does not change observation/original text.
+page.locked=True;page.set_text(["Other"])
+assert module._observed[page]==[source]
+# No generation event from model/queue becoming ready: periodically retry.
+retry=Text();retry.set_text(["Wait"])
+Bridge.translations["Wait"]="Chờ nhé"
+module._last_retry=0
+module._tick()
+assert retry.text==["Chờ nhé"]
+print("PASS late and already-saved Ren'Py full dialogue layout, pause boundaries, safe custom offset fallback, retry")
+# Stored template lookup without re-evaluating game code/variables.
+Bridge.lookupSaved=classmethod(lambda cls, text:cls.translations.get(text))
+class SubstitutedText(Text):
+ def set_template(self, raw, evaluated):
+  self.text_parameter=[raw]
+  self.set_text([evaluated])
+Bridge.translations["Hello [name]!"]="Xin chào [name]!"
+template=SubstitutedText();template.set_template("Hello [name]!","Hello Alice!")
+assert template.text==["Xin chào Alice!"]
+late=SubstitutedText();late.set_template("Welcome [name]!","Welcome Alice!")
+Bridge.translations["Welcome [name]!"]="Chào mừng [name]!"
+Bridge.generation_id+=1;module._tick()
+assert late.text==["Chào mừng Alice!"]
+assert module._saved_template("[a][b]", "AB") is None
+print("PASS reviewed interpolation template applied without evaluating game variables or invoking provider")

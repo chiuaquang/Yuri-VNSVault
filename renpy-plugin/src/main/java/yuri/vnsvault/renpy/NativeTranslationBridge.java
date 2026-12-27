@@ -38,18 +38,17 @@ public final class NativeTranslationBridge {
   SharedPreferences p=context.getSharedPreferences("native_translate",0);
   String mainChoice=i.getStringExtra("LIVE_CHOICE");choice=LiveChoices.valid(mainChoice)?mainChoice:LiveChoices.normalize(p.getString(gameId+".choice","mlkit"));p.edit().putString(gameId+".choice",choice).apply();backupStatus="";rpyStatus="";lastRpyRequest=0;rpyQueued=false;rpyAgain=false;
   String mainS=valid(i.getStringExtra("SOURCE_LANG"),true),mainT=valid(i.getStringExtra("TARGET_LANG"),false);
-  String lastMain=p.getString(gameId+".mainpair","");
-  if(lastMain.equals(mainS+">"+mainT)){source=valid(p.getString(gameId+".source",mainS),true);target=valid(p.getString(gameId+".target",mainT),false);}
-  else{source=mainS;target=mainT;}
-  p.edit().putString(gameId+".mainpair",mainS+">"+mainT).apply();
+  source=mainS;target=mainT;
+  p.edit().putString(gameId+".mainpair",mainS+">"+mainT).putString(gameId+".source",source).putString(gameId+".target",target).apply();
   boolean appEnabled=i.getBooleanExtra("USE_TRANSLATION",false);boolean hasApp=i.getBooleanExtra("HAS_TRANSLATION_PREF",false);
-  if(hasApp&&(!p.contains(gameId+".mainEnabled")||p.getBoolean(gameId+".mainEnabled",false)!=appEnabled))enabled=appEnabled;else enabled=p.getBoolean(gameId+".enabled",appEnabled);
+  // Main app has already resolved the selected pair and saved dictionary.
+  // Companion-only preferences remain a fallback for older local installs.
+  enabled=hasApp?appEnabled:p.getBoolean(gameId+".enabled",appEnabled);
   dictionaryOnly=i.getBooleanExtra("DICTIONARY_ONLY",false);
-  if(dictionaryOnly&&hasApp)enabled=appEnabled;
   p.edit().putBoolean(gameId+".mainEnabled",appEnabled).putBoolean(gameId+".enabled",enabled).apply();
   epoch++;reviewedRevision="";reviewedPoll.set(0);pending.clear();retries.clear();recent.clear();cooldown=0;latinAuto="";networkPaused=false;consecutiveFailures=0;cache=new ConcurrentHashMap<>();
   load(cacheFile(gameId,source,target),cache,false);
-  try{load(TranslationStorage.renpy(gameRoot,source,target),cache,true);}catch(Exception ignored){}try{load(TranslationStorage.download(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS),gameTitle,gameId,source,target),cache,false);}catch(Exception ignored){}
+  try{load(TranslationStorage.renpy(gameRoot,source,target),cache,true);}catch(Exception ignored){}try{load(TranslationStorage.downloadExisting(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS),gameTitle,gameId,source,target),cache,false);}catch(Exception ignored){}
   if(i.getBooleanExtra("USE_DICTIONARY",false)&&source.equals(mainS)&&target.equals(mainT))load(new File(context.getFilesDir(),"active-dictionary.json"),cache,true);
   status=enabled?"Sẵn sàng • "+choiceLabel():"Đã tắt";dirty=cache.isEmpty()?0:1;generation.incrementAndGet();if(dirty>0)worker.execute(()->flush());
  }
@@ -58,7 +57,7 @@ public final class NativeTranslationBridge {
  static boolean allowedPair(String s,String t){return valid(s,true).equals(s)&&valid(t,false).equals(t);}
  private static void load(File f,Map<String,String> into,boolean replace){
   if(f==null||!f.isFile()||f.length()>32L*1024*1024)return;
-  try(InputStream in=new FileInputStream(f);ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1)out.write(b,0,n);JSONObject j=new JSONObject(out.toString("UTF-8"));Iterator<String> it=j.keys();while(it.hasNext()){String k=it.next(),v=j.optString(k,"");if(!k.isEmpty()&&!v.isEmpty()&&NativeText.compatible(k,v)&&(into.size()<200000||into.containsKey(k))){if(replace)into.put(k,v);else into.putIfAbsent(k,v);}}}catch(Exception ignored){}
+  try(InputStream in=new FileInputStream(f);ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1)out.write(b,0,n);JSONObject j=new JSONObject(out.toString("UTF-8"));Iterator<String> it=j.keys();while(it.hasNext()){String k=it.next();Object raw=j.opt(k);if(!(raw instanceof String))continue;String v=(String)raw;if(!k.isEmpty()&&!v.isEmpty()&&NativeText.compatible(k,v)&&(into.size()<200000||into.containsKey(k))){if(replace)into.put(k,v);else into.putIfAbsent(k,v);}}}catch(Exception ignored){}
  }
  private static final Uri BROKER=Uri.parse("content://yuri.vnsvault.renpy.dictionary");
  private static void pushSettings(){
@@ -92,7 +91,7 @@ public final class NativeTranslationBridge {
      if(run!=epoch||!id.equals(gameId)||!s.equals(source)||!t.equals(target))return;
      boolean changed=false;
      if(only){if(!dictionaryOnly){dictionaryOnly=true;epoch++;pending.clear();changed=true;}}
-     if(only||auto){boolean on=state.getBoolean("enabled",enabled);if(enabled!=on){enabled=on;changed=true;}}
+     boolean on=state.getBoolean("enabled",enabled);if(enabled!=on){enabled=on;epoch++;pending.clear();changed=true;}
      for(Map.Entry<String,String> e:incoming.entrySet())if(cache.size()<200000||cache.containsKey(e.getKey()))if(!Objects.equals(cache.put(e.getKey(),e.getValue()),e.getValue())){dirty++;changed=true;}
      if(read)reviewedRevision=revision;
      if(changed){status=enabled?"Sẵn sàng • "+choiceLabel():"Đã tắt";generation.incrementAndGet();if(dirty>0)worker.execute(()->flush());}
@@ -128,13 +127,13 @@ public final class NativeTranslationBridge {
  public static synchronized void setEnabled(boolean value){if(!value)flush();epoch++;pending.clear();enabled=value;if(context!=null)context.getSharedPreferences("native_translate",0).edit().putBoolean(gameId+".enabled",value).apply();status=value?"Sẵn sàng • "+choiceLabel():"Đã tắt";cooldown=0;networkPaused=false;consecutiveFailures=0;generation.incrementAndGet();pushSettings();}
  public static synchronized void setLanguages(String s,String t){
   if(!allowedPair(s,t)||s.equals(t)||("mlkit".equals(choice)&&(modelCode(s).equals(modelCode(t))||"zh-TW".equals(t)))){status="Dịch vụ không hỗ trợ cặp ngôn ngữ";return;}
-  flush();epoch++;reviewedRevision="";reviewedPoll.set(0);pending.clear();retries.clear();recent.clear();cooldown=0;source=s;target=t;latinAuto="";cache=new ConcurrentHashMap<>();load(cacheFile(gameId,s,t),cache,false);try{load(TranslationStorage.renpy(gameRoot,s,t),cache,true);}catch(Exception ignored){}dirty=cache.isEmpty()?0:1;backupStatus="";
+  flush();epoch++;reviewedRevision="";reviewedPoll.set(0);pending.clear();retries.clear();recent.clear();cooldown=0;source=s;target=t;latinAuto="";cache=new ConcurrentHashMap<>();load(cacheFile(gameId,s,t),cache,false);try{load(TranslationStorage.renpy(gameRoot,s,t),cache,true);}catch(Exception ignored){}try{load(TranslationStorage.downloadExisting(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS),gameTitle,gameId,s,t),cache,false);}catch(Exception ignored){}dirty=cache.isEmpty()?0:1;backupStatus="";
   context.getSharedPreferences("native_translate",0).edit().putString(gameId+".source",s).putString(gameId+".target",t).apply();status=enabled?"Sẵn sàng • ngôn ngữ đã đổi":"Đã tắt";generation.incrementAndGet();pushSettings();
  }
  public static boolean isEnabled(){return enabled;}
  public static String source(){return source;} public static String target(){return target;}
  public static String status(){long translated=0;for(Map.Entry<String,String> e:cache.entrySet())if(!e.getKey().equals(e.getValue()))translated++;return status+" • "+translated+" bản dịch lưu • "+pending.size()+" hàng chờ"+(backupStatus.isEmpty()?"":"\n"+backupStatus)+(rpyStatus.isEmpty()?"":"\n"+rpyStatus);}
- public static long generation(){long now=android.os.SystemClock.elapsedRealtime(),before=reviewedPoll.get();if(now-before>=3500&&reviewedPoll.compareAndSet(before,now))requestReviewedDictionary(false);return generation.get();}
+ public static long generation(){long now=android.os.SystemClock.elapsedRealtime(),before=reviewedPoll.get();if(now-before>=1200&&reviewedPoll.compareAndSet(before,now))requestReviewedDictionary(false);return generation.get();}
  public static void retry(){cooldown=0;networkPaused=false;consecutiveFailures=0;retries.clear();status="Sẵn sàng";generation.incrementAndGet();}
  /** Native hook records true source on Text.set_text, not asynchronous repaint. */
  public static void captureOriginal(String original){if(enabled&&NativeText.useful(original))recent.add(original);}
@@ -161,6 +160,8 @@ public final class NativeTranslationBridge {
    });
   });
  }
+ /** Exact, provider-free lookup for pre-substitution Ren'Py source templates. */
+ public static String lookupSaved(String original){return enabled&&original!=null?cache.get(original):null;}
  public static String translateText(String original){
   if(!enabled||!NativeText.useful(original))return original;
   String existing=cache.get(original);if(existing!=null)return existing;

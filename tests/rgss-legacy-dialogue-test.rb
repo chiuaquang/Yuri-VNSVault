@@ -6,13 +6,18 @@ require_relative 'rgss-native-json-fixture'
 class Rect; end
 Size=Struct.new(:width,:height)
 class Bitmap
-  def draw_text(*args);end
+  attr_reader :drawn,:cleared
+  def initialize;@drawn=[];@cleared=[];end
+  def draw_text(*args);@drawn<<args[-1];end
+  def clear_rect(*args);@cleared<<args;end
   def text_size(t);Size.new(t.size*8,24);end
   def width;120;end
   def height;128;end
 end
 module Graphics
   def self.update;:frame;end
+  def self.width;640;end
+  def self.height;480;end
 end
 class Game_Message
   attr_accessor :texts
@@ -25,11 +30,16 @@ class Window_Base; end
 class Window_Message < Window_Base
   attr_reader :drawn,:updates,:contents
   def initialize;@contents_showing=false;@text=nil;@updates=0;@drawn=[];@contents=Bitmap.new;end
-  def openness;0;end
-  def update;@updates+=1;start_message;end
+  def openness;@contents_showing ? 255 : 0;end
+  def pause;@contents_showing;end
+  def visible;true;end
+  def disposed?;false;end
+  def x;0;end
+  def y;320;end
+  def update;@updates+=1;start_message unless @contents_showing;end
   def start_message
     @drawn << ($game_temp.message_text || $game_message.texts.join("\n"))
-    @contents_showing=true;@text="visible"
+    @contents_showing=true;@text=nil
   end
 end
 def check(label,condition);raise "FAIL #{label}" unless condition;puts "PASS #{label}";end
@@ -65,6 +75,31 @@ Dir.mktmpdir do |dir|
     output=wrapped.drawn.first
     check("#{edition} translated words wrap within visible page",output&&output.lines.size>1&&output.lines.map(&:chomp).join(' ')==long_translation&&output.lines.all?{|t|wrapped.contents.text_size(t.chomp).width<=112})
     check("#{edition} dictionary remains original unwrapped content",JSON.parse(File.read(File.join(dir,'translations.json')))[long_source]==long_translation)
+    saved_source="First paragraph\nSecond paragraph"
+    saved_value="Đoạn đầu\nĐoạn sau"
+    File.write(File.join(dir,'translations.json'),JSON.generate({saved_source=>saved_value}))
+    TsumigeyaRuntime.instance_variable_set(:@dict_mtime,nil)
+    TsumigeyaRuntime.instance_variable_set(:@last,0);Graphics.update
+    $game_temp.message_text=edition=='XP' ? saved_source : nil
+    $game_message.texts=edition=='VX' ? saved_source.split("\n") : []
+    saved=Window_Message.new;saved.update
+    check("#{edition} saved whole paragraph used before per-line fallback",saved.drawn==[saved_value])
+    missing="Late #{edition} line"
+    $game_temp.message_text=edition=='XP' ? missing : nil
+    $game_message.texts=edition=='VX' ? [missing] : []
+    def TsumigeyaRuntime.live_wait_seconds;0.01;end
+    before=Window_Message.new;before.update;sleep 0.03;before.update
+    check("#{edition} bounded timeout opens original once, keeps priority",before.drawn==[missing]&&JSON.parse(File.read(File.join(dir,'current.json')))==[missing])
+    File.write(File.join(dir,'translations.json'),JSON.generate({missing=>'Đã dịch'}))
+    TsumigeyaRuntime.instance_variable_set(:@dict_mtime,nil);TsumigeyaRuntime.instance_variable_set(:@last,0);Graphics.update
+    check("#{edition} late saved reply repaints displayed bitmap without starting message again",before.contents.drawn==['Đã dịch']&&before.contents.cleared.size==1&&before.drawn==[missing])
+    # Advance before another dictionary revision: do not paint the old page.
+    $game_temp.message_text=edition=='XP' ? "Other message" : nil
+    $game_message.texts=edition=='VX' ? ["Other message"] : []
+    File.write(File.join(dir,'translations.json'),JSON.generate({missing=>'Bản mới'}))
+    TsumigeyaRuntime.instance_variable_set(:@dict_mtime,nil);TsumigeyaRuntime.instance_variable_set(:@last,0);Graphics.update
+    check("#{edition} stale page is not redrawn after queue changes",before.contents.cleared.size==1)
+    def TsumigeyaRuntime.live_wait_seconds;12.0;end
     too_tall=('rất dài '*40).strip
     check("#{edition} no overflow injected when new page cannot be guaranteed",TsumigeyaRuntime.legacy_wrapped(wrapped,'different',too_tall)==too_tall)
 

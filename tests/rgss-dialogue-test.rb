@@ -178,11 +178,33 @@ Dir.mktmpdir do |dir|
   $game_map=nil;$game_player=nil
   # Test timeout fallback using a short synthetic deadline, not production wait.
   def TsumigeyaRuntime.live_wait_seconds;0.05;end
+  # Import/saved dictionary can arrive without an IPC response.
+  def TsumigeyaRuntime.live_wait_seconds;2.0;end
+  $game_message.add('Imported while pending')
+  win=Window_Message.new;win.start
+  File.write(File.join(dir,'translations.json'),JSON.generate({'Imported while pending'=>'Đã nhập bản dịch'}))
+  TsumigeyaRuntime.instance_variable_set(:@waiting_dictionary_check,nil)
+  tick;win.resume
+  check('Saved dictionary is checked even while dialogue waits, without a fast response',win.drawn=="Đã nhập bản dịch\n"&&win.renderer_calls==1)
+  win.resume
+  def TsumigeyaRuntime.live_wait_seconds;0.05;end
   $game_message.add('Late plain sentence')
   win=Window_Message.new;win.start;sleep 0.08;win.resume
   check('Bounded wait returns original when provider is late',win.drawn=="Late plain sentence\n"&&caption(dir)['pending'])
   reply(dir,{'Late plain sentence'=>'Đã dịch muộn'});tick
   check('Late plain page redraw replaces only text-area pixels, no event replay',win.contents.drawn==['Đã dịch muộn']&&win.contents.cleared==[[112,0,288,96]]&&win.renderer_calls==1&&!caption(dir)['active'])
+  win.resume
+  $game_message.add('[Student] The answer is here.')
+  win=Window_Message.new;win.start;sleep 0.08;win.resume
+  File.write(File.join(dir,'translations.json'),JSON.generate({'[Student] The answer is here.'=>'[Student] Câu trả lời đây.'}));tick
+  check('Literal bracketed speaker survives saved late native redraw',win.contents.drawn==['[Student] Câu trả lời đây.']&&win.renderer_calls==1&&!caption(dir)['active'])
+  File.write(File.join(dir,'translations.json'),JSON.generate({'[Student] The answer is here.'=>'[Student] Câu trả lời mới.'}));tick
+  check('Saved revision redraws same active page without replaying the renderer',win.contents.drawn.last=='[Student] Câu trả lời mới.'&&win.contents.cleared.size==2&&win.renderer_calls==1)
+  win.resume
+  $game_message.add('Hello [name] late')
+  win=Window_Message.new;win.start;sleep 0.08;win.resume
+  reply(dir,{'Hello [name] late'=>'Chào [name] nhé'});tick
+  check('Expanded custom placeholder is not re-evaluated during late redraw',win.drawn=="Hello Hero late\n"&&win.contents.cleared.empty?&&win.renderer_calls==1)
   win.resume
   $game_message.add('\\C[1]Late controlled sentence')
   win=Window_Message.new;win.start;sleep 0.08;win.resume

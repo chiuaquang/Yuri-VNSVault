@@ -8,8 +8,8 @@
 'use strict';
 if(window.__YuriLive)return;
 var assist=window.TsumigeyaAssist, enabled=false, generation=0, running=false, timer=0;
-var queue=new Map(),cooldown=new Map(),windows=new Set(),localCache=new Map(),localTargets=new Set(),lastBlock=[],waitLimit=8000,overlay=null;
-var recent=new Map(),manual=new Map(),executing=null,activeTexts=[],activeChoices=[],activeSpeaker="";
+var queue=new Map(),cooldown=new Map(),windows=new Set(),localCache=new Map(),localTargets=new Set(),waitLimit=8000,overlay=null;
+var recent=new Map(),manual=new Map(),executing=null,activeTexts=[],activeChoices=[],activeSpeaker="",refreshPending=false;
 function hud(text,keep){
  if(typeof document==='undefined'||!document.body)return;
  if(!overlay){overlay=document.createElement('div');overlay.id='yuri-live-status';overlay.style.cssText='position:fixed;z-index:2147483000;top:6px;left:50%;transform:translateX(-50%);max-width:92vw;color:white;background:rgba(45,30,50,.90);border:1px solid #db5985;border-radius:9px;padding:6px 10px;font:14px sans-serif;white-space:pre-wrap;text-align:center;pointer-events:none;display:none';document.body.appendChild(overlay);}
@@ -54,45 +54,92 @@ function applyManual(source,translated){
  }catch(_){}
  return true;
 }
-function schedule(){
+function schedule(delay){
  if(!enabled||running||timer||!queue.size)return;
- timer=setTimeout(function(){timer=0;pump();},90);
+ timer=setTimeout(function(){timer=0;pump();},delay||90);
 }
 function enqueue(t,urgent){
  if(!enabled||!useful(t)||known(t)!==null)return Promise.resolve(known(t)||t);
  if(cooldown.has(t)&&Date.now()-cooldown.get(t)<30000)return Promise.resolve(t);
  if(queue.has(t)){var old=queue.get(t);if(urgent)old.urgent=true;return old.promise;}
- if(queue.size>=48)return Promise.resolve(t);
+ if(queue.size>=48){
+  if(!urgent)return Promise.resolve(t);
+  // Never let an offscreen/background window starve the visible dialogue.
+  var victim=Array.from(queue.values()).find(function(x){return !x.urgent&&!x.inflight;});
+  if(!victim)return Promise.resolve(t);
+  victim.resolve(victim.text);queue.delete(victim.text);
+ }
  var resolve,promise=new Promise(function(r){resolve=r;});
- queue.set(t,{text:t,urgent:urgent,promise:promise,resolve:resolve,inflight:false});schedule();return promise;
+ queue.set(t,{text:t,urgent:urgent,promise:promise,resolve:resolve,inflight:false,created:Date.now()});schedule();return promise;
 }
 function refreshWindows(){
  var copy=Array.from(windows);windows.clear();
  copy.forEach(function(w){try{if(w&&w.visible&&w.refresh&&!isMessage(w))w.refresh();}catch(_){}});
 }
+// Only redraw an already completed plain dialogue page. Do not replay embedded
+// escape commands, wait/voice effects, active choices or script instructions.
+function refreshCurrent(msg){
+ if(!refreshPending||gameMode()!=='translated')return;
+ var gm=window.$gameMessage;
+ if(!gm||!gm.isBusy()||!msg||!msg.visible||!msg.pause||msg._textState||!msg.startMessage)return;
+ if((gm.isChoice&&gm.isChoice())||(gm.isNumberInput&&gm.isNumberInput())||(gm.isItemChoice&&gm.isItemChoice()))return;
+ var current=gm._texts;
+ if(!Array.isArray(current)||!current.length)return;
+ var originals=activeTexts.length===current.length?activeTexts:current;
+ if(originals.some(function(t){return typeof t!=='string'||/[\\\x1b]/.test(t);})||current.some(function(t){return typeof t!=='string'||/[\\\x1b]/.test(t);}))return;
+ var block=exact(originals.join('\n')), blockLines=typeof block==='string'?block.split('\n'):[];
+ var changed=false, next=current.map(function(text,i){
+   var value=exact(originals[i]);if(value===null&&blockLines.length===originals.length)value=blockLines[i];
+   if(typeof value==='string'&&!/[\\\x1b]/.test(value)&&text===originals[i]&&value!==text){changed=true;return value;}
+   return text;
+ });
+ refreshPending=false;
+ if(!changed)return;
+ gm._texts=next;
+ // startMessage renders the same page, not an interpreter command. Reset
+ // end-of-text pause and draw the now translated text at fast text speed.
+ msg.pause=false;msg.startMessage();msg._showFast=true;
+}
+function dictionaryChanged(){
+ refreshPending=true;
+ try{var scene=window.SceneManager&&SceneManager._scene;refreshCurrent(scene&&scene._messageWindow);}catch(_){}
+}
 function isMessage(w){return (window.Window_Message&&w instanceof Window_Message)||(window.Window_ChoiceList&&w instanceof Window_ChoiceList)||(window.Window_ScrollText&&w instanceof Window_ScrollText);}
 function pump(){
  if(!enabled||running)return;
- var items=Array.from(queue.values()).filter(function(x){return !x.inflight;});items.sort(function(a,b){return Number(b.urgent)-Number(a.urgent);});items=items.slice(0,8);
+ // A workshop revision may have filled queued lines while the bridge was busy.
+ queue.forEach(function(q,t){var value=known(t);if(!q.inflight&&value!==null){q.resolve(value);queue.delete(t);}});
+ var items=Array.from(queue.values()).filter(function(x){return !x.inflight;});if(items.some(function(x){return x.urgent;}))items=items.filter(function(x){return x.urgent;});items=items.slice(0,8);
  if(!items.length)return;
- running=true;var ticket=generation;items.forEach(function(x){x.inflight=true;});
+ running=true;var ticket=generation,retryDelay=0;items.forEach(function(x){x.inflight=true;});
  fetch('/__yuri_assist__/live',{method:'POST',headers:{'Content-Type':'application/json','X-Tsumigeya-Token':window.__TSUMIGEYA_TOKEN__},body:JSON.stringify({texts:items.map(function(x){return x.text;})})}).then(function(r){
   if(!r.ok)throw new Error('HTTP '+r.status);return r.json();
  }).then(function(data){
   if(ticket!==generation)return;var found=data.translations||{};
   Object.keys(found).forEach(function(key){if(typeof found[key]==="string"){if(manual.has(key))found[key]=manual.get(key);localCache.set(key,found[key]);localTargets.add(found[key]);}});if(assist&&assist.mergeDictionary)assist.mergeDictionary(found);
-  items.forEach(function(item){if(!Object.prototype.hasOwnProperty.call(found,item.text))cooldown.set(item.text,Date.now());item.resolve(found[item.text]||item.text);queue.delete(item.text);});
-  if(data.enabled===false){enabled=false;hud(data.error||'Dịch trực tiếp đã dừng',false);}
+  items.forEach(function(item){
+   var result=known(item.text);
+   if(result!==null){item.resolve(result);queue.delete(item.text);return;}
+   // Android's live bridge returns busy when the workshop owns a text
+   // reservation or another provider call is still running. Busy is not a
+   // missing translation or a failed model: retry without poisoning cooldown.
+   if(data.busy&&data.enabled!==false&&Date.now()-item.created<30000){
+    item.inflight=false;retryDelay=350;return;
+   }
+   cooldown.set(item.text,Date.now());item.resolve(item.text);queue.delete(item.text);
+  });
+  if(data.enabled===false){enabled=false;queue.forEach(function(q){q.resolve(q.text);});queue.clear();hud(data.error||'Dịch trực tiếp đã dừng',false);}
   else if(data.error)hud(data.error,false);
-  else if(lastBlock.length&&lastBlock.some(function(t){return Object.prototype.hasOwnProperty.call(found,t);})){
-    try{if(window.$gameMessage&&$gameMessage.isBusy()&&$gameMessage._texts&&lastBlock.some(function(t){return $gameMessage._texts.indexOf(t)>=0;}))hud(lastBlock.map(function(t){return known(t)||t;}).join('\n'),false);else hud('',false);}catch(_){}
-  }
+  else hud('',false);
+  // A provider may return after the interpreter's bounded wait. Redraw the
+  // still-open native message rather than putting a translation in an overlay.
+  dictionaryChanged();
   refreshWindows();
- }).catch(function(e){if(ticket===generation){items.forEach(function(item){cooldown.set(item.text,Date.now());queue.delete(item.text);item.resolve(item.text);});hud('Lỗi dịch trực tiếp: '+e.message,false);}}).finally(function(){if(ticket===generation){running=false;schedule();}});
+ }).catch(function(e){if(ticket===generation){items.forEach(function(item){cooldown.set(item.text,Date.now());queue.delete(item.text);item.resolve(item.text);});hud('Lỗi dịch trực tiếp: '+e.message,false);}}).finally(function(){if(ticket===generation){running=false;schedule(retryDelay);}});
 }
-function skip(){try{return (window.Input&&(Input.isTriggered('ok')||Input.isTriggered('cancel')))||(window.TouchInput&&TouchInput.isTriggered());}catch(_){return false;}}
+function skip(){try{return (window.Input&&(Input.isTriggered('cancel')));}catch(_){return false;}}
 function wait(it,texts){
- if(!enabled)return false;
+ if(!enabled||gameMode()==='original')return false;
  var st=it._yuriLiveWait;
  if(st&&st.index===it._index&&st.list===it._list){
    if(st.done||Date.now()-st.at>=waitLimit||(Date.now()-st.at>400&&skip())){it._yuriLiveWait=null;if(!st.done)hud('',false);return false;}return true;
@@ -100,7 +147,7 @@ function wait(it,texts){
  var missing=texts.filter(function(t){return useful(t)&&known(t)===null&&(!cooldown.has(t)||Date.now()-cooldown.get(t)>=30000);});
  if(!missing.length)return false;
  st={index:it._index,list:it._list,at:Date.now(),done:false};it._yuriLiveWait=st;
- lastBlock=texts.filter(function(t){return typeof t==='string';});hud('Đang dịch trực tiếp… (chạm để bỏ qua)',true);
+ hud('Đang dịch trực tiếp… (B để bỏ qua)',true);
  Promise.all(Array.from(new Set(missing)).slice(0,12).map(function(t){return enqueue(t,true);})).then(function(){st.done=true;hud('',false);});
  return true;
 }
@@ -140,7 +187,7 @@ function executeOriginal(it,kind,fn,args){
  try{return fn.apply(it,args);}finally{executing=previous;changes.reverse().forEach(function(x){x[0][x[1]]=x[2];});}
 }
 function substitute(){
- if(!enabled||!window.$gameMessage)return;
+ if(gameMode()!=='translated'||!window.$gameMessage)return;
  try{var tx=$gameMessage._texts||[];for(var i=0;i<tx.length;i++){var tr=known(tx[i]);if(tr!==null)tx[i]=tr;}var ch=$gameMessage._choices||[];for(var j=0;j<ch.length;j++){var c=known(ch[j]);if(c!==null)ch[j]=c;}}catch(_){}
 }
 function install(){
@@ -149,30 +196,30 @@ function install(){
    try{if(enabled&&window.$gameMessage&&!$gameMessage.isBusy()&&wait(this,collect(this,kind)))return false;}catch(_){}
    return executeOriginal(this,kind,orig,args);
  });});
- wrap(Game_Message.prototype,'clear',function(orig,args){activeTexts=[];activeChoices=[];activeSpeaker='';return orig.apply(this,args);});
+ wrap(Game_Message.prototype,'clear',function(orig,args){activeTexts=[];activeChoices=[];activeSpeaker='';refreshPending=false;return orig.apply(this,args);});
  wrap(Game_Message.prototype,'add',function(orig,args){
   var a=Array.prototype.slice.call(args),t=a[0],position=executing&&executing.pos<executing.texts.length?executing.pos++:-1,source=position>=0?executing.texts[position]:t,covered=position>=0&&executing.covered[position];
   if(gameMode()!=='original'&&manual.has(source))a[0]=manual.get(source);
-  else if(enabled&&!covered){var tr=known(source);if(tr!==null)a[0]=tr;else if(useful(source))enqueue(source,true);}
+  else if(gameMode()==='translated'&&!covered){var tr=known(source);if(tr!==null)a[0]=tr;else if(enabled&&useful(source))enqueue(source,true);}
   var index=this._texts?this._texts.length:0,r=orig.apply(this,a);
   activeTexts[index]=source;remember(source,this._texts&&this._texts.length>index&&this._texts[index]!==source?this._texts[index]:exact(source));return r;
  });
  wrap(Game_Message.prototype,'setChoices',function(orig,args){
   var a=Array.prototype.slice.call(args);activeChoices=executing&&executing.choices?executing.choices.slice():(a[0]||[]).slice();
-  if(gameMode()!=='original')a[0]=(a[0]||[]).map(function(t,i){var key=activeChoices[i];return manual.has(key)?manual.get(key):enabled&&known(key)!==null?known(key):t;});
+  if(gameMode()!=='original')a[0]=(a[0]||[]).map(function(t,i){var key=activeChoices[i];return manual.has(key)?manual.get(key):gameMode()==='translated'&&known(key)!==null?known(key):t;});
   var r=orig.apply(this,a);activeChoices.forEach(function(t,i){var displayed=this._choices&&this._choices[i];remember(t,displayed===t?exact(t):displayed);},this);return r;
  });
  wrap(Game_Message.prototype,'setSpeakerName',function(orig,args){
   var a=Array.prototype.slice.call(args),t=executing&&executing.speaker?executing.speaker:a[0];activeSpeaker=t;
   if(gameMode()!=='original'&&manual.has(t))a[0]=manual.get(t);
-  else if(enabled){var tr=known(t);if(tr!==null)a[0]=tr;else if(useful(t))enqueue(t,true);}
+  else if(gameMode()==='translated'){var tr=known(t);if(tr!==null)a[0]=tr;else if(enabled&&useful(t))enqueue(t,true);}
   var r=orig.apply(this,a);remember(t,a[0]===t?exact(t):a[0]);return r;
  });
- if(window.Window_Message)wrap(Window_Message.prototype,'startMessage',function(orig,args){substitute();return orig.apply(this,args);});
+ if(window.Window_Message){wrap(Window_Message.prototype,'startMessage',function(orig,args){substitute();return orig.apply(this,args);});wrap(Window_Message.prototype,'update',function(orig,args){var result=orig.apply(this,args);try{refreshCurrent(this);}catch(_){}return result;});}
  if(window.Window_ChoiceList)wrap(Window_ChoiceList.prototype,'start',function(orig,args){substitute();return orig.apply(this,args);});
  if(window.Window_ScrollText)wrap(Window_ScrollText.prototype,'startMessage',function(orig,args){substitute();return orig.apply(this,args);});
  ['drawText','drawTextEx'].forEach(function(name){wrap(Window_Base.prototype,name,function(orig,args){
-  var a=Array.prototype.slice.call(args),t=a[0];if(enabled&&typeof t==='string'){var tr=known(t);if(tr!==null)a[0]=tr;else if(useful(t)&&!isMessage(this)){windows.add(this);enqueue(t,false);}}
+  var a=Array.prototype.slice.call(args),t=a[0];if(gameMode()==='translated'&&typeof t==='string'){var tr=known(t);if(tr!==null)a[0]=tr;else if(enabled&&useful(t)&&!isMessage(this)){windows.add(this);enqueue(t,false);}}
   return orig.apply(this,a);
  });});
  return true;
@@ -182,7 +229,18 @@ function setEnabled(on){
  if(enabled){assist=window.TsumigeyaAssist||assist;if(assist&&assist.enableTranslation)assist.enableTranslation('translated');install();hud('Dịch trực tiếp đã bật',false);}
  else hud('',false);
 }
-window.__YuriLive={setEnabled:setEnabled,isEnabled:function(){return enabled;},enqueue:enqueue,editingEntries:editable,applyManual:applyManual};
+function status(){
+ var gm=window.$gameMessage,tx=gm&&Array.isArray(gm._texts)?gm._texts:[],src=activeTexts.length===tx.length?activeTexts:tx;
+ var block=exact(src.join('\n')),lines=typeof block==='string'?block.split('\n'):[];
+ var total=0,saved=0,applied=0;
+ src.forEach(function(t,i){if(!useful(t))return;total++;var v=exact(t);
+  if(v===null&&lines.length===src.length)v=lines[i];
+  if(v!==null){saved++;if(tx[i]===v)applied++;}
+  else if(known(t)!==null&&tx[i]===t){saved++;applied++;}
+ });
+ return {live:enabled,mode:gameMode(),pending:queue.size,lines:total,saved:saved,applied:applied};
+}
+window.__YuriLive={setEnabled:setEnabled,isEnabled:function(){return enabled;},enqueue:enqueue,editingEntries:editable,applyManual:applyManual,dictionaryChanged:dictionaryChanged,status:status};
 if(assist&&assist.options&&assist.options.liveTranslation)setEnabled(true);
-var tries=0,interval=setInterval(function(){if(install()||++tries>300)clearInterval(interval);},100);
+var tries=0,interval=setInterval(function(){if(install()){clearInterval(interval);dictionaryChanged();}else if(++tries>300)clearInterval(interval);},100);
 })();

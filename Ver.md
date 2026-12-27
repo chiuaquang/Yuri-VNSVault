@@ -2,6 +2,17 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
+## 0.2.38 — Sửa bản dịch đã lưu không hiện (MV/MZ, RGSS, Ren’Py)
+- Sửa tình trạng bản dịch đã được lưu trong JSON nhưng hộp thoại đang mở vẫn hiện tiếng Anh. Khi từ điển cập nhật, vẽ lại trang thoại thuần văn bản đang dừng chờ xác nhận trong chính cửa sổ game; không chèn lớp chữ nổi, không chạy lại sự kiện.
+- Khi xưởng Việt hóa đang giữ câu hoặc cầu nối đang bận, tự thử lại có giới hạn thay vì đánh dấu lỗi và bỏ qua câu 30 giây. Câu đã có bản dịch dùng ngay, không gọi model lần nữa.
+- Nút xác nhận thông thường không bỏ qua việc dịch đang chờ; nút B để chủ động bỏ qua. Giữ giới hạn chờ và không tự kéo dài khi dịch vụ báo lỗi.
+- Nút Kiểm tra trạng thái hiển thị số câu lưu, nạp vào game, câu hiện tại có bản dịch, câu đã đưa vào hộp thoại, hàng chờ và chế độ dịch; dễ chụp ảnh báo lỗi hơn.
+- Không khởi động lại trang đang có lựa chọn, nhập số, chọn vật phẩm hoặc mã thoát có hiệu ứng. Dùng bản dịch lưu sẵn ở lần xuất hiện tiếp theo nếu không thể vẽ lại an toàn.
+- XP/VX/VX Ace ưu tiên cả bản dịch lưu theo đoạn, kiểm tra bản dịch lưu mới trong lúc đợi câu và cập nhật trang thoại đang dừng nếu an toàn. Giữ ngắt dòng, lựa chọn, mã điều khiển và không chạy lại sự kiện.
+- Ren’Py đồng bộ đúng cặp ngôn ngữ giữa ứng dụng và plugin, cập nhật từ điển và chế độ hiển thị, sửa cắt/ẩn bản dịch dài hơn câu gốc do giới hạn ký tự khi dựng chữ. Giữ vị trí đọc của engine và không thay đổi biến hoặc dữ liệu game.
+- Cần cập nhật cả APK plugin Ren’Py nếu sử dụng engine này. Plugin tự làm mới runtime đã cài khi cần; dữ liệu game và bản dịch cũ giữ nguyên.
+- Kiểm thử mô phỏng MV/MZ bằng năm dòng mở đầu Yukine do người dùng báo lỗi; kiểm tra phiên bản cũ thất bại và bản sửa hiển thị trong hộp thoại gốc. Cần xác nhận trên điện thoại thật.
+
 ## 0.2.37 — Nạp bản dịch RPG Maker và Ren’Py, lưu cạnh game
 - Dùng đúng từ điển và cặp ngôn ngữ của phiên chơi MV/MZ và XP/VX/VX Ace. Khôi phục bản sao công khai tương thích khi bộ nhớ riêng chưa có từ điển; không yêu cầu dịch lại, không thay đổi cặp ngôn ngữ hoặc tự gọi model.
 - MV/MZ đọc bản dịch đã lưu ngay cả khi tác vụ tự động đã dừng/xong; cập nhật chữ từ nguồn gốc khi có bản dịch mới, giữ nguyên mã điều khiển và lựa chọn tắt Việt hóa của người dùng.

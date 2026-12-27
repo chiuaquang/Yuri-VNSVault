@@ -22,7 +22,10 @@ except NameError:
 
 _bridge = None
 _original = None
+_original_update = None
+_last_retry = 0.0
 _observed = weakref.WeakKeyDictionary()
+_raw_observed = weakref.WeakKeyDictionary()
 _generation = -1
 _source_attempt = None
 
@@ -367,17 +370,71 @@ def _select_english_source():
             pass
     return False
 
-def _mapped(values):
+# Recover values from already substituted text, not by evaluating any Python
+# expression a second time. Only simple, uniquely bounded interpolation
+# placeholders are supported; more complex or ambiguous layouts fall back.
+_simple_field = re.compile(r"(?<!\[)\[[A-Za-z_][A-Za-z0-9_.]*\](?!\])")
+def _saved_template(raw, shown):
+    if not isinstance(raw, string_types) or raw == shown or len(raw) > 8192 or len(shown) > 8192:
+        return None
+    raw, shown = _string(raw), _string(shown)
+    fields = list(_simple_field.finditer(raw))
+    if not fields or len(fields) > 16:
+        return None
+    try:
+        translated = _bridge.lookupSaved(_string(raw))
+        if translated is None:
+            return None
+        translated = _string(translated)
+    except Exception:
+        return None
+    targets = list(_simple_field.finditer(translated))
+    if [m.group() for m in fields] != [m.group() for m in targets]:
+        return None
+    literals = []
+    pos = 0
+    for field in fields:
+        literals.append(raw[pos:field.start()])
+        pos = field.end()
+    literals.append(raw[pos:])
+    if not shown.startswith(literals[0]) or not shown.endswith(literals[-1]):
+        return None
+    start = len(literals[0])
+    limit = len(shown) - len(literals[-1])
+    inserted = []
+    for literal in literals[1:-1]:
+        if not literal:
+            return None
+        where = shown.find(literal, start, limit)
+        if where < 0 or shown.find(literal, where + 1, limit) >= 0:
+            return None
+        inserted.append(shown[start:where])
+        start = where + len(literal)
+    if start > limit:
+        return None
+    inserted.append(shown[start:limit])
+    out = []
+    pos = 0
+    for field, value in zip(targets, inserted):
+        out.append(translated[pos:field.start()])
+        out.append(value)
+        pos = field.end()
+    out.append(translated[pos:])
+    return u"".join(out)
+
+def _mapped(values, raw=None):
     if _bridge is None:
         return list(values)
     selected, current = _english_selection()
     if selected is not None and current != selected:
         return list(values)
     output = []
-    for item in values:
+    for index, item in enumerate(values):
         if isinstance(item, string_types) and item.strip():
             try:
-                value = _bridge.translateText(_string(item))
+                value = _saved_template(raw[index], item) if raw is not None and index < len(raw) else None
+                if value is None:
+                    value = _bridge.translateText(_string(item))
                 output.append(_string(value) if value is not None else item)
             except Exception:
                 output.append(item)
@@ -386,24 +443,76 @@ def _mapped(values):
     return output
 
 def _refresh(obj, values):
-    updated = _mapped(values)
+    updated = _mapped(values, _raw_observed.get(obj))
     if list(obj.text) != updated:
         obj.text = updated
         obj.dirty = True
         renpy.display.render.redraw(obj, 0)
 
+# Dialogue uses offsets from the original text (including tags), even when
+# Text.set_text has already rendered a longer/shorter translation. Change the
+# offsets only while building the layout; do not move the game's say/pause state.
+def _layout_offset(original, translated, offset):
+    if offset is None or offset == 0:
+        return offset
+    if offset == len(original):
+        return len(translated)
+    if original == translated:
+        return offset
+    # Ren'Py pause boundaries are attached to preserved tags. Never guess a
+    # mid-word split: fall back to source for this layout if not identifiable.
+    before = list(re.finditer(r"\{[^{}\r\n]*\}", original))
+    after = list(re.finditer(r"\{[^{}\r\n]*\}", translated))
+    if [m.group() for m in before] == [m.group() for m in after]:
+        for a, b in zip(before, after):
+            if offset == a.start():
+                return b.start()
+            if offset == a.end():
+                return b.end()
+    return None
+
+def _patched_update(self, *args, **kwargs):
+    try:
+        values = _observed.get(self)
+    except Exception:
+        values = None
+    if not values or not getattr(self, "text", None) or not isinstance(values[0], string_types) or not isinstance(self.text[0], string_types):
+        return _original_update(self, *args, **kwargs)
+    start, end = getattr(self, "start", None), getattr(self, "end", None)
+    if start is None or self.text[0] == values[0]:
+        return _original_update(self, *args, **kwargs)
+    mapped_start = _layout_offset(values[0], self.text[0], start)
+    mapped_end = _layout_offset(values[0], self.text[0], end)
+    visible = self.text
+    try:
+        if mapped_start is None or (end is not None and mapped_end is None):
+            # Unknown split/offset from a custom game; preserve its exact
+            # source layout rather than cut through a tag or expose hidden text.
+            self.text = list(values)
+        else:
+            self.start, self.end = mapped_start, mapped_end
+        return _original_update(self, *args, **kwargs)
+    finally:
+        self.start, self.end = start, end
+        self.text = visible
+
 def _tick():
-    global _generation
+    global _generation, _last_retry
     if _bridge is None:
         return
     try:
         if not _select_english_source():
             _observed.clear()
+            _raw_observed.clear()
             return
         generation = _bridge.generation()
-        if generation == _generation:
+        now = time.time()
+        # A provider/queue retry may become eligible with no new generation.
+        # Recheck source once per second, not on every render frame.
+        if generation == _generation and now - _last_retry < 1.0:
             return
         _generation = generation
+        _last_retry = now
         for obj, values in list(_observed.items()):
             try:
                 _refresh(obj, values)
@@ -427,9 +536,10 @@ def _ensure_callback():
         pass
 
 def _patched(self, *args, **kwargs):
+    locked = getattr(self, "locked", False)
     result = _original(self, *args, **kwargs)
     try:
-        if renpy.game.context().init_phase or getattr(self, "tokenized", False) or kwargs.get("update", True) is False or (len(args) > 3 and args[3] is False):
+        if locked or renpy.game.context().init_phase or getattr(self, "tokenized", False) or kwargs.get("update", True) is False or (len(args) > 3 and args[3] is False):
             return result
         if not isinstance(self.text, (list, tuple)):
             return result
@@ -448,6 +558,11 @@ def _patched(self, *args, **kwargs):
         _ensure_callback()
         try:
             _observed[self] = values
+            raw = getattr(self, "text_parameter", None)
+            if isinstance(raw, (tuple, list)) and len(raw) == len(values):
+                _raw_observed[self] = list(raw)
+            else:
+                _raw_observed.pop(self, None)
         except Exception:
             pass
         _refresh(self, values)
@@ -457,7 +572,7 @@ def _patched(self, *args, **kwargs):
     return result
 
 def init():
-    global _bridge, _original, _trainer
+    global _bridge, _original, _original_update, _trainer
     if _original is not None:
         return
     try:
@@ -470,6 +585,9 @@ def init():
         import renpy.text.text as text_module
         _original = text_module.Text.set_text
         text_module.Text.set_text = _patched
+        _original_update = getattr(text_module.Text, "update", None)
+        if _original_update is not None:
+            text_module.Text.update = _patched_update
         _ensure_callback()
         print("Yuri native translation hook installed")
     except Exception as e:

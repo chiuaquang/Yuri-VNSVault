@@ -587,9 +587,17 @@ module TsumigeyaRuntime
       return {} if win.respond_to?(:visible) && !win.visible
       return {} if @current_dialogue[:pages].to_i>1
       padding=win.respond_to?(:padding) ? win.padding : 12
-      left=win.respond_to?(:new_line_x,true) ? win.send(:new_line_x).to_i : 0
-      left=[[left,0].max,win.contents.width].min
-      {x:win.x.to_i+padding.to_i+left,y:win.y.to_i+padding.to_i,width:win.contents.width-left,height:win.contents.height,screenWidth:Graphics.width,screenHeight:Graphics.height,left:left}
+      if @current_dialogue[:page_pos]
+        left,top,_=@current_dialogue[:page_pos].map(&:to_i)
+      elsif @current_dialogue[:legacy]
+        left,top=legacy_geometry(win,@current_dialogue[:legacy])
+      else
+        left=win.respond_to?(:new_line_x,true) ? win.send(:new_line_x).to_i : 0
+        top=0
+      end
+      return {} unless left.is_a?(Integer) && top.is_a?(Integer)
+      return {} if left<0 || top<0 || left>=win.contents.width || top>=win.contents.height
+      {x:win.x.to_i+padding.to_i+left,y:win.y.to_i+padding.to_i+top,width:win.contents.width-left,height:win.contents.height-top,screenWidth:Graphics.width,screenHeight:Graphics.height,left:left,top:top}
     rescue StandardError
       {}
     end
@@ -687,6 +695,18 @@ module TsumigeyaRuntime
     rescue StandardError
       value
     end
+    def remember_native_page(window, rendered, pos)
+      d=@current_dialogue; context=@message_render
+      return unless d && context && d[:window].equal?(window) && context[:fiber].equal?(Fiber.current) && d[:pages].to_i==1
+      return unless rendered.is_a?(String) && context[:result].is_a?(String) && pos.is_a?(Hash)
+      # Late redraw may only paint text already rendered literally. If the
+      # game's converter expanded a name/variable or interpreted an escape,
+      # calling that converter again could execute game-specific code.
+      d[:literal_page]=(rendered == context[:result])
+      d[:page_pos]=[pos[:x],pos[:y],pos[:height]] if [:x,:y,:height].all? { |k| pos[k].is_a?(Numeric) }
+    rescue StandardError
+      nil
+    end
     def wrap_native_page(window, rendered, pos)
       d=@current_dialogue; context=@message_render
       return unless d && context && d[:window].equal?(window) && context[:fiber].equal?(Fiber.current)
@@ -708,6 +728,62 @@ module TsumigeyaRuntime
       rendered.replace(wrapped) unless wrapped==rendered
     rescue StandardError
       nil
+    end
+    def legacy_geometry(window, edition)
+      return [window.send(:new_line_x).to_i,0] if window.respond_to?(:new_line_x,true)
+      return [4,0] if edition=='XP'
+      return [$game_message.face_name.to_s.empty? ? 0 : 112,0] if edition=='VX' && $game_message.respond_to?(:face_name)
+      [nil,nil]
+    rescue StandardError
+      [nil,nil]
+    end
+    def legacy_queue(edition)
+      if edition=='XP' && defined?($game_temp) && $game_temp && $game_temp.respond_to?(:message_text)
+        $game_temp.message_text
+      elsif %w[VX VX\ Ace].include?(edition) && defined?($game_message) && $game_message && $game_message.respond_to?(:texts)
+        lines=$game_message.texts
+        return lines.join("\n") if lines.is_a?(Array) && lines.all? { |line| line.is_a?(String) }
+      end
+    rescue StandardError
+      nil
+    end
+    def legacy_choices?(edition)
+      msg=edition=='XP' ? $game_temp : $game_message
+      return true unless msg
+      [:choice?,:num_input?,:item_choice?].any? { |m| msg.respond_to?(m) && msg.public_send(m) } ||
+        [:choice_max,:num_input_variable_id,:num_input_digits_max].any? { |m| msg.respond_to?(m) && msg.public_send(m).to_i>0 }
+    rescue StandardError
+      true
+    end
+    def legacy_page_active?(d)
+      window=d[:window];edition=d[:legacy]
+      return false unless legacy_queue(edition)==d[:legacy_queue]
+      return false if window.respond_to?(:disposed?) && window.disposed?
+      return false if window.respond_to?(:visible) && !window.visible
+      if edition=='XP'
+        window.instance_variable_get(:@contents_showing)==true
+      else
+        window.respond_to?(:openness) && (window.openness>0 || window.instance_variable_get(:@opening)) &&
+          !window.instance_variable_get(:@closing)
+      end
+    rescue StandardError
+      false
+    end
+    def legacy_page_finished?(d)
+      return false unless d[:finished] && legacy_page_active?(d) && !legacy_choices?(d[:legacy])
+      if d[:legacy]=='XP'
+        # Stock XP refresh fills its bitmap immediately before @contents_showing.
+        true
+      else
+        # Stock VX draws until @text becomes nil, then pauses on a finished
+        # page. Never rewind update_message, input, or the interpreter.
+        window=d[:window]
+        window.instance_variable_defined?(:@text) &&
+          (window.instance_variable_get(:@text).nil? || window.instance_variable_get(:@text)=='') &&
+          window.respond_to?(:openness) && window.openness>0 && window.respond_to?(:pause) && window.pause
+      end
+    rescue StandardError
+      false
     end
     def legacy_wrapped(window, original, translated)
       return translated unless window && translated.is_a?(String) && translated!=original
@@ -740,17 +816,36 @@ module TsumigeyaRuntime
     def plain_page_redraw(result)
       d=@current_dialogue
       return false unless d && d[:finished] && d[:pages].to_i==1
+      return false if d[:legacy] && !legacy_page_finished?(d)
       # No escaping or input handlers are re-executed. Only a fully rendered,
       # plain one-page message with no choices can have its pixels replaced.
       return false if d[:raw].match?(/[\\\x0c\x00-\x08\x0b\x0e-\x1f]/) || result.match?(/[\\\x0c\x00-\x08\x0b\x0e-\x1f]/)
-      return false unless d[:raw].scan(TEXT_TOKENS).empty? && result.scan(TEXT_TOKENS).empty?
-      msg=$game_message
-      return false if [:choice?,:num_input?,:item_choice?].any? { |method| msg.respond_to?(method) && msg.public_send(method) }
+      # Bracketed speaker names or visible identifiers are safe only when the
+      # native converted page was identical to the input. Never assume a
+      # custom placeholder such as [name] remained literal.
+      raw_tokens=d[:raw].scan(TEXT_TOKENS); result_tokens=result.scan(TEXT_TOKENS)
+      unless raw_tokens.empty? && result_tokens.empty?
+        return false unless !d[:legacy] && d[:literal_page] && raw_tokens==result_tokens &&
+          raw_tokens.all? { |token| token.match?(/\A\[[^\[\]\r\n]+\]\z/) }
+      end
+      return false if !d[:legacy] && !d[:literal_page]
+      unless d[:legacy]
+        msg=defined?($game_message) ? $game_message : nil
+        return false if [:choice?,:num_input?,:item_choice?].any? { |method| msg.respond_to?(method) && msg.public_send(method) }
+      end
       geometry=caption_geometry
       return false if geometry.empty?
       window=d[:window]; bitmap=window.contents
-      return false unless bitmap.respond_to?(:clear_rect) && window.respond_to?(:line_height,true)
-      line_height=window.send(:line_height).to_i
+      return false unless bitmap.respond_to?(:clear_rect)
+      line_height=if d[:page_pos]
+        d[:page_pos][2].to_i
+      elsif window.respond_to?(:line_height,true)
+        window.send(:line_height).to_i
+      elsif d[:legacy]
+        d[:legacy]=='XP' ? 32 : 24
+      else
+        0
+      end
       return false unless line_height>0
       result=wrap_dialogue_text(result,bitmap,geometry[:width]-4,(geometry[:height]/line_height).floor,false) if @config['wordWrap']!=false
       lines=result.split(/\r\n|\r|\n/,-1);lines.pop if lines.last==''
@@ -758,8 +853,8 @@ module TsumigeyaRuntime
       drawn=false
       with_font(bitmap,result) do
         if lines.all? { |line| measured=TEXT_SIZE.bind(bitmap).call(line); measured.respond_to?(:width) && measured.width<=geometry[:width] }
-          bitmap.clear_rect(geometry[:left],0,geometry[:width],geometry[:height])
-          lines.each_with_index { |line,i| DRAW_TEXT.bind(bitmap).call(geometry[:left],i*line_height,geometry[:width],line_height,line) }
+          bitmap.clear_rect(geometry[:left],geometry[:top],geometry[:width],geometry[:height])
+          lines.each_with_index { |line,i| DRAW_TEXT.bind(bitmap).call(geometry[:left],geometry[:top]+i*line_height,geometry[:width],line_height,line) }
           drawn=true
         end
       end
@@ -810,6 +905,7 @@ module TsumigeyaRuntime
         value=rows[key]
         if !dictionary_value(key) && safe_translation?(key,value)
           @dictionary[key]=value
+          @dictionary_revision=(@dictionary_revision || 0)+1
           index_variant(key,value)
           @target_set[value]=true
           @target_set[trim_padding(value)]=true
@@ -820,22 +916,34 @@ module TsumigeyaRuntime
     end
     def update_caption
       return unless @current_dialogue
-      if !@config['translation'] || @config['displayMode']=='original' || (defined?($game_message) && $game_message && $game_message.respond_to?(:has_text?) && !$game_message.has_text?)
+      legacy=@current_dialogue[:legacy]
+      inactive=if legacy
+        legacy_queue(legacy)!=@current_dialogue[:legacy_queue] ||
+          (@current_dialogue[:finished] && !legacy_page_active?(@current_dialogue))
+      else
+        defined?($game_message) && $game_message && $game_message.respond_to?(:has_text?) && !$game_message.has_text?
+      end
+      if !@config['translation'] || @config['displayMode']=='original' || inactive
         clear_dialogue
         return
       end
-      return unless @current_dialogue[:late]
       reload_current_response
+      dirty=@current_dialogue[:late] || @current_dialogue[:revision]!=@dictionary_revision
+      return unless dirty
+      @current_dialogue[:revision]=@dictionary_revision
       result,complete,translated=current_translation
+      changed=result!=@current_dialogue[:shown_result]
       if @current_dialogue[:pages].to_i>1
         publish_caption(false)
         return
       end
-      if complete && !translated.empty? && plain_page_redraw(result)
+      if complete && changed && !translated.empty? && plain_page_redraw(result)
+        @current_dialogue[:shown_result]=result.dup
         @current_dialogue[:late]=false
         publish_caption(false)
         return
       end
+      @current_dialogue[:late]=!complete || (changed && !translated.empty? && (!@current_dialogue[:finished] || (@current_dialogue[:legacy] && !legacy_page_finished?(@current_dialogue))))
       pending=!complete && (@config['live'] || @config['auto'])
       active=pending
       now=Time.now.to_f
@@ -896,6 +1004,8 @@ module TsumigeyaRuntime
       end
       result=raw if !@config['translation'] || @config['displayMode']=='original'
       context[:result]=result.dup
+      @current_dialogue[:shown_result]=result.dup
+      @current_dialogue[:revision]=@dictionary_revision
       @current_dialogue[:late]=!complete
       if complete
         publish_caption(false)
@@ -964,27 +1074,48 @@ module TsumigeyaRuntime
       Game_Message.prepend(mod)
     end
     def translate_message(window=nil)
-      return unless @config['translation']
+      return unless @config['translation'] && @config['displayMode']!='original'
       reload_current_response
-      if @config['edition'] == 'XP' && defined?($game_temp) && $game_temp && $game_temp.message_text.is_a?(String)
-        original = $game_temp.message_text
-        translated = translate(original)
-        $game_temp.message_text = legacy_wrapped(window,original,translated == original ? original.split("\n", -1).map { |line| translate(line) }.join("\n") : translated)
-      elsif defined?($game_message) && $game_message && $game_message.respond_to?(:texts)
-        lines = $game_message.texts
-        if lines.is_a?(Array)
-          original=lines.join("\n")
-          translated=lines.map { |line| translate(line) }
-          wrapped=legacy_wrapped(window,original,translated.join("\n"))
-          if wrapped!=translated.join("\n")
-            lines.replace(wrapped.split("\n",-1))
-          else
-            lines.replace(translated)
-          end
+      edition=@config['edition']
+      original=legacy_queue(edition)
+      return unless original.is_a?(String) && !original.empty?
+      previous=@current_dialogue
+      return if previous && previous[:legacy]==edition && previous[:window].equal?(window) &&
+        previous[:legacy_queue]==original && !previous[:finished]
+      keys=current_keys(original)
+      keys.each { |key| translate(key) }
+      translated,complete=resolve_dialogue(original)
+      wrapped=legacy_wrapped(window,original,translated)
+      if edition=='XP'
+        $game_temp.message_text=wrapped
+      elsif edition=='VX' || edition=='VX Ace'
+        lines=$game_message.texts
+        return unless lines.is_a?(Array)
+        # Keep original row boundaries unless the measured wrap itself added
+        # lines. Saved paragraph rows have the same native separator signature.
+        if wrapped==translated && lines.any? { |line| line.include?("\n") }
+          cursor=0
+          split=translated.split("\n",-1)
+          lines.replace(lines.map { |line| length=line.count("\n")+1; part=split[cursor,length].join("\n");cursor+=length;part })
+        else
+          lines.replace(wrapped.split("\n",-1))
         end
+      else
+        return
       end
-      @legacy_current_keys=nil
-      publish_current([])
+      if window && %w[XP VX].include?(edition)
+        @current_dialogue={raw:original.dup,keys:keys,sequence:YuriRgssJson.nonce,late:!complete,
+          window:window,pages:1,finished:false,legacy:edition,legacy_queue:wrapped.dup,
+          shown_result:translated.dup,revision:@dictionary_revision}
+        @legacy_current_keys=keys
+        publish_current(keys)
+      end
+    rescue StandardError
+      nil
+    end
+    def legacy_rendered(window)
+      d=@current_dialogue
+      d[:finished]=true if d && d[:legacy] && d[:window].equal?(window)
     end
     def hook_rich_text
       return unless @config['translation'] && defined?(Window_Base) && Window_Base.method_defined?(:draw_text_ex)
@@ -1023,8 +1154,14 @@ module TsumigeyaRuntime
         raw=lines.join("\n") if lines.is_a?(Array) && lines.all? { |line| line.is_a?(String) }
       end
       unless raw.is_a?(String) && !raw.empty?
-        window.instance_variable_set(:@yuri_legacy_wait,nil)
+        window.instance_variable_set(:@yuri_legacy_wait,nil) if legacy_queue(@config['edition']).to_s.empty?
         return false
+      end
+      # New idle page invalidates the prior visible-page snapshot, even when
+      # the game repeats the exact same sentence.
+      if @current_dialogue && @current_dialogue[:legacy] && @current_dialogue[:finished] && @current_dialogue[:window].equal?(window)
+        clear_dialogue
+        window.instance_variable_set(:@yuri_legacy_wait,nil)
       end
       keys=current_keys(raw)
       return false if keys.empty? || keys.all? { |key| dictionary_value(key) }
@@ -1057,6 +1194,7 @@ module TsumigeyaRuntime
             define_method(:new_page) do |*args,&block|
               TsumigeyaRuntime.message_page(self)
               result=super(*args,&block)
+              TsumigeyaRuntime.remember_native_page(self,args[0],args[1])
               TsumigeyaRuntime.wrap_native_page(self,args[0],args[1])
               result
             end
@@ -1096,7 +1234,9 @@ module TsumigeyaRuntime
             begin
               instance_variable_set(flag, true)
               TsumigeyaRuntime.translate_message(self)
-              super(*args, &block)
+              result=super(*args, &block)
+              TsumigeyaRuntime.legacy_rendered(self)
+              result
             ensure
               instance_variable_set(flag, false)
             end
@@ -1336,6 +1476,7 @@ module TsumigeyaRuntime
       if next_dictionary.is_a?(Hash) && next_dictionary.all? { |k,v| k.is_a?(String) && v.is_a?(String) }
         @visual_dirty = true if @recent && @recent.any? { |key| @dictionary[key] != next_dictionary[key] }
         @dictionary = next_dictionary
+        @dictionary_revision=(@dictionary_revision || 0)+1
         # A newer current-message response may arrive before the durable snapshot.
         # Reapply it after replacing the full dictionary.
         @response_mtime = nil
@@ -1419,7 +1560,15 @@ module TsumigeyaRuntime
         # parsing a large dictionary on the render thread during the wait budget.
         if @current_dialogue && !@current_dialogue[:late] && !@current_dialogue[:finished] && @message_render && !@message_render[:result]
           reload_current_response
+          # Saved/imported translations are not always included in the small
+          # foreground response. Recheck the durable snapshot periodically,
+          # even while a waiting message fiber is paused.
+          if !@waiting_dictionary_check || now-@waiting_dictionary_check>=0.8
+            @waiting_dictionary_check=now
+            reload_dictionary
+          end
         else
+          @waiting_dictionary_check=nil
           reload_dictionary
         end
         hook_messages

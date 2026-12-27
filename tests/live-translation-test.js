@@ -9,8 +9,8 @@ const gm=new GameMessage();
 class Interpreter {constructor(){this._index=0;this._list=[{code:101,parameters:['',0,0,0,'']},{code:401,parameters:['Open the red door.']},{code:102,parameters:[['Yes','No']]}];}command101(){for(let i=1;this._list[i]&&this._list[i].code===401;i++)gm.add(this._list[i].parameters[0]);return true;}command102(){return true;}command105(){return true;}}
 class Base {drawText(t){return t;}drawTextEx(t){return t;}}
 class MsgWindow extends Base {startMessage(){return gm._texts[0];}}
-let requests=0;const ctx={TsumigeyaAssist:assist,Game_Interpreter:Interpreter,Game_Message:GameMessage,Window_Base:Base,Window_Message:MsgWindow,$gameMessage:gm,__TSUMIGEYA_TOKEN__:'test',
-fetch:async(url,options)=>{requests++;assert.equal(url,'/__yuri_assist__/live');assert.equal(options.headers['X-Tsumigeya-Token'],'test');const body=JSON.parse(options.body);const mapped={};for(const t of body.texts)mapped[t]={'Open the red door.':'Mở cánh cửa đỏ.','Yes':'Có','No':'Không'}[t]||'Bản dịch thử';
+let requests=0,busyResponses=0,confirmPressed=false,lastRequest=[];const ctx={TsumigeyaAssist:assist,Game_Interpreter:Interpreter,Game_Message:GameMessage,Window_Base:Base,Window_Message:MsgWindow,$gameMessage:gm,__TSUMIGEYA_TOKEN__:'test',
+Input:{isTriggered:key=>key==='ok'&&confirmPressed},fetch:async(url,options)=>{requests++;assert.equal(url,'/__yuri_assist__/live');assert.equal(options.headers['X-Tsumigeya-Token'],'test');const body=JSON.parse(options.body);lastRequest=body.texts;if(busyResponses-->0)return {ok:true,json:async()=>({translations:{},enabled:true,busy:true,error:''})};const mapped={};for(const t of body.texts)mapped[t]={'Open the red door.':'Mở cánh cửa đỏ.','Yes':'Có','No':'Không'}[t]||'Bản dịch thử';
 return {ok:true,json:async()=>({translations:mapped,enabled:true,error:''})};},setTimeout,clearTimeout,setInterval,clearInterval,Map,Set,Promise,Date,console};ctx.window=ctx;
 (async()=>{vm.runInNewContext(fs.readFileSync('src/main/assets/tsumigeya-assist/live.js','utf8'),ctx);
  const gi=new Interpreter();
@@ -22,7 +22,7 @@ return {ok:true,json:async()=>({translations:mapped,enabled:true,error:''})};},s
  assert.equal(gm._texts[0],'Mở cánh cửa đỏ.');
  assert.equal(new Base().drawText('Yes'),'Có');
  assert.equal(requests,1,'same dialogue and choice use one request');
- ctx.__YuriLive.setEnabled(false);gm._texts=[];assert.equal(gi.command101(),true);assert.equal(gm._texts[0],'Open the red door.');
+ ctx.__YuriLive.setEnabled(false);gm._texts=[];assert.equal(gi.command101(),true);assert.equal(gm._texts[0],'Mở cánh cửa đỏ.','saved dictionary remains active after stopping live provider');
  // A map may already have localized event parameters; exact original metadata must survive and be used as dictionary key.
  gi._list[1]._yuriOriginalText='Open the red door.';gi._list[1].parameters[0]='Bản dịch cũ';
  gm._texts=[];assert.equal(gi.command101(),true);
@@ -39,6 +39,25 @@ return {ok:true,json:async()=>({translations:mapped,enabled:true,error:''})};},s
  assert.equal(saved.command101(),true,'whole saved paragraph skips provider wait');
  assert.deepEqual(gm._texts,['Đoạn một','Đoạn hai']);
  await new Promise(r=>setTimeout(r,180));assert.equal(requests,1,'already saved paragraph never sent to provider again');
+ const next=new Interpreter();next._list=[{code:101,parameters:['',0,0,0,'']},{code:401,parameters:['First, choose your route.']},{code:401,parameters:['Please select your destination.']},{code:401,parameters:['(You can change it later.)']}];
+ gm._texts=[];busyResponses=2;
+ assert.equal(next.command101(),false,'new multi-line dialogue waits');
+ await new Promise(r=>setTimeout(r,500));confirmPressed=true;
+ assert.equal(next.command101(),false,'normal confirm cannot skip pending translation');
+ confirmPressed=false;
+ await new Promise(r=>setTimeout(r,450));
+ assert.equal(next.command101(),true,'temporary busy result retries without 30-second cooldown');
+ assert.equal(gm._texts[0],'Bản dịch thử','translated text replaces English after retry');
+ assert.equal(gm._texts[1],'Bản dịch thử','second line translated');
+ assert.equal(gm._texts[2],'Bản dịch thử','third line translated');
+ assert.equal(requests,4,'two busy responses and one successful retry');
+ for(let n=0;n<48;n++)ctx.__YuriLive.enqueue('Background menu label '+n,false);
+ const foreground=new Interpreter();foreground._list=[{code:101,parameters:['',0,0,0,'']},{code:401,parameters:['A new foreground message.']}];
+ gm._texts=[];assert.equal(foreground.command101(),false);
+ await new Promise(r=>setTimeout(r,150));
+ assert.deepEqual(lastRequest,['A new foreground message.'],'foreground dialogue bypasses full background queue');
+ assert.equal(foreground.command101(),true);
+ assert.equal(gm._texts[0],'Bản dịch thử');
  ctx.__YuriLive.setEnabled(false);
  console.log('PASS live MV/MZ interpreter waits, batches dialogue/choices, displays result, caches, and stops');
 })().catch(e=>{console.error(e);process.exitCode=1;});
