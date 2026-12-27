@@ -9,8 +9,9 @@ import org.json.*;
 /** Explicitly enabled per game, one bounded provider request at a time. */
 final class LiveTranslationSession implements Closeable {
  // Injectable transport boundary enables deterministic dispatch tests without contacting paid vendors.
- interface Transport {String http(String url,String body,String auth)throws Exception;String mlkit(String text,String from,String to)throws Exception;String offline(String provider,String text,String from,String to)throws Exception;}
+ interface Transport {String http(String url,String body,String auth)throws Exception;String mlkit(String text,String from,String to)throws Exception;String offline(String provider,String text,String from,String to)throws Exception;default String bing(String text,String from,String to)throws Exception{throw new IOException("Bing test transport not configured");}}
  private final Transport transport;
+ private final BingWeb bing=new BingWeb();
  android.content.Context offlineContext;final File file;File backupFile,patchDirectory;Game patchGame;final String source,target,provider,model,style,glossary;
  final ReentrantLock lock=new ReentrantLock();
  volatile boolean enabled=true;volatile String error="";volatile HttpURLConnection connection;String effectiveSource="";
@@ -141,6 +142,7 @@ final class LiveTranslationSession implements Closeable {
   if(provider.equals("cloud")){JSONObject req=new JSONObject().put("q",new JSONArray().put(text)).put("target",target).put("format","text");if(!TranslationLanguage.AUTO.equals(source))req.put("source",source);String raw=keyPool.run(key->http(configuredEndpoint+(configuredEndpoint.contains("?")?"&":"?")+"key="+URLEncoder.encode(key,"UTF-8"),req.toString(),null));return new JSONObject(raw).getJSONObject("data").getJSONArray("translations").getJSONObject(0).getString("translatedText");}
   if(provider.equals("deepl")){JSONObject req=new JSONObject().put("text",new JSONArray().put(text)).put("target_lang",TranslationLanguage.deeplCode(target,false));if(!TranslationLanguage.AUTO.equals(source))req.put("source_lang",TranslationLanguage.deeplCode(source,true));String raw=keyPool.run(key->http(configuredEndpoint,req.toString(),"DeepL-Auth-Key "+key));return new JSONObject(raw).getJSONArray("translations").getJSONObject(0).getString("text");}
   if(provider.equals("deeplx")){String request=new JSONObject().put("text",text).put("source_lang",TranslationLanguage.deeplCode(source,true)).put("target_lang",TranslationLanguage.deeplCode(target,false)).toString();String raw=keyPool.run(key->http(configuredEndpoint,request,key.isEmpty()?null:"Bearer "+key));return new JSONObject(raw).getString("data");}
+  if(provider.equals("bing"))return transport!=null?transport.bing(text,source,target):bing.translate(text,source,target,()->!enabled);
   if(provider.equals("google"))return GoogleFree.translate(text,source,target,url->http(url,null),()->!enabled,file!=null);
   throw new ProviderFailure("Dịch vụ dịch không hỗ trợ: "+provider,true);
  }
@@ -167,5 +169,5 @@ final class LiveTranslationSession implements Closeable {
    if(patchGame!=null&&patchDirectory!=null)MvPatchWriter.request(patchGame,patchDirectory,cache);
   }
  }
- public void close(){enabled=false;HttpURLConnection h=connection;if(h!=null)new Thread(()->{try{h.disconnect();}catch(Exception ignored){}},"stop-live").start();}
+ public void close(){enabled=false;if(provider.equals("bing"))new Thread(bing::close,"stop-bing").start();HttpURLConnection h=connection;if(h!=null)new Thread(()->{try{h.disconnect();}catch(Exception ignored){}},"stop-live").start();}
 }

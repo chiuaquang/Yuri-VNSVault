@@ -1,8 +1,8 @@
 package yuri.vnsvault.shared;
 /** Stable choice IDs shared by Android launcher and native Ren'Py companion. */
 public final class LiveChoices {
- public static final String[] IDS={"index9","index2","index35","mlkit","google","ai","cloud","deepl","deeplx","zhiyi","lingva"};
- public static final String[] LABELS={"Index-Translate 9B (khuyên dùng)","Index-Translate 2B","Index-Translate 35B-A3B","Google ML Kit (offline)","Google Free (thử nghiệm)","AI / LLM (Models)","Google Cloud Translation","DeepL API","DeepLX","Zhiyi Translator 0.5B Q4 (offline)","Lingva Buslik 0.8B Q4 (offline)"};
+ public static final String[] IDS={"index9","index2","index35","mlkit","google","ai","cloud","deepl","deeplx","zhiyi","lingva","bing"};
+ public static final String[] LABELS={"Index-Translate 9B (khuyên dùng)","Index-Translate 2B","Index-Translate 35B-A3B","Google ML Kit (offline)","Google Free (thử nghiệm)","AI / LLM (Models)","Google Cloud Translation","DeepL API","DeepLX","Zhiyi Translator 0.5B Q4 (offline)","Lingva Buslik 0.8B Q4 (offline)","Bing Free (thử nghiệm)"};
  private LiveChoices(){}
  public static boolean valid(String id){for(String x:IDS)if(x.equals(id))return true;return false;}
  public static String normalize(String id){return valid(id)?id:"mlkit";}

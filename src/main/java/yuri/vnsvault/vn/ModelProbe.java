@@ -45,6 +45,7 @@ final class ModelProbe {
  private static String safe(String s,List<String> secrets){String out=s==null?"Lỗi dịch vụ":s;for(String key:secrets)if(key!=null&&!key.isEmpty())out=out.replace(key,"[API key]");return out;}
  static String methodDescription(String choice){
   if(LiveChoices.localModel(choice)||"mlkit".equals(choice))return "Dịch tại máy • không gửi văn bản lên mạng • model ngôn ngữ/trọng số phải được tải trước.";
+  if("bing".equals(choice))return "Bing Translator Web • không API key • gửi văn bản thử qua mạng; có thể bị giới hạn.";
   if(LiveChoices.configuredService(LiveChoices.provider(choice)))return "Dùng endpoint, model và API key đã lưu trong Models. Gửi riêng văn bản thử; API có thể phát sinh phí.";
   return "Gửi riêng văn bản thử đến dịch vụ trực tuyến đã chọn. Không gửi file game, save hay thư viện.";
  }

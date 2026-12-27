@@ -38,10 +38,11 @@ public class LiveProviderDispatchTest {
    if(provider.equals("deeplx"))return response.put("data",OUTPUT).toString();
    throw new AssertionError("Unexpected route: "+provider);
   }
+  public String bing(String text,String from,String to)throws Exception{assertEquals("en",from);assertEquals("vi",to);hit("bing");return OUTPUT;}
   public String mlkit(String text,String from,String to)throws Exception{assertEquals("en",from);assertEquals("vi",to);hit("mlkit");return OUTPUT;}
   public String offline(String provider,String text,String from,String to)throws Exception{assertEquals(choice,provider);assertEquals("en",from);assertEquals("vi",to);hit(provider);return OUTPUT;}
  }
- @Test public void allElevenChoicesActuallyDispatchThroughLiveSession()throws Exception{
+ @Test public void allChoicesActuallyDispatchThroughLiveSession()throws Exception{
   for(String choice:LiveChoices.IDS){
    String provider=LiveChoices.provider(choice);Fixture fixture=new Fixture(choice);
    try(LiveTranslationSession session=new LiveTranslationSession(null,"en","vi",provider,LiveChoices.model(choice),"","",fixture)){
