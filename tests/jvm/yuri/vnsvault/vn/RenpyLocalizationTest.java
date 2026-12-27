@@ -67,6 +67,12 @@ public class RenpyLocalizationTest {
   File plain=new File(root,"base-multi");put(new File(plain,"game/script.rpy"),"label start:\n    e \"First line\n      continued.\"\n    menu:\n        \"Leave the garden\n         now\":\n            pass\n    python:\n        \"Ignored code string.\"\n");
   TranslationCore.Catalog pc=TranslationCore.extract(Game.detect(plain));
   ok(pc.context.containsKey("First line continued.")&&pc.context.containsKey("Leave the garden now")&&!pc.context.containsKey("Ignored code string."),"Base English RenPy workshop extracts multiline dialogue/choices, not Python");
+  File compiled=new File(root,"compiled-english");put(new File(compiled,"game/script.rpy"),"label start:\n    e \"Texto original.\"\n");put(new File(compiled,"game/tl/english/chapter/scene.rpyc"),"compiled localization");
+  Game compiledGame=Game.detect(compiled);TranslationCore.Catalog cc=new TranslationCore.Catalog();
+  ok(RenpyLocalization.preferred(compiledGame,cc)&&cc.context.isEmpty()&&!cc.errors.isEmpty(),"Compiled-only English localization keeps source selected and permits runtime-only extraction");
+  File privateFiles=new File(root,"runtime-app");RenpyRuntimeCapture.merge(privateFiles,compiledGame.id,"en",Collections.singletonList("A new line appeared in history."));
+  TranslationCore.Catalog runtimeOnly=WorkshopCache.withRenpyRuntime(privateFiles,compiledGame.id,compiledGame.engine,"en",cc);
+  ok(runtimeOnly.context.containsKey("A new line appeared in history.")&&!runtimeOnly.context.containsKey("Texto original."),"Compiled-only English workshop can recover captured text without parsing foreign base script");
   System.out.println("REN'PY LOCALIZATION PASSES: "+n);
  }
 }

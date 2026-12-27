@@ -103,7 +103,15 @@ final class RenpyLocalization {
   }return out;
  }
  static List<Script> english(File game)throws IOException{File dir=languageDir(game,"english","en");List<Script> out=scripts(dir,"english","en");if(out.isEmpty()&&compiledOnly(dir,0))throw new IOException("tl/english chỉ có .rpyc; cần script tiếng Anh .rpy để trích xuất, không lấy nhầm ngôn ngữ gốc.");return out;}
- static boolean preferred(Game g,TranslationCore.Catalog c)throws IOException{List<Script> source=english(g.root());for(Script s:source)for(Block b:s.blocks)for(Entry e:b.entries)if(TranslationCore.useful(e.effective())&&RenpySourceFilter.designatedEnglish(e.effective()))c.context.putIfAbsent(e.effective(),"tl/english/"+s.relative+":"+(e.line+1));return !source.isEmpty();}
+ static boolean preferred(Game g,TranslationCore.Catalog c)throws IOException{
+  // Compiled-only English localization cannot be safely parsed for dialogue IDs.
+  // Do not fall back to the possibly non-English base scripts or abort the
+  // workshop: retain the English source selection and show runtime captures.
+  File dir=languageDir(g.root(),"english","en");List<Script> source=scripts(dir,"english","en");boolean compiled=compiledOnly(dir,0);
+  if(compiled)c.errors.add("Một số thoại tiếng Anh chỉ có .rpyc. Yuri bổ sung câu đã gặp khi chơi từ bộ nhớ cục bộ; không sửa file biên dịch.");
+  for(Script s:source)for(Block b:s.blocks)for(Entry e:b.entries)if(TranslationCore.useful(e.effective())&&RenpySourceFilter.designatedEnglish(e.effective()))c.context.putIfAbsent(e.effective(),"tl/english/"+s.relative+":"+(e.line+1));
+  return !source.isEmpty()||compiled;
+ }
  static Map<String,String> readVietnamese(Game g)throws IOException{List<Script> source=english(g.root()),target=scripts(languageDir(g.root(),"vietnamese"),"vietnamese");Map<String,List<Entry>> sourceBlocks=new HashMap<>();Map<String,Entry> sourceStrings=new HashMap<>();for(Script s:source)for(Block b:s.blocks){if(b.id.equals("strings")){for(Entry e:b.entries)sourceStrings.putIfAbsent(e.oldKey,e);}else sourceBlocks.putIfAbsent(b.id,b.entries);}Map<String,String> out=new LinkedHashMap<>();for(Script s:target){if(!source.isEmpty()&&s.generated&&!s.strictEnglish)continue;for(Block b:s.blocks){if(b.id.equals("strings")){for(Entry e:b.entries){Entry src=sourceStrings.get(e.oldKey);if(src==null&&(source.isEmpty()||s.relative.endsWith("yuri_runtime_strings.rpy"))&&e.oldKey!=null&&!e.oldKey.equals(e.text)&&TranslationCore.valid(e.oldKey,e.text))out.put(e.oldKey,e.text);else add(out,src,e);}}else {List<Entry> lines=sourceBlocks.get(b.id);if(lines!=null&&lines.size()==b.entries.size())for(int i=0;i<lines.size();i++)add(out,lines.get(i),b.entries.get(i));}}}return out;}
  static void add(Map<String,String> out,Entry src,Entry dst){if(src!=null&&!src.effective().equals(dst.text)&&TranslationCore.valid(src.effective(),dst.text))out.put(src.effective(),dst.text);}
  static boolean ownedFile(File f){try{if(!f.isFile())return false;try(BufferedReader r=new BufferedReader(new InputStreamReader(new FileInputStream(f),StandardCharsets.UTF_8))){return MARK.equals(r.readLine());}}catch(Exception e){return false;}}

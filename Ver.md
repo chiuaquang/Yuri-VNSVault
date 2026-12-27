@@ -5,7 +5,7 @@ Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 ## 0.2.40 — Hoàn thiện lời thoại Ren’Py và giao diện trợ giúp
 - Xưởng Việt hóa Ren’Py ưu tiên localization tiếng Anh, đọc câu thoại theo câu/lệnh hoàn chỉnh thay vì chỉ theo dòng vật lý. Bổ sung các câu nhiều dòng bị bỏ sót; giữ ID translate, mã điều khiển, câu đã dịch và các chỉnh sửa hiện có.
 - Sau khi cập nhật, nút Trích xuất tìm bổ sung câu thiếu bằng bộ đọc mới. Dùng bản dịch và tiến độ đã lưu; không dịch lại các câu đã có. Catalog được cập nhật theo schema Ren’Py, không yêu cầu quét lại các lần mở sau nếu dữ liệu hợp lệ.
-- Ghi nhận các câu thực tế nhìn thấy khi chơi (kể cả thoại do game tạo động), lưu cục bộ theo game/ngôn ngữ để bổ sung vào Xưởng Việt hóa. Không gửi dữ liệu ghi nhận tới dịch vụ mạng nếu chỉ dùng bản dịch sẵn.
+- Ghi nhận các câu thực tế nhìn thấy khi chơi (kể cả thoại do game tạo động), lưu cục bộ theo game/ngôn ngữ để bổ sung vào Xưởng Việt hóa. Với lời thoại chỉ có .rpyc, vẫn đưa câu đã gặp khi chơi vào Xưởng, không lấy nhầm ngôn ngữ nguồn hoặc sửa file biên dịch. Không gửi dữ liệu ghi nhận tới dịch vụ mạng nếu chỉ dùng bản dịch sẵn.
 - Tăng khả năng nhận dạng bản dịch đã lưu trong Ren’Py, kể cả khi văn bản hiển thị được ghép hoặc ngắt dòng, khi xem lịch sử lời thoại. Ưu tiên chính xác và bảo toàn biến/tag; chỉ cập nhật chữ khi có bản dịch hợp lệ, không chạy lại sự kiện hoặc sửa save.
 - Trợ giúp Ren’Py dùng bố cục tương đồng RPG Maker: các nhóm chức năng, Trainer, dịch trực tiếp/model và cặp ngôn ngữ; giữ lựa chọn từng game.
 - Cài đặt → Thông tin cập nhật: thẻ phiên bản đang dùng, danh sách phiên bản gọn, mở từng phiên bản để xem đầy đủ ghi chú; vẫn đọc lịch sử từ Ver.md ngoại tuyến và có liên kết GitHub Releases.
