@@ -20,9 +20,10 @@ public final class SavedTranslationLaunchTest {
   try{return new JSONObject(CoreTest.body(c));}finally{c.disconnect();}
  }
  // Tests share a host with other fixtures; pick a fresh loopback port for each launch.
- static LocalServer openTestServer(Context c,Game g)throws Exception{
+ static LocalServer openTestServer(Context c,Game g)throws Exception{return openTestServer(c,g,false);}
+ static LocalServer openTestServer(Context c,Game g,boolean skipLive)throws Exception{
   for(int i=0;i<8;i++){try(ServerSocket probe=new ServerSocket(0,1,InetAddress.getByName("127.0.0.1"))){g.port=probe.getLocalPort();}
-   try{return new LocalServer(c,g);}catch(BindException collision){if(i==7)throw collision;}
+   try{return new LocalServer(c,g,skipLive);}catch(BindException collision){if(i==7)throw collision;}
   }throw new AssertionError("No test port available");
  }
  static void setupLegacy(File downloads,Game g,String pair)throws Exception{
@@ -85,11 +86,18 @@ public final class SavedTranslationLaunchTest {
     p.edit().putString(g.id+"-target-lang","vi").commit();
     String providerChoice=engine.equals("MV")?"mlkit":"index35";
     RpgAssistSettings.save(p,g.id,false,true,true,true,providerChoice,"bilingual",false,.61f);
+    p.edit().putInt(g.id+"-wrap-width",75).commit();
     try(LocalServer configured=openTestServer(ctx,g)){
      JSONObject conf=response(configured,"config.json");
      ok(configured.live!=null&&LiveChoices.provider(providerChoice).equals(configured.live.provider)&&LiveChoices.model(providerChoice).equals(configured.live.model)&&conf.getBoolean("liveTranslation"),engine+" new help settings automatically start selected provider at launch");
+     ok(Math.abs(conf.getDouble("wrapWidth")-.75)<.0001,engine+" actual runtime receives configured wrap width");
      ok(conf.getBoolean("translation")&&conf.getBoolean("cheats")&&!conf.getBoolean("wordWrap")&&"bilingual".equals(conf.getString("displayMode"))&&Math.abs(conf.getDouble("fontScale")-.61)<.0001,engine+" new panel translation, trainer, font and wrapping reach actual runtime config");
      ok("en".equals(conf.getString("sourceLanguage"))&&"vi".equals(conf.getString("targetLanguage")),engine+" new panel preserves active language pair");
+    }
+    try(LocalServer skipped=openTestServer(ctx,g,true)){
+     JSONObject conf=response(skipped,"config.json");
+     ok(skipped.live==null&&!conf.getBoolean("liveTranslation")&&conf.getBoolean("translation")&&"Xin chào".equals(response(skipped,"translations.json").optString("Hello world")),engine+" explicitly skipping missing model enters with saved translation, never starts provider");
+     ok(p.getBoolean(g.id+"-live",false)&&providerChoice.equals(ModelSettings.gameChoice(ctx,g)),engine+" skip is session-only; selected provider and live preference retained");
     }
     RpgAssistSettings.save(p,g.id,false,true,false,false,providerChoice,"translated",true,1f);
     try(LocalServer saved=openTestServer(ctx,g)){
@@ -102,6 +110,10 @@ public final class SavedTranslationLaunchTest {
      ok(!conf.getBoolean("translation")&&!conf.getBoolean("liveTranslation")&&"original".equals(conf.getString("displayMode")),engine+" explicit disable stays disabled at launch");
     }
    }
+   yuri.vnsvault.shared.SessionLiveOverride.set("one-session",true);
+   ok(yuri.vnsvault.shared.SessionLiveOverride.skipped("one-session")&&!yuri.vnsvault.shared.SessionLiveOverride.skipped("other-session"),"RGSS skip applies only to selected game session");
+   yuri.vnsvault.shared.SessionLiveOverride.set("one-session",false);
+   ok(!yuri.vnsvault.shared.SessionLiveOverride.skipped("one-session"),"RGSS normal next launch clears skip");
    // Real user-reported shape: selected en->vi, enabled=true, interrupted
    // batch, still more than sixteen thousand already translated rows.
    File largeRoot=new File(tmp,"Existing MV");write(new File(largeRoot,"index.html"),"<html><body>game</body></html>");write(new File(largeRoot,"js/rpg_core.js"),"// fixture");

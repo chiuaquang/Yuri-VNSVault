@@ -208,7 +208,8 @@ class SDLJoystickHandler_API16 extends SDLJoystickHandler {
                     }
 
                     mJoysticks.add(joystick);
-                    SDLControllerManager.nativeAddJoystick(joystick.device_id, joystick.name, joystick.desc,
+                    if(SDLActivity.mSplitLegacy)SDLActivity.nativeAddJoystick(joystick.device_id,joystick.name,0,-1,joystick.axes.size(),joystick.hats.size()/2,0);
+                    else SDLControllerManager.nativeAddJoystick(joystick.device_id, joystick.name, joystick.desc,
                             getVendorId(joystickDevice), getProductId(joystickDevice), false,
                             getButtonMask(joystickDevice), joystick.axes.size(), joystick.hats.size()/2, 0);
                 }
@@ -233,7 +234,7 @@ class SDLJoystickHandler_API16 extends SDLJoystickHandler {
 
         if (removedDevices != null) {
             for (int device_id : removedDevices) {
-                SDLControllerManager.nativeRemoveJoystick(device_id);
+                if(SDLActivity.mSplitLegacy)SDLActivity.nativeRemoveJoystick(device_id);else SDLControllerManager.nativeRemoveJoystick(device_id);
                 for (int i = 0; i < mJoysticks.size(); i++) {
                     if (mJoysticks.get(i).device_id == device_id) {
                         mJoysticks.remove(i);
@@ -265,12 +266,12 @@ class SDLJoystickHandler_API16 extends SDLJoystickHandler {
                         InputDevice.MotionRange range = joystick.axes.get(i);
                         /* Normalize the value to -1...1 */
                         float value = (event.getAxisValue(range.getAxis(), actionPointerIndex) - range.getMin()) / range.getRange() * 2.0f - 1.0f;
-                        SDLControllerManager.onNativeJoy(joystick.device_id, i, value);
+                        if(SDLActivity.mSplitLegacy)SDLActivity.onNativeJoy(joystick.device_id,i,value);else SDLControllerManager.onNativeJoy(joystick.device_id, i, value);
                     }
                     for (int i = 0; i < joystick.hats.size() / 2; i++) {
                         int hatX = Math.round(event.getAxisValue(joystick.hats.get(2 * i).getAxis(), actionPointerIndex));
                         int hatY = Math.round(event.getAxisValue(joystick.hats.get(2 * i + 1).getAxis(), actionPointerIndex));
-                        SDLControllerManager.onNativeHat(joystick.device_id, i, hatX, hatY);
+                        if(SDLActivity.mSplitLegacy)SDLActivity.onNativeHat(joystick.device_id,i,hatX,hatY);else SDLControllerManager.onNativeHat(joystick.device_id, i, hatX, hatY);
                     }
                 }
             }
@@ -570,14 +571,14 @@ class SDLGenericMotionListener_API12 implements View.OnGenericMotionListener {
                     case MotionEvent.ACTION_SCROLL:
                         x = event.getAxisValue(MotionEvent.AXIS_HSCROLL, 0);
                         y = event.getAxisValue(MotionEvent.AXIS_VSCROLL, 0);
-                        SDLActivity.onNativeMouse(0, action, x, y, false);
+                        SDLActivity.dispatchNativeMouse(0, action, x, y, false);
                         return true;
 
                     case MotionEvent.ACTION_HOVER_MOVE:
                         x = event.getX(0);
                         y = event.getY(0);
 
-                        SDLActivity.onNativeMouse(0, action, x, y, false);
+                        SDLActivity.dispatchNativeMouse(0, action, x, y, false);
                         return true;
 
                     default:
@@ -635,7 +636,7 @@ class SDLGenericMotionListener_API24 extends SDLGenericMotionListener_API12 {
                 if (action == MotionEvent.ACTION_HOVER_MOVE) {
                     float x = event.getAxisValue(MotionEvent.AXIS_RELATIVE_X);
                     float y = event.getAxisValue(MotionEvent.AXIS_RELATIVE_Y);
-                    SDLActivity.onNativeMouse(0, action, x, y, true);
+                    SDLActivity.dispatchNativeMouse(0, action, x, y, true);
                     return true;
                 }
             }
@@ -705,13 +706,13 @@ class SDLGenericMotionListener_API26 extends SDLGenericMotionListener_API24 {
                     case MotionEvent.ACTION_SCROLL:
                         x = event.getAxisValue(MotionEvent.AXIS_HSCROLL, 0);
                         y = event.getAxisValue(MotionEvent.AXIS_VSCROLL, 0);
-                        SDLActivity.onNativeMouse(0, action, x, y, false);
+                        SDLActivity.dispatchNativeMouse(0, action, x, y, false);
                         return true;
 
                     case MotionEvent.ACTION_HOVER_MOVE:
                         x = event.getX(0);
                         y = event.getY(0);
-                        SDLActivity.onNativeMouse(0, action, x, y, false);
+                        SDLActivity.dispatchNativeMouse(0, action, x, y, false);
                         return true;
 
                     default:
@@ -725,13 +726,13 @@ class SDLGenericMotionListener_API26 extends SDLGenericMotionListener_API24 {
                     case MotionEvent.ACTION_SCROLL:
                         x = event.getAxisValue(MotionEvent.AXIS_HSCROLL, 0);
                         y = event.getAxisValue(MotionEvent.AXIS_VSCROLL, 0);
-                        SDLActivity.onNativeMouse(0, action, x, y, false);
+                        SDLActivity.dispatchNativeMouse(0, action, x, y, false);
                         return true;
 
                     case MotionEvent.ACTION_HOVER_MOVE:
                         x = event.getX(0);
                         y = event.getY(0);
-                        SDLActivity.onNativeMouse(0, action, x, y, true);
+                        SDLActivity.dispatchNativeMouse(0, action, x, y, true);
                         return true;
 
                     default:

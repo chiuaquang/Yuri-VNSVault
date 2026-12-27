@@ -99,6 +99,8 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
     public static NativeState mNextNativeState;
     public static NativeState mCurrentNativeState;
     public static String mEngineLibPath = null;
+    // Split SDL from official Ren'Py 7.3.5 requires the original JNI contract.
+    public static boolean mSplitLegacy = false;
 
     /** If shared libraries (e.g. SDL or the native application) could not be loaded. */
     public static boolean mBrokenLibraries = true;
@@ -268,7 +270,7 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
         }
 
         // Set up JNI
-        SDL.setupJNI();
+        if (!mSplitLegacy) SDL.setupJNI();
 
         // Initialize state
         SDL.initialize();
@@ -290,7 +292,7 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
         // Get our current screen orientation and pass it down.
         mCurrentOrientation = SDLActivity.getCurrentOrientation();
         // Only record current orientation
-        SDLActivity.onNativeOrientationChanged(mCurrentOrientation);
+        if (!mSplitLegacy) SDLActivity.onNativeOrientationChanged(mCurrentOrientation);
 
         try {
             if (Build.VERSION.SDK_INT < 24) {
@@ -453,7 +455,7 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
 
         if (hasFocus) {
            SDLActivity.getMotionListener().reclaimRelativeMouseModeIfNeeded();
-           nativeFocusChanged(true);
+           if (!mSplitLegacy) nativeFocusChanged(true);
         }
     }
 
@@ -480,7 +482,7 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
 
         if (mCurrentLocale == null || !mCurrentLocale.equals(newConfig.locale)) {
             mCurrentLocale = newConfig.locale;
-            SDLActivity.onNativeLocaleChanged();
+            if (!mSplitLegacy) SDLActivity.onNativeLocaleChanged();
         }
     }
 
@@ -501,17 +503,17 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
         if (SDLActivity.mSDLThread != null) {
 
             // Send Quit event to "SDLThread" thread
-            SDLActivity.nativeSendQuit();
+            if (mSplitLegacy) SDLActivity.nativeQuit(); else SDLActivity.nativeSendQuit();
 
             // Wait for "SDLThread" thread to end
             try {
-                SDLActivity.mSDLThread.join();
+                if(mSplitLegacy)SDLActivity.mSDLThread.join(1500);else SDLActivity.mSDLThread.join();
             } catch(Exception e) {
                 Log.v(TAG, "Problem stopping SDLThread: " + e);
             }
         }
 
-        SDLActivity.nativeQuit();
+        if (!mSplitLegacy) SDLActivity.nativeQuit();
 
         super.onDestroy();
     }
@@ -789,6 +791,27 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
     }
 
     // C functions we call
+    // JNI entrypoints in the original 7.3.5 split SDL libraries.
+    public static native int nativeInit(Object arguments);
+    public static native void onNativeResize(int x,int y,int format,float rate);
+    public static native void onNativeMouse(int button,int action,float x,float y);
+    public static native int nativeAddJoystick(int device_id,String name,int isAccelerometer,int nbuttons,int naxes,int nhats,int nballs);
+    public static native int nativeRemoveJoystick(int device_id);
+    public static native int onNativePadDown(int device_id,int keycode);
+    public static native int onNativePadUp(int device_id,int keycode);
+    public static native void onNativeJoy(int device_id,int axis,float value);
+    public static native void onNativeHat(int device_id,int hat_id,int x,int y);
+    public static void dispatchNativeMouse(int button,int action,float x,float y,boolean relative){
+        if(mSplitLegacy)onNativeMouse(button,action,x,y);else onNativeMouse(button,action,x,y,relative);
+    }
+    public static int audioInit(int rate,boolean is16,boolean stereo,int frames){
+        int[] result=SDLAudioManager.audioOpen(rate,is16?android.media.AudioFormat.ENCODING_PCM_16BIT:android.media.AudioFormat.ENCODING_PCM_8BIT,stereo?2:1,frames);
+        return result==null?-1:0;
+    }
+    public static void audioWriteByteBuffer(byte[] data){SDLAudioManager.audioWriteByteBuffer(data);}
+    public static void audioWriteShortBuffer(short[] data){SDLAudioManager.audioWriteShortBuffer(data);}
+    public static void audioQuit(){SDLAudioManager.audioClose();}
+    public static void pollInputDevices(){SDLControllerManager.pollInputDevices();}
     public static native int nativeSetupJNI();
     public static native int nativeRunMain(String library, String function, Object arguments);
     public static native void nativeLowMemory();
@@ -1686,7 +1709,8 @@ class SDLMain implements Runnable {
 
         Log.v("SDL", "Running main function " + function + " from library " + library);
 
-        SDLActivity.nativeRunMain(library, function, arguments);
+        if(SDLActivity.mSplitLegacy) SDLActivity.nativeInit(arguments);
+        else SDLActivity.nativeRunMain(library, function, arguments);
 
         Log.v("SDL", "Finished main function");
 
@@ -1763,7 +1787,7 @@ class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
     @Override
     public void surfaceCreated(SurfaceHolder holder) {
         Log.v("SDL", "surfaceCreated()");
-        SDLActivity.onNativeSurfaceCreated();
+        if(!SDLActivity.mSplitLegacy) SDLActivity.onNativeSurfaceCreated();
     }
 
     // Called when we lose the surface
@@ -1801,8 +1825,19 @@ class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
 
         Log.v("SDL", "Window size: " + width + "x" + height);
         Log.v("SDL", "Device size: " + nDeviceWidth + "x" + nDeviceHeight);
-        SDLActivity.nativeSetScreenResolution(width, height, nDeviceWidth, nDeviceHeight, mDisplay.getRefreshRate());
-        SDLActivity.onNativeResize();
+        if(SDLActivity.mSplitLegacy){
+            int sdlFormat=0x15151002;
+            if(format==PixelFormat.RGBA_8888)sdlFormat=0x16462004;
+            else if(format==PixelFormat.RGBX_8888)sdlFormat=0x16261804;
+            else if(format==PixelFormat.RGBA_4444)sdlFormat=0x15421002;
+            else if(format==PixelFormat.RGBA_5551)sdlFormat=0x15441002;
+            else if(format==PixelFormat.RGB_332)sdlFormat=0x14110801;
+            else if(format==PixelFormat.RGB_888)sdlFormat=0x16161804;
+            SDLActivity.onNativeResize(width,height,sdlFormat,mDisplay.getRefreshRate());
+        } else {
+            SDLActivity.nativeSetScreenResolution(width, height, nDeviceWidth, nDeviceHeight, mDisplay.getRefreshRate());
+            SDLActivity.onNativeResize();
+        }
 
         // Prevent a screen distortion glitch,
         // for instance when the device is in Landscape and a Portrait App is resumed.
@@ -1886,11 +1921,11 @@ class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
         if (SDLControllerManager.isDeviceSDLJoystick(deviceId)) {
             // Note that we process events with specific key codes here
             if (event.getAction() == KeyEvent.ACTION_DOWN) {
-                if (SDLControllerManager.onNativePadDown(deviceId, keyCode) == 0) {
+                if ((SDLActivity.mSplitLegacy?SDLActivity.onNativePadDown(deviceId,keyCode):SDLControllerManager.onNativePadDown(deviceId,keyCode)) == 0) {
                     return true;
                 }
             } else if (event.getAction() == KeyEvent.ACTION_UP) {
-                if (SDLControllerManager.onNativePadUp(deviceId, keyCode) == 0) {
+                if ((SDLActivity.mSplitLegacy?SDLActivity.onNativePadUp(deviceId,keyCode):SDLControllerManager.onNativePadUp(deviceId,keyCode)) == 0) {
                     return true;
                 }
             }
@@ -1966,7 +2001,7 @@ class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
             x = motionListener.getEventX(event);
             y = motionListener.getEventY(event);
 
-            SDLActivity.onNativeMouse(mouseButton, action, x, y, motionListener.inRelativeMode());
+            SDLActivity.dispatchNativeMouse(mouseButton, action, x, y, motionListener.inRelativeMode());
         } else {
             switch(action) {
                 case MotionEvent.ACTION_MOVE:
@@ -2084,7 +2119,7 @@ class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
 
             if (newOrientation != SDLActivity.mCurrentOrientation) {
                 SDLActivity.mCurrentOrientation = newOrientation;
-                SDLActivity.onNativeOrientationChanged(newOrientation);
+                if(!SDLActivity.mSplitLegacy)SDLActivity.onNativeOrientationChanged(newOrientation);
             }
 
             SDLActivity.onNativeAccel(-x / SensorManager.GRAVITY_EARTH,
@@ -2105,14 +2140,14 @@ class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
             case MotionEvent.ACTION_SCROLL:
                 x = event.getAxisValue(MotionEvent.AXIS_HSCROLL, 0);
                 y = event.getAxisValue(MotionEvent.AXIS_VSCROLL, 0);
-                SDLActivity.onNativeMouse(0, action, x, y, false);
+                SDLActivity.dispatchNativeMouse(0, action, x, y, false);
                 return true;
 
             case MotionEvent.ACTION_HOVER_MOVE:
             case MotionEvent.ACTION_MOVE:
                 x = event.getX(0);
                 y = event.getY(0);
-                SDLActivity.onNativeMouse(0, action, x, y, true);
+                SDLActivity.dispatchNativeMouse(0, action, x, y, true);
                 return true;
 
             case MotionEvent.ACTION_BUTTON_PRESS:
@@ -2129,7 +2164,7 @@ class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
                 y = event.getY(0);
                 int button = event.getButtonState();
 
-                SDLActivity.onNativeMouse(button, action, x, y, true);
+                SDLActivity.dispatchNativeMouse(button, action, x, y, true);
                 return true;
         }
 
@@ -2226,7 +2261,7 @@ class SDLInputConnection extends BaseInputConnection {
          */
 
         if (event.getKeyCode() == KeyEvent.KEYCODE_ENTER) {
-            if (SDLActivity.onNativeSoftReturnKey()) {
+            if (!SDLActivity.mSplitLegacy && SDLActivity.onNativeSoftReturnKey()) {
                 return true;
             }
         }
@@ -2241,11 +2276,11 @@ class SDLInputConnection extends BaseInputConnection {
         for (int i = 0; i < text.length(); i++) {
             char c = text.charAt(i);
             if (c == '\n') {
-                if (SDLActivity.onNativeSoftReturnKey()) {
+                if (!SDLActivity.mSplitLegacy && SDLActivity.onNativeSoftReturnKey()) {
                     return true;
                 }
             }
-            nativeGenerateScancodeForUnichar(c);
+            if(!SDLActivity.mSplitLegacy)nativeGenerateScancodeForUnichar(c);
         }
 
         SDLInputConnection.nativeCommitText(text.toString(), newCursorPosition);
@@ -2323,6 +2358,6 @@ class SDLClipboardHandler implements
 
     @Override
     public void onPrimaryClipChanged() {
-        SDLActivity.onNativeClipboardChanged();
+        if(!SDLActivity.mSplitLegacy)SDLActivity.onNativeClipboardChanged();
     }
 }

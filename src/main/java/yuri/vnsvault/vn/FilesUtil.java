@@ -8,19 +8,73 @@ final class FilesUtil {
  static void folder(Context c,Uri tree,File dest)throws Exception{String id=DocumentsContract.getTreeDocumentId(tree);folder(c,tree,id,dest,0);}
  static void folder(Context c,Uri tree,String id,File dest,int depth)throws Exception{if(depth>50)throw new IOException("Cấu trúc thư mục quá sâu");dest.mkdirs();Uri list=DocumentsContract.buildChildDocumentsUriUsingTree(tree,id);try(Cursor cur=c.getContentResolver().query(list,new String[]{DocumentsContract.Document.COLUMN_DOCUMENT_ID,DocumentsContract.Document.COLUMN_DISPLAY_NAME,DocumentsContract.Document.COLUMN_MIME_TYPE},null,null,null)){if(cur==null)throw new IOException("Không đọc được thư mục");while(cur.moveToNext()){ImportProgress.check();String childId=cur.getString(0),name=cur.getString(1),mime=cur.getString(2);File f=safe(dest,name);if(DocumentsContract.Document.MIME_TYPE_DIR.equals(mime))folder(c,tree,childId,f,depth+1);else{ImportProgress.file(name);try(InputStream in=c.getContentResolver().openInputStream(DocumentsContract.buildDocumentUriUsingTree(tree,childId));OutputStream out=new FileOutputStream(f)){if(in==null)throw new IOException("Không đọc được "+name);copy(in,out);}}}}}
  static boolean apkName(String name){return name!=null&&name.toLowerCase(Locale.ROOT).endsWith(".apk");}
- static void extractArchive(Context c,Uri uri,InputStream in,File dest)throws Exception {
-  String n=name(c,uri).toLowerCase(Locale.ROOT);
-  if(n.endsWith(".zip")||n.endsWith(".cbz")){unzip(in,dest);return;}
-  String suffix=n.endsWith(".7z")?".7z":n.endsWith(".rar")?".rar":n.endsWith(".apk")?".apk":"";
-  if(suffix.isEmpty())throw new IOException("Chỉ hỗ trợ ZIP, 7z, RAR hoặc APK game");
-  File archive=File.createTempFile("game-",suffix,c.getCacheDir());
-  try {
-   try(OutputStream out=new FileOutputStream(archive)){byte[] b=new byte[131072];long total=0;int count;while((count=in.read(b))!=-1){ImportProgress.bytes(count);total+=count;if(total>ArchivePath.MAX_BYTES)throw new IOException("Tệp nhập quá lớn");out.write(b,0,count);}}
-   if(suffix.equals(".apk"))ApkGameImport.extract(archive,dest);
-   else {String decoder=suffix.equals(".rar")?"RarGameImport":"SevenZip";try{Class.forName("yuri.vnsvault.vn."+decoder).getDeclaredMethod("extract",File.class,File.class).invoke(null,archive,dest);}catch(java.lang.reflect.InvocationTargetException e){Throwable cause=e.getCause();if(cause instanceof Exception)throw (Exception)cause;throw new IOException("Không thể giải nén "+suffix,cause);}}
-  }finally{archive.delete();}
+ static String archiveSuffix(String filename)throws IOException{
+  String n=filename.toLowerCase(Locale.ROOT);
+  if(n.endsWith(".zip")||n.endsWith(".cbz"))return ".zip";
+  if(n.endsWith(".7z"))return ".7z";if(n.endsWith(".rar"))return ".rar";if(n.endsWith(".apk"))return ".apk";
+  throw new IOException("Chỉ hỗ trợ ZIP, 7z, RAR hoặc APK game");
  }
- static void unzip(InputStream raw,File dest)throws IOException{dest.mkdirs();try(ZipInputStream z=new ZipInputStream(new BufferedInputStream(raw))){ZipEntry e;int count=0;long total=0;byte[] b=new byte[131072];while((e=z.getNextEntry())!=null){ImportProgress.check();if(++count>250000)throw new IOException("Quá nhiều tệp");File f=safe(dest,e.getName());if(e.isDirectory())f.mkdirs();else{ImportProgress.file(e.getName());f.getParentFile().mkdirs();try(OutputStream o=new FileOutputStream(f)){int n;while((n=z.read(b))!=-1){ImportProgress.bytes(n);total+=n;if(total>64L*1024*1024*1024)throw new IOException("ZIP quá lớn");o.write(b,0,n);}}}z.closeEntry();}}}
+ // A user-selected SAF descriptor often represents a regular, seekable file.
+ // Read it directly rather than copying multi-gigabyte archives into cache.
+ static void extractArchive(Context c,Uri uri,File dest,char[] password)throws Exception {
+  String suffix=archiveSuffix(name(c,uri));android.os.ParcelFileDescriptor descriptor=null;
+  try{
+   try{descriptor=c.getContentResolver().openFileDescriptor(uri,"r");}catch(Exception unavailable){}
+   if(descriptor!=null){
+    long size=descriptor.getStatSize();
+    File fd=new File("/proc/self/fd/"+descriptor.getFd());
+    boolean seekable=false;
+    if(size>0){
+     if(size>ArchivePath.MAX_BYTES)throw new IOException("Tệp nhập quá lớn");
+     try(FileInputStream probe=new FileInputStream(fd)){seekable=probe.getChannel().size()==size;}catch(Exception unavailable){}
+    }
+    if(seekable){decodeFile(fd,suffix,dest,password);return;}
+   }
+  }finally{if(descriptor!=null)try{descriptor.close();}catch(IOException ignored){}}
+  try(InputStream in=c.getContentResolver().openInputStream(uri)){
+   if(in==null)throw new IOException("Không đọc được ZIP/7z/RAR/APK");
+   // Stream ordinary ZIPs from cloud providers; only seek-only formats or
+   // password-protected ZIP require a temporary copy.
+   if(suffix.equals(".zip")&&password==null){unzip(in,dest);return;}
+   File archive=File.createTempFile("game-",suffix,c.getCacheDir());
+   try{
+    phase("Đang đọc tệp nén từ nguồn không hỗ trợ truy cập trực tiếp");
+    try(OutputStream out=new FileOutputStream(archive)){byte[] b=new byte[FastZipGameImport.BUFFER];long total=0;int count;while((count=in.read(b))!=-1){ImportProgress.bytes(count);total+=count;if(total>ArchivePath.MAX_BYTES)throw new IOException("Tệp nhập quá lớn");out.write(b,0,count);}}
+    phase("Đang giải nén");decodeFile(archive,suffix,dest,password);
+   }finally{archive.delete();}
+  }
+ }
+ static void phase(String text){ImportProgress p=ImportProgress.CURRENT.get();if(p!=null)p.phase(text);}
+ static void decoder(String name,File archive,File dest,char[] password,boolean acceptsPassword)throws Exception{
+  try{Class<?> cls=Class.forName("yuri.vnsvault.vn."+name);
+   if(acceptsPassword)cls.getDeclaredMethod("extract",File.class,File.class,char[].class).invoke(null,archive,dest,password);
+   else cls.getDeclaredMethod("extract",File.class,File.class).invoke(null,archive,dest);
+  }catch(java.lang.reflect.InvocationTargetException e){Throwable cause=e.getCause();if(cause instanceof Exception)throw (Exception)cause;throw new IOException("Không thể giải nén",cause);}
+ }
+ static boolean protectedZip(File file){try{return Boolean.TRUE.equals(Class.forName("yuri.vnsvault.vn.EncryptedZipGameImport").getDeclaredMethod("protectedArchive",File.class).invoke(null,file));}catch(Exception ignored){return false;}}
+ static void decodeFile(File archive,String suffix,File dest,char[] password)throws Exception{
+  phase("Đang giải nén tệp");
+  if(suffix.equals(".zip")){
+   if(password!=null){decoder("EncryptedZipGameImport",archive,dest,password,true);return;}
+   try{FastZipGameImport.extract(archive,dest);}catch(ArchivePasswordRequired e){throw e;}catch(ZipException e){if(protectedZip(archive))throw new ArchivePasswordRequired(false);throw e;}
+  }else if(suffix.equals(".apk"))ApkGameImport.extract(archive,dest);
+  else if(suffix.equals(".7z"))decoder("SevenZip",archive,dest,password,true);
+  else if(suffix.equals(".rar"))decoder("RarGameImport",archive,dest,password,true);
+  else throw new IOException("Định dạng tệp nén chưa hỗ trợ");
+ }
+ static void unzip(InputStream raw,File dest)throws IOException{
+  dest.mkdirs();
+  try(ZipInputStream z=new ZipInputStream(new BufferedInputStream(raw,FastZipGameImport.BUFFER))){
+   ZipEntry e;int count=0;long total=0;byte[] b=new byte[FastZipGameImport.BUFFER];Set<String> seen=new HashSet<>();
+   while((e=z.getNextEntry())!=null){ImportProgress.check();if(++count>ArchivePath.MAX_ENTRIES)throw new IOException("Quá nhiều tệp");
+    String rawName=e.getName();if(e.isDirectory()&&("./".equals(rawName)||".".equals(rawName)))continue;
+    String name=ArchivePath.checked(rawName,false);if(!seen.add(name))throw new IOException("ZIP chứa đường dẫn trùng");
+    if(e.isDirectory())ArchivePath.ensureDirectory(ArchivePath.destination(dest,name));
+    else{ImportProgress.file(name);File f=ArchivePath.newOutput(dest,name);try(OutputStream o=new FileOutputStream(f)){int n;while((n=z.read(b))!=-1){ImportProgress.bytes(n);total+=n;if(total>ArchivePath.MAX_BYTES)throw new IOException("ZIP quá lớn");o.write(b,0,n);}}}
+    z.closeEntry();
+   }
+  }catch(ZipException e){if(ArchivePasswordRequired.detected(e))throw new ArchivePasswordRequired(false);throw e;}
+ }
  static void zipDir(File root,File file,String prefix)throws IOException{try(ZipOutputStream z=new ZipOutputStream(new BufferedOutputStream(new FileOutputStream(file)))){z.setLevel(0);zipVisit(root,root,z,prefix);}}
  static void zipVisit(File root,File f,ZipOutputStream z,String prefix)throws IOException{if(f.isDirectory()){File[] all=f.listFiles();if(all!=null)for(File x:all)zipVisit(root,x,z,prefix);}else{String rel=root.toURI().relativize(f.toURI()).getPath();z.putNextEntry(new ZipEntry(prefix+rel));try(InputStream in=new FileInputStream(f)){copy(in,z);}z.closeEntry();}}
  static boolean nativeSave(File f){String n=f.getName().toLowerCase(Locale.ROOT);return n.matches("save[0-9]+\\.(dat|rxdata|rvdata|rvdata2)")||n.equals("global.sav")||n.equals("gloval.sav")||n.equals("envdata")||n.equals("kidoku.dat")||n.equals("labellog.dat")||n.equals("filelog.dat");}

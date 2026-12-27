@@ -12,6 +12,8 @@
         var fontScale = typeof opts.fontScale === 'number' && opts.fontScale > 0 && opts.fontScale <= 1 ? opts.fontScale : 0.92;
         var fontFamily = typeof opts.fontFamily === 'string' ? opts.fontFamily.trim() : '';
         var wordWrap = opts.wordWrap !== false;
+        function widthScale(x) { return typeof x === "number" && isFinite(x) ? Math.max(0.5, Math.min(1, x)) : 1; }
+        var wrapWidth = widthScale(opts.wrapWidth);
         var displayMode = (opts.displayMode === 'bilingual' || opts.displayMode === 'original') ? opts.displayMode : 'translated';
         var NO_LINE_START = /^[，。！？、；：）】》」』”’.,!?;:\)\]\}\-—…]/;
         var ESCAPE_RE = /^([\\\x1b][A-Za-z]+(?:\[[^\]\r\n]*\])?|[\\\x1b][{}.!|><^$\\])/;
@@ -102,6 +104,7 @@
             if (typeof next.fontScale === 'number' && next.fontScale > 0 && next.fontScale <= 1) fontScale = next.fontScale;
             if (typeof next.fontFamily === 'string') fontFamily = next.fontFamily.trim();
             if (typeof next.wordWrap === 'boolean') wordWrap = next.wordWrap;
+            if (typeof next.wrapWidth === 'number') wrapWidth = widthScale(next.wrapWidth);
             if (next.displayMode === 'translated' || next.displayMode === 'bilingual' || next.displayMode === 'original') {
                 displayMode = next.displayMode;
             }
@@ -243,6 +246,7 @@
         // 按窗口可用宽度对译文自动折行，保护控制符不被截断并避免中文标点落到行首。
         function wrapText(text, maxWidth, measureFn, iconWidth) {
             if (typeof text !== 'string' || !text || !(maxWidth > 0) || typeof measureFn !== 'function') return text;
+            maxWidth = Math.min(maxWidth, Math.max(1, Math.floor(maxWidth * wrapWidth)));
             iconWidth = iconWidth > 0 ? iconWidth : 34;
             var output = [];
             // Work with whole words, preserve original whitespace and keep both raw

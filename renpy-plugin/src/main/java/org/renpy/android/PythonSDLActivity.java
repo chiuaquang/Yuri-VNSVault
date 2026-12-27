@@ -88,6 +88,7 @@ public class PythonSDLActivity extends SDLActivity {
     ResourceManager resourceManager;
 
     protected String[] getLibraries() {
+        if (yuri.vnsvault.renpy.EnginePack.splitLegacy(mEngineVersion)) return yuri.vnsvault.renpy.EnginePack.SPLIT_LIBRARIES.clone();
         if ("7.8.4".equals(mEngineVersion)) return new String[]{"rencompat","renpython"};
         return new String[] {
             "renpython",
@@ -360,6 +361,7 @@ public class PythonSDLActivity extends SDLActivity {
             if (getIntent().hasExtra("ENGINE_ZIP")) mEngineZip = getIntent().getStringExtra("ENGINE_ZIP");
             if (getIntent().hasExtra("ENGINE_LIB")) SDLActivity.mEngineLibPath = getIntent().getStringExtra("ENGINE_LIB");
         }
+        SDLActivity.mSplitLegacy=yuri.vnsvault.renpy.EnginePack.splitLegacy(mEngineVersion);
         super.onCreate(savedInstanceState);
 
         if (mLayout == null) {

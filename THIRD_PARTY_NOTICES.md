@@ -19,7 +19,7 @@ Java host adapted from [RenPlay](https://github.com/Reset171/RenPlay) (GPL-3.0),
 Image supplied by the project owner; resized for all app and plugin brand resources. Original artwork and copyright remain with the respective rights holder. See third_party/yuri-avatar/NOTICE.md.
 
 ## RAR import
-[libarchive-android v1.1.6](https://github.com/zhanghai/libarchive-android/tree/v1.1.6) (Apache-2.0 wrapper, bundled [libarchive](https://github.com/libarchive/libarchive) 3.8.1 and its dependencies retain their own licenses) is used to extract compatible RAR/RAR5 game archives. No package from the APK is installed or executed.
+[Junrar v8.1.0](https://github.com/junrar/junrar/tree/v8.1.0) (UnRAR license, used only for decompression of RAR/RAR5 archives, not compression) and [Zip4j 2.11.6](https://github.com/srikanth-lingala/zip4j/tree/v2.11.6) (Apache-2.0, encrypted ZIP input) are separately licensed dependencies; their license notices apply. No package from the APK is installed or executed.
 
 ### Offline translation runtime and optional models
 

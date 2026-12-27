@@ -71,7 +71,66 @@ def add_tar(tar, name, data):
     entry.size = len(data); entry.mode = 0o644
     tar.addfile(entry, io.BytesIO(data))
 
+# 7.3.5 predates the monolithic librenpython host. Keep the exact official
+# SDL/Python native set, Android Python stdlib and zero-byte built-in module markers.
+SPLIT_735 = ('png16', 'SDL2', 'SDL2_image', 'SDL2_ttf', 'SDL2_gfx', 'SDL2_mixer', 'python2.7', 'pymodules', 'main')
+def pack_split735(cache, out):
+    version = '7.3.5'
+    root = 'renpy-7.3.5-sdk/'
+    private_root = 'rapt/prototype/renpyandroid/src/main/private/'
+    lib_root = 'rapt/prototype/renpyandroid/src/main/jniLibs/arm64-v8a/'
+    sdk_path = fetch(version, 'sdk', cache)
+    rapt_path = fetch(version, 'rapt', cache)
+    with zipfile.ZipFile(sdk_path) as sdk, zipfile.ZipFile(rapt_path) as rapt:
+        assert b'version_tuple = (7, 3, 5,' in sdk.read(root+'renpy/__init__.py')
+        libs = {}
+        for name in SPLIT_735:
+            filename = 'lib'+name+'.so'
+            data = rapt.read(lib_root+filename)
+            if data[:5] != b'\x7fELF\x02' or struct.unpack_from('<H',data,18)[0]!=183:
+                raise RuntimeError('Non-ARM64 '+filename)
+            libs['lib/'+filename]=data
+        if b'Java_org_libsdl_app_SDLActivity_nativeInit\0' not in libs['lib/libmain.so']:
+            raise RuntimeError('Missing SDL legacy bootstrap')
+        private, inner = io.BytesIO(), io.BytesIO()
+        with tarfile.open(fileobj=private,mode='w:gz',format=tarfile.USTAR_FORMAT) as tar, zipfile.ZipFile(inner,'w',zipfile.ZIP_DEFLATED) as assets:
+            add_tar(tar,'main.py',patched_main(sdk.read(root+'renpy.py')))
+            for name in sorted(rapt.namelist()):
+                if not name.startswith(private_root+'lib/') or name.endswith('/'):continue
+                rel=name[len(private_root):]
+                add_tar(tar,rel,rapt.read(name))
+            sdk_names=set(sdk.namelist())
+            for name in sorted(sdk_names):
+                if not name.startswith(root+'renpy/') or name.endswith('/'):continue
+                rel=name[len(root):]
+                if pathlib.PurePosixPath(rel).suffix in ('.pyx','.pxd','.pxi','.pyc','.pyo'):continue
+                data=sdk.read(name)
+                if rel.startswith('renpy/common/'):
+                    if rel.endswith(('.rpy','.rpym')) and name+'c' in sdk_names:continue
+                    assets.writestr('assets/'+'/'.join('x-'+p for p in rel.split('/')),data)
+                add_tar(tar,rel,data)
+            assets.writestr('renplay-plugin.txt','renpy=7.3.5\nsource=official SDK and RAPT, split SDL\n')
+            assets.writestr('licenses/renpy-LICENSE.txt',sdk.read(root+'LICENSE.txt'))
+            assets.writestr('licenses/renpy-dependencies.html',sdk.read(root+'doc/license.html'))
+            assets.writestr('licenses/python-LICENSE.txt',rapt.read(private_root+'lib/python2.7/LICENSE.txt'))
+        data=PATCH['patch_private'](private.getvalue(),True)
+        stem=out/(version+'.zip')
+        tmp=stem.with_suffix('.zip.part')
+        try:
+            with zipfile.ZipFile(tmp,'w',zipfile.ZIP_DEFLATED) as dest:
+                dest.writestr('private.mp3',data)
+                dest.writestr('plugin.zip',inner.getvalue())
+                for path,lib in libs.items():dest.writestr(path,lib)
+                dest.writestr('version.txt',version)
+                dest.writestr('yuri-live-v1','native offline translation')
+            tmp.replace(stem)
+        finally:
+            if tmp.exists():tmp.unlink()
+        print('Official split ARM64',version,stem.stat().st_size,'bytes',flush=True)
+
 def pack(version, cache, out):
+    if version == '7.3.5':
+        return pack_split735(cache, out)
     pins = PINS[version]
     py = pins["python"]
     root = f"renpy-{version}-sdk/"

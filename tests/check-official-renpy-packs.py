@@ -6,6 +6,7 @@ root=pathlib.Path(__file__).resolve().parents[1]
 p=argparse.ArgumentParser()
 p.add_argument("--cache",type=pathlib.Path,default=root/"build/downloads-renpy-official")
 p.add_argument("--assets",type=pathlib.Path,default=root/"build/renpy-native-assets/engines")
+p.add_argument("--version",action="append")
 a=p.parse_args()
 pins=json.loads((root/"tools/official-renpy-pins.json").read_text())
 def digest(path):
@@ -13,18 +14,22 @@ def digest(path):
   h=hashlib.sha256()
   for data in iter(lambda:f.read(1048576),b""):h.update(data)
   return h.hexdigest()
-for v,entry in pins.items():
+for v in a.version or pins:
+ entry=pins[v]
  prefix=f"renpy-{v}-sdk/"
  sdk_path=a.cache/f"renpy-{v}-sdk.zip";rapt_path=a.cache/f"renpy-{v}-rapt.zip"
  assert digest(sdk_path)==entry["sdk"] and digest(rapt_path)==entry["rapt"]
  with zipfile.ZipFile(sdk_path) as sdk,zipfile.ZipFile(rapt_path) as rapt,zipfile.ZipFile(a.assets/f"{v}.zip") as pack:
   assert pack.testzip() is None
-  assert set(pack.namelist())=={"private.mp3","plugin.zip","lib/librenpython.so","version.txt","yuri-live-v1"}
+  libs=["lib/lib"+n+".so" for n in ("png16","SDL2","SDL2_image","SDL2_ttf","SDL2_gfx","SDL2_mixer","python2.7","pymodules","main")] if v=="7.3.5" else ["lib/librenpython.so"]
+  assert set(pack.namelist())=={"private.mp3","plugin.zip","version.txt","yuri-live-v1",*libs}
   assert pack.read("version.txt").decode()==v
-  lib=pack.read("lib/librenpython.so")
-  original=rapt.read("rapt/prototype/renpyandroid/src/main/jniLibs/arm64-v8a/librenpython.so")
-  assert lib==original and struct.unpack_from("<H",lib,18)[0]==183
-  assert b"SDL_main\0" in lib and b"Py_Initialize\0" in lib
+  for path in libs:
+   lib=pack.read(path)
+   original=rapt.read("rapt/prototype/renpyandroid/src/main/jniLibs/arm64-v8a/"+path.split("/")[-1])
+   assert lib==original and struct.unpack_from("<H",lib,18)[0]==183
+  boot=pack.read("lib/libmain.so" if v=="7.3.5" else "lib/librenpython.so")
+  assert b"SDL_main\0" in boot and b"Py_Initialize\0" in boot
   with tarfile.open(fileobj=io.BytesIO(pack.read("private.mp3")),mode="r:gz") as tar:
    members=tar.getmembers()
    assert all(m.isfile() and not pathlib.PurePosixPath(m.name).is_absolute() and ".." not in pathlib.PurePosixPath(m.name).parts for m in members),v
@@ -36,7 +41,8 @@ for v,entry in pins.items():
    for m in members:
     if m.name in ("main.py",hook,overlay):continue
     assert m.name.startswith("renpy/") or m.name.startswith("lib/python"+entry["python"]+"/"),m.name
-    assert tar.extractfile(m).read()==sdk.read(prefix+m.name),m.name
+    original=rapt.read("rapt/prototype/renpyandroid/src/main/private/"+m.name) if v=="7.3.5" and m.name.startswith("lib/") else sdk.read(prefix+m.name)
+    assert tar.extractfile(m).read()==original,m.name
   with zipfile.ZipFile(io.BytesIO(pack.read("plugin.zip"))) as common:
    assert common.testzip() is None
    count=0

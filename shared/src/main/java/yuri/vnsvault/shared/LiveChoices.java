@@ -8,6 +8,7 @@ public final class LiveChoices {
  public static String normalize(String id){return valid(id)?id:"mlkit";}
  public static int index(String id){for(int j=0;j<IDS.length;j++)if(IDS[j].equals(id))return j;return 3;}
  public static String label(String id){return LABELS[index(id)];}
+ public static boolean requiresOfflineLaunch(boolean enabled,boolean live,String id){return enabled&&live&&("mlkit".equals(normalize(id))||localModel(normalize(id)));}
  public static boolean online(String id){return valid(id)&&!"mlkit".equals(id)&&!localModel(id);}
  public static boolean localModel(String id){return "zhiyi".equals(id)||"lingva".equals(id);}
  public static String provider(String id){return id!=null&&id.startsWith("index")?"index":normalize(id);}

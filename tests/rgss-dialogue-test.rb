@@ -147,6 +147,10 @@ Dir.mktmpdir do |dir|
   check('Disabled word wrap keeps native translated text as one line',win.drawn==long+"\n")
   win.resume
   TsumigeyaRuntime.instance_variable_get(:@config)['wordWrap']=true
+  TsumigeyaRuntime.instance_variable_get(:@config)['wrapWidth']=0.5
+  custom=TsumigeyaRuntime.wrap_dialogue_text(long,win.contents,284,nil,false)
+  check('Custom wrap width uses half of native visible bitmap',custom.lines.map(&:chomp).all?{|line|win.contents.text_size(line).width<=142}&&custom.lines.map(&:chomp).join(' ')==long)
+  TsumigeyaRuntime.instance_variable_get(:@config).delete('wrapWidth')
   check('Custom escape sequences remain unchanged',TsumigeyaRuntime.wrap_dialogue_text("\x1bCUSTOM[3]"+long,win.contents,100,nil,true)=="\x1bCUSTOM[3]"+long)
   check('Existing newline and atomic bracket placeholders remain intact',TsumigeyaRuntime.wrap_dialogue_text("Hello\n[BRAVE] is an example",win.contents,100,nil,true).include?("Hello\n[BRAVE]"))
   $game_message.add('Waiting sentence')

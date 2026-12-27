@@ -14,3 +14,10 @@ https://github.com/New-Traduction-Club/MINE-SE
 Native runtime assets remain subject to their original upstream Ren'Py and
 dependency licenses; pinned paths and checksums are recorded in
 tools/mine-renpy-pins.json. Only engine code/common resources are packaged.
+
+Ren'Py 7.3.5 is packaged directly from its original, pinned SDK and Android
+RAPT distribution, with its split SDL2/Python libraries intact:
+https://www.renpy.org/release/7.3.5
+No JoiPlay APK code, binary, or asset is included. Upstream license documents
+are embedded in the engine archive. The 32-bit-only ARM 7.1.3 release is not
+represented as an ARM64 engine.

@@ -6,7 +6,7 @@ import java.util.regex.*;
 /** Shared, non-executing runtime detection and selection for the launcher and companion. */
 public final class RenpyRuntimeVersion {
  private RenpyRuntimeVersion(){}
- public static final String[] VERSIONS={"7.4.11","7.5.3","7.7.1","7.8.4","8.0.3","8.1.3","8.2.3","8.3.3","8.3.4","8.3.7","8.4.1","8.5.0","8.5.3"};
+ public static final String[] VERSIONS={"7.3.5","7.4.11","7.5.3","7.7.1","7.8.4","8.0.3","8.1.3","8.2.3","8.3.3","8.3.4","8.3.7","8.4.1","8.5.0","8.5.3"};
  // Ren'Py's script_version.txt is the version used for script compatibility,
  // not necessarily the executable engine that shipped with a game. Prefer
  // explicit engine metadata (e.g. an 8.2.3 distribution can retain a 7.4.5
@@ -48,6 +48,7 @@ public final class RenpyRuntimeVersion {
   }
   return best;
  }
+ public static boolean splitLegacy(String version){return "7.3.5".equals(version);}
  public static String override(String requested){
   return requested!=null&&Arrays.asList(VERSIONS).contains(requested)?requested:"";
  }

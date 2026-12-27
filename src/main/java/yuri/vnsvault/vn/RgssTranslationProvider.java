@@ -82,7 +82,7 @@ public final class RgssTranslationProvider extends ContentProvider {
   if(s.mirroredStamp!=stamp||s.mirroredSize!=length){mirror(c,g);s.mirroredStamp=stamp;s.mirroredSize=length;s.lastMirror=now;}
  }
  private static String choice(Context c,Game g){return ModelSettings.gameChoice(c,g);}
- private static int mode(Context c,Game g){SharedPreferences p=c.getSharedPreferences("translation",0);return !AssistConfig.translationEnabled(c,g)?0:!p.getBoolean(g.id+"-rgss-live",false)?1:2;}
+ private static int mode(Context c,Game g){SharedPreferences p=c.getSharedPreferences("translation",0);return !AssistConfig.translationEnabled(c,g)?0:(!p.getBoolean(g.id+"-rgss-live",false)||yuri.vnsvault.shared.SessionLiveOverride.skipped(g.id))?1:2;}
  private static void mirror(Context c,Game g)throws Exception{if(AssistConfig.dictionaryFile(c,g).isFile())try{AssistConfig.mirrorDictionary(c,g);}catch(Exception ignored){}else AssistConfig.syncRgss(c,g);}
  private static Bundle state(Context c,Game g)throws Exception{
   String source=AssistConfig.source(c,g),target=AssistConfig.target(c,g);Bundle out=new Bundle();out.putBoolean("ok",true);out.putString("game",g.json().toString());out.putString("source",source);out.putString("target",target);out.putString("choice",choice(c,g));out.putInt("mode",mode(c,g));out.putBoolean("trainer",c.getSharedPreferences("translation",0).getBoolean(g.id+"-trainer",false));
@@ -96,7 +96,7 @@ public final class RgssTranslationProvider extends ContentProvider {
  @Override public Bundle call(String method,String arg,Bundle extras){
   Bundle out=new Bundle();try{
    Context c=getContext();Game g=game(arg);String source=AssistConfig.source(c,g),target=AssistConfig.target(c,g),choice=choice(c,g);
-   if("detach".equals(method)){close(g.id);try{mirror(c,g);AssistConfig.scheduleRgss(c,g,WorkshopCache.readDictionary(AssistConfig.dictionaryFile(c,g)));}catch(Exception ignored){}out.putBoolean("ok",true);return out;}
+   if("detach".equals(method)){close(g.id);yuri.vnsvault.shared.SessionLiveOverride.set(g.id,false);try{mirror(c,g);AssistConfig.scheduleRgss(c,g,WorkshopCache.readDictionary(AssistConfig.dictionaryFile(c,g)));}catch(Exception ignored){}out.putBoolean("ok",true);return out;}
    if("state".equals(method))return state(c,g);
    if("mode".equals(method)){out.putBoolean("ok",true);out.putInt("mode",mode(c,g));return out;}
    if("poll".equals(method)){
@@ -149,7 +149,7 @@ public final class RgssTranslationProvider extends ContentProvider {
     if(extras==null)throw new IOException("Thiếu cấu hình");int m=extras.getInt("mode",-1);String next=extras.getString("choice","");
     if(m<0||m>2||!LiveChoices.valid(next))throw new IOException("Cấu hình không hợp lệ");
     if(source.equals(target))throw new IOException("Chọn cặp ngôn ngữ khác nhau trong Xưởng Việt hóa.");
-    close(g.id);new File(AssistConfig.directory(c,g),"dialogue-state.json").delete();c.getSharedPreferences("translation",0).edit().putBoolean(g.id,m>0).putBoolean(g.id+"-rgss-live",m==2).putBoolean(g.id+"-dictionary-only",m==1).putString(g.id+"-rgss-live-choice",next).commit();mirror(c,g);return state(c,g);
+    close(g.id);yuri.vnsvault.shared.SessionLiveOverride.set(g.id,false);new File(AssistConfig.directory(c,g),"dialogue-state.json").delete();c.getSharedPreferences("translation",0).edit().putBoolean(g.id,m>0).putBoolean(g.id+"-rgss-live",m==2).putBoolean(g.id+"-dictionary-only",m==1).putString(g.id+"-rgss-live-choice",next).commit();mirror(c,g);return state(c,g);
    }
    if("lookup".equals(method)||"edit".equals(method)){
     String original=extras==null?"":extras.getString("text","");

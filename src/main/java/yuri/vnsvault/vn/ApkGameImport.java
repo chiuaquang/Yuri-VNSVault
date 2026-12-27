@@ -31,8 +31,11 @@ final class ApkGameImport {
 
             Map<String, String> outputs = choose(assets.keySet());
             if (outputs.isEmpty()) throw new IOException(UNSUPPORTED);
+            long expected=0;
+            for(String key:outputs.keySet()){long size=assets.get(key).getSize();if(size<0||size>ArchivePath.MAX_BYTES-expected)throw new IOException("Dữ liệu game trong APK quá lớn");expected+=size;}
+            ImportProgress.expect(expected);
             long total = 0;
-            byte[] bytes = new byte[131072];
+            byte[] bytes = new byte[FastZipGameImport.BUFFER];
             for (Map.Entry<String, String> output : outputs.entrySet()) {
                 ImportProgress.check();
                 ZipEntry entry = assets.get(output.getKey());

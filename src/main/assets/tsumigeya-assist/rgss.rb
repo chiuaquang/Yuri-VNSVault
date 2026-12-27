@@ -646,6 +646,13 @@ module TsumigeyaRuntime
     # Respect native rectangle and alignment; only a genuinely tall box
     # with room for several measured lines may wrap. Never grow a row,
     # shift neighboring UI, or split a control-token sequence.
+    def wrap_width_limit(width)
+      value=@config['wrapWidth']
+      scale=value.is_a?(Numeric) && value.to_f.finite? ? [[value.to_f,0.5].max,1.0].min : 1.0
+      [width,[(width*scale).floor,1].max].min
+    rescue StandardError
+      width
+    end
     def translated_bitmap_args(bitmap,args,index,original,translated)
       return [args] unless original.is_a?(String) && translated.is_a?(String) && (original!=translated || (@config['translation'] && @config['displayMode']!='original' && already_target?(translated)))
       r=draw_rect(args)
@@ -663,10 +670,11 @@ module TsumigeyaRuntime
       return [fallback] unless @config['wordWrap'] && translated.length>=24 &&
         translated.match?(/\s/) && !translated.match?(/[\\\r\n\f]/) &&
         bitmap.respond_to?(:font) && bitmap.font.size.is_a?(Integer) && safe_h>=bitmap.font.size*2+6
+      wrap_w=wrap_width_limit(safe_w)
       measure=lambda { |line| TEXT_SIZE.bind(bitmap).call(line) }
       single=measure.call(translated)
       return [fallback] unless single.respond_to?(:width) && single.respond_to?(:height) &&
-        single.width>safe_w && single.height>0
+        single.width>wrap_w && single.height>0
       line_height=single.height+4
       max_lines=[safe_h/line_height,8].min
       return [fallback] if max_lines<2
@@ -675,11 +683,11 @@ module TsumigeyaRuntime
       # controls stay byte-for-byte and are never split by this path.
       translated.scan(/\[[^\]\r\n]*\]|\S+/).each do |word|
         candidate=line.empty? ? word : line+' '+word
-        if measure.call(candidate).width<=safe_w
+        if measure.call(candidate).width<=wrap_w
           line=candidate
         elsif !line.empty?
           lines << line
-          return [fallback] if lines.size>=max_lines || measure.call(word).width>safe_w
+          return [fallback] if lines.size>=max_lines || measure.call(word).width>wrap_w
           line=word
         else
           return [fallback]
@@ -968,6 +976,8 @@ module TsumigeyaRuntime
     def wrap_dialogue_text(value, bitmap, width, line_limit=nil, controls=false)
       return value unless value.is_a?(String) && value.valid_encoding? && value.bytesize.between?(1,8192)
       return value unless width.is_a?(Numeric) && width>=48 && bitmap.respond_to?(:text_size)
+      width=wrap_width_limit(width)
+      return value if width<48
       return value if value.match?(/[\r\x00-\x08\x0b-\x1a\x1c-\x1f]/)
       # Only known stock escape codes have predictable visible width. Custom
       # size/position/font/wordwrap commands are left to the original renderer.

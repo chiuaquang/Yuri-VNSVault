@@ -43,6 +43,24 @@ public final class RenpyModelGate {
  static void require(Context c,String source,String target)throws Exception{
   String[] codes=missing(c,source,target);if(codes.length>0)throw new MissingLanguage(source,codes);
  }
+ /** Allow explicit play-without-live confirmation. If source is automatic,
+  * verify an explicitly selected language pack without changing runtime source. */
+ public static void ensureForLaunch(Activity a,String gameId,String choice,String source,String target,Runnable ready,Runnable skip,Runnable cancel){
+  if(!alive(a))return;
+  if(!"mlkit".equals(choice)||!"auto".equals(source)){ensure(a,gameId,choice,source,target,ready,skip,cancel);return;}
+  SharedPreferences prefs=a.getSharedPreferences("mlkit_launch_source",0);
+  String key=String.valueOf(gameId)+"--"+target;
+  String previous=prefs.getString(key,"");
+  if(!previous.isEmpty()&&TranslateLanguage.fromLanguageTag(sdkCode(previous))!=null&&!sdkCode(previous).equals(sdkCode(target))){
+   ensure(a,gameId,choice,previous,target,ready,skip,cancel);return;
+  }
+  ArrayList<String> codes=new ArrayList<>(), labels=new ArrayList<>();
+  String[] all=NativeTranslationBridge.languages(false);
+  for(int i=0;i<all.length;i++){String code=NativeTranslationBridge.codeAt(i,false);if(!sdkCode(code).equals(sdkCode(target))&&TranslateLanguage.fromLanguageTag(sdkCode(code))!=null){codes.add(code);labels.add(all[i]);}}
+  new AlertDialog.Builder(a).setTitle("ML Kit Ren’Py • chọn ngôn ngữ gốc để tải trước khi chơi")
+   .setItems(labels.toArray(new String[0]),(d,index)->{String selected=codes.get(index);ensure(a,gameId,choice,selected,target,()->{prefs.edit().putString(key,selected).apply();ready.run();},skip,cancel);})
+   .setNeutralButton("Có, vào game",(d,w)->skip.run()).setNegativeButton("Hủy",(d,w)->abort(cancel)).setOnCancelListener(d->abort(cancel)).show();
+ }
  /** UI callback runs only after selected packs/weights were verified. */
  public static void ensure(Activity a,String gameId,String choice,String source,String target,Runnable ready,Runnable savedOnly,Runnable cancel){
   if(!alive(a))return;
@@ -72,16 +90,16 @@ public final class RenpyModelGate {
      .setNegativeButton("Hủy",(di,w)->abort(cancel)).setCancelable(false);
     if(LiveChoices.localModel(choice))message.setPositiveButton("Mở Yuri VNSVault",(di,w)->{try{a.startActivity(new Intent().setClassName("yuri.vnsvault.vn","yuri.vnsvault.vn.MainActivity"));}catch(Exception ignored){}abort(cancel);});
     else message.setPositiveButton("Thử lại",(di,w)->runCheck(a,gameId,choice,source,target,ready,savedOnly,cancel));
-    if(savedOnly!=null)message.setNeutralButton("Chỉ bản dịch đã lưu",(di,w)->savedOnly.run());
+    if(savedOnly!=null){message.setNeutralButton("Có, vào game",(di,w)->savedOnly.run());}
     message.show();
    });}
   },"renpy-model-check");worker[0].start();
  }
  static void prompt(Activity a,String gameId,String source,String target,String[] missing,Runnable ready,Runnable savedOnly,Runnable cancel){
   CheckBox wifi=new CheckBox(a);wifi.setText("Chỉ tải qua Wi-Fi");wifi.setChecked(true);
-  AlertDialog.Builder prompt=new AlertDialog.Builder(a).setTitle("Cần tải ngôn ngữ Ren’Py").setMessage("Kho ML Kit của plugin chưa có "+labels(missing)+". Khoảng "+30L*missing.length+" MB. Dịch tại máy, không gửi văn bản lên mạng.")
+  AlertDialog.Builder prompt=new AlertDialog.Builder(a).setTitle("Cần tải ngôn ngữ Ren’Py").setMessage("Để dịch trực tiếp, cần tải gói ML Kit. Plugin chưa có "+labels(missing)+". Khoảng "+30L*missing.length+" MB. Dịch tại máy, không gửi văn bản lên mạng."+(savedOnly!=null?"\nBạn vẫn muốn vào trò chơi với bản dịch đã lưu hoặc văn bản gốc?":""))
    .setView(wifi).setNegativeButton("Hủy",(d,w)->abort(cancel)).setPositiveButton("Tải ngôn ngữ",(d,w)->download(a,gameId,source,target,missing,wifi.isChecked(),ready,savedOnly,cancel)).setCancelable(false);
-  if(savedOnly!=null)prompt.setNeutralButton("Chỉ bản dịch đã lưu",(d,w)->savedOnly.run());prompt.show();
+  if(savedOnly!=null)prompt.setNeutralButton("Có, vào game",(d,w)->savedOnly.run());prompt.show();
  }
  static void download(Activity a,String gameId,String source,String target,String[] codes,boolean wifi,Runnable ready,Runnable savedOnly,Runnable cancel){
   Thread[] worker={null};AtomicBoolean stop=new AtomicBoolean(false);AlertDialog d=progress(a,"Đang tải gói ngôn ngữ…",worker,stop,cancel);
@@ -90,7 +108,7 @@ public final class RenpyModelGate {
     initialize(a);DownloadConditions.Builder conditions=new DownloadConditions.Builder();if(wifi)conditions.requireWifi();
     for(String code:codes){if(stop.get())return;Tasks.await(RemoteModelManager.getInstance().download(model(code),conditions.build()),120,TimeUnit.SECONDS);}
     a.runOnUiThread(()->{if(alive(a)&&d.isShowing()&&!stop.get()){d.dismiss();runCheck(a,gameId,"mlkit",source,target,ready,savedOnly,cancel);}});
-   }catch(Exception e){a.runOnUiThread(()->{if(alive(a)&&d.isShowing()&&!stop.get()){d.dismiss();new AlertDialog.Builder(a).setTitle("Chưa tải xong ngôn ngữ").setMessage("Kiểm tra mạng/dung lượng, rồi thử lại. Không bật dịch cho đến khi model sẵn sàng. SDK có thể vẫn đang tải nền.").setNegativeButton("Hủy",(di,w)->abort(cancel)).setPositiveButton("Kiểm tra lại",(di,w)->runCheck(a,gameId,"mlkit",source,target,ready,savedOnly,cancel)).setCancelable(false).show();}});}
+   }catch(Exception e){a.runOnUiThread(()->{if(alive(a)&&d.isShowing()&&!stop.get()){d.dismiss();AlertDialog.Builder retry=new AlertDialog.Builder(a).setTitle("Chưa tải xong ngôn ngữ").setMessage("Kiểm tra mạng/dung lượng, rồi thử lại. Không bật dịch cho đến khi model sẵn sàng. SDK có thể vẫn đang tải nền."+(savedOnly!=null?"\nBạn vẫn muốn vào trò chơi?":"")).setNegativeButton("Hủy",(di,w)->abort(cancel)).setPositiveButton("Kiểm tra lại",(di,w)->runCheck(a,gameId,"mlkit",source,target,ready,savedOnly,cancel)).setCancelable(false);if(savedOnly!=null)retry.setNeutralButton("Có, vào game",(di,w)->savedOnly.run());retry.show();}});}
   },"renpy-model-download");worker[0].start();
  }
 }

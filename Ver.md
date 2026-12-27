@@ -2,6 +2,16 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
+## 0.2.45 — Ren’Py 7.3.5 và icon mới
+- Bổ sung runtime Ren’Py 7.3.5 ARM64 chính thức từ SDK/RAPT, với lớp tương thích SDL/JNI tách thư viện và tiến trình riêng trong cùng plugin Yuri. Tổng 14 runtime. 7.3.5 đang thử nghiệm; Ren’Py 7.1.3 bản Android gốc và APK được cung cấp không chứa ARM64, chưa có trong Yuri. Game 7.1.x có thể chủ động thử 7.3.5, không tự động thay engine.
+- Thay icon ứng dụng chính, Plugin Ren’Py và icon nổi đồng bộ bằng hình anh cung cấp. Giữ nguyên dữ liệu, chữ ký và versionCode.
+- Khi bật dịch trực tiếp bằng ML Kit hoặc model offline, kiểm tra và yêu cầu tải đủ model trước khi khởi chạy Ren’Py hoặc RPG Maker. Nếu thiếu model, hỏi Tải ngôn ngữ/Model hoặc Có, vào game bằng bản dịch đã lưu/văn bản gốc (chỉ phiên chơi đó), không thay đổi lựa chọn đã lưu. Hủy thì không mở game. Nguồn tự nhận diện sẽ yêu cầu chọn gói ngôn ngữ gốc mà không đổi nguồn trích xuất.
+- RPG Maker MV/MZ, XP/VX/VX Ace: thêm thanh chỉnh Word Wrap 50–100% theo chiều rộng vùng chữ gốc, lưu theo game trong Xưởng Việt hóa và Trợ giúp RPG Maker; mặc định 100%, giữ mã game, bản dịch và bố cục gốc.
+- Nhập ZIP/7z/RAR/APK từ tệp đã chọn: ưu tiên descriptor có thể đọc trực tiếp, không phải sao chép cả file vào cache; ZIP dùng bộ đọc seekable và buffer lớn, kiểm tra CRC/kích thước, hiển thị MB/s và phần trăm khi biết tổng dung lượng. Kiểm thử file RAR thực của người dùng, 597.966.058 byte: giải nén 19.846 tệp, 685.477.512 byte, nhận RPG Maker XP; tối ưu chỉ mục giảm 48,77 giây xuống 23,93 giây trên máy kiểm thử. ZIP mẫu 64 MiB nhanh khoảng 2 lần so với luồng cũ (chưa đo trên điện thoại).
+- Hỗ trợ nhập mật khẩu ZIP (ZipCrypto/AES), 7z (AES), và RAR (Junrar 8.1.0, giới hạn bộ nhớ và không hỗ trợ nhập riêng file nén nhiều phần); mật khẩu chỉ dùng cho lần giải nén và không lưu. RAR dùng một bộ đọc mới cho cả có và không có mật khẩu, không dùng bộ đọc dự phòng. APK chỉ trích xuất dữ liệu game, không cài APK.
+- Nhập RTP XP/VX/VX Ace: tách cảnh báo của bộ đọc Inno Setup khỏi danh sách tài nguyên, đối chiếu tên tệp không phân biệt chữ hoa/thường nhưng vẫn kiểm tra kích thước, ghi nhận lỗi cụ thể; không chạy bộ cài EXE và chỉ cài tài nguyên đã xác minh, giữ RTP đang dùng nếu lỗi.
+- Kiểm tra tương thích trên thiết bị Android thật vẫn cần xác nhận.
+
 ## 0.2.44 — Ren’Py trích xuất script gốc và điều khiển chuột
 - Xưởng Việt hóa đọc script .rpy, .rpyc (RPYC1/RPYC2) và script đóng gói .rpa (RPA 2/3) mà không chạy mã Python của game; trích hội thoại, lựa chọn và văn bản giao diện nhận diện được. Tự nhận diện đọc gốc; nếu chọn ngôn ngữ cụ thể, ưu tiên tl tương ứng nếu có, nếu không dùng gốc, không trộn tl khác.
 - Catalog cũ thiếu script sẽ được quét lại; giữ nguyên từ điển và tiến độ dịch. Plugin chọn nguồn khi chơi theo cùng quy tắc. Game archive 1,5 GB do người dùng cung cấp đọc được 39.586 chuỗi tiếng Anh từ 6 script, không báo lỗi đọc trên máy kiểm thử (~17 giây sau tối ưu).

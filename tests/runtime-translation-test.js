@@ -36,3 +36,12 @@ assert(wrap('a\u0301b',1,s=>s.length).includes('a\u0301'),'combining marks stay 
 console.log('PASS native drawText alignment, pretranslated fit, word-wrap and control codes');
 
 assert(wrap('Hello     beautiful world',10,s=>s.length).split('\n').every(line=>line.length<=10),'spacing cannot push translated text beyond available width');
+
+// A real MV/MZ helper instance with a narrower per-game setting.
+const narrower={read:()=>({'Hello':'Xin chào'}),options:{displayMode:'translated',wrapWidth:0.5},errors:[]};
+const ctx2={...ctx,TsumigeyaAssist:narrower,Bitmap:class {measureTextWidth(t){return t.length;}drawText(){}},Window_Base:class {convertEscapeCharacters(t){return t;} resetFontSettings(){}},Game_Message:class {add(t){this.text=t;}setChoices(){} }};
+ctx2.window=ctx2;vm.runInNewContext(source,ctx2);
+const narrowed=narrower.wrapText('Chào các bạn',16,s=>s.length);
+assert.equal(narrowed,'Chào các\nbạn','50% of visible width wraps earlier');
+assert(narrowed.split('\n').every(l=>l.length<=8));
+console.log('PASS selected Word Wrap width is applied to MV/MZ measured renderer');

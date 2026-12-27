@@ -1,5 +1,24 @@
 package yuri.vnsvault.vn;
-import java.io.*;import org.apache.commons.compress.archivers.sevenz.*;
+import java.io.*;import java.util.*;import org.apache.commons.compress.archivers.sevenz.*;
 final class SevenZip {
- static void extract(File archive,File dest)throws IOException{dest.mkdirs();try(SevenZFile z=new SevenZFile(archive)){SevenZArchiveEntry e;int count=0;long total=0;byte[] buf=new byte[131072];while((e=z.getNextEntry())!=null){ImportProgress.check();if(++count>250000)throw new IOException("Quá nhiều tệp");if(e.getName()==null||e.getName().startsWith("/")||e.getName().contains("\\"))throw new IOException("Đường dẫn 7z không an toàn");File f=FilesUtil.safe(dest,e.getName());if(e.isDirectory()){f.mkdirs();continue;}ImportProgress.file(e.getName());f.getParentFile().mkdirs();try(OutputStream o=new FileOutputStream(f)){int n;while((n=z.read(buf))>0){ImportProgress.bytes(n);total+=n;if(total>64L*1024*1024*1024)throw new IOException("7z quá lớn");o.write(buf,0,n);}}}}}
+ static void extract(File archive,File dest)throws IOException{extract(archive,dest,null);}
+ static void extract(File archive,File dest,char[] password)throws IOException{
+  dest.mkdirs();
+  try(SevenZFile z=SevenZFile.builder().setFile(archive).setPassword(password).setMaxMemoryLimitKb(384*1024).get()){
+   SevenZArchiveEntry e;int count=0;long total=0;byte[] buf=new byte[FastZipGameImport.BUFFER];Set<String> names=new HashSet<>();
+   while((e=z.getNextEntry())!=null){
+    ImportProgress.check();if(++count>ArchivePath.MAX_ENTRIES)throw new IOException("Quá nhiều tệp");
+    if(e.isDirectory()&&("./".equals(e.getName())||".".equals(e.getName())))continue;String name=ArchivePath.checked(e.getName(),false);if(!names.add(name))throw new IOException("7z chứa đường dẫn trùng");
+    if(e.isDirectory()){ArchivePath.ensureDirectory(ArchivePath.destination(dest,name));continue;}
+    if(e.isAntiItem())throw new IOException("7z chứa mục xóa không được hỗ trợ");
+    long size=e.getSize();if(size<0||size>ArchivePath.MAX_BYTES-total)throw new IOException("7z quá lớn");
+    File f=ArchivePath.newOutput(dest,name);ImportProgress.file(name);long written=0;
+    try(OutputStream o=new FileOutputStream(f)){int n;while((n=z.read(buf))>0){ImportProgress.check();written+=n;total+=n;if(written>size||total>ArchivePath.MAX_BYTES)throw new IOException("7z quá lớn");o.write(buf,0,n);ImportProgress.bytes(n);}}
+    if(written!=size)throw new IOException("7z dữ liệu không đầy đủ");
+   }
+  }catch(InterruptedIOException e){throw e;}catch(IOException e){
+   if(ArchivePasswordRequired.detected(e)||(password!=null&&String.valueOf(e.getMessage()).toLowerCase(Locale.ROOT).matches(".*(?:crc|checksum).*")))throw new ArchivePasswordRequired(password!=null);
+   throw e;
+  }
+ }
 }

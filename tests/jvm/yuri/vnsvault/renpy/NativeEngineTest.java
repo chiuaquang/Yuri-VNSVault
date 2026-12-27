@@ -33,11 +33,21 @@ public final class NativeEngineTest {
   Files.write(v.toPath(),("\uFEFF"+"8.2.3\n").getBytes(StandardCharsets.UTF_8));
   check("8.2.3".equals(EnginePack.detect(temp)),"Script fallback supports BOM and dotted version when no engine metadata");
   check(EnginePack.select("6.99.1")==null&&EnginePack.select("8.6.2")==null,"Unbundled versions not misclassified as compatible");
-  check(EnginePack.VERSIONS.length==13,"Thirteen native runtimes declared");
-  for(String exact:new String[]{"7.5.3","7.7.1","8.3.3","8.3.4","8.3.7","8.5.0","8.5.3"})
+  check(EnginePack.VERSIONS.length==14,"Fourteen native runtimes declared");
+  for(String exact:new String[]{"7.3.5","7.5.3","7.7.1","8.3.3","8.3.4","8.3.7","8.5.0","8.5.3"})
    check(exact.equals(EnginePack.select(exact)),"Exact runtime "+exact+" preferred");
   check("8.3.7".equals(EnginePack.select("8.3.5"))&&"8.5.3".equals(EnginePack.select("8.5.1")),"Unknown patch uses newest bundled patch of same minor");
-  check(EnginePack.select("7.1.3")==null&&EnginePack.select("7.3.5")==null,"Unbundled old native versions not falsely declared");
+  check(EnginePack.select("7.1.3")==null&&EnginePack.splitLegacy("7.3.5")&&!EnginePack.splitLegacy("7.4.11"),"7.3.5 uses split ARM64; unsupported 7.1.3 is not mislabeled");
+  File legacy=new File(temp,"7.3.5");new File(legacy,"lib").mkdirs();
+  for(String name:new String[]{"private.mp3","plugin.zip"})Files.write(new File(legacy,name).toPath(),new byte[2048]);
+  new File(legacy,"native-arm64-yuri-9-history-capture").createNewFile();
+  for(String lib:EnginePack.SPLIT_LIBRARIES)Files.write(new File(legacy,"lib/lib"+lib+".so").toPath(),new byte[2048]);
+  check(EnginePack.ready(legacy),"Split 7.3.5 runtime verifies all nine libraries");
+  Files.delete(new File(legacy,"lib/libmain.so").toPath());
+  check(!EnginePack.ready(legacy),"Split runtime cannot start with missing native library");
+  check(yuri.vnsvault.shared.LiveChoices.requiresOfflineLaunch(true,true,"mlkit"),"Live ML Kit requires launch preflight");
+  check(yuri.vnsvault.shared.LiveChoices.requiresOfflineLaunch(true,true,"zhiyi")&&yuri.vnsvault.shared.LiveChoices.requiresOfflineLaunch(true,true,"lingva"),"Live GGUF models require launch preflight");
+  check(!yuri.vnsvault.shared.LiveChoices.requiresOfflineLaunch(false,true,"mlkit")&&!yuri.vnsvault.shared.LiveChoices.requiresOfflineLaunch(true,false,"mlkit")&&!yuri.vnsvault.shared.LiveChoices.requiresOfflineLaunch(true,true,"index9"),"Translation disabled, saved-only, and online providers are not blocked by local model downloads");
   File outside=Files.createTempDirectory("yuri-original-game").toFile();File marker=new File(outside,"save.dat");Files.write(marker.toPath(),new byte[]{1});File link=new File(temp,"link");Files.createSymbolicLink(link.toPath(),outside.toPath());EnginePack.delete(temp);check(marker.isFile(),"Runtime cleanup never follows game symlinks");EnginePack.delete(outside);System.out.println("TOTAL NATIVE PASS: "+n);
  }
 }
