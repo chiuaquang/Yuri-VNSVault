@@ -414,10 +414,17 @@ module TsumigeyaRuntime
       return unless list.is_a?(Array) && index.is_a?(Integer) && index>=0
       # Sample once per event position, not on every graphics frame.
       signature=[interpreter.object_id,list.object_id,index]
-      return if @prefetch_position==signature
+      previous=@prefetch_position
+      return if previous && previous[0,2]==signature[0,2] && index>=previous[2] && index<previous[2]+6
+      now=Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      # Parallel/looping events must not monopolize the render thread.
+      return if @prefetch_time && now-@prefetch_time<0.10
       @prefetch_position=signature
+      @prefetch_time=now
+      deadline=now+0.003
       keys=[]
       (list[index,96] || []).each do |command|
+        break if Process.clock_gettime(Process::CLOCK_MONOTONIC)>=deadline
         params=command.parameters
         next unless params.is_a?(Array)
         candidates=case command.code
