@@ -133,11 +133,8 @@ public class PlayerActivity extends Activity {
   LocalServer active=server;LiveTranslationSession session=active==null?null:active.live;
   if(hasWindowFocus()&&session!=null&&session!=noticedModelFailure&&!session.enabled&&session.error.startsWith("ML Kit chưa tải:")){
    noticedModelFailure=session;
-   new AlertDialog.Builder(PlayerActivity.this).setTitle("Cần tải ngôn ngữ dịch").setMessage(session.error+"\nBản dịch đã lưu vẫn dùng được.")
-    .setNegativeButton("Để sau",null).setPositiveButton("Kiểm tra / tải",(d,w)->OfflineReadinessUi.ensure(PlayerActivity.this,"mlkit",session.effectiveSource.isEmpty()?session.source:session.effectiveSource,session.target,()->{
-     if(closing||server!=active||active.live!=session)return;
-     new Thread(()->{try{if(!active.startLive(session.provider,session.model))return;runOnUiThread(()->{if(web!=null&&!closing&&active.live!=null)web.evaluateJavascript("window.__YuriLive && window.__YuriLive.setEnabled(true)",null);});}catch(Exception e){runOnUiThread(()->gameToast("Không bật được dịch trực tiếp: "+ProviderFailure.reason(e)));}},"retry-downloaded-language").start();
-    })).show();
+   gameToast("ML Kit chưa có ngôn ngữ; vẫn chơi bằng bản dịch đã lưu.");
+
   }
   modelNoticeHandler.postDelayed(this,1000);
  }};

@@ -111,6 +111,15 @@ Dir.mktmpdir do |dir|
     $game_message.texts=edition=='VX' ? saved_source.split("\n") : []
     saved=Window_Message.new;saved.update
     check("#{edition} saved whole paragraph used before per-line fallback",saved.drawn==[saved_value])
+    # Users may choose offline play or disable live translation; saved
+    # corrections still have to be visible in the actual native renderer.
+    TsumigeyaRuntime.instance_variable_get(:@config)['live']=false
+    $game_temp.message_text=edition=='XP' ? saved_source : nil
+    $game_message.texts=edition=='VX' ? saved_source.split("\n") : []
+    saved_only=Window_Message.new;saved_only.update
+    check("#{edition} saved translation still shown with live provider disabled",saved_only.drawn==[saved_value] && saved_only.updates==1)
+    TsumigeyaRuntime.instance_variable_get(:@config)['live']=true
+
     missing="Late #{edition} line"
     $game_temp.message_text=edition=='XP' ? missing : nil
     $game_message.texts=edition=='VX' ? [missing] : []
@@ -164,4 +173,59 @@ Dir.mktmpdir do |dir|
   check('RGSS ordinary conditional dialogue and menu labels retained',TsumigeyaRuntime.useful_text?('If you have time, help me.') && TsumigeyaRuntime.useful_text?('End'))
   check('RGSS rejects code-shaped dictionary value',!TsumigeyaRuntime.safe_translation?('Hello there','return true'))
   check('RGSS inline resource paths kept byte-for-byte',TsumigeyaRuntime.safe_translation?('Open Graphics/Pictures/door.png','Mở Graphics/Pictures/door.png') && !TsumigeyaRuntime.safe_translation?('Open Graphics/Pictures/door.png','Mở cửa.png'))
+  # Essentials renderer uses neither stock Window_Message nor newline
+  # joined message queue. Keep the exact game-side shape, but no game code.
+  class Window_AdvancedTextPokemon
+    attr_reader :shown
+    def text=(value);@shown=value;end
+  end
+  def pbMessageDisplay(window,message,*args)
+    window.text=message
+    :rendered
+  end
+  ECommand=Struct.new(:code,:parameters)
+  class Interpreter
+    attr_reader :list,:drawn,:calls
+    def initialize(rows)
+      @list=rows.each_with_index.map { |row,i| ECommand.new(i==0 ? 101 : 401,[row]) }
+      @list << ECommand.new(0,[])
+      @index=0;@calls=0
+    end
+    def command_101
+      @calls+=1
+      message=@list[@index].parameters[0].dup
+      while @list[@index+1].code==401
+        @index+=1
+        row=@list[@index].parameters[0]
+        message << ' ' unless row.empty? || message.end_with?(' ')
+        message << row
+      end
+      translated=MessageTypes.getFromMapHash(3,message)
+      win=Window_AdvancedTextPokemon.new
+      pbMessageDisplay(win,translated)
+      @drawn=win.shown
+      true
+    end
+  end
+  config=TsumigeyaRuntime.instance_variable_get(:@config)
+  config['live']=false;config['auto']=false
+  first='Please open the door.';second='Then step inside.'
+  tr_first='Hãy mở cánh cửa.';tr_second='Sau đó hãy bước vào.'
+  direct='Welcome to the town.'
+  translations={first=>tr_first,second=>tr_second,direct=>'Chào mừng đến thị trấn.'}
+  File.write(File.join(dir,'translations.json'),JSON.generate(translations))
+  TsumigeyaRuntime.instance_variable_set(:@dict_mtime,nil)
+  TsumigeyaRuntime.instance_variable_set(:@last,0);Graphics.update
+  event=Interpreter.new([first,second])
+  check('Essentials actual space-joined custom renderer resolves saved individual event rows, no live provider',event.command_101 && event.drawn==tr_first+' '+tr_second && event.calls==1)
+  check('Essentials original event list unchanged',event.list.first(2).map { |cmd| cmd.parameters[0] }==[first,second])
+  check('Essentials out-of-context text is not guessed by matching substrings',MessageTypes.getFromMapHash(3,first+' '+second)==first+' '+second)
+  window=Window_AdvancedTextPokemon.new
+  check('Essentials direct visible full-message renderer uses saved dictionary once',pbMessageDisplay(window,direct)==:rendered && window.shown==translations[direct])
+  File.write(File.join(dir,'translations.json'),JSON.generate(translations.merge(first+' '+second=>'Bản dịch toàn đoạn đã duyệt.')))
+  TsumigeyaRuntime.instance_variable_set(:@dict_mtime,nil)
+  TsumigeyaRuntime.instance_variable_set(:@last,0);Graphics.update
+  whole=Interpreter.new([first,second]);whole.command_101
+  check('Essentials exact saved full message wins over reconstructed rows',whole.drawn=='Bản dịch toàn đoạn đã duyệt.')
+
 end

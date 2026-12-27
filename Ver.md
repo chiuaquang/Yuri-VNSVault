@@ -2,6 +2,13 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
+## 0.2.47 — Khởi chạy và bản dịch RPG Maker
+- Bỏ bước chặn khởi chạy để tải ngôn ngữ/model dịch cho RPG Maker và Ren’Py. Game mở bình thường, sử dụng bản dịch đã lưu hoặc nguyên bản nếu model chưa có. Người dùng vẫn có thể kiểm tra/tải model khi chủ động chọn dịch; không tự bật hộp thoại yêu cầu tải khi đang chơi.
+- RPG Maker XP Pokémon Essentials: xử lý đường thoại riêng ghép nhiều dòng bằng dấu cách, dùng bản dịch đã lưu theo từng dòng và giữ nguyên dữ liệu/lệnh sự kiện; bổ sung nhận dạng hàm hiển thị toàn câu.
+- XP/VX/VX Ace: thêm chẩn đoán số mục từ điển đã nạp, chế độ và hook thoại thực tế; nhật ký chỉ lấy module, symbol và địa chỉ tương đối của luồng native bị lỗi trên Android 12+, không lấy bộ nhớ thô hoặc data game.
+- Khi lần chơi trước gặp native crash sớm trước Ruby, lần khởi chạy thường tiếp theo thử bỏ quét toàn bộ hoặc dùng thông số renderer an toàn hơn (không tắt Việt hóa, không tự khởi chạy lại, không thay file game/save/RTP). Đây là hướng phục hồi thử nghiệm; không khẳng định đã sửa dứt điểm native crash Pokémon Rizu nếu chưa thử trên máy thật.
+- Giữ versionCode 1 và chữ ký cũ.
+
 ## 0.2.46 — Hoàn thiện RPG Maker XP/VX/VX Ace, nhập RTP và Word Wrap
 - RTP RPG Maker XP: chấp nhận riêng dòng thư mục Inno Setup không kèm kích thước, đối chiếu an toàn với danh sách file, giữ RTP đang dùng nếu lỗi. Tái hiện lỗi bằng chính `xp_rtp104e.exe` người dùng cung cấp; bản sửa nhập 881 tệp, 21.310.413 byte trên máy kiểm thử.
 - Nhập trò chơi: khi ZIP/RAR/7z không chứa game trực tiếp, tìm bộ cài tự giải nén RPG Maker XP/VX/VX Ace chứa CAB độc lập. Đọc CAB bằng cabextract ARM64 1.12, không chạy EXE Windows, kiểm tra đường dẫn/kích thước, giải nén vào thư mục tạm, nhận đúng engine và dọn bản sao bộ cài sau khi xác minh. Hỗ trợ tên ASCII/UTF-8; không giải nén bộ cài đa phần hoặc định dạng EXE không phải CAB.

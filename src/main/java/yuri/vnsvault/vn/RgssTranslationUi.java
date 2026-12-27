@@ -38,14 +38,13 @@ public final class RgssTranslationUi {
    }
    if(!liveMode||pollPaused)return;
    Bundle b=call("poll",null);error=b.getString("error","");
-   if(b.getBoolean("stopped",false)){pollPaused=true;if(b.getBoolean("modelMissing",false))a.runOnUiThread(()->{
-    if(closed||a.isFinishing()||a.isDestroyed())return;
-    String selected=b.getString("modelChoice","mlkit");
-    new AlertDialog.Builder(a).setTitle("Cần tải ngôn ngữ dịch").setMessage(error+"\nBản dịch đã lưu vẫn dùng được.")
-     .setNegativeButton("Để sau",null).setPositiveButton("Kiểm tra / tải",(d,w)->OfflineReadinessUi.ensure(a,selected,b.getString("modelSource","auto"),b.getString("modelTarget","vi"),()->{
-      Bundle args=new Bundle();args.putInt("mode",2);args.putString("choice",selected);submit("settings",args,null);
-     })).show();
-   });return;}
+   if(b.getBoolean("stopped",false)){
+    pollPaused=true;
+    // Do not open a blocking model-download dialog while starting/playing.
+    // The existing status and explicit model menu allow manual retry/download.
+    if(b.getBoolean("modelMissing",false))toast("ML Kit chưa có ngôn ngữ; vẫn dùng bản dịch đã lưu.");
+    return;
+   }
    // A local model occupied by background translation is a queue delay,
    // not a provider failure. Give the current dialogue another quick chance.
    if(b.getBoolean("busy",false)){nextPoll=now+100;return;}

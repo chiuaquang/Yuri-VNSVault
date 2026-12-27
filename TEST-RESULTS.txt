@@ -159,3 +159,9 @@ Further 0.2.46 regression cases (host only):
 - XP/VX legacy raw color commands wrap using visible width. MV/MZ inline font-size, page-break and absolute-position control tests; font state restored. No unsafe automatic pagination on legacy RGSS.
 - Ruby suite: 231 PASS lines. JavaScript runtime, live translation, late dialogue, auto-refresh, saved dictionary boot and audio bridge fixtures tested. No physical-device gameplay verification.
 - Integrated JVM suite: 998 PASS lines on host (optional native CAB fixture checked in CI).
+
+v0.2.47 candidate — host checks, Android physical-device verification pending:
+- NativeCrashTrace / RgssStartupRecovery: 13 tests cover exact PID/fatal thread, module/relative PC, bounded parsing, privacy exclusions and staged recovery without replay.
+- RPG Maker XP custom Pokémon Essentials entry point: exact joined 101/401 fixture uses existing row translations without changing the event list; direct whole-message fallback. Archived Witch’s House VX game not yet supplied.
+- Ruby runtime regression: 238 PASS lines including saved-only XP and VX fixtures.
+- Model launch gate removed from both application and Ren'Py companion through the shared policy; explicit model readiness/download still available.

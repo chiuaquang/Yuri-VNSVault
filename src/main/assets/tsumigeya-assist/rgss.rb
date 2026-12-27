@@ -1589,8 +1589,123 @@ module TsumigeyaRuntime
     rescue StandardError
       false
     end
+    # Essentials' real Interpreter joins consecutive event rows with
+    # spaces before MessageTypes.getFromMapHash, unlike stock XP's newline
+    # queue. The workshop extracts individual 101/401 strings. Only rebuild
+    # a translation for the exact joined message currently being executed.
+    def essentials_join(rows)
+      out=rows.first.to_s.dup
+      rows.drop(1).each do |row|
+        out << ' ' if !row.empty? && !out.end_with?(' ')
+        out << row
+      end
+      out
+    end
+    def essentials_event_rows(interpreter)
+      list=interpreter.instance_variable_get(:@list)
+      index=interpreter.instance_variable_get(:@index)
+      return unless list.is_a?(Array) && index.is_a?(Integer) && index>=0
+      commands=list[index,32] || []
+      rows=[]
+      commands.each do |command|
+        break unless command.respond_to?(:code) && command.code==(rows.empty? ? 101 : 401)
+        params=command.parameters
+        break unless params.is_a?(Array) && params[0].is_a?(String)
+        rows << text(params[0])
+      end
+      rows if rows.size>1
+    rescue StandardError
+      nil
+    end
+    def essentials_event_scope(interpreter)
+      rows=essentials_event_rows(interpreter)
+      return yield unless rows && @config['translation'] && @config['displayMode']!='original'
+      @essentials_contexts ||= {}
+      fiber=Fiber.current
+      prior=@essentials_contexts[fiber]
+      @essentials_contexts[fiber]=rows
+      begin
+        yield
+      ensure
+        prior ? @essentials_contexts[fiber]=prior : @essentials_contexts.delete(fiber)
+      end
+    end
+    def essentials_map_translation(result)
+      translated=translate(result,false)
+      return translated unless translated==result
+      rows=@essentials_contexts && @essentials_contexts[Fiber.current]
+      if rows && result.is_a?(String) && text(result)==essentials_join(rows)
+        # Translate only saved exact rows. Do not touch interpreter @list or
+        # change control order, variables, choices, event indices or execution.
+        resolved=rows.map { |row| translate(row) }
+        joined=essentials_join(resolved)
+        return joined if joined!=result && safe_translation?(text(result),joined)
+      end
+      translate(result)
+    rescue StandardError
+      result
+    end
+    def hook_essentials_interpreter
+      klass=defined?(Interpreter) ? Interpreter : nil
+      return unless klass && (klass.method_defined?(:command_101) || klass.private_method_defined?(:command_101))
+      return if @essentials_interpreter_class==klass.object_id
+      @essentials_interpreter_class=klass.object_id
+      original=klass.instance_method(:command_101)
+      private_method=klass.private_method_defined?(:command_101)
+      wrapper=Module.new do
+        define_method(:command_101) do |*args,&block|
+          return original.bind(self).call(*args,&block) if @yuri_essentials_event
+          begin
+            @yuri_essentials_event=true
+            TsumigeyaRuntime.essentials_event_scope(self) { super(*args,&block) }
+          ensure
+            @yuri_essentials_event=false
+          end
+        end
+      end
+      wrapper.send(:private,:command_101) if private_method
+      klass.prepend(wrapper)
+    end
+    # Some Essentials scripts call pbMessageDisplay directly and never use
+    # _INTL/MessageTypes. This is the full-message boundary before the game's
+    # formatter interprets escape codes and lays out individual glyphs.
+    def essentials_display_translation(message)
+      return message unless message.is_a?(String) && @config['translation'] &&
+        @config['displayMode']!='original'
+      return message if @essentials_contexts && @essentials_contexts[Fiber.current]
+      normalized=text(message)
+      return message if normalized.match?(/[\x00-\x08\x0b\x0e-\x1f]/)
+      return message if already_target?(normalized)
+      translate(message,false)
+    rescue StandardError
+      message
+    end
+    def hook_essentials_display
+      return unless defined?(Window_AdvancedTextPokemon)
+      return unless Object.method_defined?(:pbMessageDisplay) || Object.private_method_defined?(:pbMessageDisplay)
+      return if @essentials_display_hooked
+      @essentials_display_hooked=true
+      original=Object.instance_method(:pbMessageDisplay)
+      private_method=Object.private_method_defined?(:pbMessageDisplay)
+      wrapper=Module.new do
+        define_method(:pbMessageDisplay) do |*args,&block|
+          return original.bind(self).call(*args,&block) if @yuri_essentials_display
+          begin
+            @yuri_essentials_display=true
+            args[1]=TsumigeyaRuntime.essentials_display_translation(args[1]) if args.size>=2
+            super(*args,&block)
+          ensure
+            @yuri_essentials_display=false
+          end
+        end
+      end
+      wrapper.send(:private,:pbMessageDisplay) if private_method
+      Object.prepend(wrapper)
+    end
     def hook_essentials_messages
       return unless @config['edition']=='XP' && defined?(MessageTypes) && MessageTypes.respond_to?(:getFromHash) && MessageTypes.respond_to?(:getFromMapHash) && MessageTypes.const_defined?(:SCRIPT_TEXTS)
+      hook_essentials_interpreter
+      hook_essentials_display
       return if @essentials_message_class==MessageTypes.object_id
       @essentials_message_class=MessageTypes.object_id
       script_type=MessageTypes.const_get(:SCRIPT_TEXTS)
@@ -1603,7 +1718,7 @@ module TsumigeyaRuntime
           type==script_type || type==event_type ? TsumigeyaRuntime.translate(result) : result
         end
         define_method(:getFromMapHash) do |*args,&block|
-          TsumigeyaRuntime.translate(super(*args,&block))
+          TsumigeyaRuntime.essentials_map_translation(super(*args,&block))
         end
       end)
     rescue StandardError
@@ -1938,9 +2053,24 @@ module TsumigeyaRuntime
     rescue StandardError
       # 译文损坏不阻断游戏或独立的状态编辑；保留已有字典，稍后重试。
     end
-    def health(stage, error_class=nil)
-      write('health.json',{state:'ready',stage:stage,backend:YuriRgssJson::BACKEND,updated:Time.now.to_f,errorClass:error_class})
-      YuriRgssBoot.note("Yuri assistance #{stage}") if defined?(YuriRgssBoot) && YuriRgssBoot.respond_to?(:note)
+    # Privacy-safe health metadata lets the user distinguish an empty saved
+    # dictionary, disabled translation and an unsupported message renderer.
+    def health(stage, error_class=nil, trace=true)
+      write('health.json',{state:'ready',stage:stage,backend:YuriRgssJson::BACKEND,updated:Time.now.to_f,errorClass:error_class,
+        edition:@config && @config['edition'],translation:!!(@config && @config['translation']),
+        displayMode:@config && @config['displayMode'],source:@config && @config['sourceLanguage'],target:@config && @config['targetLanguage'],
+        loadedRows:@dictionary ? @dictionary.size : 0,legacyHook:!!@message_class,essentialsHook:!!@essentials_message_class,
+        visibleKeys:@seen_draw_keys ? @seen_draw_keys.size : 0,recentKeys:@recent ? @recent.size : 0})
+      YuriRgssBoot.note("Yuri assistance #{stage}") if trace && defined?(YuriRgssBoot) && YuriRgssBoot.respond_to?(:note)
+    rescue StandardError
+      nil
+    end
+    def refresh_health
+      signature=[@dictionary_revision,@config['translation'],@config['displayMode'],!!@message_class,!!@essentials_message_class,
+        (@recent && !@recent.empty?),(@seen_draw_keys && !@seen_draw_keys.empty?)]
+      return if signature==@health_signature
+      @health_signature=signature
+      health(@first_frame ? 'frame' : 'installed',nil,false)
     rescue StandardError
       nil
     end
@@ -2017,6 +2147,7 @@ module TsumigeyaRuntime
         publish_prefetch if @config['translation'] && @config['live'] && @config['displayMode']!='original'
         reload_current_response
         hook_rich_text
+        refresh_health
         update_caption
         refresh_visible_commands
         refresh_drawn_text

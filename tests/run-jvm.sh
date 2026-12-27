@@ -89,3 +89,7 @@ java -cp "build/test:$JSON_JAR:build/android-stubs.jar" com.hatkid.mkxpz.touch.J
 
 java -jar "$ECJ_JAR" -source 17 -target 17 -d build/test mkxp-runtime/src/main/java/com/hatkid/mkxpz/touch/PointerGesture.java tests/PointerGestureTest.java
 java -cp build/test com.hatkid.mkxpz.touch.PointerGestureTest
+
+# Native tombstone reports and bounded startup recovery: no Android or game assets.
+java -jar "$ECJ_JAR" -source 17 -target 17 -d build/test mkxp-runtime/src/main/java/com/hatkid/mkxpz/{NativeCrashTrace,RgssStartupRecovery}.java tests/RgssNativeStartupTest.java
+java -cp build/test com.hatkid.mkxpz.RgssNativeStartupTest

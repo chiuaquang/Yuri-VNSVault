@@ -67,6 +67,18 @@ public final class RgssRenderSettings {
   conf.put("yuriSkipLogoConfirm",!oneShot&&!compatibility&&o.skipLogo);
   // Missing loose graphics are resolved lazily when full cache is disabled.
  }
+ /** Preserve translations and the original logical resolution while trying
+  * less driver-dependent startup options. No game file or preference is changed. */
+ static void applyStartupRecovery(JSONObject conf,int mode)throws JSONException{
+  if(mode>=RgssStartupRecovery.NO_CACHE)conf.put("pathCache",false);
+  if(mode>=RgssStartupRecovery.SAFE_RENDER){
+   conf.put("enableBlitting",false);
+   conf.put("subImageFix",false);
+   conf.put("vsync",false);
+   conf.put("syncToRefreshrate",false);
+   conf.put("integerScalingActive",false);
+  }
+ }
  public static void apply(Context c,String id,JSONObject conf,boolean oneShot,boolean compatibility)throws JSONException{
   applyOptions(conf,get(c,id),oneShot,compatibility);
   File detail=new File(AppPaths.runtime(c),"rgss_trace_detail");

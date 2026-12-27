@@ -13,6 +13,7 @@ import android.widget.Toast;
 import com.hatkid.mkxpz.provider.FilesProvider;
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.InputStream;
 import java.io.FileOutputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
@@ -97,6 +98,48 @@ public final class RgssDiagnostics {
             writeSession(f,s);
         }catch(Exception ignored){}
     }
+    /** Inspect the previous session before markGame rotates it. No reboot loop:
+     * only select safer flags on the next explicit game launch. */
+    static int startupRecovery(Context ctx,String id){
+        if(Build.VERSION.SDK_INT<30||!validId(id))return RgssStartupRecovery.NORMAL;
+        JSONObject old=readSession(sessionFile(ctx,id,"session.json"));
+        if(old==null)return RgssStartupRecovery.NORMAL;
+        int previous=old.optInt("recoveryMode",0);
+        try{
+            File rt=AppPaths.runtime(ctx), marker=new File(rt,"rgss_error_game"),boot=new File(rt,"rgss-boot.log");
+            if(!marker.isFile()||marker.length()>129||!id.equals(new String(java.nio.file.Files.readAllBytes(marker.toPath()),StandardCharsets.UTF_8).trim()))return previous;
+            // If the boot log is unavailable, do not infer that Ruby failed.
+            if(!boot.isFile()||boot.length()>LIMIT*4L||boot.lastModified()+1000<old.optLong("started"))return previous;
+            String trace=new String(java.nio.file.Files.readAllBytes(boot.toPath()),StandardCharsets.UTF_8);
+            boolean reached=trace.contains("Ruby preload reached")||trace.contains("Yuri assistance installed");
+            ActivityManager mgr=(ActivityManager)ctx.getSystemService(Context.ACTIVITY_SERVICE);
+            if(mgr==null)return previous;
+            int pid=old.optInt("pid",-1);
+            if(pid<=0)return previous;
+            for(ApplicationExitInfo record:mgr.getHistoricalProcessExitReasons(ctx.getPackageName(),pid,8)){
+                if(record.getPid()!=pid||!(ctx.getPackageName()+":rgss").equals(record.getProcessName())||record.getTimestamp()<old.optLong("started"))continue;
+                boolean early=RgssStartupRecovery.earlyNative(old.optLong("started"),record.getTimestamp(),reached,
+                    record.getReason()==ApplicationExitInfo.REASON_CRASH_NATIVE,old.has("userQuit"));
+                return RgssStartupRecovery.choose(previous,old.optBoolean("pathCache",true),early,
+                    old.has("userQuit"),old.optBoolean("compatibility"));
+            }
+        }catch(Exception ignored){}
+        return previous;
+    }
+    static synchronized void recoveryConfig(Context ctx,String id,int mode){
+        try{File f=sessionFile(ctx,id,"session.json");JSONObject s=readSession(f);
+            if(s!=null&&s.optInt("pid",-1)==android.os.Process.myPid()){s.put("recoveryMode",mode);writeSession(f,s);}
+        }catch(Exception ignored){}
+    }
+    static synchronized void checkpoint(Context ctx,String id,String stage){
+        if(!validId(id)||stage==null||!stage.matches("[A-Za-z0-9 ._:-]{1,120}"))return;
+        try{
+            File rt=AppPaths.runtime(ctx), marker=new File(rt,"rgss_error_game"),boot=new File(rt,"rgss-boot.log");
+            if(!marker.isFile()||marker.length()>129||!id.equals(new String(java.nio.file.Files.readAllBytes(marker.toPath()),StandardCharsets.UTF_8).trim()))return;
+            if(boot.length()>LIMIT||java.nio.file.Files.isSymbolicLink(boot.toPath()))return;
+            try(FileOutputStream out=new FileOutputStream(boot,true)){out.write((stage+"\n").getBytes(StandardCharsets.UTF_8));}
+        }catch(Exception ignored){}
+    }
     private static String time(long ms){
         if(ms<=0)return "chưa ghi";
         return new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss",java.util.Locale.ROOT).format(new java.util.Date(ms));
@@ -119,6 +162,7 @@ public final class RgssDiagnostics {
         out.append("Phiên chơi: ").append(time(started)).append(" (PID ").append(pid).append(")\n");
         out.append("Yuri ").append(session.optString("appVersion","?")).append(" · Android API ").append(session.optInt("androidSdk",0)).append(" · ").append(session.optString("model","?")).append('\n');
         if(session.has("rgssVersion"))out.append("RGSS ").append(session.optInt("rgssVersion")).append(" · pathCache=").append(session.optBoolean("pathCache")).append(" · compatibility=").append(session.optBoolean("compatibility")).append(" · wfcrypt=").append(session.optBoolean("wfcrypt")).append(" · assist=").append(session.optBoolean("assist")).append('\n');
+        if(session.optInt("recoveryMode",0)>0)out.append("Tự khôi phục khởi chạy: chế độ ").append(session.optInt("recoveryMode")).append('\n');
         if(session.has("userQuit"))out.append("Người dùng yêu cầu thoát: ").append(time(session.optLong("userQuit"))).append('\n');
         if(session.has("nativeReturned"))out.append("Engine kết thúc: ").append(time(session.optLong("nativeReturned"))).append(" · status=").append(session.optInt("nativeReturnedStatus")).append('\n');
         if(session.has("activityDestroyed"))out.append("Activity bị đóng: ").append(time(session.optLong("activityDestroyed"))).append(" · configuration=").append(session.optInt("activityDestroyedStatus")==1).append('\n');
@@ -127,7 +171,14 @@ public final class RgssDiagnostics {
                 ActivityManager mgr=(ActivityManager)ctx.getSystemService(Context.ACTIVITY_SERVICE);boolean found=false;
                 if(mgr!=null)for(ApplicationExitInfo record:mgr.getHistoricalProcessExitReasons(ctx.getPackageName(),pid,8)){
                     if(record.getPid()!=pid||record.getTimestamp()<started||!(ctx.getPackageName()+":rgss").equals(record.getProcessName()))continue;
-                    out.append("Android: ").append(exitReason(record.getReason())).append(" · status=").append(record.getStatus()).append(" · ").append(time(record.getTimestamp())).append(" · RSS KB=").append(record.getRss()).append('\n');found=true;break;
+                    out.append("Android: ").append(exitReason(record.getReason())).append(" · status=").append(record.getStatus()).append(" · ").append(time(record.getTimestamp())).append(" · RSS KB=").append(record.getRss()).append('\n');
+                    if(Build.VERSION.SDK_INT>=31&&record.getReason()==ApplicationExitInfo.REASON_CRASH_NATIVE){
+                        try(InputStream stream=record.getTraceInputStream()){
+                            String stack=NativeCrashTrace.read(stream,pid);
+                            out.append(stack.isEmpty()?"Android không còn backtrace native cho phiên này.\n":stack);
+                        }catch(Exception ignored){out.append("Không đọc được backtrace native.\n");}
+                    }
+                    found=true;break;
                 }
                 if(!found)out.append("Android chưa có lý do thoát cho phiên này.\n");
             }catch(Exception ignored){out.append("Không đọc được lý do thoát từ Android.\n");}

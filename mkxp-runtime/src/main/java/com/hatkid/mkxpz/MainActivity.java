@@ -143,8 +143,9 @@ public class MainActivity extends SDLActivity
         // Everything the native side reads at startup must be ready before
         // SDLActivity.onCreate() (which loads the libraries).
         prepareLaunch(getIntent());
-
+        RgssDiagnostics.checkpoint(this,mGameId,"SDL Activity starting");
         super.onCreate(savedInstanceState);
+        RgssDiagnostics.checkpoint(this,mGameId,"SDL Activity ready");
 
         mStorageManager = (StorageManager) getSystemService(STORAGE_SERVICE);
         OBB_MAIN_FILENAME = getObbDir() + "/main.1." + getPackageName() + ".obb";
@@ -284,6 +285,7 @@ public class MainActivity extends SDLActivity
             // are written; the user's original game scripts stay untouched.
             // Associate a retained diagnostic with this exact game, not with
             // the next game the user opens after a crash.
+            int recovery=RgssDiagnostics.startupRecovery(this,mGameId);
             com.hatkid.mkxpz.RgssDiagnostics.markGame(this,mGameId);
             File bootLog = new File(AppPaths.runtime(this), "rgss-boot.log");
             try (FileOutputStream clear = new FileOutputStream(bootLog)) {
@@ -340,6 +342,7 @@ public class MainActivity extends SDLActivity
                 conf.put("smoothScaling", false);
             }
             RgssRenderSettings.apply(this,id,conf,mIsOneShot,compatibility);
+            RgssRenderSettings.applyStartupRecovery(conf,recovery);
             if (!conf.optBoolean("pathCache",true)) {
                 File caseFallback=extractAsset("patches/rgss_resource_case.rb","rgss_resource_case.rb");
                 if(caseFallback!=null)preload.put(caseFallback.getAbsolutePath());
@@ -365,6 +368,8 @@ public class MainActivity extends SDLActivity
             }
             CONFIG_PATH = out.getAbsolutePath();
             RgssDiagnostics.config(this,mGameId,rgss,conf.optBoolean("pathCache",true),compatibility,wfcrypt,yuriAssist!=null);
+            RgssDiagnostics.recoveryConfig(this,mGameId,recovery);
+            RgssDiagnostics.checkpoint(this,mGameId,"Launcher configuration ready");
             Log.i(TAG,"RGSS config prepared in "+(android.os.SystemClock.elapsedRealtime()-startupConfig)+" ms");
             Log.i(TAG, "RGSS startup config: "+rgss+"; scripts="+scripts+"; RTP directories="+rtp.length()+"; preload="+preload.length()+"; compatibility="+compatibility+"; wfcrypt="+wfcrypt+"; pathCache="+conf.optBoolean("pathCache",true));
         } catch (Exception e) {
@@ -633,6 +638,10 @@ public class MainActivity extends SDLActivity
                 JSONObject health=RgssHealth.read(assist);String issue=RgssHealth.error(health);
                 String status=!issue.isEmpty()?issue:"ready".equals(health.optString("state"))?
                     ("Ruby đã nạp cầu nối • "+health.optString("backend","mkxp-z")+"\nTrạng thái: "+("frame".equals(health.optString("stage"))?"Đã nhận khung hình":"Chờ khung hình đầu")):RgssHealth.waiting(health);
+                if(health.has("loadedRows"))status+="\nEngine: "+health.optString("edition","?")+" · "+health.optString("source","?")+" → "+health.optString("target","?")+
+                    "\nĐã nạp: "+health.optInt("loadedRows")+" mục từ điển"+ "\nHiển thị: "+(health.optBoolean("translation")?health.optString("displayMode","translated"):"Đã tắt")+
+                    "\nHook thoại: "+(health.optBoolean("legacyHook")?"Có":"Chưa nhận diện")+(health.optBoolean("essentialsHook")?" · Pokémon Essentials":"")+
+                    "\nGhi nhận: "+health.optInt("recentKeys")+" câu gần đây";
                 Ui.dialog(this).setTitle("Kiểm tra dịch / Trainer").setMessage(status).setPositiveButton("OK",null).show();
             }));
         }else tools.add(new QuickGameMenu.Action(QuickGameMenu.INFO,"Trợ giúp tương thích",()->Toast.makeText(this,"Thoát game rồi mở chế độ bình thường để sử dụng.",Toast.LENGTH_LONG).show()));
@@ -873,10 +882,20 @@ public class MainActivity extends SDLActivity
         return super.onGenericMotionEvent(evt);
     }
 
+    @Override
+    public void loadLibraries() {
+        for(String lib:getLibraries()){
+            RgssDiagnostics.checkpoint(this,mGameId,"Loading native library: "+lib);
+            org.libsdl.app.SDL.loadLibrary(lib,this);
+        }
+        RgssDiagnostics.checkpoint(this,mGameId,"Native libraries ready");
+    }
+
     /** Arguments for native mkxp-z (main.cpp / config.cpp). */
     @Override
     protected String[] getArguments()
     {
+        RgssDiagnostics.checkpoint(this,mGameId,"Entering SDL native main");
         java.util.ArrayList<String> args = new java.util.ArrayList<>();
         if (DEBUG)
             args.add("debug");
