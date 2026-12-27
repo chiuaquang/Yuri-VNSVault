@@ -45,6 +45,23 @@ public class ControlPalettePreviewTest {
   List<QuickGameMenu.Action> tools=Arrays.asList(new QuickGameMenu.Action(QuickGameMenu.TRANSLATE,"Việt hóa",noop),new QuickGameMenu.Action(QuickGameMenu.LIVE,"Dịch trực tiếp",noop),new QuickGameMenu.Action(QuickGameMenu.TRAINER,"Trainer",noop),new QuickGameMenu.Action(QuickGameMenu.ROTATE,"Xoay màn hình",noop),new QuickGameMenu.Action(QuickGameMenu.RESET,"Tải lại game",noop),new QuickGameMenu.Action(QuickGameMenu.AUDIO,"Âm thanh",noop),new QuickGameMenu.Action(QuickGameMenu.EDIT,"Chỉnh bản dịch",noop),new QuickGameMenu.Action(QuickGameMenu.EXIT,"Thoát game",noop));menu.setControls(quick,tools);
   launcher.setOnClickListener(v->{touch.setVisibility(View.VISIBLE);menu.setAnchor(launcher);menu.open();});render(root,"01-thu-gon");launcher.performClick();render(root,"02-dieu-khien");assertTrue(menu.isOpen());assertEquals(View.GONE,launcher.getVisibility());assertNotNull(find(menu,"Tạo / chỉnh phím ảo"));assertNotNull(find(menu,"Tải lại game"));
   long now=android.os.SystemClock.uptimeMillis();MotionEvent down=MotionEvent.obtain(now,now,MotionEvent.ACTION_DOWN,390,115,0),up=MotionEvent.obtain(now,now+20,MotionEvent.ACTION_UP,390,115,0);root.dispatchTouchEvent(down);root.dispatchTouchEvent(up);down.recycle();up.recycle();assertEquals("quick palette does not swallow gameplay taps",1,touches.get());
-  find(menu,"Công cụ trò chơi").performClick();render(root,"03-cong-cu");assertNotNull(find(menu,"Trainer"));assertEquals(View.GONE,touch.getVisibility());assertTrue(menu.back());assertEquals(View.VISIBLE,touch.getVisibility());layout(root);find(menu,"Tạo / chỉnh phím ảo").performClick();render(root,"04-tao-phim");assertTrue(touch.isEditing());assertNotNull(find(touch,"Lưu phím ảo"));assertNotNull(find(touch,"Hủy thay đổi"));assertNotNull(find(touch,"Tạo phím ảo"));touch.stopEditor(false);assertFalse(touch.isEditing());a.finish();
+  find(menu,"Công cụ trò chơi").performClick();render(root,"03-cong-cu");assertNotNull(find(menu,"Trainer"));assertEquals(View.GONE,touch.getVisibility());assertTrue(menu.back());assertEquals(View.VISIBLE,touch.getVisibility());layout(root);find(menu,"Tạo / chỉnh phím ảo").performClick();render(root,"04-tao-phim");assertTrue(touch.isEditing());assertNotNull(find(touch,"Lưu phím ảo"));assertNotNull(find(touch,"Hủy thay đổi"));assertNotNull(find(touch,"Tạo phím ảo"));touch.stopEditor(false);assertFalse(touch.isEditing());touch.toggleKeyboard();render(root,"05-ban-phim-abc");View toggle=find(touch,"Đổi bàn phím sang 123");assertNotNull(toggle);toggle.performClick();render(root,"06-ban-phim-ky-tu");assertNotNull(find(touch,"@"));assertNotNull(find(touch,"#"));touch.closeKeyboard();assertFalse(touch.isKeyboardOpen());a.finish();
  }
+ @Test public void upgradeSavedLayoutsOnRealAndroidStorage()throws Exception{
+  Activity a=Robolectric.buildActivity(Activity.class).setup().get();
+  for(boolean web:new boolean[]{true,false}){
+   String gameId=web?TouchLayout.webId("upgrade-web"):"upgrade-rgss";
+   TouchLayout old=web?TouchLayout.classicWebDefault():TouchLayout.classicRgssDefault();old.mouseMode=true;
+   File file=TouchLayout.fileFor(a,gameId);file.getParentFile().mkdirs();
+   java.nio.file.Files.write(file.toPath(),old.toJson().put("version",1).toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+   TouchLayout loaded=TouchLayout.load(a,gameId,false,web);assertEquals(7,loaded.controls.size());assertTrue(loaded.mouseMode);
+   assertEquals(2,new org.json.JSONObject(new String(java.nio.file.Files.readAllBytes(file.toPath()),java.nio.charset.StandardCharsets.UTF_8)).getInt("version"));
+   old.controls.get(0).x+=.11f;old.controls.get(0).size=101;String custom=old.toJson().put("version",1).toString();java.nio.file.Files.write(file.toPath(),custom.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+   loaded=TouchLayout.load(a,gameId,false,web);assertEquals(old.controls.size(),loaded.controls.size());assertEquals(101,loaded.controls.get(0).size,.001f);assertEquals(custom,new String(java.nio.file.Files.readAllBytes(file.toPath()),java.nio.charset.StandardCharsets.UTF_8));
+   String empty=new TouchLayout().toJson().put("version",1).toString();java.nio.file.Files.write(file.toPath(),empty.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+   assertTrue(TouchLayout.load(a,gameId,false,web).controls.isEmpty());assertEquals(empty,new String(java.nio.file.Files.readAllBytes(file.toPath()),java.nio.charset.StandardCharsets.UTF_8));
+   assertTrue((web?TouchLayout.classicWebDefault():TouchLayout.classicRgssDefault()).save(a,gameId));assertEquals(web?5:12,TouchLayout.load(a,gameId,false,web).controls.size());
+  }a.finish();
+ }
+
 }

@@ -163,7 +163,7 @@ Có **12 lựa chọn** trong **Cài đặt → Models**, Xưởng Việt hóa v
 
 Yuri VNSVault phát hành theo [GPL-3.0](LICENSE). Mỗi runtime và thành phần bên thứ ba giữ giấy phép riêng; xem [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-Cảm ơn [Tsumigeya](https://github.com/Yometenma/Tsumigeya), [TrRPG](https://github.com/chiuaquang/TrRPG), [Tyranor-Next](https://github.com/SIRENA-Core/Tyranor-Next), [mkxp-z Android Reworked](https://github.com/BookerRues9/mkxp-z-android-reworked), [RenPlay](https://github.com/Reset171/RenPlay), [MINE-SE](https://github.com/New-Traduction-Club/MINE-SE), [Ren’Py](https://www.renpy.org/), [EasyRPG](https://easyrpg.org/) và [ONScripter Android](https://github.com/matthewn4444/onscripter-engine-android).
+Cảm ơn [Tsumigeya](https://github.com/Yometenma/Tsumigeya), [TrRPG](https://github.com/chiuaquang/TrRPG), [Tyranor-Next](https://github.com/SIRENA-Core/Tyranor-Next), [JoiPad](https://github.com/joiplay/joipad) (MIT), [mkxp-z Android Reworked](https://github.com/BookerRues9/mkxp-z-android-reworked), [RenPlay](https://github.com/Reset171/RenPlay), [MINE-SE](https://github.com/New-Traduction-Club/MINE-SE), [Ren’Py](https://www.renpy.org/), [EasyRPG](https://easyrpg.org/) và [ONScripter Android](https://github.com/matthewn4444/onscripter-engine-android).
 
 ---
 

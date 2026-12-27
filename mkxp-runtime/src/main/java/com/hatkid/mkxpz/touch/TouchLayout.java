@@ -9,6 +9,7 @@ import org.json.JSONObject;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.ByteArrayOutputStream;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -41,6 +42,8 @@ public class TouchLayout
             {"Home",KeyEvent.KEYCODE_MOVE_HOME},{"End",KeyEvent.KEYCODE_MOVE_END},
             {"PgUp",KeyEvent.KEYCODE_PAGE_UP},{"PgDn",KeyEvent.KEYCODE_PAGE_DOWN},
             {"Insert",KeyEvent.KEYCODE_INSERT},{"-",KeyEvent.KEYCODE_MINUS},{"=",KeyEvent.KEYCODE_EQUALS},
+            {"@",KeyEvent.KEYCODE_AT},{"#",KeyEvent.KEYCODE_POUND},{"+",KeyEvent.KEYCODE_NUMPAD_ADD},{"*",KeyEvent.KEYCODE_NUMPAD_MULTIPLY},
+            {"Numpad /",KeyEvent.KEYCODE_NUMPAD_DIVIDE},{"(",KeyEvent.KEYCODE_NUMPAD_LEFT_PAREN},{")",KeyEvent.KEYCODE_NUMPAD_RIGHT_PAREN},{"`",KeyEvent.KEYCODE_GRAVE},
             {",",KeyEvent.KEYCODE_COMMA},{".",KeyEvent.KEYCODE_PERIOD},{"/",KeyEvent.KEYCODE_SLASH},
             {";",KeyEvent.KEYCODE_SEMICOLON},{"[",KeyEvent.KEYCODE_LEFT_BRACKET},{"]",KeyEvent.KEYCODE_RIGHT_BRACKET},
             {"'",KeyEvent.KEYCODE_APOSTROPHE},{"\\",KeyEvent.KEYCODE_BACKSLASH}
@@ -67,19 +70,47 @@ public class TouchLayout
     public static TouchLayout load(Context c, String gameId, boolean oneshot, boolean web)
     {
         File f = fileFor(c, gameId);
-        if (f.isFile() && f.length() <= 262144) {
-            try (InputStream in = new android.util.AtomicFile(f).openRead()) {
-                byte[] b = new byte[(int) f.length()];
-                int n = 0;
-                while (n < b.length) {
-                    int r = in.read(b, n, b.length - n);
-                    if (r < 0) break;
-                    n += r;
-                }
-                return fromJson(new JSONObject(new String(b, 0, n, "UTF-8")));
+        // AtomicFile may restore the .bak version. Bound the actual stream, not
+        // the old base file length, so a recovered file cannot be truncated.
+        if (f.isFile() || new File(f.getPath()+".bak").isFile()) {
+            try (InputStream in = new android.util.AtomicFile(f).openRead(); ByteArrayOutputStream out=new ByteArrayOutputStream()) {
+                byte[] bytes=new byte[4096];int n;
+                while((n=in.read(bytes))!=-1){if(out.size()+n>262144)throw new java.io.IOException("Touch layout too large");out.write(bytes,0,n);}
+                JSONObject raw=new JSONObject(out.toString("UTF-8"));
+                TouchLayout old=fromJson(raw),updated=upgradeSaved(raw,old,oneshot,web);
+                // Only migrate a positively identified old stock template. Never
+                // rewrite custom/empty layouts or an explicitly chosen classic v2 layout.
+                if(updated!=old)updated.save(c,gameId);
+                return updated;
             } catch (Exception ignored) {}
         }
         return web ? webDefault() : oneshot ? oneshotDefault() : genericDefault();
+    }
+
+    public static TouchLayout upgradeSaved(JSONObject raw,boolean oneshot,boolean web){
+        return upgradeSaved(raw,fromJson(raw),oneshot,web);
+    }
+    private static TouchLayout upgradeSaved(JSONObject raw,TouchLayout old,boolean oneshot,boolean web){
+        if(oneshot||raw.optInt("version",0)!=1)return old;
+        JSONArray rows=raw.optJSONArray("controls");
+        if(rows==null||rows.length()!=old.controls.size()||rows.length()==0)return old;
+        // Unknown row properties indicate a custom/newer schema; be conservative.
+        for(int i=0;i<rows.length();i++){
+            JSONObject row=rows.optJSONObject(i);if(row==null)return old;
+            java.util.Iterator<String> keys=row.keys();while(keys.hasNext()){
+                String key=keys.next();if(!java.util.Arrays.asList("type","key","label","x","y","size","opacity","toggle").contains(key))return old;
+            }
+            for(String key:new String[]{"type","key","label","x","y","size","opacity","toggle"})if(!row.has(key))return old;
+            // Require an explicitly valid v1 row: do not migrate malformed values
+            // that happen to normalize to a default during JSON decoding.
+            TouchControl decoded=old.controls.get(i);
+            if(!decoded.type.equals(row.optString("type"))||decoded.key!=row.optInt("key",-1)||!decoded.label.equals(row.optString("label"))||
+               (float)row.optDouble("x",Double.NaN)!=decoded.x||(float)row.optDouble("y",Double.NaN)!=decoded.y||
+               (float)row.optDouble("size",Double.NaN)!=decoded.size||row.optInt("opacity",-1)!=decoded.opacity||!(row.opt("toggle") instanceof Boolean))return old;
+        }
+        TouchLayout classic=web?classicWebDefault():classicRgssDefault();classic.mouseMode=old.mouseMode;
+        if(!EditorHistory.same(old,classic))return old;
+        TouchLayout modern=web?webDefault():genericDefault();modern.mouseMode=old.mouseMode;return modern;
     }
 
     public boolean save(Context c,String gameId) {
@@ -94,7 +125,7 @@ public class TouchLayout
     public JSONObject toJson() throws Exception
     {
         JSONObject o = new JSONObject();
-        o.put("version", 1);
+        o.put("version", 2);
         o.put("mouseMode", mouseMode);
         JSONArray a = new JSONArray();
         for (TouchControl t : controls)

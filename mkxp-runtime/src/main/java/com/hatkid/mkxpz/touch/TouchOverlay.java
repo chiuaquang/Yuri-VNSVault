@@ -71,6 +71,8 @@ public class TouchOverlay extends FrameLayout
     private boolean panelDragging;
     private LinearLayout keyboardPanel;
     private boolean keyboardOnly;
+    private int keyboardPage=KeyboardPages.LETTERS;
+    private long keyboardGeneration,keyboardReleaseEpoch;
 
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -281,8 +283,8 @@ public class TouchOverlay extends FrameLayout
 
     // ---------------------------------------------------------------- input
 
-    private void keyDown(int code) { pressedKeys.down(code); }
-    private void keyUp(int code) { pressedKeys.up(code); }
+    private void keyDown(int code) { if(web)pressedKeys.down(code);else for(int key:KeyboardPages.nativeSequence(code))pressedKeys.down(key); }
+    private void keyUp(int code) { if(web)pressedKeys.up(code);else{int[] keys=KeyboardPages.nativeSequence(code);for(int i=keys.length-1;i>=0;i--)pressedKeys.up(keys[i]);} }
     public void releasePressed() { releaseAll(); }
     @Override protected void onVisibilityChanged(View changed,int visibility){
         super.onVisibilityChanged(changed,visibility);
@@ -379,6 +381,7 @@ public class TouchOverlay extends FrameLayout
 
     private void releaseAll()
     {
+        keyboardReleaseEpoch++;
         for (int i = held.size() - 1; i >= 0; i--)
             release(held.keyAt(i));
         for (TouchControl c : layout.controls)
@@ -488,26 +491,70 @@ public class TouchOverlay extends FrameLayout
         return true;
     }
 
-    /** Live keyboard sends actual game keys, not IME text. */
+    /** Live keyboard sends actual game keys, not IME text. Layouts from MIT JoiPad. */
     public boolean isKeyboardOpen(){return keyboardPanel!=null;}
     public void closeKeyboard(){
         if(keyboardPanel==null)return;
-        releaseAll();removeView(keyboardPanel);keyboardPanel=null;
+        keyboardGeneration++;releaseAll();removeView(keyboardPanel);keyboardPanel=null;
         if(keyboardOnly){keyboardOnly=false;setVisibility(GONE);}
     }
     private void keyboardKey(LinearLayout row,String label,int key){
-        TextView b=Ui.text(ctx,label,14,Color.WHITE);
-        b.setGravity(Gravity.CENTER);b.setBackground(Ui.rounded(0xDD303030,Ui.dp(ctx,5)));
-        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,Ui.dp(ctx,36),1f);
+        TextView b=Ui.text(ctx,label.trim(),14,Color.WHITE);
+        b.setGravity(Gravity.CENTER);
+        b.setBackground(Ui.rounded(key==KeyEvent.KEYCODE_SWITCH_CHARSET?0xDD4A4A4A:0xDD303030,Ui.dp(ctx,5)));
+        b.setSingleLine(true);b.setTextSize(13);b.setFocusable(true);b.setClickable(true);
+        b.setContentDescription(key==KeyEvent.KEYCODE_SWITCH_CHARSET?"Đổi bàn phím sang "+label.trim():label.trim());
+        float weight=key==KeyEvent.KEYCODE_SPACE?3f:key==KeyEvent.KEYCODE_SWITCH_CHARSET?1.2f:1f;
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,Ui.dp(ctx,36),weight);
         lp.setMargins(Ui.dp(ctx,2),Ui.dp(ctx,2),Ui.dp(ctx,2),Ui.dp(ctx,2));
         row.addView(b,lp);
+        if(key==KeyEvent.KEYCODE_SWITCH_CHARSET){
+            b.setOnClickListener(v->switchKeyboard(KeyboardPages.nextCharset(keyboardPage)));return;
+        }
+        final long generation=keyboardGeneration;
+        final int[] keys=web?new int[]{key}:KeyboardPages.nativeSequence(key);
+        final long[] fingerEpoch={-1};
+        b.setOnClickListener(v->{
+            if(keyboardPanel==null||keyboardGeneration!=generation)return;
+            long epoch=keyboardReleaseEpoch;
+            for(int code:keys)keyDown(code);
+            handler.postDelayed(()->{
+                if(keyboardGeneration==generation&&keyboardReleaseEpoch==epoch)
+                    for(int i=keys.length-1;i>=0;i--)keyUp(keys[i]);
+            },70);
+        });
         b.setOnTouchListener((v,e)->{
             switch(e.getActionMasked()){
-                case MotionEvent.ACTION_DOWN:v.setAlpha(.55f);keyDown(key);return true;
-                case MotionEvent.ACTION_UP:case MotionEvent.ACTION_CANCEL:v.setAlpha(1f);keyUp(key);return true;
+                case MotionEvent.ACTION_DOWN:
+                    if(keyboardGeneration==generation&&fingerEpoch[0]!=keyboardReleaseEpoch){
+                        fingerEpoch[0]=keyboardReleaseEpoch;v.setAlpha(.55f);for(int code:keys)keyDown(code);
+                    }
+                    return true;
+                case MotionEvent.ACTION_UP:case MotionEvent.ACTION_CANCEL:
+                    if(fingerEpoch[0]>=0){
+                        long epoch=fingerEpoch[0];fingerEpoch[0]=-1;v.setAlpha(1f);
+                        if(keyboardGeneration==generation&&keyboardReleaseEpoch==epoch)
+                            for(int i=keys.length-1;i>=0;i--)keyUp(keys[i]);
+                    }
+                    return true;
                 default:return true;
             }
         });
+    }
+    private void switchKeyboard(int page){
+        if(keyboardPanel==null)return;
+        // Rebuild only the keyboard, never deliver charset switching as a game key.
+        keyboardGeneration++;releaseAll();keyboardPage=page;keyboardPanel.removeAllViews();
+        LinearLayout header=new LinearLayout(ctx);
+        header.addView(tb("Đóng bàn phím",v->closeKeyboard()));
+        header.addView(tb(page==KeyboardPages.FUNCTIONS?"ABC":"F1–F12",v->switchKeyboard(
+            keyboardPage==KeyboardPages.FUNCTIONS?KeyboardPages.LETTERS:KeyboardPages.FUNCTIONS)));
+        keyboardPanel.addView(header);
+        for(java.util.Map<Integer,String> keys:KeyboardPages.rows(page)){
+            LinearLayout row=new LinearLayout(ctx);
+            for(java.util.Map.Entry<Integer,String> entry:keys.entrySet())keyboardKey(row,entry.getValue(),entry.getKey());
+            keyboardPanel.addView(row);
+        }
     }
     public void toggleKeyboard(){
         if(keyboardPanel!=null){closeKeyboard();return;}
@@ -518,23 +565,7 @@ public class TouchOverlay extends FrameLayout
         keyboardPanel=new LinearLayout(ctx);
         keyboardPanel.setOrientation(LinearLayout.VERTICAL);
         keyboardPanel.setBackgroundColor(0xE0151515);
-        LinearLayout header=new LinearLayout(ctx);
-        header.addView(tb("Đóng bàn phím",v->closeKeyboard()));
-        keyboardPanel.addView(header);
-        String[] rows={"1234567890","QWERTYUIOP","ASDFGHJKL","ZXCVBNM"};
-        for(String keys:rows){
-            LinearLayout row=new LinearLayout(ctx);
-            for(char ch:keys.toCharArray())keyboardKey(row,String.valueOf(ch),
-                ch>='0'&&ch<='9'?KeyEvent.KEYCODE_0+ch-'0':KeyEvent.KEYCODE_A+ch-'A');
-            keyboardPanel.addView(row);
-        }
-        LinearLayout specials=new LinearLayout(ctx);
-        keyboardKey(specials,"Esc",KeyEvent.KEYCODE_ESCAPE);
-        keyboardKey(specials,"Shift",KeyEvent.KEYCODE_SHIFT_LEFT);
-        keyboardKey(specials,"Space",KeyEvent.KEYCODE_SPACE);
-        keyboardKey(specials,"⌫",KeyEvent.KEYCODE_DEL);
-        keyboardKey(specials,"Enter",KeyEvent.KEYCODE_ENTER);
-        keyboardPanel.addView(specials);
+        switchKeyboard(KeyboardPages.LETTERS);
         addView(keyboardPanel,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));
     }
 

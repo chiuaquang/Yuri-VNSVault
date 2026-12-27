@@ -62,24 +62,39 @@ public final class QuickGameMenu extends FrameLayout {
             if(index<quick.size()){Action extra=quick.get(index++);quickReset=iconButton(ctx,extra.icon,extra.title,extra.active);FrameLayout.LayoutParams rp=new FrameLayout.LayoutParams(size,size,edge|Gravity.BOTTOM);rp.setMargins(dp(10),0,dp(10),dp(10));addView(quickReset,rp);quickReset.setOnClickListener(v->{close();if(extra.run!=null)extra.run.run();});}
             if(index<quick.size()){LinearLayout row=new LinearLayout(ctx);row.setGravity(Gravity.CENTER);while(index<quick.size())addCircle(row,quick.get(index++),size,false);panel.addView(row);}
         }else{
-            // Secondary tools have a local translucent backing only; no gamepad overlap.
-            GradientDrawable backing=new GradientDrawable();backing.setColor(0xDE16171A);backing.setCornerRadius(dp(15));panel.setBackground(backing);
-            LinearLayout heading=new LinearLayout(ctx);heading.setGravity(Gravity.CENTER_VERTICAL);ImageButton back=iconButton(ctx,BACK,"Quay lại điều khiển",false);heading.addView(back,new LinearLayout.LayoutParams(dp(40),dp(40)));back.setOnClickListener(v->{setSecondary(false);render();});TextView t=new TextView(ctx);t.setText("CÔNG CỤ GAME");t.setTextColor(Color.WHITE);t.setTextSize(12);t.setPadding(dp(8),0,dp(12),0);heading.addView(t);panel.addView(heading);
+            // The tools page keeps the same individual floating controls as the
+            // first page; no solid rectangular menu, no list and no modal scrim.
+            panel.setBackground(null);
+            LinearLayout heading=new LinearLayout(ctx);heading.setGravity(Gravity.END);ImageButton back=iconButton(ctx,BACK,"Quay lại điều khiển",false);heading.addView(back,new LinearLayout.LayoutParams(dp(34),dp(34)));back.setOnClickListener(v->{setSecondary(false);render();});panel.addView(heading,new LinearLayout.LayoutParams(-1,-2));
             ScrollView scroll=new ScrollView(ctx);scroll.setFillViewport(false);scroll.setVerticalScrollBarEnabled(false);LinearLayout content=new LinearLayout(ctx);content.setOrientation(LinearLayout.VERTICAL);scroll.addView(content);
-            int cols=3;for(int i=0;i<tools.size();i+=cols){LinearLayout row=new LinearLayout(ctx);row.setGravity(Gravity.CENTER_HORIZONTAL);for(int j=0;j<cols&&i+j<tools.size();j++)addCircle(row,tools.get(i+j),dp(44),true);content.addView(row);}
-            int height=Math.max(dp(92),(getHeight()>0?getHeight():getResources().getDisplayMetrics().heightPixels)-dp(68));panel.addView(scroll,new LinearLayout.LayoutParams(-2,Math.min(height,((tools.size()+cols-1)/cols)*dp(79))));
+            int cols=3;for(int i=0;i<tools.size();i+=cols){LinearLayout row=new LinearLayout(ctx);row.setGravity(Gravity.END);for(int j=0;j<cols&&i+j<tools.size();j++)addCircle(row,tools.get(i+j),dp(36),true);content.addView(row);}
+            int height=Math.max(dp(92),(getHeight()>0?getHeight():getResources().getDisplayMetrics().heightPixels)-dp(54));panel.addView(scroll,new LinearLayout.LayoutParams(-2,Math.min(height,((tools.size()+cols-1)/cols)*dp(65))));
         }
     }
     private void addCircle(LinearLayout row,Action a,int size,boolean label){
         ImageButton button=iconButton(ctx,a.icon,a.title,a.active);
         Runnable perform=()->{if(a.run==null){showTools();return;}boolean keep=!label&&(CURSOR.equals(a.icon)||DIAGONAL.equals(a.icon)||FOUR.equals(a.icon)||KEYBOARD.equals(a.icon));if(!keep)close();a.run.run();if(keep&&onRefresh!=null)onRefresh.run();};button.setOnClickListener(v->perform.run());
         if(!label){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(size,size);p.setMargins(dp(2),dp(2),dp(2),dp(2));row.addView(button,p);}
-        else{LinearLayout cell=new LinearLayout(ctx);cell.setOrientation(LinearLayout.VERTICAL);cell.setGravity(Gravity.CENTER);cell.setPadding(dp(3),dp(3),dp(3),dp(3));cell.addView(button,new LinearLayout.LayoutParams(size,size));TextView title=new TextView(ctx);title.setGravity(Gravity.CENTER);title.setText(a.title);title.setTextColor(0xfff8f8f8);title.setTextSize(10);title.setMaxLines(2);title.setShadowLayer(3,0,1,Color.BLACK);cell.addView(title,new LinearLayout.LayoutParams(dp(76),dp(27)));title.setOnClickListener(v->perform.run());row.addView(cell,new LinearLayout.LayoutParams(dp(82),-2));}
+        else{LinearLayout cell=new LinearLayout(ctx);cell.setOrientation(LinearLayout.VERTICAL);cell.setGravity(Gravity.CENTER);cell.setPadding(dp(3),dp(3),dp(3),dp(3));cell.addView(button,new LinearLayout.LayoutParams(size,size));TextView title=new TextView(ctx);title.setGravity(Gravity.CENTER);title.setText(a.title);title.setTextColor(0xfff8f8f8);title.setTextSize(10);title.setMaxLines(2);title.setShadowLayer(4,0,1,Color.BLACK);cell.addView(title,new LinearLayout.LayoutParams(dp(68),dp(24)));title.setOnClickListener(v->perform.run());row.addView(cell,new LinearLayout.LayoutParams(dp(74),-2));}
     }
     public static ImageButton iconButton(Context c,String icon,String title,boolean active){
         ImageButton b=new ImageButton(c);b.setContentDescription(title);b.setTooltipText(title);b.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
         GradientDrawable fill=new GradientDrawable();fill.setShape(GradientDrawable.OVAL);fill.setColor(active?0xC24A5264:0xB5232326);GradientDrawable mask=new GradientDrawable();mask.setShape(GradientDrawable.OVAL);mask.setColor(Color.WHITE);b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x66FFFFFF),fill,mask));
-        int pad=Math.round(c.getResources().getDisplayMetrics().density*7);b.setPadding(pad,pad,pad,pad);b.setImageDrawable(new Glyph(icon));return b;
+        int pad=Math.round(c.getResources().getDisplayMetrics().density*7);b.setPadding(pad,pad,pad,pad);b.setImageDrawable(iconDrawable(c,icon));return b;
+    }
+    // Published MIT JoiPad resources (original vectors, not extracted from the APK).
+    private static Drawable iconDrawable(Context c,String icon){
+        int id=0;
+        switch(icon){
+            case KEYBOARD:id=com.hatkid.mkxpz.R.drawable.joipad_keyboard;break;
+            case RESET:id=com.hatkid.mkxpz.R.drawable.joipad_refresh;break;
+            case ROTATE:id=com.hatkid.mkxpz.R.drawable.joipad_rotate;break;
+            case AUDIO:id=com.hatkid.mkxpz.R.drawable.joipad_sound_on;break;
+            case SETTINGS:id=com.hatkid.mkxpz.R.drawable.joipad_settings;break;
+            case TRAINER:id=com.hatkid.mkxpz.R.drawable.joipad_flare;break;
+            case CLOSE:id=com.hatkid.mkxpz.R.drawable.joipad_close;break;
+        }
+        return id==0?new Glyph(icon):c.getDrawable(id);
     }
     public static Drawable glyph(String icon){return new Glyph(icon);}
     private static final class Glyph extends Drawable {

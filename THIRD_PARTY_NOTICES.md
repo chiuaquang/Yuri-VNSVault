@@ -29,3 +29,6 @@ Image supplied by the project owner; resized for all app and plugin brand resour
 
 ### RGSS compatibility (0.2.23)
 - Android Win32API adapter follows the pure-Ruby replacement approach in [Kawariki](https://github.com/Orochimarufan/Kawariki/tree/bb5ea9a79d5ca358c6f6bb8b3c31524beb29c7b4/mkxp) (GPL-3.0), and [Tsumigeya MkxpzCompat](https://github.com/Yometenma/Tsumigeya/blob/7bef278fb56e9612728c266b6958562b12f4c455/mac-native/Sources/TsumigeyaCore/MkxpzCompat.swift). Yuri's implementation for Android preserves the native MiniFFI class; unsupported Windows APIs are bounded compatibility stubs. No Windows DLL or third-party game scripts are redistributed.
+
+## JoiPad input components (0.2.42)
+- [JoiPad](https://github.com/joiplay/joipad), MIT, Copyright (c) 2021 JoiPlay, pinned commit `0a74ea17e224e6ef256c56d3eb5807de1a3df4c8`. The original `KeyboardUtils.java` and selected control vector resources (prefixed `joipad_`) are reused; Yuri supplies its own modern floating palette, game input and editor. Full original MIT text is bundled in `mkxp-runtime/src/main/assets/licenses/joipad-MIT.txt`. [Commons](https://github.com/joiplay/commons), MIT, commit `a389ce27960cc665b5fa05a9cf8f864ca38949f3`, was reviewed; no Commons runtime code or proprietary JoiPlay APK resources are redistributed.

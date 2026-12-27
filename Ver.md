@@ -4,9 +4,10 @@ Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
 ## 0.2.42 — Giao diện điều khiển nổi RPG Maker
 - Thay nút ba gạch, menu danh sách trắng MV/MZ và menu ngăn kéo XP/VX/VX Ace bằng biểu tượng tay cầm tròn và cụm điều khiển nổi nhỏ ở cạnh màn hình. Bật/tắt con trỏ, ẩn/hiện phím, 4D/8D, chỉnh phím và bàn phím nhanh; nút khởi động lại riêng ở góc dưới khi mở cụm điều khiển. Các công cụ Việt hóa, Trainer, âm thanh, xoay màn hình và thoát nằm trong bảng icon công cụ; không che toàn bộ màn hình lúc chơi.
-- Bố cục phím mặc định mới gồm Enter/Escape dạng chữ nhật, D-pad tách bốn hướng và Z/X/Shift Left/Space dạng tròn. Giữ bố cục đã lưu, cho phép chọn lại bố cục cổ điển hoặc mặc định mới trong trình chỉnh phím.
+- Bố cục phím mặc định mới gồm Enter/Escape dạng chữ nhật, D-pad tách bốn hướng và Z/X/Shift Left/Space dạng tròn. Bản nâng cấp chỉ tự cập nhật bố cục mặc định nguyên vẹn của bản cũ; giữ các phím tự chỉnh và bố cục trống. Có thể chọn lại bố cục cổ điển hoặc mặc định mới trong trình chỉnh phím.
 - Trình chỉnh phím có lưới và cụm nút tròn di chuyển được: tạo phím, chỉnh phím đã chọn, hoàn tác, lưu, hủy. Có thể đổi nhãn, kích thước, độ mờ, xóa. Hủy không ghi đè cấu hình cũ; hoàn tác giới hạn 40 thao tác.
 - Bỏ nút “Trợ giúp trò chơi” trùng lặp trên MV/MZ; mở Trainer từ bảng công cụ thống nhất. Giữ nguyên bản dịch, cấu hình, save và model đang chọn.
+- Tích hợp sơ đồ bàn phím ABC/123 từ Joipad MIT (JoiPlay), thêm trang phím F1–F12 và phím điều hướng, hỗ trợ cả Web và SDL; dùng một số biểu tượng mã nguồn mở, giữ ghi công và giấy phép.
 - Giữ chữ ký chiuaquang và versionCode = 1. Cần xác nhận trải nghiệm thiết bị thực tế.
 
 ## 0.2.41 — Tùy chỉnh phím ảo RPG Maker và bản dịch vừa khung

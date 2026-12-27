@@ -49,6 +49,14 @@ public final class WebKeySpec {
             case KeyEvent.KEYCODE_LEFT_BRACKET:return k("[","BracketLeft",219);
             case KeyEvent.KEYCODE_RIGHT_BRACKET:return k("]","BracketRight",221);
             case KeyEvent.KEYCODE_APOSTROPHE:return k("'","Quote",222);
+            case KeyEvent.KEYCODE_AT:return k("@","Digit2",50);
+            case KeyEvent.KEYCODE_POUND:return k("#","Digit3",51);
+            case KeyEvent.KEYCODE_NUMPAD_ADD:return k("+","NumpadAdd",107);
+            case KeyEvent.KEYCODE_NUMPAD_MULTIPLY:return k("*","NumpadMultiply",106);
+            case KeyEvent.KEYCODE_NUMPAD_DIVIDE:return k("/","NumpadDivide",111);
+            case KeyEvent.KEYCODE_NUMPAD_LEFT_PAREN:return k("(","NumpadParenLeft",57);
+            case KeyEvent.KEYCODE_NUMPAD_RIGHT_PAREN:return k(")","NumpadParenRight",48);
+            case KeyEvent.KEYCODE_GRAVE:return k("`","Backquote",192);
             case KeyEvent.KEYCODE_BACKSLASH:return k("\\","Backslash",220);
             default:return null;
         }
