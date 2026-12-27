@@ -10,6 +10,7 @@ public class SharedPreferences {
   private final SharedPreferences owner;private final Map<String,Object> changes=new HashMap<>();private final Set<String> removals=new HashSet<>();
   public Editor(){owner=null;}Editor(SharedPreferences owner){this.owner=owner;}
   public Editor putBoolean(String key,boolean v){changes.put(key,v);removals.remove(key);return this;}
+  public Editor putFloat(String key,float v){changes.put(key,v);removals.remove(key);return this;}
   public Editor putString(String key,String v){changes.put(key,v);removals.remove(key);return this;}
   public Editor remove(String key){changes.remove(key);removals.add(key);return this;}
   public boolean commit(){if(owner!=null)synchronized(owner){for(String key:removals)owner.values.remove(key);owner.values.putAll(changes);}return true;}

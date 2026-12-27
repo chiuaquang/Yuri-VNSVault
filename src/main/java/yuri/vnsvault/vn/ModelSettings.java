@@ -22,6 +22,50 @@ final class ModelSettings {
  static synchronized KeyPool pool(String provider,Profile profile){Profile old=profiles.get(provider);if(old==null||!old.keys.equals(profile.keys)||!old.endpoint.equals(profile.endpoint)||!old.model.equals(profile.model)){profiles.put(provider,profile);pools.put(provider,new KeyPool(profile.keys));}return pools.get(provider);}
  static String defaultChoice(Context c,boolean renpy){return yuri.vnsvault.shared.LiveChoices.normalize(c.getSharedPreferences(PREF,0).getString(renpy?"renpy-default":"rpg-default",renpy?"mlkit":"index9"));}
  static void setDefault(Context c,boolean renpy,String choice){if(yuri.vnsvault.shared.LiveChoices.valid(choice))c.getSharedPreferences(PREF,0).edit().putString(renpy?"renpy-default":"rpg-default",choice).apply();}
+ /** One per-game provider selection for workshop, help panel, and runtime.
+  * Keep existing engine keys canonical for compatibility with old installations.
+  * The global settings are defaults only when the game has no previous choice. */
+ static String gameChoice(Context c,Game g){
+  SharedPreferences p=c.getSharedPreferences("translation",0);
+  boolean renpy=g.engine.equals("Ren'Py"),rgss=Game.rgss(g.engine);
+  String fallback=defaultChoice(c,renpy);
+  if(renpy&&p.contains(g.id+"-renpy-live-choice"))return yuri.vnsvault.shared.LiveChoices.normalize(p.getString(g.id+"-renpy-live-choice",fallback));
+  if(!renpy&&(rgss?p.contains(g.id+"-rgss-live-choice"):p.contains(g.id+"-live-provider")||p.contains(g.id+"-live-model")))return yuri.vnsvault.shared.RpgAssistSettings.choice(p,g.id,rgss,fallback);
+  SharedPreferences legacy=c.getSharedPreferences("translate_settings",0);
+  return workshopChoice(legacy.getString(g.id+"-provider",""),legacy.getString("index-model",yuri.vnsvault.shared.LiveChoices.model(fallback)),fallback);
+ }
+ /** This never changes translation enabled, live enabled, language pair, or display. */
+ static void setGameChoice(Context c,Game g,String selected){
+  if(!yuri.vnsvault.shared.LiveChoices.valid(selected))return;
+  SharedPreferences.Editor editor=c.getSharedPreferences("translation",0).edit();
+  if(g.engine.equals("Ren'Py"))editor.putString(g.id+"-renpy-live-choice",selected);
+  else if(Game.rgss(g.engine))editor.putString(g.id+"-rgss-live-choice",selected);
+  else editor.putString(g.id+"-live-provider",yuri.vnsvault.shared.LiveChoices.provider(selected)).putString(g.id+"-live-model",yuri.vnsvault.shared.LiveChoices.model(selected));
+  editor.apply();
+ }
+ static String workshopChoice(String label,String indexModel,String fallback){
+  if(label.startsWith("Index"))return "Index-Translate-2B".equals(indexModel)?"index2":"Index-Translate-35B-A3B".equals(indexModel)?"index35":"index9";
+  if(label.startsWith("AI"))return "ai";
+  if(label.startsWith("Google ML Kit"))return "mlkit";
+  if(label.startsWith("Google Cloud"))return "cloud";
+  if(label.startsWith("Google Translate"))return "google";
+  if(label.startsWith("DeepLX"))return "deeplx";
+  if(label.startsWith("DeepL"))return "deepl";
+  if(label.startsWith("Zhiyi"))return "zhiyi";
+  if(label.startsWith("Lingva"))return "lingva";
+  if(label.startsWith("Bing"))return "bing";
+  return yuri.vnsvault.shared.LiveChoices.normalize(fallback);
+ }
+ static String workshopLabel(String choice){
+  switch(yuri.vnsvault.shared.LiveChoices.provider(choice)){
+   case "index":return "Index-Translate (API miễn phí)";
+   case "google":return "Google Translate Free (thử nghiệm)";
+   case "cloud":return "Google Cloud Translation v2 (API key)";
+   case "ai":return "AI (OpenAI compatible)";
+   default:return yuri.vnsvault.shared.LiveChoices.label(choice);
+  }
+ }
+
  static String defaultEndpoint(String provider){switch(provider){case "ai":return "https://api.openai.com/v1";case "deepl":return "https://api-free.deepl.com/v2/translate";case "deeplx":return "http://127.0.0.1:1188/translate";case "cloud":return "https://translation.googleapis.com/language/translate/v2";default:return "";}}
  static Profile get(Context c,String provider)throws Exception{
   SharedPreferences p=c.getSharedPreferences(PREF,0);

@@ -4,7 +4,7 @@ android {
  compileSdk 35
  buildToolsVersion "35.0.0"
  // Owner release policy: versionCode stays 1; only increment versionName.
- defaultConfig { applicationId 'yuri.vnsvault.vn'; minSdk 26; targetSdk 34; versionCode 1; versionName '0.2.38'; ndk { abiFilters 'arm64-v8a' } }
+ defaultConfig { applicationId 'yuri.vnsvault.vn'; minSdk 26; targetSdk 34; versionCode 1; versionName '0.2.39'; ndk { abiFilters 'arm64-v8a' } }
  sourceSets { main { java.srcDirs = ['src/main/java','src/mlkit/java','shared/src/main/java']; jniLibs.srcDirs=['src/main/lib']; java.exclude 'androidx/annotation/**' } }
  signingConfigs { dev { storeFile file(System.getenv('YURI_SIGNING_STORE') ?: 'build/dev.keystore'); storePassword (System.getenv('YURI_SIGNING_STORE_PASSWORD') ?: 'changeit'); keyAlias (System.getenv('YURI_SIGNING_ALIAS') ?: 'lx-dev'); keyPassword (System.getenv('YURI_SIGNING_KEY_PASSWORD') ?: 'changeit') } }
  buildTypes { release { minifyEnabled false; signingConfig signingConfigs.dev } }
@@ -30,3 +30,13 @@ tasks.withType(Test).configureEach {
 
 // RAR/RAR5, manual path-safe extraction. Apache-2.0 Android binding / BSD libarchive.
 dependencies { implementation 'me.zhanghai.android.libarchive:library:1.1.6' }
+
+
+// Bundle all version notes directly from the source-of-truth changelog.
+def releaseNotesDir = layout.buildDirectory.dir('generated/yuriReleaseNotes')
+def copyReleaseNotes = tasks.register('copyReleaseNotes', Copy) {
+ from('Ver.md')
+ into(releaseNotesDir)
+}
+android.sourceSets.main.assets.srcDir(releaseNotesDir)
+tasks.named('preBuild').configure { dependsOn(copyReleaseNotes) }

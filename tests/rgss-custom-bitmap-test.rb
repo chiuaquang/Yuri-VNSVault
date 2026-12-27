@@ -1,0 +1,86 @@
+# encoding: UTF-8
+require 'tmpdir'
+require 'fileutils'
+require 'json'
+require_relative 'rgss-native-json-fixture'
+class Rect
+  attr_reader :x,:y,:width,:height
+  def initialize(x,y,w,h);@x,@y,@width,@height=x,y,w,h;end
+end
+class Font
+  attr_accessor :size,:name,:shadow,:outline
+  def initialize;@size=12;@name='Default';@shadow=false;@outline=false;end
+  def self.exist?(_);true;end
+end
+class Bitmap
+  attr_reader :width,:height,:drawn,:cleared
+  attr_accessor :font
+  def initialize(w=320,h=200);@width,@height=w,h;@drawn=[];@cleared=[];@font=Font.new;end
+  def draw_text(*args);@drawn<<[args.dup,@font.name];end
+  def text_size(s);Rect.new(0,0,s.length*6,14);end
+  def clear;@drawn=[];end
+  def clear_rect(*args);@cleared<<args;end
+  def fill_rect(*args);end
+  def disposed?;!!@disposed;end
+  def dispose;@disposed=true;end
+end
+module Graphics
+  def self.update;:frame;end
+end
+module SceneManager
+  class << self;attr_accessor :scene;end
+end
+class Scene_Save;end
+class Scene_CustomQuest
+  def refresh;raise 'game refresh must never be called';end
+end
+def check(label,condition);raise "FAIL #{label}" unless condition; puts "PASS #{label}";end
+def tick;TsumigeyaRuntime.instance_variable_set(:@last,0);Graphics.update;end
+Dir.mktmpdir do |dir|
+  FileUtils.cp(File.expand_path('../src/main/assets/tsumigeya-assist/rgss.rb',__dir__),File.join(dir,'rgss.rb'))
+  config={'identity'=>'synthetic','edition'=>'VX Ace','sourceLanguage'=>'en','targetLanguage'=>'vi','translation'=>true,'live'=>true,'cheats'=>false,'displayMode'=>'translated','wordWrap'=>true}
+  File.write(File.join(dir,'config.json'),JSON.generate(config))
+  File.write(File.join(dir,'translations.json'),'{}')
+  load File.join(dir,'rgss.rb')
+  SceneManager.scene=Scene_CustomQuest.new
+  bitmap=Bitmap.new;bitmap.clear
+  bitmap.draw_text(0,0,150,24,'Quest status')
+  bitmap.draw_text(0,24,150,24,'Quest reward')
+  bitmap.draw_text(0,48,150,24,'Protected row')
+  bitmap.fill_rect(0,48,90,24,:color)
+  bitmap.draw_text(150,0,100,24,27,2)
+  stale=Bitmap.new;stale.clear;stale.draw_text(0,0,140,24,'Disposed row');stale.dispose
+  tick
+  check('Static custom menu text queued ahead of unrelated capture',JSON.parse(File.read(File.join(dir,'prefetch.json'))).first(2)==['Quest status','Quest reward'])
+  dict={'Quest status'=>'Trạng thái','Quest reward'=>'Phần thưởng','Protected row'=>'Không được xóa','Disposed row'=>'Không được vẽ','A detailed request for you'=>'Hãy tìm vật phẩm hiếm trong khu rừng','One short row'=>'Một dòng riêng'}
+  File.write(File.join(dir,'translations.json'),JSON.generate(dict));tick
+  values=bitmap.drawn.map { |a,_| a[4] }
+  check('Two separate custom rows repaint in place without game refresh',values.include?('Trạng thái') && values.include?('Phần thưởng') && bitmap.cleared.size==2)
+  check('Later overlapping drawing and disposed bitmap never cleared/repainted',!values.include?('Không được xóa') && stale.cleared.empty?)
+  check('Numeric value remains numeric; no generic object stringification',values.include?(27))
+  check('Native font restored after late rendering',bitmap.font.name=='Default')
+  # Direct drawing uses native dimensions. Large actual rectangles wrap;
+  # ordinary one-line fields retain height and geometry.
+  bitmap.draw_text(200,72,300,100,'A detailed request for you')
+  rows=bitmap.drawn.select { |a,_| a[0]==200 && a[1]>=72 }
+  check('Translated descriptive text wraps only within a tall measured box',rows.size>=2 && rows.all? { |a,_| a[2]<=120 && a[1]+a[3]<=172 && a[4].length*6<=120 })
+  bitmap.draw_text(200,176,300,24,'One short row')
+  check('Translated single row clamps to bitmap width without creating additional rows',bitmap.drawn.last[0]==[200,176,120,24,'Một dòng riêng'])
+  old=Bitmap.new;old.clear;old.draw_text(0,0,150,24,'Previous scene row')
+  SceneManager.scene=Scene_CustomQuest.new
+  dict['Previous scene row']='Không được sửa'
+  File.write(File.join(dir,'translations.json'),JSON.generate(dict));tick
+  check('A scene change discards old pending bitmaps',old.cleared.empty?)
+  SceneManager.scene=Scene_Save.new
+  dict['Save']='Tiết kiệm'
+  File.write(File.join(dir,'translations.json'),JSON.generate(dict));tick
+  check('Exact standard menu labels have safe Vietnamese fallback',TsumigeyaRuntime.translate_drawn('Save')=='Lưu game' && TsumigeyaRuntime.translate_drawn('Cancel')=='Hủy')
+  dict['Save']='Ghi bản lưu'
+  File.write(File.join(dir,'translations.json'),JSON.generate(dict));tick
+  check('User-reviewed menu translation takes precedence over fallback',TsumigeyaRuntime.translate_drawn('Save')=='Ghi bản lưu')
+  TsumigeyaRuntime.instance_variable_get(:@config)['displayMode']='original'
+  check('Original display bypasses menu label fallback',TsumigeyaRuntime.translate_drawn('Cancel')=='Cancel')
+  TsumigeyaRuntime.instance_variable_get(:@config)['displayMode']='translated'
+  SceneManager.scene=Scene_CustomQuest.new
+  check('Nonstandard custom dialogue scenes do not receive menu fallback',TsumigeyaRuntime.translate_drawn('Cancel')=='Cancel')
+end

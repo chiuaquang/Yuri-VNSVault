@@ -127,6 +127,14 @@ Dir.mktmpdir do |dir|
   check('Native translated dialogue wraps measured words within face-safe width',lines.size>1&&lines.all?{|line|win.contents.text_size(line).width<=284}&&lines.join(' ')==long)
   check('Wrap is render-only and original dictionary unchanged',$game_message.texts==['Long translation']&&JSON.parse(File.read(File.join(dir,'translations.json')))['Long translation']==long)
   win.resume
+  $game_message.add('Long translation')
+  narrow=Window_Message.new
+  def narrow.width;340;end
+  def narrow.height;120;end
+  narrow.start
+  narrowed=narrow.drawn.lines.map(&:chomp)
+  check('Oversized native contents wrap to narrower visible inner message frame',narrowed.all?{|line|narrow.contents.text_size(line).width<=200}&&narrowed.join(' ')==long)
+  narrow.resume
   $game_message.add('\\C[1]Control wrapping')
   File.write(File.join(dir,'translations.json'),JSON.generate({'\\C[1]Control wrapping'=>"\\C[1]#{long}"}));tick
   win=Window_Message.new;win.start

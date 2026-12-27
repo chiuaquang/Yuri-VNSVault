@@ -1,0 +1,83 @@
+package yuri.vnsvault.vn;
+
+import java.io.*;
+import java.nio.file.*;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+
+public final class RgssPatchWriterTest {
+ static void ok(boolean value,String label){if(!value)throw new AssertionError(label);System.out.println("PASS "+label);}
+ static void put(File f,byte[] bytes)throws Exception{f.getParentFile().mkdirs();Files.write(f.toPath(),bytes);}
+ static void command(ByteArrayOutputStream out,int code,String text)throws Exception{
+  out.write('o');CoreTest.sym(out,"RPG::EventCommand");MarshalScanner.length(out,2);CoreTest.sym(out,"@code");out.write('i');MarshalScanner.length(out,code);CoreTest.sym(out,"@parameters");out.write('[');MarshalScanner.length(out,1);CoreTest.str(out,text);
+ }
+ static byte[] events(int show)throws Exception{
+  ByteArrayOutputStream out=new ByteArrayOutputStream();out.write(4);out.write(8);out.write('[');MarshalScanner.length(out,3);
+  command(out,show,"Open the door.");command(out,355,"Open the door.");command(out,401,"Use \\C[1] magic.");return out.toByteArray();
+ }
+ static void u32(OutputStream out,int value)throws Exception{for(int i=0;i<4;i++)out.write(value>>>(i*8)&255);}
+ static byte[] archive(String name,byte[] payload)throws Exception{
+  byte[] n=name.getBytes(StandardCharsets.UTF_8);int k=9+3,seed=0x1234ABCD;
+  ByteArrayOutputStream out=new ByteArrayOutputStream();out.write(new byte[]{'R','G','S','S','A','D',0,3});u32(out,1);
+  int offset=12+16+n.length+4;u32(out,offset^k);u32(out,payload.length^k);u32(out,seed^k);u32(out,n.length^k);for(int i=0;i<n.length;i++)out.write((n[i]^k>>>(8*(i%4)))&255);u32(out,k);
+  for(int i=0;i<payload.length;i++){out.write((payload[i]^seed>>>(8*(i%4)))&255);if(i%4==3)seed=seed*7+3;}
+  return out.toByteArray();
+ }
+ static void checkEvent(File f,String expected,boolean xp)throws Exception{
+  byte[] bytes=Files.readAllBytes(f.toPath());MarshalScanner.Node root=new MarshalScanner(bytes).parse();
+  ok(root.list.get(0).fields.get("@parameters").list.get(0).s.equals(expected),"Native file "+f.getName()+" has actual translated event text");
+  ok(root.list.get(1).fields.get("@parameters").list.get(0).s.equals("Open the door."),"Script with same text stays byte-for-byte original");
+  ok(root.list.get(2).fields.get("@parameters").list.get(0).s.equals("Use \\C[1] magic."),"Broken control-code translation rejected");
+ }
+ public static void main(String[] args)throws Exception{
+  File base=Files.createTempDirectory("native-rgss-patch").toFile();
+  try{
+   for(String engine:Arrays.asList("RPG Maker XP","RPG Maker VX","RPG Maker VX Ace")){
+    File root=new File(base,engine);root.mkdirs();Game game=new Game(engine,engine,root,"Game.exe");
+    String ext=RgssPatchWriter.extension(game);boolean xp=ext.equals(".rxdata");
+    byte[] original=events(xp?101:401);File map=new File(root,"Data/Map001"+ext);put(map,original);
+    byte[] actor=GameTextSafetyTest.object("RPG::Actor","Alice Baker");put(new File(root,"Data/Actors"+ext),actor);
+    put(new File(root,"Data/Scripts"+ext),new byte[]{1,2,3});
+    put(new File(root,"Data/MapInfos"+ext),GameTextSafetyTest.object("RPG::MapInfo","Alice Baker"));
+    File patch=new File(root,"Translations/patch-en-vi");
+    Map<String,String> dict=new LinkedHashMap<>();dict.put("Open the door.","Mở cửa đi.");dict.put("Use \\C[1] magic.","Dùng phép thuật.");dict.put("Alice Baker","Alice Thợ Bánh");
+    RgssPatchWriter.Result result=RgssPatchWriter.writeNow(game,patch,dict,true);
+    ok(result.files==3&&result.changed==2&&result.skipped==0,"Native "+ext+" export creates selected real database files");
+    File exported=new File(patch,"Data/Map001"+ext);checkEvent(exported,"Mở cửa đi.",xp);
+    ok(Arrays.equals(original,Files.readAllBytes(map.toPath()))&&!new File(patch,"Data/Scripts"+ext).exists(),"Original Data and Scripts never overwritten");
+    ok(Arrays.equals(Files.readAllBytes(new File(root,"Data/MapInfos"+ext).toPath()),Files.readAllBytes(new File(patch,"Data/MapInfos"+ext).toPath())),"Internal map metadata unchanged");
+    dict.put("Open the door.","Hãy mở cửa.");RgssPatchWriter.request(game,patch,dict,true);
+    long until=System.currentTimeMillis()+8000;while(System.currentTimeMillis()<until){
+     MarshalScanner.Node saved=new MarshalScanner(Files.readAllBytes(exported.toPath())).parse();
+     if(saved.list.get(0).fields.get("@parameters").list.get(0).s.equals("Hãy mở cửa."))break;Thread.sleep(50);
+    }
+    checkEvent(exported,"Hãy mở cửa.",xp);
+    // A manual export with an edited dictionary starts from original bytes, never layers translations.
+    dict.remove("Open the door.");RgssPatchWriter.writeNow(game,patch,dict,true);checkEvent(exported,"Open the door.",xp);
+   }
+   File root=new File(base,"Archived");root.mkdirs();Game g=new Game("Archive","RPG Maker VX Ace",root,"Game.exe");
+   byte[] encrypted=archive("Data\\Map002.rvdata2",events(401));File ar=new File(root,"Game.rgss3a");put(ar,encrypted);
+   put(new File(root,"Data/Actors.rvdata2"),GameTextSafetyTest.object("RPG::Actor","Alice Baker"));
+   File patch=new File(root,"Translations/patch-en-vi");
+   RgssPatchWriter.Result r=RgssPatchWriter.writeNow(g,patch,Collections.singletonMap("Open the door.","Mở cửa."),true);
+   ok(r.files==2&&r.changed==1,"Mixed loose and archive Data exported together");
+   checkEvent(new File(patch,"Data/Map002.rvdata2"),"Mở cửa.",false);
+   ok(Arrays.equals(encrypted,Files.readAllBytes(ar.toPath())),"Original archive preserved");
+   File zip=new File(root,"test-patch.zip");TranslationCore.exportPatch(g,Collections.singletonMap("Open the door.","Mở cửa."),zip);
+   try(java.util.zip.ZipFile packed=new java.util.zip.ZipFile(zip)){
+    ok(packed.size()==2&&packed.getEntry("Data/Map002.rvdata2")!=null&&packed.getEntry("Data/Actors.rvdata2")!=null,"Native ZIP also includes loose and archive Data");
+    try(InputStream i=packed.getInputStream(packed.getEntry("Data/Map002.rvdata2"))){ok(new MarshalScanner(i.readAllBytes()).fields().stream().anyMatch(f->f.text.equals("Mở cửa.")),"Native ZIP contains translated Marshal bytes");}
+   }
+   File working=new File(base,"private-dict.json"),legacy=new File(root,"Translations/yuri-en-vi.json");
+   byte[] dictionary=new org.json.JSONObject().put("Open the door.","Mở cửa.").toString().getBytes(StandardCharsets.UTF_8);
+   put(working,dictionary);put(legacy,dictionary);ok(AssistConfig.removeMigratedRgssJson(working,legacy)&&!legacy.exists()&&working.isFile(),"Verified old public JSON retired only when working dictionary retains all entries");
+   put(legacy,new org.json.JSONObject().put("Open the door.","Hãy mở cửa.").toString().getBytes(StandardCharsets.UTF_8));
+   ok(!AssistConfig.removeMigratedRgssJson(working,legacy)&&legacy.isFile(),"Externally edited old JSON never silently deleted");
+   legacy.delete();AssistConfig.ensureAdjacent(g,"en","vi",working);
+   ok(!legacy.exists(),"RGSS launch no longer creates a public JSON backup");
+
+   byte[] metadata=events(101);
+   ok(Arrays.equals(metadata,new MarshalScanner(metadata).patch(Collections.singletonMap("Open the door.","Mở cửa."),"Map001.rvdata2",true)),"VX/Ace face metadata code 101 never translated");
+  }finally{FilesUtil.remove(base);}
+ }
+}

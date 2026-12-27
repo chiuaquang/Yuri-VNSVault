@@ -75,6 +75,11 @@ Dir.mktmpdir do |dir|
     output=wrapped.drawn.first
     check("#{edition} translated words wrap within visible page",output&&output.lines.size>1&&output.lines.map(&:chomp).join(' ')==long_translation&&output.lines.all?{|t|wrapped.contents.text_size(t.chomp).width<=112})
     check("#{edition} dictionary remains original unwrapped content",JSON.parse(File.read(File.join(dir,'translations.json')))[long_source]==long_translation)
+    def wrapped.width;120;end
+    short='Bản dịch vừa hộp thoại'
+    clamped=TsumigeyaRuntime.legacy_wrapped(wrapped,'different',short)
+    max=edition=='XP' ? 80 : 84
+    check("#{edition} oversized backing bitmap uses visible window minus padding",clamped.lines.size>1 && clamped.lines.map(&:chomp).join(' ')==short && clamped.lines.all?{|part|wrapped.contents.text_size(part.chomp).width<=max})
     saved_source="First paragraph\nSecond paragraph"
     saved_value="Đoạn đầu\nĐoạn sau"
     File.write(File.join(dir,'translations.json'),JSON.generate({saved_source=>saved_value}))

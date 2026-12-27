@@ -97,6 +97,18 @@ public class TouchOverlay extends FrameLayout
     }
 
     public TouchLayout getLayout() { return layout; }
+    /** Effective hit bounds in parent coordinates, including the hit slop. */
+    public java.util.ArrayList<int[]> menuObstacles(int width,int height)
+    {
+        java.util.ArrayList<int[]> out=new java.util.ArrayList<>();
+        for(TouchControl c:layout.controls){
+            float r=radius(c)*1.15f,cx=c.x*width,cy=c.y*height;
+            if(!Float.isFinite(r)||!Float.isFinite(cx)||!Float.isFinite(cy)||r<=0)continue;
+            out.add(new int[]{(int)Math.floor(cx-r),(int)Math.floor(cy-r),(int)Math.ceil(cx+r),(int)Math.ceil(cy+r)});
+        }
+        return out;
+    }
+
 
     public boolean isMouseMode() { return layout.mouseMode; }
 

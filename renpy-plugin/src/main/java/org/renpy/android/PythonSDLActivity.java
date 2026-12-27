@@ -433,8 +433,8 @@ public class PythonSDLActivity extends SDLActivity {
         boolean only=NativeTranslationBridge.isDictionaryOnly();
         RenpyOverlay.menu(this,"Việt hóa Ren’Py",NativeTranslationBridge.label(NativeTranslationBridge.source())+" → "+NativeTranslationBridge.label(NativeTranslationBridge.target()),
             new RenpyOverlay.Action("switch",on?(only?"Tắt bản dịch đã lưu":"Tắt dịch trực tiếp"):(only?"Bật bản dịch đã lưu":"Bật dịch trực tiếp"),on?(only?"Bản dịch ngoại tuyến":"Đang bật"):"Đang tắt",on?RenpyOverlay.GREEN:RenpyOverlay.TEXT,()->{
-                NativeTranslationBridge.setEnabled(!on);
-                Toast.makeText(this,on?"Đã tắt dịch":only?"Đã bật bản dịch đã lưu. Câu chưa dịch giữ nguyên văn bản gốc.":"Đã bật "+NativeTranslationBridge.choiceLabel()+". Chữ gốc vẫn hiển thị khi chờ.",Toast.LENGTH_LONG).show();translationMenu();
+                Runnable change=()->{NativeTranslationBridge.setEnabled(!on);Toast.makeText(this,on?"Đã tắt dịch":only?"Đã bật bản dịch đã lưu. Câu chưa dịch giữ nguyên văn bản gốc.":"Đã bật "+NativeTranslationBridge.choiceLabel()+". Chữ gốc vẫn hiển thị khi chờ.",Toast.LENGTH_LONG).show();translationMenu();};
+                if(!on&&!only)NativeTranslationBridge.ensureModel(this,NativeTranslationBridge.choice(),NativeTranslationBridge.source(),NativeTranslationBridge.target(),change);else change.run();
             }),
             new RenpyOverlay.Action("chip",only?"Chuyển sang dịch trực tiếp":"Dịch vụ / Model",only?"Chọn model để dịch thêm câu mới (có thể dùng mạng/API)":NativeTranslationBridge.choiceLabel(),this::chooseTranslationModel),
             new RenpyOverlay.Action("save","Chỉ dùng bản dịch đã lưu",only?"Đang dùng • không gọi dịch vụ/model":"Ngoại tuyến • câu thiếu giữ nguyên",()->{NativeTranslationBridge.setDictionaryOnly();Toast.makeText(this,"Đã bật bản dịch đã lưu (ngoại tuyến)",Toast.LENGTH_SHORT).show();translationMenu();}),
@@ -442,19 +442,19 @@ public class PythonSDLActivity extends SDLActivity {
             new RenpyOverlay.Action("translate","Ngôn ngữ đích",NativeTranslationBridge.label(NativeTranslationBridge.target()),()->chooseTranslationLanguage(false)),
             new RenpyOverlay.Action("edit","Chỉnh sửa bản dịch trực tiếp","Sửa câu vừa dịch và lưu vào từ điển",()->NativeTranslationBridge.openEditor(this)),
             new RenpyOverlay.Action("save","Xuất file .rpy ngay","Lưu bản dịch đã hoàn thành",()->{NativeTranslationBridge.exportRpyNow();Toast.makeText(this,"Đang xuất .rpy. Xem Trạng thái.",Toast.LENGTH_LONG).show();}),
-            new RenpyOverlay.Action("status","Trạng thái / thử lại","Xem tiến độ và lỗi dịch",()->RenpyOverlay.confirm(this,"Trạng thái dịch",NativeTranslationBridge.status(),"Thử lại",()->NativeTranslationBridge.retry())));
+            new RenpyOverlay.Action("status","Trạng thái / thử lại","Xem tiến độ và lỗi dịch",()->RenpyOverlay.confirm(this,"Trạng thái dịch",NativeTranslationBridge.status(),"Thử lại",()->{if(NativeTranslationBridge.isDictionaryOnly())NativeTranslationBridge.retry();else NativeTranslationBridge.ensureModel(this,NativeTranslationBridge.choice(),NativeTranslationBridge.source(),NativeTranslationBridge.target(),NativeTranslationBridge::retry);})));
     }
 
     private void chooseTranslationModel(){
         boolean wasOnly=NativeTranslationBridge.isDictionaryOnly();
         RenpyOverlay.select(this,wasOnly?"Chọn model để bật dịch trực tiếp":"Chọn dịch vụ / Model",LiveChoices.LABELS,wasOnly?-1:LiveChoices.index(NativeTranslationBridge.choice()),index->{
             String id=LiveChoices.IDS[index];Runnable change=()->{boolean ok=NativeTranslationBridge.setChoice(id);if(ok&&wasOnly)NativeTranslationBridge.setEnabled(true);Toast.makeText(this,ok?(wasOnly?"Đã chuyển sang dịch trực tiếp • ":"Đã chọn ")+LiveChoices.label(id)+"; câu đã dịch được giữ lại.":"Cặp ngôn ngữ chưa hỗ trợ dịch vụ.",Toast.LENGTH_LONG).show();translationMenu();};
-            if(LiveChoices.online(id))RenpyOverlay.confirm(this,LiveChoices.label(id),"Chỉ văn bản cần dịch gửi tới dịch vụ đã chọn. Không gửi save hay file game.",wasOnly?"Bật dịch trực tiếp":"Chọn model",change);else if(LiveChoices.localModel(id))RenpyOverlay.confirm(this,LiveChoices.label(id),"Tải model trước trong ứng dụng Yuri VNSVault chính → Cài đặt → Models. Dịch tại máy, không gửi văn bản lên mạng." ,wasOnly?"Bật dịch trực tiếp":"Chọn model",change);else if(wasOnly)RenpyOverlay.confirm(this,LiveChoices.label(id),"Model có thể cần tải lần đầu. Từ điển đã lưu được giữ lại.","Bật dịch trực tiếp",change);else change.run();
+            if(LiveChoices.online(id))RenpyOverlay.confirm(this,LiveChoices.label(id),"Chỉ văn bản cần dịch gửi tới dịch vụ đã chọn. Không gửi save hay file game.",wasOnly?"Bật dịch trực tiếp":"Chọn model",change);else NativeTranslationBridge.ensureModel(this,id,NativeTranslationBridge.source(),NativeTranslationBridge.target(),change);
         });
     }
     private void chooseTranslationLanguage(boolean from){
         String[] choices=NativeTranslationBridge.languages(from);int selected=NativeTranslationBridge.indexOf(from?NativeTranslationBridge.source():NativeTranslationBridge.target(),from);
-        RenpyOverlay.select(this,from?"Ngôn ngữ gốc":"Ngôn ngữ đích",choices,selected,index->{String code=NativeTranslationBridge.codeAt(index,from);NativeTranslationBridge.setLanguages(from?code:NativeTranslationBridge.source(),from?NativeTranslationBridge.target():code);translationMenu();});
+        RenpyOverlay.select(this,from?"Ngôn ngữ gốc":"Ngôn ngữ đích",choices,selected,index->{String code=NativeTranslationBridge.codeAt(index,from),s=from?code:NativeTranslationBridge.source(),t=from?NativeTranslationBridge.target():code;Runnable change=()->{NativeTranslationBridge.setLanguages(s,t);translationMenu();};if(NativeTranslationBridge.isEnabled()&&!NativeTranslationBridge.isDictionaryOnly())NativeTranslationBridge.ensureModel(this,NativeTranslationBridge.choice(),s,t,change);else change.run();});
     }
 
     private void createLoadingCard() {

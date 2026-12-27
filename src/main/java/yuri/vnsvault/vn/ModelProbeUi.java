@@ -50,6 +50,7 @@ final class ModelProbeUi {
    if(active[0]!=null)return;
    String id=LiveChoices.IDS[models.getSelectedItemPosition()],source=TranslationLanguage.CODES[from.getSelectedItemPosition()],target=TranslationLanguage.CODES[to.getSelectedItemPosition()],text=sample.getText().toString().trim();
    try{ModelProbe.validate(id,source,target,text);}catch(ProviderFailure e){status.setTextColor(ui.red);status.setText(e.getMessage());output.setText("Chưa có bản dịch");output.setTextColor(ui.muted);duration.setText("");return;}
+   OfflineReadinessUi.ensure(a,id,source,target,()->{if(active[0]!=null||!dialog.isShowing())return;
    ModelProbe probe=new ModelProbe(a,id,source,target,text);active[0]=probe;started[0]=SystemClock.elapsedRealtime();models.setEnabled(false);from.setEnabled(false);to.setEnabled(false);sample.setEnabled(false);busy.setVisibility(View.VISIBLE);
    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setText("Hủy");status.setTextColor(ui.muted);status.setText("Đang dịch bằng "+LiveChoices.label(id)+"…");output.setTextColor(ui.muted);output.setText("Đang chờ bản dịch thực tế…");timer.post(tick);
    probe.start(result->a.runOnUiThread(()->{
@@ -58,6 +59,7 @@ final class ModelProbeUi {
     dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(true);dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setText("Đóng");dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
     boolean canceled=probe.cancelled();status.setTextColor(canceled?ui.muted:result.translated?ui.green:ui.red);status.setText(canceled?"Đã hủy kiểm tra.":result.message);duration.setText(String.format(Locale.US,"Tổng thời gian: %.2f giây (gồm nạp model/kết nối)",result.millis/1000.0));output.setTextColor(canceled||result.text.isEmpty()?ui.muted:ui.text);output.setText(canceled||result.text.isEmpty()?"Không có bản dịch":result.text);
    }));
+   });
   });
  }
  private static Spinner spinner(Activity a,String[] labels,int selected){

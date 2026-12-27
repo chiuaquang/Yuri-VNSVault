@@ -2,6 +2,17 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
+## 0.2.39 — Data Việt hóa RGSS, đồng bộ Models và lịch sử cập nhật
+- RPG Maker XP / VX / VX Ace: xuất dữ liệu Ruby Marshal thật (.rxdata / .rvdata / .rvdata2) trong Translations/patch-<nguồn>-<đích>/Data của từng game. Không tạo JSON công khai mới; từ điển chạy nội bộ. JSON cũ chỉ dọn sau khi xuất Data thành công và xác nhận tất cả mục còn trong bộ nhớ riêng; nếu có sửa khác, giữ để tránh mất dữ liệu. Dùng lại từ điển đã lưu; tự cập nhật ở nền khi dịch thêm trong xưởng, khi rời game RGSS hoặc xuất bằng nút “Xuất Data đã Việt hóa”.
+- Hỗ trợ đồng thời Data rời và tài nguyên chuẩn bên trong Game.rgssad / Game.rgss2a / Game.rgss3a. Kiểm tra cấu trúc Marshal, giới hạn dung lượng, mã điều khiển, tham chiếu dùng chung và ngữ cảnh trước khi ghi nguyên tử. Không sửa Data, Scripts, save hay archive gốc; không chép đè lên Data đang chạy để tránh văng game. Các chữ do script tự dựng hoặc TES/WFcrypt vẫn dùng từ điển khi chơi, không giả vờ xuất được kho TES tùy biến.
+- RGSS: ưu tiên chữ do script vẽ trong bảng nhiệm vụ, điểm đến, thông tin, trạng thái. Dùng lại bản dịch đã lưu và cập nhật ngay vùng chữ đang hiện nếu bitmap/cảnh vẫn an toàn; không gọi lại refresh hoặc chạy lại sự kiện. Giới hạn hàng đợi và giảm tra cứu lặp để hạn chế lag. Đo chiều rộng/chiều cao khung thoại hiển thị thực tế (không chỉ bitmap), chừa padding và phần cuộn; khung nhiều dòng tự xuống dòng, ô một dòng giữ kích thước, không vẽ đè nội dung khác. Dùng nhãn Việt chuẩn Save → Lưu game và Cancel → Hủy trong menu Anh–Việt khi thiếu bản dịch hoặc gặp lỗi dịch máy đã biết; chế độ bản dịch không chèn thêm tiếng Anh. Custom bitmap không xác định an toàn dùng bản dịch ở lần vẽ tiếp theo.
+- Icon Yuri XP/VX/VX Ace mặc định gần góc trên phải, tránh FPS và nút tay cầm. Kéo thả để di chuyển, nhớ vị trí theo game, chạm để mở menu.
+- MV/MZ dùng cùng hộp Trợ giúp RPG Maker với XP/VX/VX Ace: bật Việt hóa, Trainer, tự dịch, chọn model, hiển thị bản dịch, xuống dòng và cỡ chữ.
+- Nhớ model cụ thể cho từng game giữa Xưởng Việt hóa, Trợ giúp và khi chơi; cài đặt Models là mặc định của game chưa chọn. Không tự đổi model khi bắt đầu tiến trình hoặc mở game; giữ cặp ngôn ngữ và chế độ dịch đã lưu.
+- Khi thiếu dữ liệu ML Kit hoặc model GGUF ngoại tuyến, hiển thị yêu cầu tải/kiểm tra trước khi bắt đầu dịch. Có thể tiếp tục dùng từ điển đã lưu; không gửi văn bản sang model khác. Google ML Kit của plugin Ren’Py dùng kho model riêng của plugin.
+- Mục Cài đặt → Thông tin cập nhật hiển thị phiên bản đang cài, toàn bộ lịch sử và nội dung cập nhật từ Ver.md, đọc ngoại tuyến; nút GitHub Releases để kiểm tra bản phát hành mới.
+- Giữ chữ ký chiuaquang và versionCode = 1. Cần cập nhật cả plugin Ren’Py khi dùng cải tiến kiểm tra model trên engine này. Kiểm tra trên Android thực tế vẫn cần thiết.
+
 ## 0.2.38 — Sửa bản dịch đã lưu không hiện (MV/MZ, RGSS, Ren’Py)
 - Sửa tình trạng bản dịch đã được lưu trong JSON nhưng hộp thoại đang mở vẫn hiện tiếng Anh. Khi từ điển cập nhật, vẽ lại trang thoại thuần văn bản đang dừng chờ xác nhận trong chính cửa sổ game; không chèn lớp chữ nổi, không chạy lại sự kiện.
 - Khi xưởng Việt hóa đang giữ câu hoặc cầu nối đang bận, tự thử lại có giới hạn thay vì đánh dấu lỗi và bỏ qua câu 30 giây. Câu đã có bản dịch dùng ngay, không gọi model lần nữa.

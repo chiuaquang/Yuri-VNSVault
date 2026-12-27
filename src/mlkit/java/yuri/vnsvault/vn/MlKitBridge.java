@@ -31,7 +31,7 @@ public final class MlKitBridge {
  private static Translator client;private static String source="",target="";
  private static volatile MlKitModelWorkflow.Progress pairStatus;
  private MlKitBridge(){}
- public static void initialize(Context c){if(c!=null)app=c.getApplicationContext();}
+ public static synchronized void initialize(Context c){if(c!=null&&app==null){app=c.getApplicationContext();try{com.google.mlkit.common.MlKit.initialize(app);}catch(IllegalStateException alreadyInitialized){/* Main-process provider may have initialized the SDK already. */}}}
  static String networkHint(){
   Context c=app;if(c==null)return "Không xác định kết nối";
   try{
@@ -138,16 +138,22 @@ public final class MlKitBridge {
   if(TranslateLanguage.fromLanguageTag(lang)==null||TranslateLanguage.fromLanguageTag(dest)==null)throw new IllegalArgumentException("ML Kit không hỗ trợ cặp ngôn ngữ");
   if(lang.equals(dest))throw new IllegalArgumentException("Ngôn ngữ gốc và đích phải khác nhau");
  }
- private static void ensurePair(String lang,String dest,boolean wifiOnly,boolean allowDownload)throws Exception{
-  validatePair(lang,dest);
-  synchronized(modelRequests){if(deleting.contains(lang)||deleting.contains(dest))throw ProviderFailure.busy("ML Kit đang xóa model; thử lại sau");}
-  if(recentlyVerified(lang)&&recentlyVerified(dest))return;
+ /** Read-only SDK readiness check; source "auto" checks the destination now and
+  * is checked again against the detected language before the first translation. */
+ public static String[] missingModels(String lang,String dest)throws Exception{
+  if(!"auto".equals(lang))validatePair(lang,dest);
+  else if(TranslateLanguage.fromLanguageTag(dest)==null)throw new IllegalArgumentException("ML Kit không hỗ trợ ngôn ngữ đích");
+  LinkedHashSet<String> requested=new LinkedHashSet<>();
+  if(!"auto".equals(lang))requested.add(lang);requested.add(dest);
   try{
-   if(allowDownload)downloadModels(new String[]{lang,dest},wifiOnly,p->pairStatus=p);
-   else{
-    if(!verified(lang,3000,true)||!verified(dest,3000,true))throw new ProviderFailure("ML Kit: tải đủ model ngôn ngữ gốc và đích ở Cài đặt → Models trước khi dịch trực tiếp",true);
-   }
-  }catch(TimeoutException e){throw new ProviderFailure("ML Kit quá thời gian chờ model. Mở Cài đặt → Models, kiểm tra Wi-Fi/mạng di động và thử lại.",true);}
+   return MlKitModelWorkflow.missing(requested,3000,(code,timeout)->verified(code,timeout,true)).toArray(new String[0]);
+  }catch(TimeoutException e){throw new ProviderFailure("ML Kit: quá thời gian kiểm tra model. Mở Cài đặt → Models để kiểm tra và thử lại.",true);}
+ }
+ public static void requireModels(String lang,String dest)throws Exception{
+  String[] missing=missingModels(lang,dest);
+  if(missing.length==0)return;
+  ArrayList<String> labels=new ArrayList<>();for(String code:missing)labels.add(TranslationLanguage.label("zh".equals(code)?"zh-CN":code)+" ("+code+")");
+  throw new ProviderFailure("ML Kit chưa tải: "+String.join(", ",labels)+". Tải ngôn ngữ ở Cài đặt → Models trước khi dịch.",true);
  }
  public static String preparationStatus(){MlKitModelWorkflow.Progress p=pairStatus;return p==null?"":phaseName(p.phase)+" • "+p.code+" • "+p.verified+"/"+p.total+" model";}
  public static String detect(String text)throws Exception{LanguageIdentifier identifier=LanguageIdentification.getClient();try{return waitTask(identifier.identifyLanguage(text),30000);}finally{identifier.close();}}
@@ -155,22 +161,17 @@ public final class MlKitBridge {
   ArrayList<String> accepted=new ArrayList<>();LanguageIdentifier identifier=LanguageIdentification.getClient(new LanguageIdentificationOptions.Builder().setConfidenceThreshold(.60f).build());
   try{for(String line:lines){if(Thread.currentThread().isInterrupted())throw new InterruptedException();if(RenpySourceFilter.acceptEnglish(line,text->waitTask(identifier.identifyLanguage(text),4000)))accepted.add(line);}}finally{identifier.close();}return accepted;
  }
- public static void prepare(String lang,String dest,boolean wifiOnly)throws Exception{pairStatus=null;ensurePair(lang,dest,wifiOnly,true);}
+ public static void prepare(String lang,String dest,boolean wifiOnly)throws Exception{pairStatus=null;requireModels(lang,dest);}
  public static void prepareWithProgress(String lang,String dest,boolean wifiOnly,Consumer<MlKitModelWorkflow.Progress> progress)throws Exception{
-  pairStatus=null;validatePair(lang,dest);
-  boolean cached;
-  synchronized(modelRequests){
-   if(deleting.contains(lang)||deleting.contains(dest))throw ProviderFailure.busy("ML Kit đang xóa model; thử lại sau");
-   cached=recentlyVerified(lang)&&recentlyVerified(dest);
-  }
-  if(cached){MlKitModelWorkflow.Progress ready=new MlKitModelWorkflow.Progress(MlKitModelWorkflow.Phase.READY,dest,2,2,0,"Model đã xác nhận trong phiên này");pairStatus=ready;if(progress!=null)progress.accept(ready);return;}
-  downloadModels(new String[]{lang,dest},wifiOnly,p->{pairStatus=p;if(progress!=null)progress.accept(p);});
+  pairStatus=null;validatePair(lang,dest);requireModels(lang,dest);
+  MlKitModelWorkflow.Progress ready=new MlKitModelWorkflow.Progress(MlKitModelWorkflow.Phase.READY,dest,2,2,0,"Model đã tải và được xác nhận");pairStatus=ready;if(progress!=null)progress.accept(ready);
  }
+ // The only code allowed to download weights is the explicit Model management UI.
  public static String translate(String text,String lang,String dest,boolean wifiOnly)throws Exception{return translateInternal(text,lang,dest,wifiOnly,true);}
  public static String translateReady(String text,String lang,String dest,boolean wifiOnly)throws Exception{return translateInternal(text,lang,dest,wifiOnly,false);}
- private static String translateInternal(String text,String lang,String dest,boolean wifiOnly,boolean allowDownload)throws Exception{
-  ensurePair(lang,dest,wifiOnly,allowDownload);
-  if(!clientLock.tryLock(allowDownload?10000:2000,TimeUnit.MILLISECONDS))throw ProviderFailure.busy("ML Kit đang xử lý câu khác; sẽ thử lại");
+ private static String translateInternal(String text,String lang,String dest,boolean wifiOnly,boolean batch)throws Exception{
+  validatePair(lang,dest);requireModels(lang,dest);
+  if(!clientLock.tryLock(batch?10000:2000,TimeUnit.MILLISECONDS))throw ProviderFailure.busy("ML Kit đang xử lý câu khác; sẽ thử lại");
   try{
    synchronized(modelRequests){if(deleting.contains(lang)||deleting.contains(dest))throw ProviderFailure.busy("ML Kit đang xóa model; thử lại sau");}
    boolean cold=client==null||!lang.equals(source)||!dest.equals(target);
@@ -178,7 +179,7 @@ public final class MlKitBridge {
     if(client!=null)client.close();client=null;
     client=Translation.getClient(new TranslatorOptions.Builder().setSourceLanguage(lang).setTargetLanguage(dest).build());source=lang;target=dest;
    }
-   try{return waitTask(client.translate(text),allowDownload?60000:cold?15000:8000);}
+   try{return waitTask(client.translate(text),batch?60000:cold?15000:8000);}
    catch(Exception e){if(!(e instanceof InterruptedException)){invalidate(lang);invalidate(dest);}if(client!=null){client.close();client=null;source="";target="";}
     if(e instanceof TimeoutException)throw new ProviderFailure(cold?"ML Kit nạp model vào RAM quá lâu; thử lại sau":"ML Kit xử lý câu quá thời gian; thử lại sau",false);
     throw e;

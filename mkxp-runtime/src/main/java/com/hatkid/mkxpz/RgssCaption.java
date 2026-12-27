@@ -35,8 +35,8 @@ final class RgssCaption {
   pendingDot.setContentDescription("Đang dịch");pendingDot.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);
   pendingDot.setClickable(false);pendingDot.setFocusable(false);pendingDot.setVisibility(View.GONE);
   RelativeLayout.LayoutParams dotParams=new RelativeLayout.LayoutParams(Ui.dp(a,10),Ui.dp(a,10));
-  dotParams.addRule(RelativeLayout.RIGHT_OF,menu.getId());dotParams.addRule(RelativeLayout.ALIGN_TOP,menu.getId());
-  dotParams.leftMargin=Ui.dp(a,4);dotParams.topMargin=Ui.dp(a,2);parent.addView(pendingDot,dotParams);
+  dotParams.addRule(RelativeLayout.ALIGN_RIGHT,menu.getId());dotParams.addRule(RelativeLayout.ALIGN_TOP,menu.getId());
+  dotParams.rightMargin=Ui.dp(a,2);dotParams.topMargin=Ui.dp(a,2);parent.addView(pendingDot,dotParams);
   parent.addOnLayoutChangeListener(layout);parent.post(()->position());handler.post(tick);
  }
  private final View.OnLayoutChangeListener layout=(v,l,t,r,b,ol,ot,or,ob)->position();

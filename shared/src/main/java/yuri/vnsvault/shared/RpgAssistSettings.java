@@ -1,0 +1,44 @@
+package yuri.vnsvault.shared;
+
+import android.content.SharedPreferences;
+
+/** Keep the common RPG help panel wired to each runtime's existing preferences. */
+public final class RpgAssistSettings {
+ private RpgAssistSettings(){}
+ public static boolean live(SharedPreferences p,String id,boolean rgss){
+  return p.getBoolean(id+(rgss?"-rgss-live":"-live"),false);
+ }
+ public static String choice(SharedPreferences p,String id,boolean rgss,String defaultChoice){
+  String fallback=LiveChoices.normalize(defaultChoice);
+  if(rgss)return LiveChoices.normalize(p.getString(id+"-rgss-live-choice",fallback));
+  // MV/MZ stored provider + model long before the common help panel.
+  // Recover the selected Index size as well as the standalone provider IDs.
+  String provider=p.getString(id+"-live-provider",LiveChoices.provider(fallback));
+  String model=p.getString(id+"-live-model",LiveChoices.model(fallback));
+  for(String value:LiveChoices.IDS){
+   if(!LiveChoices.provider(value).equals(provider))continue;
+   if(!"index".equals(provider)||LiveChoices.model(value).equals(model))return value;
+  }
+  return "index".equals(provider)?"index9":fallback;
+ }
+ public static void save(SharedPreferences p,String id,boolean rgss,boolean translate,boolean trainer,
+                         boolean live,String selected,String display,boolean wrap,float font){
+  String choice=LiveChoices.normalize(selected);
+  String mode="bilingual".equals(display)||"original".equals(display)?display:"translated";
+  SharedPreferences.Editor editor=p.edit()
+      .putBoolean(id,translate||live)
+      .putBoolean(id+"-trainer",trainer)
+      .putBoolean(id+"-dictionary-only",!live)
+      .putString(id+"-display",mode)
+      .putBoolean(id+"-wrap",wrap)
+      .putFloat(id+"-font",Math.max(.5f,Math.min(1f,font)));
+  if(rgss){
+   editor.putBoolean(id+"-rgss-live",live).putString(id+"-rgss-live-choice",choice);
+  }else{
+   editor.putBoolean(id+"-live",live)
+       .putString(id+"-live-provider",LiveChoices.provider(choice))
+       .putString(id+"-live-model",LiveChoices.model(choice));
+  }
+  editor.apply();
+ }
+}

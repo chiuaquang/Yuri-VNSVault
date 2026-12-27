@@ -9,6 +9,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.*;
 import org.json.*;
 import yuri.vnsvault.shared.TranslationStorage;
+import yuri.vnsvault.shared.RpgAssistSettings;
+import yuri.vnsvault.shared.LiveChoices;
 public final class SavedTranslationLaunchTest {
  static void ok(boolean b,String msg){if(!b)throw new AssertionError(msg);System.out.println("PASS "+msg);}
  static void write(File f,String data)throws Exception{f.getParentFile().mkdirs();Files.write(f.toPath(),data.getBytes(StandardCharsets.UTF_8));}
@@ -31,6 +33,11 @@ public final class SavedTranslationLaunchTest {
     write(new File(root,engine.equals("MV")?"js/rpg_core.js":"js/rmmz_core.js"),"// fixture");
     Game g=Game.detect(root);p.edit().putString(g.id+"-source-lang","en").putString(g.id+"-target-lang","vi").commit();
     setupLegacy(downloads,g,"en-vi");
+    ModelSettings.setDefault(ctx,false,"index35");
+    ok("index35".equals(ModelSettings.gameChoice(ctx,g)),engine+" unset game follows global model default");
+    SharedPreferences legacySettings=ctx.getSharedPreferences("translate_settings",0);
+    legacySettings.edit().putString(g.id+"-provider","Google ML Kit (offline)").commit();
+    ok("mlkit".equals(ModelSettings.gameChoice(ctx,g)),engine+" upgrade retains old workshop provider selection");
     try(LocalServer server=new LocalServer(ctx,g)){
      JSONObject conf=response(server,"config.json"),rows=response(server,"translations.json");
      ok(conf.getBoolean("translation")&&"en".equals(conf.optString("sourceLanguage"))&&"vi".equals(conf.optString("targetLanguage"))&&rows.length()==1&&"Xin chào".equals(rows.optString("Hello world")),engine+" dictionary-only actual launch loads migrated backup; invalid rows skipped");
@@ -48,6 +55,44 @@ public final class SavedTranslationLaunchTest {
     try(LocalServer reopened=new LocalServer(ctx,g)){
      reopened.startLive("bing","");
      ok(reopened.live!=null&&"bing".equals(reopened.live.provider),"Bing accepted by "+engine+" selected provider dispatch (no network request made)");
+    }
+    // Exactly the same preference save method used by MainActivity's new
+    // RPG help dialog. Check all model mappings, preserve legacy selections,
+    // and then exercise the real launch/config endpoint without network calls.
+    p.edit().putBoolean(g.id+"-live",true).putString(g.id+"-live-provider","index").putString(g.id+"-live-model","Index-Translate-2B").commit();
+    ok(RpgAssistSettings.live(p,g.id,false)&&"index2".equals(RpgAssistSettings.choice(p,g.id,false,"mlkit")),engine+" legacy realtime selection shown in new panel");
+    boolean mapped=true;
+    for(String choice:LiveChoices.IDS){
+     RpgAssistSettings.save(p,g.id,false,true,true,true,choice,"bilingual",false,.81f);
+     mapped &= choice.equals(RpgAssistSettings.choice(p,g.id,false,"mlkit")) && LiveChoices.provider(choice).equals(p.getString(g.id+"-live-provider","")) && LiveChoices.model(choice).equals(p.getString(g.id+"-live-model",""));
+    }
+    ok(mapped,engine+" all 12 model choices roundtrip to native live preferences");
+    ok("bing".equals(ModelSettings.gameChoice(ctx,g)),engine+" saved help-panel model is authoritative over stale legacy workshop value");
+    ModelSettings.setDefault(ctx,false,"index2");
+    ok("bing".equals(ModelSettings.gameChoice(ctx,g)),engine+" new global default cannot overwrite explicit selected model");
+    ModelSettings.setGameChoice(ctx,g,"index35");
+    ok("index35".equals(ModelSettings.gameChoice(ctx,g))&&p.getBoolean(g.id+"-live",false),engine+" workshop model selection updates same runtime model without changing live toggle");
+    boolean labels=true;
+    for(String choice:LiveChoices.IDS)labels &= choice.equals(ModelSettings.workshopChoice(ModelSettings.workshopLabel(choice),LiveChoices.model(choice),"index9"));
+    ok(labels,engine+" workshop labels map back to all selected model IDs");
+    p.edit().putString(g.id+"-target-lang","vi").commit();
+    String providerChoice=engine.equals("MV")?"mlkit":"index35";
+    RpgAssistSettings.save(p,g.id,false,true,true,true,providerChoice,"bilingual",false,.61f);
+    try(LocalServer configured=new LocalServer(ctx,g)){
+     JSONObject conf=response(configured,"config.json");
+     ok(configured.live!=null&&LiveChoices.provider(providerChoice).equals(configured.live.provider)&&LiveChoices.model(providerChoice).equals(configured.live.model)&&conf.getBoolean("liveTranslation"),engine+" new help settings automatically start selected provider at launch");
+     ok(conf.getBoolean("translation")&&conf.getBoolean("cheats")&&!conf.getBoolean("wordWrap")&&"bilingual".equals(conf.getString("displayMode"))&&Math.abs(conf.getDouble("fontScale")-.61)<.0001,engine+" new panel translation, trainer, font and wrapping reach actual runtime config");
+     ok("en".equals(conf.getString("sourceLanguage"))&&"vi".equals(conf.getString("targetLanguage")),engine+" new panel preserves active language pair");
+    }
+    RpgAssistSettings.save(p,g.id,false,true,false,false,providerChoice,"translated",true,1f);
+    try(LocalServer saved=new LocalServer(ctx,g)){
+     JSONObject conf=response(saved,"config.json");
+     ok(saved.live==null&&!conf.getBoolean("liveTranslation")&&!conf.getBoolean("cheats")&&conf.getBoolean("wordWrap")&&conf.getBoolean("translation")&&"Xin chào".equals(response(saved,"translations.json").optString("Hello world")),engine+" disabling live still displays saved dictionary");
+    }
+    RpgAssistSettings.save(p,g.id,false,false,false,false,providerChoice,"original",true,.92f);
+    try(LocalServer off=new LocalServer(ctx,g)){
+     JSONObject conf=response(off,"config.json");
+     ok(!conf.getBoolean("translation")&&!conf.getBoolean("liveTranslation")&&"original".equals(conf.getString("displayMode")),engine+" explicit disable stays disabled at launch");
     }
    }
    // Real user-reported shape: selected en->vi, enabled=true, interrupted
@@ -75,6 +120,10 @@ public final class SavedTranslationLaunchTest {
     ok(wrapper.isFile()&&conf.getBoolean("translation")&&rows.length()==1&&"Xin chào".equals(rows.optString("Hello world")),variants[i]+" real RGSS preload has restored selected-pair safe dictionary at startup");
     p.edit().putBoolean(g.id,false).commit();AssistConfig.prepareRgss(ctx,g);
     ok(!new JSONObject(TranslationCore.read(new File(folder,"config.json"))).getBoolean("translation"),variants[i]+" explicit off respected after upgrade");
+    RpgAssistSettings.save(p,g.id,true,true,true,true,"bing","bilingual",false,.82f);
+    AssistConfig.prepareRgss(ctx,g);JSONObject common=new JSONObject(TranslationCore.read(new File(folder,"config.json")));
+    ok("bing".equals(RpgAssistSettings.choice(p,g.id,true,"mlkit"))&&RpgAssistSettings.live(p,g.id,true)&&common.getBoolean("live")&&common.getBoolean("cheats")&&!common.getBoolean("wordWrap")&&"bilingual".equals(common.getString("displayMode"))&&Math.abs(common.getDouble("fontScale")-.82)<.0001,variants[i]+" shared panel retains original RGSS preference semantics");
+    ok(!p.contains(g.id+"-live-provider"),variants[i]+" shared panel never writes MV/MZ provider keys for RGSS");
    }
    File oldRoot=new File(tmp,"Legacy Ace");write(new File(oldRoot,"Data/Scripts.rvdata2"),"stub");
    Game legacy=Game.detect(oldRoot);p.edit().putString(legacy.id+"-source-lang","en").commit();
@@ -92,6 +141,10 @@ public final class SavedTranslationLaunchTest {
    ok(AssistConfig.dictionary(ctx,legacy).length()==0,"Intentionally emptied current dictionary is not resurrected from stale backup");
    File renRoot=new File(tmp,"Renpy saved");write(new File(renRoot,"game/script.rpy"),"label start:\n    pass");
    Game ren=Game.detect(renRoot);File localRen=TranslationStorage.renpy(renRoot,"en","vi");
+   ModelSettings.setDefault(ctx,true,"index2");
+   ok("index2".equals(RenpyNative.liveChoice(ctx,ren)),"RenPy unset game uses its engine default");
+   ModelSettings.setGameChoice(ctx,ren,"mlkit");ModelSettings.setDefault(ctx,true,"bing");
+   ok("mlkit".equals(RenpyNative.liveChoice(ctx,ren))&&!p.contains(ren.id),"RenPy per-game model stays selected without enabling translation");
    write(localRen,new JSONObject().put("Welcome player","Chào người chơi").put("Wrong [player]","Sai mã").toString());
    AssistConfig.restoreForLaunch(ctx.getFilesDir(),ren,"en","vi",downloads);
    JSONObject renSaved=AssistConfig.dictionary(ctx,ren,"en","vi");

@@ -81,7 +81,7 @@ public final class RgssTranslationProvider extends ContentProvider {
   long stamp=s.live.file.lastModified(),length=s.live.file.length();
   if(s.mirroredStamp!=stamp||s.mirroredSize!=length){mirror(c,g);s.mirroredStamp=stamp;s.mirroredSize=length;s.lastMirror=now;}
  }
- private static String choice(Context c,Game g){return LiveChoices.normalize(c.getSharedPreferences("translation",0).getString(g.id+"-rgss-live-choice",ModelSettings.defaultChoice(c,false)));}
+ private static String choice(Context c,Game g){return ModelSettings.gameChoice(c,g);}
  private static int mode(Context c,Game g){SharedPreferences p=c.getSharedPreferences("translation",0);return !AssistConfig.translationEnabled(c,g)?0:!p.getBoolean(g.id+"-rgss-live",false)?1:2;}
  private static void mirror(Context c,Game g)throws Exception{if(AssistConfig.dictionaryFile(c,g).isFile())try{AssistConfig.mirrorDictionary(c,g);}catch(Exception ignored){}else AssistConfig.syncRgss(c,g);}
  private static Bundle state(Context c,Game g)throws Exception{
@@ -96,7 +96,7 @@ public final class RgssTranslationProvider extends ContentProvider {
  @Override public Bundle call(String method,String arg,Bundle extras){
   Bundle out=new Bundle();try{
    Context c=getContext();Game g=game(arg);String source=AssistConfig.source(c,g),target=AssistConfig.target(c,g),choice=choice(c,g);
-   if("detach".equals(method)){close(g.id);try{mirror(c,g);}catch(Exception ignored){}out.putBoolean("ok",true);return out;}
+   if("detach".equals(method)){close(g.id);try{mirror(c,g);AssistConfig.scheduleRgss(c,g,WorkshopCache.readDictionary(AssistConfig.dictionaryFile(c,g)));}catch(Exception ignored){}out.putBoolean("ok",true);return out;}
    if("state".equals(method))return state(c,g);
    if("mode".equals(method)){out.putBoolean("ok",true);out.putInt("mode",mode(c,g));return out;}
    if("poll".equals(method)){
@@ -140,7 +140,9 @@ public final class RgssTranslationProvider extends ContentProvider {
      if(s.live.enabled&&existing(g.id)==s&&source.equals(AssistConfig.source(c,g))&&target.equals(AssistConfig.target(c,g)))publishCurrent(c,g,source,target,immediate);
     });
     if(s.live.enabled&&existing(g.id)==s&&result.getJSONObject("translations").length()>0){JSONObject accepted=result.getJSONObject("translations");for(Iterator<String> it=accepted.keys();it.hasNext();){String k=it.next();if(current.contains(k)||ahead.contains(k))immediate.put(k,accepted.optString(k));}publishCurrent(c,g,source,target,immediate);mirrorThrottled(c,g,s);}
-    if(existing(g.id)==s)stopped(c,g,s,!s.live.enabled);out.putBoolean("ok",true);out.putString("error",result.optString("error",""));out.putBoolean("stopped",!s.live.enabled);out.putBoolean("busy",result.optBoolean("busy"));return out;
+    if(existing(g.id)==s)stopped(c,g,s,!s.live.enabled);out.putBoolean("ok",true);out.putString("error",result.optString("error",""));out.putBoolean("stopped",!s.live.enabled);out.putBoolean("busy",result.optBoolean("busy"));
+    if(!s.live.enabled&&result.optString("error","").startsWith("ML Kit chưa tải:")){out.putBoolean("modelMissing",true);out.putString("modelSource",s.live.effectiveSource.isEmpty()?source:s.live.effectiveSource);out.putString("modelTarget",target);out.putString("modelChoice",choice);}
+    return out;
    }
    if("trainer".equals(method)){if(extras==null||!extras.containsKey("enabled"))throw new IOException("Thiếu cấu hình Trainer");c.getSharedPreferences("translation",0).edit().putBoolean(g.id+"-trainer",extras.getBoolean("enabled")).commit();AssistConfig.syncRgss(c,g);return state(c,g);}
    if("settings".equals(method)){

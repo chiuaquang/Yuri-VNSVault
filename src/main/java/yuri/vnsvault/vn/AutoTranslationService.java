@@ -149,7 +149,7 @@ public final class AutoTranslationService extends Service {
      String detect=(String)Class.forName("yuri.vnsvault.vn.MlKitBridge").getMethod("detect",String.class).invoke(null,sample.toString());from=TranslationLanguage.detectedCode(detect);if(from==null)throw new ProviderFailure("Chọn ngôn ngữ gốc cụ thể cho ML Kit",true);
     }
     if(!TranslationLanguage.mlKitCompatible(from,target))throw new ProviderFailure("ML Kit không hỗ trợ cặp ngôn ngữ",true);
-    session.effectiveSource=from;update("preparing","Đang kiểm tra / tải model ML Kit lần đầu");
+    session.effectiveSource=from;update("preparing","Đang kiểm tra gói ngôn ngữ ML Kit đã tải");
     MlKitBridge.prepareWithProgress(TranslationLanguage.mlKitCode(from),TranslationLanguage.mlKitCode(target),true,modelProgress->update("preparing",MlKitBridge.phaseName(modelProgress.phase)+" • "+modelProgress.code+" • "+modelProgress.verified+"/"+modelProgress.total+" model"));
    }
   }

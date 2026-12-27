@@ -23,12 +23,18 @@ public final class NativeDictionaryProvider extends ContentProvider {
   throw new FileNotFoundException("Không tìm thấy game Ren’Py");
  }
  @Override public Bundle call(String method,String arg,Bundle extras){
-  if(!"settings".equals(method)&&!"translate".equals(method)&&!"exportRpy".equals(method)&&!"manualEdit".equals(method)&&!"dictionaryState".equals(method))return super.call(method,arg,extras);
+  if(!"settings".equals(method)&&!"translate".equals(method)&&!"exportRpy".equals(method)&&!"manualEdit".equals(method)&&!"dictionaryState".equals(method)&&!"modelReady".equals(method))return super.call(method,arg,extras);
   Bundle out=new Bundle();try{
    Game g=authorizedGame(arg);if(extras==null)throw new IOException("Thiếu cấu hình");
    String s=extras.getString("source","en"),t=extras.getString("target","vi"),choice=extras.getString("choice","mlkit");
    if(!s.equals(TranslationLanguage.normalize(s,true))||!t.equals(TranslationLanguage.normalize(t,false))||s.equals(t)||!yuri.vnsvault.shared.LiveChoices.valid(choice))throw new IOException("Cặp ngôn ngữ hoặc dịch vụ không hợp lệ");
    Context c=getContext();
+   if("modelReady".equals(method)){
+    if(!yuri.vnsvault.shared.LiveChoices.localModel(choice))throw new IOException("Chỉ kiểm tra model GGUF tại máy.");
+    OfflineModels.Spec spec=OfflineModels.get(choice);OfflineModels.checkPair(spec,s,t);
+    if(android.os.Build.VERSION.SDK_INT<28)throw new IOException("Model GGUF cần Android 9 trở lên.");
+    OfflineModels.verify(spec,()->false,null);out.putBoolean("ok",true);return out;
+   }
    if("dictionaryState".equals(method)){
     SharedPreferences state=c.getSharedPreferences("translation",0);out.putBoolean("ok",true);out.putBoolean("pairMatches",s.equals(AssistConfig.source(c,g))&&t.equals(AssistConfig.target(c,g)));File dictionary=TranslationLanguage.dictionary(c.getFilesDir(),g.id,s,t);out.putBoolean("dictionaryOnly",state.getBoolean(g.id+"-dictionary-only",!state.contains(g.id)&&dictionary.isFile()&&dictionary.length()>2));out.putBoolean("enabled",AssistConfig.translationEnabled(c,g,s,t));out.putString("revision",dictionary.lastModified()+":"+dictionary.length());out.putBoolean("auto",AutoTranslationService.runningFor(g,s,t));return out;
    }

@@ -52,6 +52,15 @@ public final class MlKitModelWorkflowTest {
   ok(last(states).verified==4&&f.calls.equals(Arrays.asList("check:en","check:vi","download:vi","check:vi","check:ja","download:ja","check:ja","check:zh","download:zh","check:zh")),"Bulk runs sequentially, preserves prior cache and verifies every model");
   f=new Fake();f.ready.add("en");f.interrupt=true;states.clear();try{MlKitModelWorkflow.install(Arrays.asList("en","vi","ja"),false,f,states::add);}catch(InterruptedException expected){}
   ok(f.ready.contains("en")&&!f.calls.contains("download:ja")&&last(states).verified==1,"Canceled bulk retains verified models and never starts remaining language");
+  f=new Fake();f.ready.add("en");
+  List<String> missing=MlKitModelWorkflow.missing(Arrays.asList("en","vi","ja","vi"),3000,f::installed);
+  ok(missing.equals(Arrays.asList("vi","ja"))&&f.calls.equals(Arrays.asList("check:en","check:vi","check:ja")),"Readiness reports exact distinct missing languages without downloading");
+  ok(f.seenTimeout==3000&&f.wifi==null,"Readiness uses bounded read-only SDK checks");
+  f.ready.add("vi");f.calls.clear();
+  ok(MlKitModelWorkflow.missing(Arrays.asList("en","vi"),3000,f::installed).isEmpty()&&f.calls.equals(Arrays.asList("check:en","check:vi")),"Installed source and target permit immediate translation without a download task");
+  f.calls.clear();Thread.currentThread().interrupt();interrupted=false;
+  try{MlKitModelWorkflow.missing(Arrays.asList("en","vi"),3000,f::installed);}catch(InterruptedException e){interrupted=true;}finally{Thread.interrupted();}
+  ok(interrupted&&f.calls.isEmpty(),"Canceled readiness cannot touch SDK");
   System.out.println("TOTAL ML KIT MODEL PASS: "+count);
  }
 }

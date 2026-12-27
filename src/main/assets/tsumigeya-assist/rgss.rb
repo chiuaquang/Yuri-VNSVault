@@ -387,14 +387,314 @@ module TsumigeyaRuntime
     rescue StandardError
       value
     end
-    def translate_drawn(value)
-      # Battle popup scripts can pass binary/custom-encoded text. Optional
-      # localization must never raise before the original bitmap call.
-      return value unless @config['translation'] && value.is_a?(String)
-      return value if text(value).length == 1
-      translate(value)
+    # Bitmap measurement and static menu refreshes repeat the same strings
+    # many times each frame. Cache only the visual result, never game data.
+    def draw_scene
+      defined?(SceneManager) && SceneManager.respond_to?(:scene) ? SceneManager.scene : (defined?($scene) ? $scene : nil)
+    end
+    def sync_draw_scene
+      scene=draw_scene
+      return if @draw_scene.equal?(scene)
+      @draw_scene=scene
+      @draw_pending=[]
+      @visible_draw_keys=[]
+      @seen_draw_keys={}
+      @draw_cache={}
+    end
+    def note_visible_draw(key)
+      return unless @config['translation'] && @config['displayMode']!='original'
+      sync_draw_scene
+      return if @seen_draw_keys[key] || !useful_text?(key) || already_target?(key)
+      @seen_draw_keys.clear if @seen_draw_keys.size>=512
+      @seen_draw_keys[key]=true
+      translate(key) # same guarded history/dictionary pipeline as dialogue
+      if @config['live'] && !dictionary_value(key)
+        @visible_draw_keys.delete(key)
+        @visible_draw_keys << key
+        @visible_draw_keys.shift while @visible_draw_keys.size>48
+      end
+    rescue StandardError
+      nil
+    end
+    def menu_label_fallback(key,translated)
+      # Small exact UI-label correction, never change a dictionary entry
+      # or a reviewed value other than the unambiguous machine error.
+      return translated unless @config['translation'] && @config['displayMode']!='original' &&
+        %w[en auto].include?(@config['sourceLanguage']) && @config['targetLanguage']=='vi'
+      scene=draw_scene
+      return translated unless scene && scene.class.name.to_s.match?(/\AScene_(?:Menu|Save|Load|File|Title|End|Options?|Config|System)(?:\z|[_A-Z])/)
+      if key=='Cancel' && translated==key
+        'Hủy'
+      elsif key=='Save' && (translated==key || translated.downcase=='tiết kiệm')
+        'Lưu game'
+      else
+        translated
+      end
+    rescue StandardError
+      translated
+    end
+    def translate_drawn(value,capture=true)
+      # Never coerce Bitmap, Color, numeric values or custom objects to text.
+      return value unless @config['translation'] && value.is_a?(String) && value.length>1
+      sync_draw_scene if capture
+      @draw_cache ||= {}
+      if @draw_cache_revision!=@dictionary_revision || @draw_cache_mode!=@config['displayMode']
+        @draw_cache.clear
+        @draw_cache_revision=@dictionary_revision; @draw_cache_mode=@config['displayMode']
+      end
+      key=text(value)
+      note_visible_draw(key) if capture && !@seen_draw_keys[key]
+      cached=@draw_cache[key]
+      return cached unless cached.nil?
+      @draw_cache.clear if @draw_cache.size>=1024
+      result=menu_label_fallback(key,translate(value,false))
+      @draw_cache[key]=result.is_a?(String) ? result.dup : value
     rescue StandardError
       value
+    end
+    # Native menu bitmaps often never redraw after their initial refresh.
+    # Track only a bitmap cleared by the game in the current scene, and
+    # only disjoint draw rectangles that were blank beforehand. No screen
+    # reads, GPU copies, scene refreshes, or game script/event replay.
+    def draw_rect(args)
+      if args[0].is_a?(Rect)
+        r=args[0]; v=[r.x,r.y,r.width,r.height]
+      else
+        v=args[0,4]
+      end
+      v if v.size==4 && v.all? { |n| n.is_a?(Integer) } && v[2]>0 && v[3]>0
+    rescue StandardError
+      nil
+    end
+    def overlap_rect?(a,b)
+      a[0]<b[0]+b[2] && b[0]<a[0]+a[2] && a[1]<b[1]+b[3] && b[1]<a[1]+a[3]
+    end
+    def bitmap_state(bitmap)
+      state=bitmap.instance_variable_get(:@yuri_draw_region)
+      state if state && !state[:unsafe] && state[:scene].equal?(@draw_scene)
+    end
+    def remember_bitmap_clear(bitmap)
+      sync_draw_scene
+      return unless NATIVE_BITMAP_MUTATORS[:clear_rect] && @config['translation'] && @draw_scene && !in_battle? && bitmap.respond_to?(:disposed?) && !bitmap.disposed?
+      bitmap.instance_variable_set(:@yuri_draw_region,{scene:@draw_scene,occupied:[],pending:[]})
+    rescue StandardError
+      nil
+    end
+    def native_bitmap_path?(bitmap,name,original)
+      next_method=bitmap.method(name).super_method
+      next_method && next_method.unbind==original
+    rescue StandardError
+      false
+    end
+    def bitmap_mutation(bitmap,name,args)
+      state=bitmap_state(bitmap)
+      return unless state
+      rect=case name
+      when :fill_rect,:gradient_fill_rect,:clear_rect,:stretch_blt then draw_rect(args)
+      when :set_pixel then [args[0],args[1],1,1] if args[0].is_a?(Integer) && args[1].is_a?(Integer)
+      when :blt
+        r=args[3]
+        [args[0],args[1],r.width,r.height] if r.is_a?(Rect) && args[0].is_a?(Integer) && args[1].is_a?(Integer)
+      end
+      if rect
+        record_bitmap_region(state,rect)
+      else
+        state[:unsafe]=true
+        state[:pending].each { |record| record[:valid]=false }
+      end
+    rescue StandardError
+      state[:unsafe]=true if state
+    end
+    def record_bitmap_region(state,rect)
+      state[:pending].each { |record| record[:valid]=false if record[:valid] && overlap_rect?(record[:region],rect) }
+      blank=!state[:occupied].any? { |old| overlap_rect?(old,rect) }
+      if state[:occupied].size>=128
+        state[:unsafe]=true
+        state[:pending].each { |record| record[:valid]=false }
+        return false
+      end
+      state[:occupied] << rect
+      blank
+    end
+    def draw_region(bitmap,rect,value,align=0)
+      return nil unless rect && bitmap.respond_to?(:width) && bitmap.respond_to?(:height) && bitmap.respond_to?(:font)
+      x,y,w,h=rect
+      return nil if x<0 || y<0 || x>=bitmap.width || y>=bitmap.height || w>16384 || h>16384
+      size=bitmap.font.size
+      return nil unless size.is_a?(Integer) && size.between?(6,72)
+      # Only native numeric classes get a measurement conversion. Never
+      # coerce an arbitrary Ruby object, Bitmap or game-defined class.
+      measured=value.is_a?(String) ? value : ((value.instance_of?(Integer) || value.instance_of?(Float)) ? value.to_s : nil)
+      return [x,[0,y-8].max,w,[bitmap.height,y+h+8].min-[0,y-8].max] unless measured && measured.size<=4096
+      measure=TEXT_SIZE.bind(bitmap).call(measured)
+      return nil unless measure.respond_to?(:height) && measure.height.is_a?(Integer) && measure.height>0
+      # mkxp native drawText vertically centers the raw glyph surface,
+      # then may add one pixel shadow and two pixels outline.
+      extra=(bitmap.font.respond_to?(:shadow) && bitmap.font.shadow ? 1 : 0)+(bitmap.font.respond_to?(:outline) && bitmap.font.outline ? 2 : 0)
+      # Reserve the whole row if the glyph fits; otherwise reserve its
+      # actual native vertical extent. Adjacent non-overlapping rows work.
+      gy=y+((h-measure.height)/2.0).floor
+      top=[0,[y,gy].min].max; bottom=[bitmap.height,[y+h,gy+measure.height+extra].max].min
+      width=measure.respond_to?(:width) && measure.width.is_a?(Integer) ? [w,measure.width+extra+2].min : w
+      left=align==1 ? x+(w-width)/2 : align==2 ? x+w-width : x
+      left=[x,left-2].max; right=[bitmap.width,x+w,left+width+4].min
+      return nil unless right>left && bottom>top
+      [left,top,right-left,bottom-top]
+    rescue StandardError
+      nil
+    end
+    def before_bitmap_draw(bitmap,args,index,original,rendered)
+      state=bitmap_state(bitmap)
+      return unless state
+      unless native_bitmap_path?(bitmap,:draw_text,DRAW_TEXT)
+        bitmap_mutation(bitmap,:unknown,[])
+        return
+      end
+      rect=draw_rect(args)
+      region=draw_region(bitmap,rect,rendered,args[index+1] || 0)
+      unless region
+        state[:unsafe]=true
+        state[:pending].each { |record| record[:valid]=false }
+        return
+      end
+      blank=record_bitmap_region(state,region)
+      return unless blank && @config['displayMode']!='original' &&
+        original.is_a?(String) && original==rendered
+      key=text(original)
+      return unless key.length.between?(2,4096) && useful_text?(key) &&
+        !dictionary_value(key) && !already_target?(key)
+      # At most 32 pending native rows; no extra native draw until a
+      # translation actually becomes available.
+      @draw_pending.reject! { |record| !record[:valid] }
+      return if @draw_pending.size>=32 || !NATIVE_BITMAP_MUTATORS[:clear_rect]
+      align=args[index+1]
+      return unless align.nil? || (align.is_a?(Integer) && align.between?(0,2))
+      font=bitmap.font.dup
+      record={bitmap:bitmap,state:state,region:region,rect:rect,align:align,key:key,font:font,valid:true}
+      state[:pending] << record
+      @draw_pending << record
+    rescue StandardError
+      nil
+    end
+    def refresh_drawn_text
+      return if !@draw_pending || @draw_pending.empty?
+      sync_draw_scene
+      return unless @config['translation'] && @config['displayMode']!='original'
+      return if @draw_refresh_revision==@dictionary_revision
+      # At most four rows per tick, no synchronous model/network waits.
+      budget=4
+      @draw_pending.each do |record|
+        next unless record[:valid]
+        bitmap=record[:bitmap]
+        unless !bitmap.disposed? && bitmap_state(bitmap).equal?(record[:state])
+          record[:valid]=false
+          next
+        end
+        translated=dictionary_value(record[:key])
+        next unless translated && translated!=record[:key]
+        break if budget<=0
+        budget-=1; record[:valid]=false
+        original_font=nil; args=nil; cleared=false
+        begin
+          original_font=bitmap.font.dup
+          bitmap.font=record[:font]
+          args=record[:rect]+[translated]
+          args << record[:align] unless record[:align].nil?
+          # The reserved region was blank before the original draw and no
+          # later tracked mutation touched it. Clear only that area; invoke
+          # native methods directly, not a subclass or script wrapper.
+          with_font(bitmap,translated) do
+            parts=translated_bitmap_args(bitmap,args,4,record[:key],translated)
+            safe=parts.all? do |part|
+              region=draw_region(bitmap,draw_rect(part),part[4],part[5] || 0)
+              # The new glyph may grow horizontally in its original row,
+              # but no other draw, image, or mutation may occupy that area.
+              region && record[:state][:occupied].none? { |occupied| !occupied.equal?(record[:region]) && overlap_rect?(occupied,region) }
+            end
+            if safe
+              NATIVE_BITMAP_MUTATORS[:clear_rect].bind(bitmap).call(*record[:region])
+              cleared=true
+              parts.each do |part|
+                DRAW_TEXT.bind(bitmap).call(*part)
+                region=draw_region(bitmap,draw_rect(part),part[4],part[5] || 0)
+                record_bitmap_region(record[:state],region) if region
+              end
+            end
+          end
+        rescue StandardError
+          # Optional repaint must not interrupt the game. Restore the
+          # original text if translation/native rendering failed.
+          begin
+            if cleared && args
+              bitmap.font=record[:font]
+              NATIVE_BITMAP_MUTATORS[:clear_rect].bind(bitmap).call(*record[:region])
+              args[4]=record[:key]
+              DRAW_TEXT.bind(bitmap).call(*args)
+            end
+          rescue StandardError
+            nil
+          end
+        ensure
+          if original_font
+            begin; bitmap.font=original_font; rescue StandardError; end
+          end
+        end
+      end
+      @draw_pending.reject! { |record| !record[:valid] }
+      @draw_refresh_revision=@dictionary_revision if budget>0 || @draw_pending.empty?
+    end
+    # Respect native rectangle and alignment; only a genuinely tall box
+    # with room for several measured lines may wrap. Never grow a row,
+    # shift neighboring UI, or split a control-token sequence.
+    def translated_bitmap_args(bitmap,args,index,original,translated)
+      return [args] unless original.is_a?(String) && translated.is_a?(String) && original!=translated
+      r=draw_rect(args)
+      return [args] unless r && bitmap.respond_to?(:width) && bitmap.respond_to?(:height)
+      x,y,w,h=r
+      return [args] unless x>=0 && y>=0 && x<bitmap.width && y<bitmap.height
+      # A script may pass a width larger than its actual contents bitmap.
+      # Clamp translated text to the available region, retaining alignment.
+      safe_w=[w,bitmap.width-x].min
+      safe_h=[h,bitmap.height-y].min
+      align=args[index+1]
+      return [args] unless align.nil? || (align.is_a?(Integer) && align.between?(0,2))
+      make=lambda { |xx,yy,ww,hh,line| out=[xx,yy,ww,hh,line];out << align unless align.nil?;out }
+      fallback=make.call(x,y,safe_w,safe_h,translated)
+      return [fallback] unless @config['wordWrap'] && translated.length>=24 &&
+        translated.match?(/\s/) && !translated.match?(/[\\\r\n\f]/) &&
+        bitmap.respond_to?(:font) && bitmap.font.size.is_a?(Integer) && safe_h>=bitmap.font.size*2+6
+      measure=lambda { |line| TEXT_SIZE.bind(bitmap).call(line) }
+      single=measure.call(translated)
+      return [fallback] unless single.respond_to?(:width) && single.respond_to?(:height) &&
+        single.width>safe_w && single.height>0
+      line_height=single.height+4
+      max_lines=[safe_h/line_height,8].min
+      return [fallback] if max_lines<2
+      lines=[]; line=''
+      # Keep bracketed values (e.g. [player name]) together. Other game
+      # controls stay byte-for-byte and are never split by this path.
+      translated.scan(/\[[^\]\r\n]*\]|\S+/).each do |word|
+        candidate=line.empty? ? word : line+' '+word
+        if measure.call(candidate).width<=safe_w
+          line=candidate
+        elsif !line.empty?
+          lines << line
+          return [fallback] if lines.size>=max_lines || measure.call(word).width>safe_w
+          line=word
+        else
+          return [fallback]
+        end
+      end
+      lines << line unless line.empty?
+      return [fallback] if lines.size<2 || lines.size>max_lines || lines.flat_map { |str| str.scan(TEXT_TOKENS) } != translated.scan(TEXT_TOKENS)
+      lines.each_with_index.map { |str,i| make.call(x,y+i*line_height,safe_w,line_height,str) }
+    rescue StandardError
+      [args]
+    end
+    def draw_translated_bitmap(bitmap,args,index,original,translated)
+      result=nil
+      translated_bitmap_args(bitmap,args,index,original,translated).each { |native_args| result=yield(native_args) }
+      result
     end
     def with_font(bitmap, value)
       # Only touch the font when a valid non-ASCII string needs it. Failure
@@ -458,7 +758,8 @@ module TsumigeyaRuntime
       end
     end
     def publish_prefetch
-      keys=((@event_ahead || []) + (@map_ahead || [])).uniq.first(48)
+      visible=(@visible_draw_keys || []).reject { |key| dictionary_value(key) || already_target?(key) }
+      keys=(visible + (@event_ahead || []) + (@map_ahead || [])).uniq.first(48)
       return if keys==@prefetch_keys
       @prefetch_keys=keys
       write('prefetch.json',keys)
@@ -579,6 +880,31 @@ module TsumigeyaRuntime
       end
       [result, complete, translated]
     end
+    # A custom message window can use oversized backing contents. RGSS
+    # clips pixels to the visible inner window and screen, not that bitmap.
+    # Clamp right/bottom content coordinates using every known bound, with
+    # conservative fallback to the bitmap for older/custom APIs.
+    def visible_contents_bounds(window,bitmap)
+      pad=if window.respond_to?(:padding)
+        window.padding
+      elsif window.respond_to?(:standard_padding,true)
+        window.send(:standard_padding)
+      else
+        @config['edition']=='XP' || @config['edition']=='VX' ? 16 : 12
+      end
+      pad=pad.is_a?(Numeric) && pad>=0 ? pad.to_i : 12
+      bottom_pad=window.respond_to?(:padding_bottom) && window.padding_bottom.is_a?(Numeric) ? window.padding_bottom.to_i : pad
+      ox=window.respond_to?(:ox) && window.ox.is_a?(Numeric) ? window.ox.to_i : 0
+      oy=window.respond_to?(:oy) && window.oy.is_a?(Numeric) ? window.oy.to_i : 0
+      right=bitmap.width; bottom=bitmap.height
+      right=[right,window.width.to_i-pad*2+ox].min if window.respond_to?(:width) && window.width.is_a?(Numeric) && window.width>pad*2
+      bottom=[bottom,window.height.to_i-pad-bottom_pad+oy].min if window.respond_to?(:height) && window.height.is_a?(Numeric) && window.height>pad+bottom_pad
+      right=[right,Graphics.width.to_i-window.x.to_i-pad+ox].min if defined?(Graphics) && Graphics.respond_to?(:width) && window.respond_to?(:x)
+      bottom=[bottom,Graphics.height.to_i-window.y.to_i-pad+oy].min if defined?(Graphics) && Graphics.respond_to?(:height) && window.respond_to?(:y)
+      [right,bottom,pad,ox,oy]
+    rescue StandardError
+      [bitmap.width,bitmap.height,12,0,0]
+    end
     def caption_geometry
       return {} unless @current_dialogue
       win=@current_dialogue[:window]
@@ -586,7 +912,7 @@ module TsumigeyaRuntime
       return {} if win.respond_to?(:disposed?) && win.disposed?
       return {} if win.respond_to?(:visible) && !win.visible
       return {} if @current_dialogue[:pages].to_i>1
-      padding=win.respond_to?(:padding) ? win.padding : 12
+      right,bottom,padding,ox,oy=visible_contents_bounds(win,win.contents)
       if @current_dialogue[:page_pos]
         left,top,_=@current_dialogue[:page_pos].map(&:to_i)
       elsif @current_dialogue[:legacy]
@@ -596,8 +922,8 @@ module TsumigeyaRuntime
         top=0
       end
       return {} unless left.is_a?(Integer) && top.is_a?(Integer)
-      return {} if left<0 || top<0 || left>=win.contents.width || top>=win.contents.height
-      {x:win.x.to_i+padding.to_i+left,y:win.y.to_i+padding.to_i+top,width:win.contents.width-left,height:win.contents.height-top,screenWidth:Graphics.width,screenHeight:Graphics.height,left:left,top:top}
+      return {} if left<ox || top<oy || left>=right || top>=bottom
+      {x:win.x.to_i+padding.to_i+left-ox,y:win.y.to_i+padding.to_i+top-oy,width:right-left,height:bottom-top,screenWidth:Graphics.width,screenHeight:Graphics.height,left:left,top:top}
     rescue StandardError
       {}
     end
@@ -716,14 +1042,16 @@ module TsumigeyaRuntime
       bitmap=window.contents
       return unless bitmap && pos[:x].is_a?(Numeric) && pos[:y].is_a?(Numeric) && pos[:height].is_a?(Numeric)
       return unless pos[:x]>=0 && pos[:y]>=0 && pos[:height]>0
-      available=bitmap.width-pos[:x]-4
-      lines=((bitmap.height-pos[:y])/pos[:height]).floor
+      right,bottom,_,ox,oy=visible_contents_bounds(window,bitmap)
+      return if pos[:x]<ox || pos[:y]<oy
+      available=right-pos[:x]-4
+      lines=((bottom-pos[:y])/pos[:height]).floor
       return if lines<1
       # Native Ace's own page turn handles inserted plain lines. For a custom
       # renderer or messages with control codes, fit the original single page.
       paginates=window.respond_to?(:need_new_page?,true) && window.respond_to?(:process_new_line,true) && window.respond_to?(:input_pause,true)
       has_controls=rendered.include?("\x1b")
-      limit=paginates && !has_controls ? nil : [rendered.count("\n")+(rendered.end_with?("\n") ? 0 : 1),lines].max
+      limit=paginates && !has_controls ? nil : lines
       wrapped=wrap_dialogue_text(rendered,bitmap,available,limit,true)
       rendered.replace(wrapped) unless wrapped==rendered
     rescue StandardError
@@ -806,8 +1134,10 @@ module TsumigeyaRuntime
       end
       height=window.respond_to?(:line_height,true) ? window.send(:line_height).to_i : (xp ? 32 : 24)
       return translated if height<=0 || left<0
-      available=bitmap.width-left-4
-      lines=(bitmap.height/height).floor
+      right,bottom,_,ox,oy=visible_contents_bounds(window,bitmap)
+      return translated if left<ox || oy>0
+      available=right-left-4
+      lines=(bottom/height).floor
       return translated if lines<1
       wrap_dialogue_text(translated,bitmap,available,lines,false)
     rescue StandardError
@@ -1127,7 +1457,10 @@ module TsumigeyaRuntime
           return original.bind(self).call(*args, &block) if @yuri_rich_drawing
           begin
             @yuri_rich_drawing = true
-            args[2] = TsumigeyaRuntime.translate(args[2]) if args[2].is_a?(String)
+            if args[2].is_a?(String)
+              TsumigeyaRuntime.note_visible_draw(TsumigeyaRuntime.text(args[2])) rescue nil
+              args[2] = TsumigeyaRuntime.translate(args[2])
+            end
             super(*args, &block)
           ensure
             @yuri_rich_drawing = false
@@ -1463,6 +1796,10 @@ module TsumigeyaRuntime
         @prefetch_keys=nil; @prefetch_position=nil; @event_ahead=nil; @map_ahead=nil
         write('prefetch.json',[])
       end
+      if next_config['translation']!=@config['translation'] || next_config['displayMode']!=@config['displayMode']
+        @draw_pending=[]; @draw_cache={}
+      end
+      @visible_draw_keys=[] unless next_config['live']
       @config = next_config
       @config_mtime = stat.mtime; @config_size = stat.size
     rescue StandardError
@@ -1571,13 +1908,16 @@ module TsumigeyaRuntime
           @waiting_dictionary_check=nil
           reload_dictionary
         end
+        sync_draw_scene
         hook_messages
         hook_prefetch
         prefetch_map
+        publish_prefetch if @config['translation'] && @config['live'] && @config['displayMode']!='original'
         reload_current_response
         hook_rich_text
         update_caption
         refresh_visible_commands
+        refresh_drawn_text
         if @recent_dirty
           write('recent.json',@recent)
           @recent_dirty = false
@@ -1640,7 +1980,7 @@ module TsumigeyaRuntime
       end
     end
     def install
-      @config = read('config.json'); @dictionary = {}; @trimmed_dictionary={}; @target_set = {}; @missing = []; @missing_set = {}; @missing_dirty = true; @recent = []; @recent_dirty = true; @last = 0; reset; reload_dictionary
+      @config = read('config.json'); @dictionary = {}; @trimmed_dictionary={}; @target_set = {}; @missing = []; @missing_set = {}; @missing_dirty = true; @recent = []; @recent_dirty = true; @draw_cache={}; @draw_pending=[]; @visible_draw_keys=[]; @seen_draw_keys={}; @last = 0; reset; reload_dictionary
     end
   end
 end
@@ -1650,6 +1990,7 @@ module TsumigeyaRuntime
   DRAW_TEXT = Bitmap.instance_method(:draw_text) unless const_defined?(:DRAW_TEXT)
   TEXT_SIZE = Bitmap.instance_method(:text_size) unless const_defined?(:TEXT_SIZE)
   GRAPHICS_UPDATE = Graphics.method(:update) unless const_defined?(:GRAPHICS_UPDATE)
+  NATIVE_BITMAP_MUTATORS = [:clear,:clear_rect,:fill_rect,:gradient_fill_rect,:blt,:stretch_blt,:set_pixel,:hue_change,:blur,:radial_blur,:raw_data=,:dispose,:snap_to_bitmap,:play,:goto_and_stop,:goto_and_play,:add_frame,:remove_frame,:next_frame,:previous_frame].each_with_object({}) { |name,out| out[name]=Bitmap.instance_method(name) if Bitmap.method_defined?(name) }.freeze
 end
 module TsumigeyaBitmap
   def draw_text(*arguments)
@@ -1657,8 +1998,13 @@ module TsumigeyaBitmap
     begin
       @tsumigeya_drawing = true
       index = arguments[0].is_a?(Rect) ? 1 : 4
-      arguments[index] = TsumigeyaRuntime.translate_drawn(arguments[index]) if arguments.size > index
-      TsumigeyaRuntime.with_font(self, arguments[index]) { super(*arguments) }
+      original=arguments[index]
+      translated=arguments.size>index ? TsumigeyaRuntime.translate_drawn(original) : original
+      arguments[index]=translated if arguments.size>index
+      TsumigeyaRuntime.with_font(self, translated) do
+        TsumigeyaRuntime.before_bitmap_draw(self,arguments,index,original,translated)
+        TsumigeyaRuntime.draw_translated_bitmap(self,arguments,index,original,translated) { |native_args| super(*native_args) }
+      end
     ensure
       @tsumigeya_drawing = false
     end
@@ -1667,7 +2013,7 @@ module TsumigeyaBitmap
     return TsumigeyaRuntime::TEXT_SIZE.bind(self).call(text) if @tsumigeya_measuring
     begin
       @tsumigeya_measuring = true
-      translated = TsumigeyaRuntime.translate_drawn(text)
+      translated = TsumigeyaRuntime.translate_drawn(text,false)
       TsumigeyaRuntime.with_font(self, translated) { super(translated) }
     ensure
       @tsumigeya_measuring = false
@@ -1675,6 +2021,27 @@ module TsumigeyaBitmap
   end
 end
 Bitmap.prepend(TsumigeyaBitmap)
+# Observe only native mutation paths. Reentry through an aliased wrapper
+# goes directly to the original method, preserving RGSS plugin compatibility.
+Bitmap.prepend(Module.new do
+  TsumigeyaRuntime::NATIVE_BITMAP_MUTATORS.each do |name,original|
+    define_method(name) do |*args,&block|
+      if @yuri_observed_mutation
+        return original.bind(self).call(*args,&block)
+      end
+      begin
+        @yuri_observed_mutation=true
+        native=TsumigeyaRuntime.native_bitmap_path?(self,name,original)
+        TsumigeyaRuntime.bitmap_mutation(self,native ? name : :unknown,args)
+        result=super(*args,&block)
+        TsumigeyaRuntime.remember_bitmap_clear(self) if name==:clear && native
+        result
+      ensure
+        @yuri_observed_mutation=false
+      end
+    end
+  end
+end)
 module TsumigeyaGraphics
   def update(*args)
     return TsumigeyaRuntime::GRAPHICS_UPDATE.call(*args) if @tsumigeya_updating

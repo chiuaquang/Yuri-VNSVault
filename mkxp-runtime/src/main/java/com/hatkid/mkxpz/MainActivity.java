@@ -80,6 +80,7 @@ public class MainActivity extends SDLActivity
     private SideDrawer mDrawer;
     private RgssCaption mCaption;
     private ImageButton mMenuButton;
+    private FloatingYuriMenu mFloatingMenu;
     private BackHandler mBack;
 
     private boolean mIsOneShot;
@@ -185,10 +186,12 @@ public class MainActivity extends SDLActivity
         mTouch.setListener(new TouchOverlay.Listener() {
             @Override public void onLayoutSaved(TouchLayout layout) {
                 Toast.makeText(MainActivity.this, R.string.touch_done, Toast.LENGTH_SHORT).show();
+                if(mFloatingMenu!=null)mFloatingMenu.reposition();
             }
             @Override public void onEditorClosed() {
                 mTouch.setVisibility(mGamepadWanted ? android.view.View.VISIBLE : android.view.View.GONE);
                 if (mMenuButton != null) mMenuButton.setVisibility(android.view.View.VISIBLE);
+                if(mFloatingMenu!=null)mFloatingMenu.reposition();
             }
         });
         mLayout.addView(mTouch, new RelativeLayout.LayoutParams(
@@ -553,11 +556,11 @@ public class MainActivity extends SDLActivity
         mLayout.addView(mFpsView, flp);
         refreshFpsTimer();
 
-        // The same circular Yuri icon used by the launcher; center avoids L/R controls.
+        // The same circular Yuri icon used by the launcher.
         mMenuButton = new ImageButton(this);
         int brand = getResources().getIdentifier("yuri_brand", "drawable", getPackageName());
         mMenuButton.setImageResource(brand != 0 ? brand : R.drawable.ic_menu);
-        mMenuButton.setBackground(Ui.rounded(0xe6232230, Ui.dp(this, 21)));
+        mMenuButton.setBackground(Ui.rounded(0xe6232230, Ui.dp(this, mIsOneShot?21:24)));
         mMenuButton.setClipToOutline(true);
         mMenuButton.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
         mMenuButton.setAlpha(0.90f);
@@ -566,12 +569,14 @@ public class MainActivity extends SDLActivity
         mMenuButton.setContentDescription("Mở menu Yuri • Việt hóa và Trainer");
         mMenuButton.setId(android.view.View.generateViewId());
         mMenuButton.setOnClickListener(v -> mDrawer.toggle());
-        RelativeLayout.LayoutParams lp = new RelativeLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 40));
-        // Top center: the corners are used by the gamepad L/R buttons
+        int menuSize=Ui.dp(this,mIsOneShot?40:48);
+        RelativeLayout.LayoutParams lp = new RelativeLayout.LayoutParams(menuSize,menuSize);
         lp.addRule(RelativeLayout.ALIGN_PARENT_TOP);
-        lp.addRule(RelativeLayout.CENTER_HORIZONTAL);
-        lp.setMargins(0, Ui.dp(this, 6), 0, 0);
-        mLayout.addView(mMenuButton, lp);
+        // Keep OneShot's adjacent journal button in its established special layout.
+        lp.addRule(mIsOneShot?RelativeLayout.CENTER_HORIZONTAL:RelativeLayout.ALIGN_PARENT_LEFT);
+        lp.setMargins(0,Ui.dp(this,6),0,0);
+        mLayout.addView(mMenuButton,lp);
+        if(!mIsOneShot&&mLayout instanceof RelativeLayout)mFloatingMenu=new FloatingYuriMenu(this,(RelativeLayout)mLayout,mMenuButton,mFpsView,mTouch,mGameId);
         File captionDir=assistDirectory();
         if(captionDir!=null&&mLayout instanceof RelativeLayout)mCaption=new RgssCaption(this,(RelativeLayout)mLayout,captionDir,mMenuButton);
 
@@ -641,6 +646,7 @@ public class MainActivity extends SDLActivity
             if (mFpsView != null)
                 mFpsView.setVisibility(sShowFps ? android.view.View.VISIBLE : android.view.View.GONE);
             refreshFpsTimer();
+            if(mFloatingMenu!=null)mLayout.post(mFloatingMenu::reposition);
             rebuildDrawer();
         });
         mDrawer.addItem(R.drawable.ic_file, getString(R.string.export_log), this::exportLog);
@@ -793,6 +799,7 @@ public class MainActivity extends SDLActivity
         RgssDiagnostics.event(this,mGameId,"activityDestroyed",isChangingConfigurations()?1:0);
         fpsHandler.removeCallbacks(fpsCheck);
         if(mCaption!=null){mCaption.close();mCaption=null;}
+        if(mFloatingMenu!=null){mFloatingMenu.close();mFloatingMenu=null;}
         if (assistDirectory() != null) translationBridge("detach");
         if (mBack != null)
             mBack.unregister();

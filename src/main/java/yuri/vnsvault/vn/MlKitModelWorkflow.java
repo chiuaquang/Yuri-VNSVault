@@ -20,6 +20,14 @@ final class MlKitModelWorkflow {
  }
  interface Clock {long millis();}
  private static final Clock CLOCK=()->TimeUnit.NANOSECONDS.toMillis(System.nanoTime());
+ /** Readiness checks are deliberately read-only; only install() performs downloads.
+  * UI can require consent based on the exact deduplicated missing language list. */
+ interface Installed {boolean check(String code,long timeout)throws Exception;}
+ static List<String> missing(Collection<String> requested,long timeout,Installed installed)throws Exception{
+  List<String> result=new ArrayList<>();
+  for(String code:new LinkedHashSet<>(requested)){interrupted();if(!installed.check(code,timeout))result.add(code);}
+  return result;
+ }
  static void install(Collection<String> requested,boolean wifiOnly,Backend backend,Listener listener)throws Exception{
   install(requested,wifiOnly,backend,listener,CLOCK);
  }

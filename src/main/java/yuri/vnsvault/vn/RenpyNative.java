@@ -6,7 +6,7 @@ final class RenpyNative {
  static final String DOWNLOAD="https://github.com/chiuaquang/Yuri-VNSVault/releases/latest";
  static boolean installed(Context c){try{return c.getPackageManager().getApplicationInfo(PACKAGE,0).enabled&&c.getPackageManager().checkSignatures(c.getPackageName(),PACKAGE)==PackageManager.SIGNATURE_MATCH;}catch(Exception e){return false;}}
  static boolean shared(File f){try{String p=f.getCanonicalPath();return (p.startsWith("/storage/")||p.startsWith("/mnt/media_rw/")||p.startsWith("/sdcard/"))&&!p.contains("/Android/data/")&&!p.contains("/Android/obb/");}catch(IOException e){return false;}}
- static String liveChoice(Context c,Game g){return yuri.vnsvault.shared.LiveChoices.normalize(c.getSharedPreferences("translation",0).getString(g.id+"-renpy-live-choice",ModelSettings.defaultChoice(c,true)));}
+ static String liveChoice(Context c,Game g){return ModelSettings.gameChoice(c,g);}
  /** Called on the launch worker before starting the signed companion.
   * Restore only the selected pair. Existing private edits remain authoritative. */
  static final class LaunchState {

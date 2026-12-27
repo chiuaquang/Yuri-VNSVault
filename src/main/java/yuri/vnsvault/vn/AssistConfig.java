@@ -3,7 +3,7 @@ import android.content.*;import java.io.*;import java.nio.charset.StandardCharse
 final class AssistConfig {
  static File directory(Context c,Game g){return new File(c.getFilesDir(),"assist/"+g.id);}
  static JSONObject config(Context c,Game g)throws Exception{return config(c,g,source(c,g),target(c,g));}
- static JSONObject config(Context c,Game g,String source,String target)throws Exception{SharedPreferences p=c.getSharedPreferences("translation",0);return new JSONObject().put("identity",g.id).put("edition",g.engine.equals("RPG Maker XP")?"XP":g.engine.equals("RPG Maker VX")?"VX":"VX Ace").put("engine",g.engine).put("sourceLanguage",source).put("targetLanguage",target).put("translation",translationEnabled(c,g,source,target)).put("live",p.getBoolean(g.id+"-rgss-live",false)).put("liveProvider",yuri.vnsvault.shared.LiveChoices.provider(yuri.vnsvault.shared.LiveChoices.normalize(p.getString(g.id+"-rgss-live-choice",ModelSettings.defaultChoice(c,false))))).put("auto",AutoTranslationRegistry.translating(g,source,target)).put("cheats",p.getBoolean(g.id+"-trainer",false)).put("fontScale",p.getFloat(g.id+"-font",.92f)).put("fontFamily",p.getString(g.id+"-family","sans-serif")).put("wordWrap",p.getBoolean(g.id+"-wrap",true)).put("displayMode",p.getString(g.id+"-display","translated"));}
+ static JSONObject config(Context c,Game g,String source,String target)throws Exception{SharedPreferences p=c.getSharedPreferences("translation",0);return new JSONObject().put("identity",g.id).put("edition",g.engine.equals("RPG Maker XP")?"XP":g.engine.equals("RPG Maker VX")?"VX":"VX Ace").put("engine",g.engine).put("sourceLanguage",source).put("targetLanguage",target).put("translation",translationEnabled(c,g,source,target)).put("live",p.getBoolean(g.id+"-rgss-live",false)).put("liveProvider",yuri.vnsvault.shared.LiveChoices.provider(ModelSettings.gameChoice(c,g))).put("auto",AutoTranslationRegistry.translating(g,source,target)).put("cheats",p.getBoolean(g.id+"-trainer",false)).put("fontScale",p.getFloat(g.id+"-font",.92f)).put("fontFamily",p.getString(g.id+"-family","sans-serif")).put("wordWrap",p.getBoolean(g.id+"-wrap",true)).put("displayMode",p.getString(g.id+"-display","translated"));}
  static boolean translationEnabled(Context c,Game g){return translationEnabled(c,g,source(c,g),target(c,g));}
  static boolean translationEnabled(Context c,Game g,String source,String target){
   SharedPreferences p=c.getSharedPreferences("translation",0);
@@ -37,7 +37,7 @@ final class AssistConfig {
   }catch(Exception ignored){}
  }
  static void ensureAdjacent(Game g,String source,String target,File dictionary){
-  if(!adjacentGame(g)||!dictionary.isFile())return;
+  if(Game.rgss(g.engine)||!adjacentGame(g)||!dictionary.isFile())return;
   try{
    File local=adjacentFile(g,source,target);
    if(local.exists()||!g.root().canWrite())return;
@@ -46,7 +46,19 @@ final class AssistConfig {
   }catch(Exception ignored){}
  }
  static File mvPatchDirectory(Context c,Game g)throws IOException{File dir=backupFile(c,g).getParentFile();return RenpyLocalization.safe(dir,new File(dir,"patch-"+source(c,g)+"-"+target(c,g)));}
- static void scheduleMv(Context c,Game g,java.util.Map<String,String> dict){if(!g.engine.startsWith("RPG Maker M"))return;try{MvPatchWriter.request(g,mvPatchDirectory(c,g),dict);}catch(Exception ignored){}}
+ static void scheduleRgss(Context c,Game g,java.util.Map<String,String> dict){if(!Game.rgss(g.engine))return;try{String from=source(c,g),to=target(c,g);File legacy=adjacentFile(g,from,to),working=TranslationLanguage.dictionary(c.getFilesDir(),g.id,from,to);RgssPatchWriter.request(g,mvPatchDirectory(c,g),dict,"en".equals(from),()->removeMigratedRgssJson(working,legacy));}catch(Exception ignored){}}
+ // Old public dictionaries are retired only after native export succeeded
+ // and every original entry is verified in the private working dictionary.
+ // Ambiguous/edited/invalid JSON stays available for explicit import.
+ static boolean removeMigratedRgssJson(File working,File legacy){
+  synchronized(ManualDictionary.class){try{
+   if(!working.isFile()||!legacy.isFile()||java.nio.file.Files.isSymbolicLink(legacy.toPath())||working.getCanonicalFile().equals(legacy.getCanonicalFile()))return false;
+   long stamp=legacy.lastModified(),length=legacy.length();String old=TranslationCore.read(legacy);JSONObject previous=new JSONObject(old),saved=new JSONObject(TranslationCore.read(working));
+   for(java.util.Iterator<String> keys=previous.keys();keys.hasNext();){String key=keys.next();Object value=previous.opt(key);if(!(value instanceof String)||!value.equals(saved.opt(key)))return false;}
+   return stamp==legacy.lastModified()&&length==legacy.length()&&old.equals(TranslationCore.read(legacy))&&legacy.delete();
+  }catch(Exception ignored){return false;}}
+ }
+ static void scheduleMv(Context c,Game g,java.util.Map<String,String> dict){if(Game.rgss(g.engine)){scheduleRgss(c,g,dict);return;}if(!g.engine.startsWith("RPG Maker M"))return;try{MvPatchWriter.request(g,mvPatchDirectory(c,g),dict);}catch(Exception ignored){}}
  static void restoreVisible(Context c,Game g){restoreForLaunch(c,g,source(c,g),target(c,g));}
  static void restoreForLaunch(Context c,Game g,String source,String target){
   File downloads=null;
@@ -83,10 +95,12 @@ final class AssistConfig {
  static File mirrorDictionary(Context c,Game g)throws IOException{
   if(Game.rgss(g.engine))try{syncRgss(c,g);}catch(Exception ignored){}
   File f=dictionaryFile(c,g);if(!f.isFile())throw new IOException("Chưa có bản dịch");
+  if(Game.rgss(g.engine))return f; // Native Data export is separate; no new public JSON.
   String json;try{json=dictionary(c,g).toString();}catch(Exception e){throw new IOException("Không đọc được bản dịch an toàn",e);}
   // The authoritative private working dictionary is retained, but do not
   // create another public backup directory for RPG Maker or Ren'Py.
-  File dest=backupFile(c,g);yuri.vnsvault.shared.TranslationStorage.write(dest,json);return dest;
+  File dest=backupFile(c,g);yuri.vnsvault.shared.TranslationStorage.write(dest,json);
+  return dest;
  }
  static JSONObject dictionary(Context c,Game g)throws Exception{return dictionary(c,g,source(c,g),target(c,g));}
  static JSONObject dictionary(Context c,Game g,String source,String target)throws Exception{File f=TranslationLanguage.dictionary(c.getFilesDir(),g.id,source,target);java.util.Map<String,String> rows=WorkshopCache.readDictionary(f);JSONObject safe=new JSONObject();boolean english=Game.rgss(g.engine)&&"en".equals(source);for(java.util.Map.Entry<String,String> e:rows.entrySet())if(!english||RenpySourceFilter.englishScript(e.getKey()))safe.put(e.getKey(),e.getValue());return safe;}

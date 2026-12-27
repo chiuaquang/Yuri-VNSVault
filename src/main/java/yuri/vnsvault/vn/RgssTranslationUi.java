@@ -38,7 +38,14 @@ public final class RgssTranslationUi {
    }
    if(!liveMode||pollPaused)return;
    Bundle b=call("poll",null);error=b.getString("error","");
-   if(b.getBoolean("stopped",false)){pollPaused=true;return;}
+   if(b.getBoolean("stopped",false)){pollPaused=true;if(b.getBoolean("modelMissing",false))a.runOnUiThread(()->{
+    if(closed||a.isFinishing()||a.isDestroyed())return;
+    String selected=b.getString("modelChoice","mlkit");
+    new AlertDialog.Builder(a).setTitle("Cần tải ngôn ngữ dịch").setMessage(error+"\nBản dịch đã lưu vẫn dùng được.")
+     .setNegativeButton("Để sau",null).setPositiveButton("Kiểm tra / tải",(d,w)->OfflineReadinessUi.ensure(a,selected,b.getString("modelSource","auto"),b.getString("modelTarget","vi"),()->{
+      Bundle args=new Bundle();args.putInt("mode",2);args.putString("choice",selected);submit("settings",args,null);
+     })).show();
+   });return;}
    // A local model occupied by background translation is a queue delay,
    // not a provider failure. Give the current dialogue another quick chance.
    if(b.getBoolean("busy",false)){nextPoll=now+100;return;}
@@ -70,10 +77,14 @@ public final class RgssTranslationUi {
    }).show();
   }
   void consent(String choice,Runnable done){if(!LiveChoices.online(choice)){done.run();return;}new AlertDialog.Builder(a).setTitle("Dịch trực tuyến").setMessage("Khi dịch bằng "+LiveChoices.label(choice)+", Yuri gửi văn bản cần dịch đến dịch vụ đã chọn. API có thể tính phí hoặc giới hạn. Không gửi save hay file game.").setNegativeButton("Hủy",null).setPositiveButton("Đồng ý",(d,w)->done.run()).show();}
-  void set(int mode,String choice){Bundle extras=new Bundle();extras.putInt("mode",mode);extras.putString("choice",choice);submit("settings",extras,null);}
-  void auto(){Bundle b=state;if(b==null){toast("Đợi kết nối");return;}if(preparing||b.getBoolean("auto")){toast("Đang có tác vụ");return;}String choice=b.getString("choice","mlkit");new AlertDialog.Builder(a).setTitle("Tự động dịch hết game").setMessage("Yuri sẽ trích xuất lời thoại và dữ liệu hỗ trợ, sau đó dịch các câu chưa có bằng "+LiveChoices.label(choice)+". Có thể tiếp tục chơi; tiến độ được lưu. Phần văn bản động chưa xuất hiện có thể cần dịch trực tiếp.").setNegativeButton("Hủy",null).setPositiveButton("Bắt đầu",(d,w)->consent(choice,()->{
+  void set(int mode,String choice){
+   Bundle extras=new Bundle();extras.putInt("mode",mode);extras.putString("choice",choice);
+   Runnable save=()->submit("settings",extras,null);Bundle b=state;
+   if(mode==2&&b!=null)OfflineReadinessUi.ensure(a,choice,b.getString("source","auto"),b.getString("target","vi"),save);else save.run();
+  }
+  void auto(){Bundle b=state;if(b==null){toast("Đợi kết nối");return;}if(preparing||b.getBoolean("auto")){toast("Đang có tác vụ");return;}String choice=b.getString("choice","mlkit");new AlertDialog.Builder(a).setTitle("Tự động dịch hết game").setMessage("Yuri sẽ trích xuất lời thoại và dữ liệu hỗ trợ, sau đó dịch các câu chưa có bằng "+LiveChoices.label(choice)+". Có thể tiếp tục chơi; tiến độ được lưu. Phần văn bản động chưa xuất hiện có thể cần dịch trực tiếp.").setNegativeButton("Hủy",null).setPositiveButton("Bắt đầu",(d,w)->consent(choice,()->OfflineReadinessUi.ensure(a,choice,b.getString("source","auto"),b.getString("target","vi"),()->{
      preparing=true;updateText();new Thread(()->{Bundle result=call("autoStart",null);preparing=false;if(!result.getBoolean("ok",false))toast(result.getString("error","Không bắt đầu được"));else state=result;a.runOnUiThread(this::updateText);},"rgss-auto-start").start();
-   })).show();}
+   }))).show();}
   void recent(){Bundle b=state;ArrayList<String> rows=b==null?null:b.getStringArrayList("recent");if(rows==null||rows.isEmpty()){toast("Chưa ghi nhận câu nào. Hãy bật dịch rồi tiếp tục chơi.");return;}
    String[] labels=new String[rows.size()];for(int i=0;i<labels.length;i++){String t=rows.get(i);labels[i]=t.length()>160?t.substring(0,157)+"…":t;}
    new AlertDialog.Builder(a).setTitle("Chọn câu gốc vừa xuất hiện").setItems(labels,(d,i)->{String original=rows.get(i);Bundle x=new Bundle();x.putString("text",original);control.execute(()->{Bundle r=call("lookup",x);if(!r.getBoolean("ok",false)){toast(r.getString("error","Không đọc được"));return;}a.runOnUiThread(()->edit(original,r.getString("translation","")));});}).setNegativeButton("Đóng",null).show();}
