@@ -7,10 +7,8 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.File;
-import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
-import java.io.OutputStream;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -21,32 +19,38 @@ public class TouchLayout
     /** Touches outside the controls act as a mouse (left click, long press = right). */
     public boolean mouseMode;
 
-    /** Keys offered by the editor's "Add button" list: label -> Android key code. */
-    public static final Object[][] KEYS = {
-        // RGSS buttons (mkxp binds Z X C A S D Q W to A B C X Y Z L R)
-        {"A (Z)", KeyEvent.KEYCODE_Z}, {"B (X)", KeyEvent.KEYCODE_X}, {"C (C)", KeyEvent.KEYCODE_C},
-        {"X (A)", KeyEvent.KEYCODE_A}, {"Y (S)", KeyEvent.KEYCODE_S}, {"Z (D)", KeyEvent.KEYCODE_D},
-        {"L (Q)", KeyEvent.KEYCODE_Q}, {"R (W)", KeyEvent.KEYCODE_W},
-        {"Shift", KeyEvent.KEYCODE_SHIFT_LEFT}, {"Ctrl", KeyEvent.KEYCODE_CTRL_LEFT}, {"Alt", KeyEvent.KEYCODE_ALT_LEFT},
-        {"Enter", KeyEvent.KEYCODE_ENTER}, {"Esc", KeyEvent.KEYCODE_ESCAPE}, {"Space", KeyEvent.KEYCODE_SPACE},
-        {"Tab", KeyEvent.KEYCODE_TAB}, {"Backspace", KeyEvent.KEYCODE_DEL},
-        {"↑", KeyEvent.KEYCODE_DPAD_UP}, {"↓", KeyEvent.KEYCODE_DPAD_DOWN},
-        {"←", KeyEvent.KEYCODE_DPAD_LEFT}, {"→", KeyEvent.KEYCODE_DPAD_RIGHT},
-        {"F1", KeyEvent.KEYCODE_F1}, {"F2", KeyEvent.KEYCODE_F2}, {"F3", KeyEvent.KEYCODE_F3},
-        {"F4", KeyEvent.KEYCODE_F4}, {"F5", KeyEvent.KEYCODE_F5}, {"F6", KeyEvent.KEYCODE_F6},
-        {"F7", KeyEvent.KEYCODE_F7}, {"F8", KeyEvent.KEYCODE_F8}, {"F9", KeyEvent.KEYCODE_F9},
-        {"F10", KeyEvent.KEYCODE_F10}, {"F11", KeyEvent.KEYCODE_F11}, {"F12", KeyEvent.KEYCODE_F12},
-        {"1", KeyEvent.KEYCODE_1}, {"2", KeyEvent.KEYCODE_2}, {"3", KeyEvent.KEYCODE_3},
-        {"4", KeyEvent.KEYCODE_4}, {"5", KeyEvent.KEYCODE_5}, {"6", KeyEvent.KEYCODE_6},
-        {"7", KeyEvent.KEYCODE_7}, {"8", KeyEvent.KEYCODE_8}, {"9", KeyEvent.KEYCODE_9},
-        {"0", KeyEvent.KEYCODE_0},
-        {"E", KeyEvent.KEYCODE_E}, {"F", KeyEvent.KEYCODE_F}, {"G", KeyEvent.KEYCODE_G},
-        {"H", KeyEvent.KEYCODE_H}, {"I", KeyEvent.KEYCODE_I}, {"J", KeyEvent.KEYCODE_J},
-        {"K", KeyEvent.KEYCODE_K}, {"L", KeyEvent.KEYCODE_L}, {"M", KeyEvent.KEYCODE_M},
-        {"N", KeyEvent.KEYCODE_N}, {"O", KeyEvent.KEYCODE_O}, {"P", KeyEvent.KEYCODE_P},
-        {"R", KeyEvent.KEYCODE_R}, {"T", KeyEvent.KEYCODE_T}, {"U", KeyEvent.KEYCODE_U},
-        {"V", KeyEvent.KEYCODE_V}, {"Y", KeyEvent.KEYCODE_Y},
-    };
+    /** Select a literal keyboard key or a standard RPG control. */
+    public static final Object[][] KEYS = keyChoices(false);
+    public static final Object[][] WEB_KEYS = keyChoices(true);
+    private static Object[][] keyChoices(boolean web) {
+        List<Object[]> keys = new ArrayList<>();
+        if (!web) {
+            keys.addAll(java.util.Arrays.asList(new Object[][]{
+                {"A (Z)",KeyEvent.KEYCODE_Z},{"B (X)",KeyEvent.KEYCODE_X},{"C (C)",KeyEvent.KEYCODE_C},
+                {"X (A)",KeyEvent.KEYCODE_A},{"Y (S)",KeyEvent.KEYCODE_S},{"Z (D)",KeyEvent.KEYCODE_D},
+                {"L (Q)",KeyEvent.KEYCODE_Q},{"R (W)",KeyEvent.KEYCODE_W}
+            }));
+        }
+        for(int i=0;i<26;i++) keys.add(new Object[]{String.valueOf((char)('A'+i)),KeyEvent.KEYCODE_A+i});
+        for(int i=0;i<10;i++) keys.add(new Object[]{String.valueOf(i),KeyEvent.KEYCODE_0+i});
+        keys.addAll(java.util.Arrays.asList(new Object[][]{
+            {"Shift",KeyEvent.KEYCODE_SHIFT_LEFT},{"Ctrl",KeyEvent.KEYCODE_CTRL_LEFT},{"Alt",KeyEvent.KEYCODE_ALT_LEFT},
+            {"Enter",KeyEvent.KEYCODE_ENTER},{"Esc",KeyEvent.KEYCODE_ESCAPE},{"Space",KeyEvent.KEYCODE_SPACE},
+            {"Tab",KeyEvent.KEYCODE_TAB},{"Backspace",KeyEvent.KEYCODE_DEL},{"Delete",KeyEvent.KEYCODE_FORWARD_DEL},
+            {"↑",KeyEvent.KEYCODE_DPAD_UP},{"↓",KeyEvent.KEYCODE_DPAD_DOWN},{"←",KeyEvent.KEYCODE_DPAD_LEFT},{"→",KeyEvent.KEYCODE_DPAD_RIGHT},
+            {"Home",KeyEvent.KEYCODE_MOVE_HOME},{"End",KeyEvent.KEYCODE_MOVE_END},
+            {"PgUp",KeyEvent.KEYCODE_PAGE_UP},{"PgDn",KeyEvent.KEYCODE_PAGE_DOWN},
+            {"Insert",KeyEvent.KEYCODE_INSERT},{"-",KeyEvent.KEYCODE_MINUS},{"=",KeyEvent.KEYCODE_EQUALS},
+            {",",KeyEvent.KEYCODE_COMMA},{".",KeyEvent.KEYCODE_PERIOD},{"/",KeyEvent.KEYCODE_SLASH},
+            {";",KeyEvent.KEYCODE_SEMICOLON},{"[",KeyEvent.KEYCODE_LEFT_BRACKET},{"]",KeyEvent.KEYCODE_RIGHT_BRACKET},
+            {"'",KeyEvent.KEYCODE_APOSTROPHE},{"\\",KeyEvent.KEYCODE_BACKSLASH}
+        }));
+        for(int i=0;i<12;i++) keys.add(new Object[]{"F"+(i+1),KeyEvent.KEYCODE_F1+i});
+        return keys.toArray(new Object[0][]);
+    }
+
+    public static final int MAX_CONTROLS = 100;
+    public static String webId(String gameId) { return "web-" + gameId; }
 
     public static File fileFor(Context c, String gameId)
     {
@@ -56,11 +60,15 @@ public class TouchLayout
         return new File(dir, gameId.replaceAll("[^A-Za-z0-9._-]", "_") + ".json");
     }
 
-    public static TouchLayout load(Context c, String gameId, boolean oneshot)
+    public static TouchLayout load(Context c, String gameId, boolean oneshot) {
+        return load(c,gameId,oneshot,false);
+    }
+
+    public static TouchLayout load(Context c, String gameId, boolean oneshot, boolean web)
     {
         File f = fileFor(c, gameId);
-        if (f.isFile()) {
-            try (InputStream in = new FileInputStream(f)) {
+        if (f.isFile() && f.length() <= 262144) {
+            try (InputStream in = new android.util.AtomicFile(f).openRead()) {
                 byte[] b = new byte[(int) f.length()];
                 int n = 0;
                 while (n < b.length) {
@@ -71,14 +79,16 @@ public class TouchLayout
                 return fromJson(new JSONObject(new String(b, 0, n, "UTF-8")));
             } catch (Exception ignored) {}
         }
-        return oneshot ? oneshotDefault() : genericDefault();
+        return web ? webDefault() : oneshot ? oneshotDefault() : genericDefault();
     }
 
-    public void save(Context c, String gameId)
-    {
-        try (OutputStream out = new FileOutputStream(fileFor(c, gameId))) {
-            out.write(toJson().toString(2).getBytes("UTF-8"));
-        } catch (Exception ignored) {}
+    public boolean save(Context c,String gameId) {
+        android.util.AtomicFile atomic=new android.util.AtomicFile(fileFor(c,gameId));
+        FileOutputStream out=null;
+        try{
+            byte[] bytes=toJson().toString(2).getBytes("UTF-8");
+            out=atomic.startWrite();out.write(bytes);atomic.finishWrite(out);return true;
+        }catch(Exception e){if(out!=null)atomic.failWrite(out);return false;}
     }
 
     public JSONObject toJson() throws Exception
@@ -99,10 +109,13 @@ public class TouchLayout
         l.mouseMode = o.optBoolean("mouseMode", false);
         JSONArray a = o.optJSONArray("controls");
         if (a != null)
-            for (int i = 0; i < a.length(); i++) {
+            for (int i = 0; i < Math.min(a.length(),MAX_CONTROLS); i++) {
                 JSONObject c = a.optJSONObject(i);
-                if (c != null)
-                    l.controls.add(TouchControl.fromJson(c));
+                if (c != null) {
+                    TouchControl t=TouchControl.fromJson(c);
+                    if (TouchControl.DPAD.equals(t.type) || TouchControl.MOUSE.equals(t.type) ||
+                        (TouchControl.BUTTON.equals(t.type) && t.key>0 && t.key<=1000)) l.controls.add(t);
+                }
             }
         return l;
     }
@@ -128,6 +141,17 @@ public class TouchLayout
         l.controls.add(b(KeyEvent.KEYCODE_SHIFT_LEFT, "SHIFT", 0.06f, 0.30f));
         l.controls.add(b(KeyEvent.KEYCODE_CTRL_LEFT, "CTRL", 0.06f, 0.44f));
         l.controls.add(b(KeyEvent.KEYCODE_ALT_LEFT, "ALT", 0.14f, 0.30f));
+        return l;
+    }
+
+    /** Web games keep the established confirm/cancel/run/space bindings. */
+    public static TouchLayout webDefault() {
+        TouchLayout l=new TouchLayout();
+        l.controls.add(new TouchControl(TouchControl.DPAD,0,"",0.20f,0.79f,130));
+        l.controls.add(b(KeyEvent.KEYCODE_ENTER,"A",0.94f,0.78f));
+        l.controls.add(b(KeyEvent.KEYCODE_ESCAPE,"B",0.85f,0.93f));
+        l.controls.add(b(KeyEvent.KEYCODE_SHIFT_LEFT,"X",0.94f,0.60f));
+        l.controls.add(b(KeyEvent.KEYCODE_SPACE,"Y",0.85f,0.78f));
         return l;
     }
 

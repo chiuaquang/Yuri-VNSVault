@@ -174,10 +174,24 @@ public final class TranslationStorage {
   throw new IOException("Thư mục bản dịch cũ không an toàn");
  }
  public static void write(File dest,String json)throws IOException{
-  if(dest==null)throw new IOException("Không có thư mục bản dịch");byte[] bytes=json.getBytes(StandardCharsets.UTF_8);
-  if(bytes.length>32L*1024*1024)throw new IOException("Bản dịch quá lớn");
+  if(dest==null)throw new IOException("Không có thư mục bản dịch");
+  final long limit=32L*1024*1024;
+  // UTF-8 is never shorter than the UTF-16 code-unit count, including
+  // surrogate pairs. Reject obvious overflow without allocating byte arrays.
+  if(json.length()>limit)throw new IOException("Bản dịch quá lớn (giới hạn từ điển 32 MB).");
   File parent=dest.getParentFile();if(!parent.isDirectory()&&!parent.mkdirs()&&!parent.isDirectory())throw new IOException("Không tạo được thư mục bản dịch");
   File temp=File.createTempFile(".yuri-",".tmp",parent);
-  try{try(FileOutputStream out=new FileOutputStream(temp)){out.write(bytes);out.getFD().sync();}if(!temp.renameTo(dest))throw new IOException("Không ghi được JSON");}finally{temp.delete();}
+  try{
+   try(FileOutputStream out=new FileOutputStream(temp);
+       Writer writer=new OutputStreamWriter(new FilterOutputStream(out){
+        long count;
+        private void limit(int n)throws IOException{if(n>limit-count)throw new IOException("Bản dịch quá lớn (giới hạn từ điển 32 MB).");count+=n;}
+        public void write(int b)throws IOException{limit(1);out.write(b);}
+        public void write(byte[] b,int offset,int n)throws IOException{limit(n);out.write(b,offset,n);}
+       },StandardCharsets.UTF_8)){
+    for(int offset=0;offset<json.length();){int n=Math.min(16384,json.length()-offset);writer.write(json,offset,n);offset+=n;}writer.flush();out.getFD().sync();
+   }
+   if(!temp.renameTo(dest))throw new IOException("Không ghi được JSON");
+  }finally{temp.delete();}
  }
 }

@@ -14,7 +14,7 @@
         var wordWrap = opts.wordWrap !== false;
         var displayMode = (opts.displayMode === 'bilingual' || opts.displayMode === 'original') ? opts.displayMode : 'translated';
         var NO_LINE_START = /^[，。！？、；：）】》」』”’.,!?;:\)\]\}\-—…]/;
-        var ESCAPE_RE = /^(\\[A-Za-z]+(?:\[[^\]\r\n]*\])?|\\[{}.!|><^$\\])/;
+        var ESCAPE_RE = /^([\\\x1b][A-Za-z]+(?:\[[^\]\r\n]*\])?|[\\\x1b][{}.!|><^$\\])/;
 
         // Keep only linguistic game text; never feed editor IDs, comments,
         // paths or standalone control placeholders to translation providers.
@@ -226,38 +226,56 @@
         }
 
         // 按窗口可用宽度对译文自动折行，保护控制符不被截断并避免中文标点落到行首。
-        function wrapText(text, maxWidth, measureFn) {
+        function wrapText(text, maxWidth, measureFn, iconWidth) {
             if (typeof text !== 'string' || !text || !(maxWidth > 0) || typeof measureFn !== 'function') return text;
-            var paragraphs = text.split('\n');
+            iconWidth = iconWidth > 0 ? iconWidth : 34;
             var output = [];
-            for (var p = 0; p < paragraphs.length; p++) {
-                var para = paragraphs[p];
-                if (!para || measureFn(para) <= maxWidth) { output.push(para); continue; }
-                var line = '', lineWidth = 0, i = 0;
-                while (i < para.length) {
-                    var rest = para.slice(i);
-                    var esc = ESCAPE_RE.exec(rest);
+            // Work with whole words, preserve original whitespace and keep both raw
+            // backslash codes and RPG Maker's converted ESC codes atomic.
+            text.split('\n').forEach(function (para) {
+                var line = '', width = 0, part = '', partWidth = 0, gap = '', gapWidth=0;
+                function flush() {
+                    if (!part) return;
+                    if (width > 0 && width + gapWidth + partWidth > maxWidth) {
+                        output.push(line); line = ''; width = 0;
+                        // Replace the separating whitespace with a visual line break.
+                        // A leading/trailing gap must not force an over-wide line.
+                        gap=''; gapWidth=0;
+                    }
+                    if (gapWidth+partWidth<=maxWidth) { line+=gap; width+=gapWidth; }
+                    gap=''; gapWidth=0;
+                    line += part; width += partWidth; part = ''; partWidth = 0;
+                }
+                function glyph(ch, w) {
+                    if (partWidth + w > maxWidth && partWidth > 0) flush();
+                    part += ch; partWidth += w;
+                }
+                for (var i = 0; i < para.length;) {
+                    var rest = para.slice(i), esc = ESCAPE_RE.exec(rest);
                     if (esc) {
-                        var code = esc[1];
-                        line += code;
-                        i += code.length;
-                        if (/^\\I\[\d+\]$/i.test(code)) lineWidth += 34;
+                        var code = esc[1], w = /^[\\\x1b]I\[\d+\]$/i.test(code) ? iconWidth : 0;
+                        // Icon is one indivisible, visible glyph. Font/color/wait
+                        // commands remain attached to the next text, never split.
+                        if (w) flush();
+                        glyph(code, w); i += code.length;
+                        if (w) flush();
                         continue;
                     }
-                    var ch = para.charAt(i);
-                    var chWidth = measureFn(ch);
-                    if (line.length > 0 && lineWidth + chWidth > maxWidth && !NO_LINE_START.test(ch)) {
-                        output.push(line);
-                        line = ch;
-                        lineWidth = chWidth;
-                    } else {
-                        line += ch;
-                        lineWidth += chWidth;
-                    }
-                    i++;
+                    // Keep Vietnamese combining marks and surrogate pairs intact.
+                    var len = rest.codePointAt(0)>0xffff ? 2 : 1;
+                    while (len<rest.length && /[\u0300-\u036f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe20-\ufe2f]/.test(rest.charAt(len))) len++;
+                    var ch = rest.slice(0,len), space = /^\s+$/.test(ch);
+                    // East Asian text benefits from normal character boundaries;
+                    // English/Vietnamese use natural whitespace boundaries.
+                    if (space) {
+                        flush(); gap += ch; gapWidth += measureFn(ch);
+                    } else if (/[\u3040-\u30ff\u3400-\u9fff]/.test(ch)) {
+                        flush(); glyph(ch, measureFn(ch)); flush();
+                    } else glyph(ch, measureFn(ch));
+                    i += ch.length;
                 }
-                if (line.length > 0) output.push(line);
-            }
+                flush(); if(width+gapWidth<=maxWidth)line+=gap; output.push(line);
+            });
             return output.join('\n');
         }
 
@@ -399,20 +417,23 @@
             var original = object[key]; object[key] = wrap(original);
         }
         function fitting(original) {
-            return function (text, x, y, maxWidth, align) {
-                var translated = translate(text, false);
-                if (translated === text || !(maxWidth > 0)) return original.call(this, translated, x, y, maxWidth, align);
-                var width = this.measureTextWidth(translated);
-                var saved = this.fontSize;
+            return function (text, x, y, maxWidth) {
+                var args = Array.prototype.slice.call(arguments), translated = translate(text, false);
+                args[0] = translated;
+                // MV/MZ Bitmap.drawText takes SIX arguments (lineHeight and align
+                // are independent). Preserve the complete native call for plugins.
+                if (!(maxWidth > 0) || (translated === text && !targets[text]) || displayMode === 'original')
+                    return original.apply(this, args);
+                var width = this.measureTextWidth(translated), saved = this.fontSize;
                 if (typeof saved === 'number' && width > maxWidth) {
-                    var size = Math.floor(saved * maxWidth / width);
-                    if (size >= 8 && size < saved) {
+                    var size = Math.max(8, Math.floor(saved * maxWidth / width));
+                    if (size < saved) {
                         this.fontSize = size;
-                        try { return original.call(this, translated, x, y, maxWidth, align); }
+                        try { return original.apply(this, args); }
                         finally { this.fontSize = saved; }
                     }
                 }
-                return original.call(this, translated, x, y, maxWidth, align);
+                return original.apply(this, args);
             };
         }
         function install() {
@@ -444,10 +465,13 @@
                 var converted = original.call(this, translated);
                 if (wordWrap && displayMode !== 'original' && window.Window_Message && this instanceof window.Window_Message && this.contents && typeof this.contentsWidth === 'function') {
                     var faceOffset = (window.$gameMessage && typeof $gameMessage.faceName === 'function' && $gameMessage.faceName()) ? 168 : 0;
-                    var maxW = this.contentsWidth() - faceOffset - 12;
+                    if (typeof this.newLineX === 'function') {
+                        try { var offset=this.newLineX({rtl:false}); if (Number.isFinite(offset) && offset>=0) faceOffset=offset; } catch (ignored) {}
+                    }
+                    var maxW = this.contentsWidth() - faceOffset - 4;
                     if (maxW > 80) {
                         var self = this;
-                        converted = wrapText(converted, maxW, function (s) { return rawMeasureTextWidth.call(self.contents, s); });
+                        converted = wrapText(converted, maxW, function (s) { return rawMeasureTextWidth.call(self.contents, s); }, window.ImageManager && (ImageManager.iconWidth || ImageManager._iconWidth || 32) + 2);
                     }
                 }
                 return converted;

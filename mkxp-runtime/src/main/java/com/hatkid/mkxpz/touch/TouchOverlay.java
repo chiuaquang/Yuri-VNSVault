@@ -19,6 +19,7 @@ import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
 
@@ -40,6 +41,10 @@ public class TouchOverlay extends FrameLayout
         void onEditorClosed();
     }
 
+    public interface KeySink { void send(int key,boolean down); }
+    private final KeySink webSink;
+    private final boolean web;
+    private final HeldKeys pressedKeys;
     private final Context ctx;
     private final String gameId;
     private final boolean oneshot;
@@ -55,6 +60,9 @@ public class TouchOverlay extends FrameLayout
     private boolean autoHidden;
     private TouchControl selected;
     private LinearLayout toolbar;
+    private boolean toolbarBottom;
+    private LinearLayout keyboardPanel;
+    private boolean keyboardOnly;
     private SeekBar sizeBar;
     private SeekBar alphaBar;
     private TextView selLabel;
@@ -75,15 +83,30 @@ public class TouchOverlay extends FrameLayout
 
     public TouchOverlay(Context c, String gameId, boolean oneshot)
     {
+        this(c,gameId,oneshot,null);
+    }
+
+    /** The same editor can send DOM events to a WebView instead of SDL. */
+    public TouchOverlay(Context c,String gameId,boolean oneshot,KeySink webSink) {
         super(c);
         ctx = c;
-        this.gameId = gameId;
+        this.webSink=webSink;
+        this.web=webSink!=null;
+        this.pressedKeys=new HeldKeys((key,down)->{if(web)webSink.send(key,down);else if(down)SDLActivity.onNativeKeyDown(key);else SDLActivity.onNativeKeyUp(key);});
+        this.gameId = web?TouchLayout.webId(gameId):gameId;
         this.oneshot = oneshot;
         setWillNotDraw(false);
-        layout = TouchLayout.load(c, gameId, oneshot);
+        layout = loadLayout();
         stroke.setStyle(Paint.Style.STROKE);
         textP.setTextAlign(Paint.Align.CENTER);
         textP.setFakeBoldText(true);
+    }
+
+    private TouchLayout loadLayout() {
+        TouchLayout out=TouchLayout.load(ctx,gameId,oneshot,web);
+        if(web){out.mouseMode=false;out.controls.removeIf(c->TouchControl.MOUSE.equals(c.type)||
+            (TouchControl.BUTTON.equals(c.type)&&WebKeySpec.forAndroid(c.key)==null));}
+        return out;
     }
 
     public void setListener(Listener l) { listener = l; }
@@ -102,7 +125,7 @@ public class TouchOverlay extends FrameLayout
     {
         java.util.ArrayList<int[]> out=new java.util.ArrayList<>();
         for(TouchControl c:layout.controls){
-            float r=radius(c)*1.15f,cx=c.x*width,cy=c.y*height;
+            float r=radius(c)*1.15f,cx=clampPixels(c.x*width,r/1.15f,width),cy=clampPixels(c.y*height,r/1.15f,height);
             if(!Float.isFinite(r)||!Float.isFinite(cx)||!Float.isFinite(cy)||r<=0)continue;
             out.add(new int[]{(int)Math.floor(cx-r),(int)Math.floor(cy-r),(int)Math.ceil(cx+r),(int)Math.ceil(cy+r)});
         }
@@ -134,8 +157,12 @@ public class TouchOverlay extends FrameLayout
 
     // ------------------------------------------------------------ geometry
 
-    private float px(TouchControl c) { return c.x * getWidth(); }
-    private float py(TouchControl c) { return c.y * getHeight(); }
+    private float px(TouchControl c) { return clampPixels(c.x*getWidth(),radius(c),getWidth()); }
+    private float py(TouchControl c) { return clampPixels(c.y*getHeight(),radius(c),getHeight()); }
+    static float clampPixels(float value,float r,int extent) {
+        float pad=Math.min(Math.max(0,r),extent/2f);
+        return Math.max(pad,Math.min(extent-pad,value));
+    }
     private float radius(TouchControl c) { return Ui.dp(ctx, c.size) * (editing ? 1f : globalScale) / 2f; }
 
     private TouchControl hit(float x, float y)
@@ -160,10 +187,17 @@ public class TouchOverlay extends FrameLayout
     protected void onDraw(Canvas canvas)
     {
         super.onDraw(canvas);
-        if (autoHidden && !editing)
+        if ((autoHidden && !editing)||keyboardOnly)
             return;
         if (getVisibility() != VISIBLE)
             return;
+        if(editing){
+            int step=Math.max(1,Ui.dp(ctx,16));
+            fill.setColor(0x33FFFFFF);
+            fill.setStrokeWidth(1f);
+            for(int x=0;x<getWidth();x+=step) canvas.drawLine(x,0,x,getHeight(),fill);
+            for(int y=0;y<getHeight();y+=step) canvas.drawLine(0,y,getWidth(),y,fill);
+        }
         for (TouchControl c : layout.controls)
             drawControl(canvas, c);
         if (layout.mouseMode && !editing) {
@@ -220,11 +254,22 @@ public class TouchOverlay extends FrameLayout
 
     // ---------------------------------------------------------------- input
 
-    private void keyDown(int code) { SDLActivity.onNativeKeyDown(code); }
-    private void keyUp(int code) { SDLActivity.onNativeKeyUp(code); }
+    private void keyDown(int code) { pressedKeys.down(code); }
+    private void keyUp(int code) { pressedKeys.up(code); }
+    public void releasePressed() { releaseAll(); }
+    @Override protected void onVisibilityChanged(View changed,int visibility){
+        super.onVisibilityChanged(changed,visibility);
+        if(visibility!=VISIBLE&&layout!=null) releaseAll();
+    }
+    @Override protected void onDetachedFromWindow(){
+        if(layout!=null)releaseAll();
+        super.onDetachedFromWindow();
+    }
 
     private void press(TouchControl c, int pointerId, float x, float y)
     {
+        // Two fingers on the same control shouldn't execute a toggle twice.
+        for(int i=0;i<held.size();i++)if(held.valueAt(i)==c)return;
         held.put(pointerId, c);
         if (TouchControl.DPAD.equals(c.type)) {
             updateDpad(c, pointerId, x, y);
@@ -314,10 +359,14 @@ public class TouchOverlay extends FrameLayout
                 c.latched = false;
                 keyUp(c.key);
             }
+        if (longPress != null) {handler.removeCallbacks(longPress);longPress=null;}
         if (mousePointer >= 0) {
             SDLActivity.onNativeMouse(mouseRight ? 2 : 1, MotionEvent.ACTION_UP, 0, 0, false);
             mousePointer = -1;
         }
+        // Also release any key held by a quick keyboard child.
+        pressedKeys.releaseAll();
+        invalidate();
     }
 
     private void mouse(int action, float x, float y)
@@ -334,7 +383,7 @@ public class TouchOverlay extends FrameLayout
             return false;
         if (editing)
             return editTouch(e);
-        if (autoHidden)
+        if (autoHidden||keyboardOnly)
             return false;
         int action = e.getActionMasked();
         int idx = e.getActionIndex();
@@ -412,6 +461,56 @@ public class TouchOverlay extends FrameLayout
         return true;
     }
 
+    /** Live keyboard sends actual game keys, not IME text. */
+    public boolean isKeyboardOpen(){return keyboardPanel!=null;}
+    public void closeKeyboard(){
+        if(keyboardPanel==null)return;
+        releaseAll();removeView(keyboardPanel);keyboardPanel=null;
+        if(keyboardOnly){keyboardOnly=false;setVisibility(GONE);}
+    }
+    private void keyboardKey(LinearLayout row,String label,int key){
+        TextView b=Ui.text(ctx,label,14,Color.WHITE);
+        b.setGravity(Gravity.CENTER);b.setBackground(Ui.rounded(0xDD303030,Ui.dp(ctx,5)));
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,Ui.dp(ctx,36),1f);
+        lp.setMargins(Ui.dp(ctx,2),Ui.dp(ctx,2),Ui.dp(ctx,2),Ui.dp(ctx,2));
+        row.addView(b,lp);
+        b.setOnTouchListener((v,e)->{
+            switch(e.getActionMasked()){
+                case MotionEvent.ACTION_DOWN:v.setAlpha(.55f);keyDown(key);return true;
+                case MotionEvent.ACTION_UP:case MotionEvent.ACTION_CANCEL:v.setAlpha(1f);keyUp(key);return true;
+                default:return true;
+            }
+        });
+    }
+    public void toggleKeyboard(){
+        if(keyboardPanel!=null){closeKeyboard();return;}
+        if(editing)return;
+        releaseAll();
+        keyboardOnly=getVisibility()!=VISIBLE;
+        setVisibility(VISIBLE);
+        keyboardPanel=new LinearLayout(ctx);
+        keyboardPanel.setOrientation(LinearLayout.VERTICAL);
+        keyboardPanel.setBackgroundColor(0xE0151515);
+        LinearLayout header=new LinearLayout(ctx);
+        header.addView(tb("Đóng bàn phím",v->closeKeyboard()));
+        keyboardPanel.addView(header);
+        String[] rows={"1234567890","QWERTYUIOP","ASDFGHJKL","ZXCVBNM"};
+        for(String keys:rows){
+            LinearLayout row=new LinearLayout(ctx);
+            for(char ch:keys.toCharArray())keyboardKey(row,String.valueOf(ch),
+                ch>='0'&&ch<='9'?KeyEvent.KEYCODE_0+ch-'0':KeyEvent.KEYCODE_A+ch-'A');
+            keyboardPanel.addView(row);
+        }
+        LinearLayout specials=new LinearLayout(ctx);
+        keyboardKey(specials,"Esc",KeyEvent.KEYCODE_ESCAPE);
+        keyboardKey(specials,"Shift",KeyEvent.KEYCODE_SHIFT_LEFT);
+        keyboardKey(specials,"Space",KeyEvent.KEYCODE_SPACE);
+        keyboardKey(specials,"⌫",KeyEvent.KEYCODE_DEL);
+        keyboardKey(specials,"Enter",KeyEvent.KEYCODE_ENTER);
+        keyboardPanel.addView(specials);
+        addView(keyboardPanel,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));
+    }
+
     // --------------------------------------------------------------- editor
 
     public boolean isEditing() { return editing; }
@@ -420,6 +519,7 @@ public class TouchOverlay extends FrameLayout
     {
         if (editing)
             return;
+        closeKeyboard();
         releaseAll();
         editing = true;
         setVisibility(VISIBLE);
@@ -432,13 +532,16 @@ public class TouchOverlay extends FrameLayout
     {
         if (!editing)
             return;
+        if(save&&!layout.save(ctx,gameId)){
+            android.widget.Toast.makeText(ctx,"Không lưu được phím ảo",android.widget.Toast.LENGTH_LONG).show();
+            return;
+        }
         editing = false;
         if (save) {
-            layout.save(ctx, gameId);
             if (listener != null)
                 listener.onLayoutSaved(layout);
         } else {
-            layout = TouchLayout.load(ctx, gameId, oneshot);
+            layout = loadLayout();
         }
         if (toolbar != null) {
             removeView(toolbar);
@@ -478,6 +581,7 @@ public class TouchOverlay extends FrameLayout
 
         LinearLayout row1 = new LinearLayout(ctx);
         row1.setGravity(Gravity.CENTER_VERTICAL);
+        row1.addView(tb("↕",v->{toolbarBottom=!toolbarBottom;FrameLayout.LayoutParams dock=(FrameLayout.LayoutParams)toolbar.getLayoutParams();dock.gravity=toolbarBottom?Gravity.BOTTOM:Gravity.TOP;toolbar.setLayoutParams(dock);}));
         row1.addView(tb(ctx.getString(R.string.touch_add), v -> addDialog()));
         row1.addView(tb(ctx.getString(R.string.touch_edit_button), v -> { if (selected != null) editDialog(selected); }));
         row1.addView(tb(ctx.getString(R.string.touch_delete), v -> {
@@ -491,19 +595,20 @@ public class TouchOverlay extends FrameLayout
         mouse.setTextColor(Color.WHITE);
         mouse.setChecked(layout.mouseMode);
         mouse.setOnCheckedChangeListener((b, on) -> layout.mouseMode = on);
-        row1.addView(mouse);
+        if(!web)row1.addView(mouse);
         row1.addView(tb(ctx.getString(R.string.touch_reset), v -> {
-            layout = oneshot ? TouchLayout.oneshotDefault() : TouchLayout.genericDefault();
+            layout = web ? TouchLayout.webDefault() : oneshot ? TouchLayout.oneshotDefault() : TouchLayout.genericDefault();
+            mouse.setChecked(layout.mouseMode);
             select(null);
         }));
-        row1.addView(tb(ctx.getString(R.string.cancel), v -> stopEditor(false)));
-        row1.addView(tb(ctx.getString(R.string.touch_done), v -> stopEditor(true)));
-        toolbar.addView(row1);
+        HorizontalScrollView hscroll=new HorizontalScrollView(ctx);
+        hscroll.setFillViewport(true);hscroll.addView(row1);toolbar.addView(hscroll);
 
         LinearLayout row2 = new LinearLayout(ctx);
         row2.setGravity(Gravity.CENTER_VERTICAL);
         selLabel = Ui.text(ctx, "", 12, Color.WHITE);
         selLabel.setPadding(Ui.dp(ctx, 4), 0, Ui.dp(ctx, 8), 0);
+        selLabel.setMaxWidth(Ui.dp(ctx,110));selLabel.setSingleLine(true);selLabel.setEllipsize(android.text.TextUtils.TruncateAt.END);
         row2.addView(selLabel);
         row2.addView(Ui.text(ctx, ctx.getString(R.string.touch_size), 12, Color.LTGRAY));
         sizeBar = new SeekBar(ctx);
@@ -516,9 +621,13 @@ public class TouchOverlay extends FrameLayout
         alphaBar.setOnSeekBarChangeListener(new Seek(v -> { if (selected != null) { selected.opacity = Math.max(5, v); invalidate(); } }));
         row2.addView(alphaBar, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         toolbar.addView(row2);
+        LinearLayout actions=new LinearLayout(ctx);actions.setGravity(Gravity.END);
+        actions.addView(tb(ctx.getString(R.string.cancel),v->stopEditor(false)));
+        actions.addView(tb(ctx.getString(R.string.touch_done),v->stopEditor(true)));
+        toolbar.addView(actions);
 
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP);
+            ViewGroup.LayoutParams.WRAP_CONTENT, toolbarBottom?Gravity.BOTTOM:Gravity.TOP);
         addView(toolbar, lp);
     }
 
@@ -563,8 +672,9 @@ public class TouchOverlay extends FrameLayout
             }
             case MotionEvent.ACTION_MOVE:
                 if (selected != null && getWidth() > 0 && getHeight() > 0) {
-                    selected.x = clamp((x + dragDx) / getWidth());
-                    selected.y = clamp((y + dragDy) / getHeight());
+                    float step=Math.max(1,Ui.dp(ctx,16)),r=radius(selected);
+                    selected.x=clampPixels(Math.round((x+dragDx)/step)*step,r,getWidth())/getWidth();
+                    selected.y=clampPixels(Math.round((y+dragDy)/step)*step,r,getHeight())/getHeight();
                     invalidate();
                 }
                 return true;
@@ -576,19 +686,22 @@ public class TouchOverlay extends FrameLayout
 
     private void addDialog()
     {
-        String[] names = new String[TouchLayout.KEYS.length + 2];
+        if(layout.controls.size()>=TouchLayout.MAX_CONTROLS){android.widget.Toast.makeText(ctx,"Tối đa "+TouchLayout.MAX_CONTROLS+" phím",android.widget.Toast.LENGTH_SHORT).show();return;}
+        final Object[][] choices=web?TouchLayout.WEB_KEYS:TouchLayout.KEYS;
+        final int offset=web?1:2;
+        String[] names = new String[choices.length + offset];
         names[0] = "D-pad";
-        names[1] = ctx.getString(R.string.touch_mouse_button);
-        for (int i = 0; i < TouchLayout.KEYS.length; i++)
-            names[i + 2] = (String) TouchLayout.KEYS[i][0];
+        if(!web)names[1] = ctx.getString(R.string.touch_mouse_button);
+        for (int i = 0; i < choices.length; i++)
+            names[i + offset] = (String) choices[i][0];
         Ui.dialog(ctx).setTitle(R.string.touch_add).setItems(names, (d, which) -> {
             TouchControl c;
             if (which == 0)
                 c = new TouchControl(TouchControl.DPAD, 0, "", 0.5f, 0.5f, 150);
-            else if (which == 1)
+            else if (!web && which == 1)
                 c = new TouchControl(TouchControl.MOUSE, 0, "", 0.5f, 0.5f, 50);
             else {
-                Object[] k = TouchLayout.KEYS[which - 2];
+                Object[] k = choices[which - offset];
                 String label = ((String) k[0]).replaceAll(" \\(.*\\)", "");
                 c = new TouchControl(TouchControl.BUTTON, (Integer) k[1], label, 0.5f, 0.5f, 54);
             }
@@ -610,6 +723,7 @@ public class TouchOverlay extends FrameLayout
         box.setPadding(p, Ui.dp(ctx, 8), p, 0);
         EditText name = new EditText(ctx);
         name.setSingleLine(true);
+        name.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(24)});
         name.setText(c.label);
         box.addView(name);
         CheckBox toggle = new CheckBox(ctx);

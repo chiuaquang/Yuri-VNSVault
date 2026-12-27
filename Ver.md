@@ -2,6 +2,13 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
+## 0.2.41 — Tùy chỉnh phím ảo RPG Maker và bản dịch vừa khung
+- RPG Maker MV, MZ, XP, VX và VX Ace: mở menu điều khiển trong game → Tạo / chỉnh phím ảo. Thêm phím chữ A–Z, số 0–9, phím chức năng và phím đặc biệt; kéo vị trí theo lưới, chỉnh kích thước/độ trong suốt, xóa, đặt lại hoặc hủy thay đổi; lưu riêng từng trò chơi.
+- Bàn phím nhanh mở trong game, không cần khởi động lại; giữ chức năng ẩn/hiện phím ảo. Phím MV/MZ đi vào bộ nhận sự kiện bàn phím Web, phím XP/VX/VX Ace đi vào runtime SDL; nhả phím khi thoát hoặc ẩn để tránh kẹt phím.
+- Việt hóa: cải thiện xử lý bản dịch dài trong ô chữ RPG Maker, giảm cỡ chữ khi cần, bảo toàn mã điều khiển và vị trí canh chữ; không cắt bớt nội dung dịch chỉ vì khung nhỏ.
+- Nhập JSON/CSV/TSV lớn xử lý theo luồng (tệp nguồn tối đa 128 MiB, từ điển nội bộ tối đa 32 MiB), tách chế độ nhập lại cùng game và dùng cho game khác; giữ bản dịch đã sửa, lọc câu phù hợp khi nhập khác game và không ghi đè dữ liệu game gốc.
+- Duy trì chữ ký chiuaquang và versionCode = 1. Kiểm tra trên điện thoại thật vẫn cần xác nhận theo từng game.
+
 ## 0.2.40 — Hoàn thiện lời thoại Ren’Py và giao diện trợ giúp
 - Xưởng Việt hóa Ren’Py ưu tiên localization tiếng Anh, đọc câu thoại theo câu/lệnh hoàn chỉnh thay vì chỉ theo dòng vật lý. Bổ sung các câu nhiều dòng bị bỏ sót; giữ ID translate, mã điều khiển, câu đã dịch và các chỉnh sửa hiện có.
 - Sau khi cập nhật, nút Trích xuất tìm bổ sung câu thiếu bằng bộ đọc mới. Dùng bản dịch và tiến độ đã lưu; không dịch lại các câu đã có. Catalog được cập nhật theo schema Ren’Py, không yêu cầu quét lại các lần mở sau nếu dữ liệu hợp lệ.

@@ -159,7 +159,7 @@ public class MainActivity extends SDLActivity
             return; // broken libraries, SDL shows the error
 
         // In-screen gamepad
-        mGamepadWanted = Prefs.showGamepad(this);
+        mGamepadWanted = Prefs.get(this).getBoolean("show_gamepad_"+mGameId,Prefs.showGamepad(this));
         mGamepadInvisible = (isAndroidTV() || isChromebook());
         GamepadConfig gpadConfig = new GamepadConfig();
         gpadConfig.opacity = Prefs.gamepadOpacity(this);
@@ -536,6 +536,7 @@ public class MainActivity extends SDLActivity
         super.onWindowFocusChanged(hasFocus);
         if (hasFocus)
             preferSixtyHertz();
+        else if(mTouch!=null)mTouch.releasePressed();
     }
 
     private void buildOverlay()
@@ -616,15 +617,19 @@ public class MainActivity extends SDLActivity
         mDrawer.addItem(R.drawable.ic_gamepad, getString(mGamepadWanted ? R.string.hide_gamepad : R.string.show_gamepad),
             () -> {
                 mGamepadWanted = !mGamepadWanted;
-                Prefs.setShowGamepad(this, mGamepadWanted);
-                if (mTouch != null)
-                    mTouch.setVisibility(mGamepadWanted ? android.view.View.VISIBLE : android.view.View.GONE);
+                Prefs.get(this).edit().putBoolean("show_gamepad_"+mGameId,mGamepadWanted).apply();
+                if (mTouch != null) {
+                    mTouch.closeKeyboard();mTouch.setVisibility(mGamepadWanted ? android.view.View.VISIBLE : android.view.View.GONE);
+                }
                 rebuildDrawer();
             });
-        mDrawer.addItem(R.drawable.ic_gamepad, getString(R.string.edit_touch), () -> {
+        mDrawer.addItem(R.drawable.ic_gamepad, "Tạo / chỉnh phím ảo", () -> {
             if (mTouch == null) return;
             if (mMenuButton != null) mMenuButton.setVisibility(android.view.View.GONE);
             mTouch.startEditor();
+        });
+        if(mTouch!=null)mDrawer.addItem(R.drawable.ic_gamepad,mTouch.isKeyboardOpen()?"Đóng bàn phím":"Bàn phím",()->{
+            mTouch.toggleKeyboard();rebuildDrawer();
         });
         if (mTouch != null)
             mDrawer.addItem(R.drawable.ic_info, getString(mTouch.isMouseMode() ? R.string.mouse_on : R.string.mouse_off), () -> {
@@ -714,6 +719,8 @@ public class MainActivity extends SDLActivity
         if (now - mLastBack < 400)
             return;
         mLastBack = now;
+        if(mTouch!=null&&mTouch.isEditing()){mTouch.stopEditor(false);return;}
+        if(mTouch!=null&&mTouch.isKeyboardOpen()){mTouch.closeKeyboard();rebuildDrawer();return;}
         if (mOneshot != null && mOneshot.onBack())
             return;
         if (mDrawer != null)
@@ -794,8 +801,15 @@ public class MainActivity extends SDLActivity
     }
 
     @Override
+    protected void onPause(){
+        if(mTouch!=null)mTouch.releasePressed();
+        super.onPause();
+    }
+
+    @Override
     protected void onDestroy()
     {
+        if(mTouch!=null)mTouch.releasePressed();
         RgssDiagnostics.event(this,mGameId,"activityDestroyed",isChangingConfigurations()?1:0);
         fpsHandler.removeCallbacks(fpsCheck);
         if(mCaption!=null){mCaption.close();mCaption=null;}

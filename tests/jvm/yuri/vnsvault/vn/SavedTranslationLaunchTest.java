@@ -19,6 +19,12 @@ public final class SavedTranslationLaunchTest {
   HttpURLConnection c=s.openLocal(s.host()+"/__yuri_assist__/"+path,"GET",Collections.emptyMap());
   try{return new JSONObject(CoreTest.body(c));}finally{c.disconnect();}
  }
+ // Tests share a host with other fixtures; pick a fresh loopback port for each launch.
+ static LocalServer openTestServer(Context c,Game g)throws Exception{
+  for(int i=0;i<8;i++){try(ServerSocket probe=new ServerSocket(0,1,InetAddress.getByName("127.0.0.1"))){g.port=probe.getLocalPort();}
+   try{return new LocalServer(c,g);}catch(BindException collision){if(i==7)throw collision;}
+  }throw new AssertionError("No test port available");
+ }
  static void setupLegacy(File downloads,Game g,String pair)throws Exception{
   File folder=new File(downloads,"Yuri VNSVault/Translations/"+g.title+"-"+g.id.substring(0,8));
   write(new File(folder,"yuri-"+pair+".json"),new JSONObject().put("Hello world","Xin chào").put("With \\C[1] code","Sai mã").put("Obsolete row",new JSONObject().put("old",true)).toString());
@@ -39,7 +45,7 @@ public final class SavedTranslationLaunchTest {
     SharedPreferences legacySettings=ctx.getSharedPreferences("translate_settings",0);
     legacySettings.edit().putString(g.id+"-provider","Google ML Kit (offline)").commit();
     ok("mlkit".equals(ModelSettings.gameChoice(ctx,g)),engine+" upgrade retains old workshop provider selection");
-    try(LocalServer server=new LocalServer(ctx,g)){
+    try(LocalServer server=openTestServer(ctx,g)){
      JSONObject conf=response(server,"config.json"),rows=response(server,"translations.json");
      ok(conf.getBoolean("translation")&&"en".equals(conf.optString("sourceLanguage"))&&"vi".equals(conf.optString("targetLanguage"))&&rows.length()==1&&"Xin chào".equals(rows.optString("Hello world")),engine+" dictionary-only actual launch loads migrated backup; invalid rows skipped");
      ok(TranslationStorage.rpg(g.root(),"en","vi").isFile(),engine+" old game dictionary moved beside game");
@@ -53,7 +59,7 @@ public final class SavedTranslationLaunchTest {
      p.edit().putBoolean(g.id,false).commit();
      ok(!response(server,"dictionary-state.json").getBoolean("enabled"),engine+" user-disabled saved translation remains disabled");
     }
-    try(LocalServer reopened=new LocalServer(ctx,g)){
+    try(LocalServer reopened=openTestServer(ctx,g)){
      reopened.startLive("bing","");
      ok(reopened.live!=null&&"bing".equals(reopened.live.provider),"Bing accepted by "+engine+" selected provider dispatch (no network request made)");
     }
@@ -79,19 +85,19 @@ public final class SavedTranslationLaunchTest {
     p.edit().putString(g.id+"-target-lang","vi").commit();
     String providerChoice=engine.equals("MV")?"mlkit":"index35";
     RpgAssistSettings.save(p,g.id,false,true,true,true,providerChoice,"bilingual",false,.61f);
-    try(LocalServer configured=new LocalServer(ctx,g)){
+    try(LocalServer configured=openTestServer(ctx,g)){
      JSONObject conf=response(configured,"config.json");
      ok(configured.live!=null&&LiveChoices.provider(providerChoice).equals(configured.live.provider)&&LiveChoices.model(providerChoice).equals(configured.live.model)&&conf.getBoolean("liveTranslation"),engine+" new help settings automatically start selected provider at launch");
      ok(conf.getBoolean("translation")&&conf.getBoolean("cheats")&&!conf.getBoolean("wordWrap")&&"bilingual".equals(conf.getString("displayMode"))&&Math.abs(conf.getDouble("fontScale")-.61)<.0001,engine+" new panel translation, trainer, font and wrapping reach actual runtime config");
      ok("en".equals(conf.getString("sourceLanguage"))&&"vi".equals(conf.getString("targetLanguage")),engine+" new panel preserves active language pair");
     }
     RpgAssistSettings.save(p,g.id,false,true,false,false,providerChoice,"translated",true,1f);
-    try(LocalServer saved=new LocalServer(ctx,g)){
+    try(LocalServer saved=openTestServer(ctx,g)){
      JSONObject conf=response(saved,"config.json");
      ok(saved.live==null&&!conf.getBoolean("liveTranslation")&&!conf.getBoolean("cheats")&&conf.getBoolean("wordWrap")&&conf.getBoolean("translation")&&"Xin chào".equals(response(saved,"translations.json").optString("Hello world")),engine+" disabling live still displays saved dictionary");
     }
     RpgAssistSettings.save(p,g.id,false,false,false,false,providerChoice,"original",true,.92f);
-    try(LocalServer off=new LocalServer(ctx,g)){
+    try(LocalServer off=openTestServer(ctx,g)){
      JSONObject conf=response(off,"config.json");
      ok(!conf.getBoolean("translation")&&!conf.getBoolean("liveTranslation")&&"original".equals(conf.getString("displayMode")),engine+" explicit disable stays disabled at launch");
     }
@@ -104,7 +110,7 @@ public final class SavedTranslationLaunchTest {
    for(int i=0;i<16428;i++)many.put("Visible dialogue number "+i,"Lời thoại số "+i);
    many.put("Start game","Bắt đầu").put("Hello \\C[27]","Xin chào \\C[27]");
    write(TranslationLanguage.dictionary(ctx.getFilesDir(),large.id,"en","vi"),many.toString());
-   try(LocalServer boot=new LocalServer(ctx,large)){
+   try(LocalServer boot=openTestServer(ctx,large)){
     JSONObject configuration=response(boot,"config.json"),state=response(boot,"dictionary-state.json"),dictionary=response(boot,"translations.json");
     ok(configuration.getBoolean("translation")&&!configuration.getBoolean("liveTranslation")&&!state.getBoolean("auto")&&dictionary.length()==16430,"Explicitly enabled interrupted MV launch loads all 16,430 existing selected-pair translations without a provider");
     ok("Bắt đầu".equals(dictionary.optString("Start game"))&&"Xin chào \\C[27]".equals(dictionary.optString("Hello \\C[27]"))&&"Lời thoại số 16000".equals(dictionary.optString("Visible dialogue number 16000")),"Actual loopback response preserves representative menu/dialogue/control text");

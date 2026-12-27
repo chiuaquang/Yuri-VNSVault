@@ -54,16 +54,21 @@ public class TouchControl
         return o;
     }
 
+    private static float bounded(double v,float lo,float hi,float fallback) {
+        return Double.isFinite(v)?(float)Math.max(lo,Math.min(hi,v)):fallback;
+    }
+
     public static TouchControl fromJson(JSONObject o)
     {
         TouchControl c = new TouchControl();
         c.type = o.optString("type", BUTTON);
         c.key = o.optInt("key", 0);
         c.label = o.optString("label", "");
-        c.x = (float) o.optDouble("x", 0.5);
-        c.y = (float) o.optDouble("y", 0.5);
-        c.size = (float) o.optDouble("size", 56);
-        c.opacity = o.optInt("opacity", 100);
+        if(c.label.length()>24) c.label=c.label.substring(0,24);
+        c.x = bounded(o.optDouble("x", 0.5),0.02f,0.98f,0.5f);
+        c.y = bounded(o.optDouble("y", 0.5),0.02f,0.98f,0.5f);
+        c.size = bounded(o.optDouble("size", 56),30,290,56);
+        c.opacity = Math.max(5,Math.min(100,o.optInt("opacity", 100)));
         c.toggle = o.optBoolean("toggle", false);
         return c;
     }

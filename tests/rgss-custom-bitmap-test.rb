@@ -16,7 +16,7 @@ class Bitmap
   attr_reader :width,:height,:drawn,:cleared
   attr_accessor :font
   def initialize(w=320,h=200);@width,@height=w,h;@drawn=[];@cleared=[];@font=Font.new;end
-  def draw_text(*args);@drawn<<[args.dup,@font.name];end
+  def draw_text(*args);@drawn<<[args.dup,@font.name,@font.size];end
   def text_size(s);Rect.new(0,0,s.length*6,14);end
   def clear;@drawn=[];end
   def clear_rect(*args);@cleared<<args;end
@@ -66,6 +66,10 @@ Dir.mktmpdir do |dir|
   check('Translated descriptive text wraps only within a tall measured box',rows.size>=2 && rows.all? { |a,_| a[2]<=120 && a[1]+a[3]<=172 && a[4].length*6<=120 })
   bitmap.draw_text(200,176,300,24,'One short row')
   check('Translated single row clamps to bitmap width without creating additional rows',bitmap.drawn.last[0]==[200,176,120,24,'Một dòng riêng'])
+  bitmap.draw_text(200,176,65,24,'One short row')
+  check('Long translated label lowers font size only for its native draw',bitmap.drawn.last[2]<12 && bitmap.font.size==12)
+  bitmap.draw_text(200,176,65,24,'Một dòng riêng')
+  check('Pretranslated native Data label also fits and restores font',bitmap.drawn.last[2]<12 && bitmap.font.size==12)
   old=Bitmap.new;old.clear;old.draw_text(0,0,150,24,'Previous scene row')
   SceneManager.scene=Scene_CustomQuest.new
   dict['Previous scene row']='Không được sửa'

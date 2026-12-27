@@ -66,3 +66,8 @@ java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.RgssPat
 
 java -jar "$ECJ_JAR" -source 17 -target 17 -d build/test mkxp-runtime/src/main/java/com/hatkid/mkxpz/FloatingMenuPosition.java tests/FloatingMenuPositionTest.java
 java -cp build/test com.hatkid.mkxpz.FloatingMenuPositionTest
+
+# Streamed raw imports and shared Web/SDL virtual control configuration.
+java -jar "$ECJ_JAR" -source 17 -target 17 -encoding UTF-8 -nowarn -cp "build/test:$JSON_JAR:build/android-stubs.jar" -d build/test src/main/java/yuri/vnsvault/vn/TranslationImport.java tests/TranslationImportTest.java mkxp-runtime/src/main/java/com/hatkid/mkxpz/touch/{TouchLayout,TouchControl,WebKeySpec,HeldKeys}.java tests/VirtualControlsTest.java
+java -Xmx128m -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.TranslationImportTest
+java -cp "build/test:$JSON_JAR:build/android-stubs.jar" com.hatkid.mkxpz.touch.VirtualControlsTest

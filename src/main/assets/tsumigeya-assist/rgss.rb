@@ -615,7 +615,7 @@ module TsumigeyaRuntime
               NATIVE_BITMAP_MUTATORS[:clear_rect].bind(bitmap).call(*record[:region])
               cleared=true
               parts.each do |part|
-                DRAW_TEXT.bind(bitmap).call(*part)
+                with_bitmap_fit(bitmap,part,4) { DRAW_TEXT.bind(bitmap).call(*part) }
                 region=draw_region(bitmap,draw_rect(part),part[4],part[5] || 0)
                 record_bitmap_region(record[:state],region) if region
               end
@@ -647,7 +647,7 @@ module TsumigeyaRuntime
     # with room for several measured lines may wrap. Never grow a row,
     # shift neighboring UI, or split a control-token sequence.
     def translated_bitmap_args(bitmap,args,index,original,translated)
-      return [args] unless original.is_a?(String) && translated.is_a?(String) && original!=translated
+      return [args] unless original.is_a?(String) && translated.is_a?(String) && (original!=translated || (@config['translation'] && @config['displayMode']!='original' && already_target?(translated)))
       r=draw_rect(args)
       return [args] unless r && bitmap.respond_to?(:width) && bitmap.respond_to?(:height)
       x,y,w,h=r
@@ -693,8 +693,43 @@ module TsumigeyaRuntime
     end
     def draw_translated_bitmap(bitmap,args,index,original,translated)
       result=nil
-      translated_bitmap_args(bitmap,args,index,original,translated).each { |native_args| result=yield(native_args) }
+      translated_bitmap_args(bitmap,args,index,original,translated).each do |native_args|
+        if original.is_a?(String) && translated.is_a?(String) && @config['translation'] && @config['displayMode']!='original' && (original!=translated || already_target?(translated))
+          i=native_args[0].is_a?(Rect) ? 1 : 4
+          result=with_bitmap_fit(bitmap,native_args,i) { yield(native_args) }
+        else
+          result=yield(native_args)
+        end
+      end
       result
+    end
+    # A long translated single-row menu/label should fit its original box,
+    # not be drawn at the original large size or overwrite adjacent controls.
+    # Never change persistent font state, and invoke native draw exactly once.
+    def with_bitmap_fit(bitmap,args,index)
+      font=nil; prior=nil; changed=false
+      begin
+        r=draw_rect(args); value=args[index]
+        if r && value.is_a?(String) && !value.match?(/[\\\r\n\x1b]/) && bitmap.respond_to?(:font)
+          font=bitmap.font; prior=font.size
+          measured=TEXT_SIZE.bind(bitmap).call(value)
+          width=[r[2]-4,1].max
+          if prior.is_a?(Integer) && prior>8 && measured.respond_to?(:width) && measured.width>width
+            size=[8,(prior*width.to_f/measured.width).floor].max
+            if size<prior
+              font.size=size; changed=true
+            end
+          end
+        end
+      rescue StandardError
+        # Unsupported/custom font object: let the original game draw it.
+        begin; font.size=prior if font && prior; rescue StandardError; end
+      end
+      begin
+        yield
+      ensure
+        begin; font.size=prior if changed; rescue StandardError; end
+      end
     end
     def with_font(bitmap, value)
       # Only touch the font when a valid non-ASCII string needs it. Failure
