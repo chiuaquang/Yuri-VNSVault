@@ -2,6 +2,11 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
+## 0.2.33 — Sửa nhật ký RGSS trên Android, theo dõi chuyển cảnh chiến đấu
+- Sửa xác thực thư mục dữ liệu hợp lệ khi Android dùng liên kết hệ thống /data/user/0 và /data/data; vẫn chặn liên kết con thoát khỏi thư mục ứng dụng.
+- Đọc lại checkpoint cũ theo marker game, hiển thị lịch sử thoát Android nếu chưa có PID đối chiếu; thêm sao chép và chia sẻ ngay trong thư viện. Khi chia sẻ, thử bổ sung log native của PID RGSS đã thoát nếu Android còn lưu.
+- Theo dõi các bước command_301, BattleManager.setup và Scene_Battle bằng trace Ruby có mục tiêu, ghi SystemExit và exception khi chiến đấu, không sửa script game/không bỏ qua lỗi. Không khẳng định đã sửa lỗi văng trận.
+
 ## 0.2.32 — Khởi chạy RGSS nhanh, tìm ảnh khi cần
 - Khôi phục chế độ không quét toàn bộ tài nguyên đối với WFcrypt/chạy tương thích/tùy chọn mở nhanh để tránh đen màn hình sau 0.2.31.
 - Chỉ khi Bitmap.new báo thiếu file, thử tìm ảnh rời đúng chữ hoa/thường theo từng thư mục; ưu tiên đường dẫn gốc, không đổi tên hoặc ghi vào game, không thay ảnh nếu mơ hồ, không che lỗi giải mã.

@@ -42,14 +42,29 @@ public final class RgssDiagnostics {
             }catch(Exception ignored){}
         }
     }
-    static File sessionFile(Context ctx,String gameId,String suffix){
-        if(!validId(gameId))return null;
-        File dir=new File(AppPaths.runtime(ctx),"rgss-errors");dir.mkdirs();
-        File result=new File(dir,gameId+"."+suffix);
+    /** Android may present /data/user/0 as an alias to /data/data.
+     * Resolve the trusted app-private root first. Reject symlinks on
+     * children, not legitimate aliases above the app's private root.
+     */
+    static File diagnosticChild(Context ctx,String name,boolean createDir) {
+        if(name==null||!name.matches("[A-Za-z0-9][A-Za-z0-9_.-]{0,159}"))return null;
         try{
-            if(!dir.getCanonicalFile().equals(dir.getAbsoluteFile())||!result.getCanonicalFile().equals(result.getAbsoluteFile()))return null;
+            File root=ctx.getFilesDir().getCanonicalFile();
+            File runtime=new File(ctx.getFilesDir(),"runtime");
+            if(!runtime.getCanonicalFile().equals(new File(root,"runtime"))||java.nio.file.Files.isSymbolicLink(runtime.toPath()))return null;
+            File dir=new File(runtime,"rgss-errors");
+            if(java.nio.file.Files.isSymbolicLink(dir.toPath())||!dir.getCanonicalFile().equals(new File(root,"runtime/rgss-errors")))return null;
+            if(createDir&&!dir.isDirectory()&&!dir.mkdirs()&&!dir.isDirectory())return null;
+            File result=new File(dir,name);
+            if(java.nio.file.Files.isSymbolicLink(result.toPath())||!result.getCanonicalFile().equals(new File(dir.getCanonicalFile(),name)))return null;
+            // AtomicFile uses an adjacent .new/.bak, which must not be links.
+            for(String tail:new String[]{".new",".bak"})if(java.nio.file.Files.isSymbolicLink(new File(dir,name+tail).toPath()))return null;
             return result;
         }catch(Exception e){return null;}
+    }
+    static File sessionFile(Context ctx,String gameId,String suffix){
+        if(!validId(gameId)||!java.util.Arrays.asList("session.json","previous.json","report.txt").contains(suffix))return null;
+        return diagnosticChild(ctx,gameId+"."+suffix,true);
     }
     private static JSONObject readSession(File file){
         if(file==null||!file.isFile()||file.length()>4096)return null;
@@ -124,16 +139,32 @@ public final class RgssDiagnostics {
         StringBuilder out=new StringBuilder();
         JSONObject session=readSession(sessionFile(ctx,id,"session.json")),previous=readSession(sessionFile(ctx,id,"previous.json"));
         describe(ctx,session,out);if(previous!=null){out.append("Phiên trước đó: \n");describe(ctx,previous,out);}
-        // Boot checkpoint is global to the single RGSS process. Include it
-        // only if the exact game marker and session match, never another game.
+        // One RGSS process owns the marker and boot log. Older builds could
+        // fail to write session JSON on Android's aliased private-data path.
+        // Recover the existing boot trace without making up a session PID.
         try {
             File runtime=AppPaths.runtime(ctx);
             File marker=new File(runtime,"rgss_error_game"),boot=new File(runtime,"rgss-boot.log");
-            if(session!=null&&marker.isFile()&&marker.length()<=129
-              && id.equals(new String(java.nio.file.Files.readAllBytes(marker.toPath()),StandardCharsets.UTF_8).trim())
-              && boot.isFile()&&boot.lastModified()+1000>=session.optLong("started")&&boot.length()<=LIMIT*4L){
-                byte[] lines=java.nio.file.Files.readAllBytes(boot.toPath());
-                out.append("Checkpoint khởi động RGSS:\n").append(new String(lines,Math.max(0,lines.length-LIMIT),Math.min(lines.length,LIMIT),StandardCharsets.UTF_8)).append("\n");
+            if(marker.isFile()&&marker.length()<=129
+              && id.equals(new String(java.nio.file.Files.readAllBytes(marker.toPath()),StandardCharsets.UTF_8).trim())){
+                if(session==null){
+                    out.append("Khôi phục nhật ký cũ cho game này (không có PID phiên).\n");
+                    if(Build.VERSION.SDK_INT>=30){
+                        try{
+                            ActivityManager mgr=(ActivityManager)ctx.getSystemService(Context.ACTIVITY_SERVICE);
+                            long since=marker.lastModified();int count=0;
+                            if(mgr!=null)for(ApplicationExitInfo record:mgr.getHistoricalProcessExitReasons(ctx.getPackageName(),0,16)){
+                                if(!((ctx.getPackageName()+":rgss").equals(record.getProcessName()))||record.getTimestamp()<since)continue;
+                                out.append("Android gần đây (chưa đối chiếu PID): ").append(exitReason(record.getReason())).append(" · PID=").append(record.getPid()).append(" · status=").append(record.getStatus()).append(" · ").append(time(record.getTimestamp())).append(" · RSS KB=").append(record.getRss()).append('\n');
+                                if(++count>=6)break;
+                            }
+                        }catch(Exception ignored){}
+                    }
+                }
+                if(boot.isFile()&&(session==null||boot.lastModified()+1000>=session.optLong("started"))&&boot.length()<=LIMIT*4L){
+                    byte[] lines=java.nio.file.Files.readAllBytes(boot.toPath());
+                    out.append("Checkpoint khởi động/chạy RGSS:\n").append(new String(lines,Math.max(0,lines.length-LIMIT),Math.min(lines.length,LIMIT),StandardCharsets.UTF_8)).append("\n");
+                }
             }
         }catch(Exception ignored){}
         byte[] script=read(ctx,id);
@@ -143,12 +174,7 @@ public final class RgssDiagnostics {
     }
     public static File fileFor(Context ctx,String gameId){
         if(!validId(gameId))return null;
-        File dir=new File(AppPaths.runtime(ctx),"rgss-errors");
-        File result=new File(dir,gameId+".txt");
-        try{
-            if(!dir.getCanonicalFile().equals(dir.getAbsoluteFile())||!result.getCanonicalFile().equals(result.getAbsoluteFile()))return null;
-            return result;
-        }catch(Exception e){return null;}
+        return diagnosticChild(ctx,gameId+".txt",false);
     }
     static byte[] read(Context ctx,String gameId)throws Exception{
         File f=fileFor(ctx,gameId);
@@ -165,6 +191,53 @@ public final class RgssDiagnostics {
             if(!current.isEmpty()){out.write("\n--------- Nhật ký phiên RGSS và lỗi đã lưu\n".getBytes(StandardCharsets.UTF_8));out.write(current.getBytes(StandardCharsets.UTF_8));out.write('\n');}
         }catch(Exception ignored){}
     }
+    /** Read a bounded native log for an already ended RGSS process only.
+     * Caller runs this off the UI thread just before explicit sharing.
+     */
+    private static String recentNativeLog(Context ctx,String id){
+        if(Build.VERSION.SDK_INT<30)return "";
+        try{
+            JSONObject session=readSession(sessionFile(ctx,id,"session.json"));
+            File marker=new File(AppPaths.runtime(ctx),"rgss_error_game");
+            boolean exact=session!=null;
+            if(!exact&&(!marker.isFile()||marker.length()>129||!id.equals(new String(java.nio.file.Files.readAllBytes(marker.toPath()),StandardCharsets.UTF_8).trim())))return "";
+            long started=exact?session.optLong("started"):marker.lastModified();
+            int pid=exact?session.optInt("pid",-1):0;
+            if(started<=0||pid<0)return "";
+            ActivityManager manager=(ActivityManager)ctx.getSystemService(Context.ACTIVITY_SERVICE);
+            if(manager==null)return "";
+            ApplicationExitInfo selected=null;
+            for(ApplicationExitInfo record:manager.getHistoricalProcessExitReasons(ctx.getPackageName(),pid,16)){
+                if(!(ctx.getPackageName()+":rgss").equals(record.getProcessName())||record.getTimestamp()<started||
+                    (exact&&record.getPid()!=pid)||record.getReason()==ApplicationExitInfo.REASON_PACKAGE_UPDATED)continue;
+                selected=record;break;
+            }
+            if(selected==null)return "";
+            final long lower=started,upper=selected.getTimestamp()+2000L;
+            Process proc=new ProcessBuilder("logcat","-d","-v","epoch","--pid="+selected.getPid(),"-t","250","mkxp:D","AndroidRuntime:E","libc:E","*:S").redirectErrorStream(true).start();
+            java.util.concurrent.FutureTask<String> read=new java.util.concurrent.FutureTask<>(()->{
+                StringBuilder body=new StringBuilder();
+                try(java.io.BufferedReader reader=new java.io.BufferedReader(new java.io.InputStreamReader(proc.getInputStream(),StandardCharsets.UTF_8))){
+                    String line;
+                    while((line=reader.readLine())!=null){
+                        // Never include records from a recycled PID.
+                        String trimmed=line.trim();int space=trimmed.indexOf(' ');
+                        if(space<=0)continue;
+                        try{long at=(long)(Double.parseDouble(trimmed.substring(0,space))*1000.0);
+                            if(at>=lower&&at<=upper&&body.length()<LIMIT)body.append(line).append('\n');
+                        }catch(NumberFormatException ignored){}
+                    }
+                }
+                return body.toString();
+            });
+            Thread reader=new Thread(read,"yuri-rgss-native-log");reader.setDaemon(true);reader.start();
+            try{
+                String lines=read.get(3,java.util.concurrent.TimeUnit.SECONDS);
+                if(lines.isEmpty())return "";
+                return "\nLog native mkxp (PID "+selected.getPid()+(exact?", khớp phiên":", ứng viên từ marker cũ")+"):\n"+lines;
+            }finally{proc.destroyForcibly();}
+        }catch(Exception ignored){return "";}
+    }
     public static void show(Activity a,String gameId){
         try{
             String body=report(a,gameId);
@@ -175,15 +248,25 @@ public final class RgssDiagnostics {
             }
             new AlertDialog.Builder(a).setTitle("Nhật ký lỗi lần trước")
                 .setMessage(body).setNegativeButton("Đóng",null)
+                .setNeutralButton("Sao chép",(d,w)->{
+                    android.content.ClipboardManager clip=(android.content.ClipboardManager)a.getSystemService(Context.CLIPBOARD_SERVICE);
+                    if(clip!=null){clip.setPrimaryClip(android.content.ClipData.newPlainText("Yuri RGSS",body));Toast.makeText(a,"Đã sao chép nhật ký",Toast.LENGTH_SHORT).show();}
+                })
                 .setPositiveButton("Chia sẻ",(d,w)->{
-                    try{
-                        File f=sessionFile(a,gameId,"report.txt");if(f==null)return;
-                        try(FileOutputStream out=new FileOutputStream(f)){out.write(body.getBytes(StandardCharsets.UTF_8));}
-                        Intent share=new Intent(Intent.ACTION_SEND).setType("text/plain")
-                            .putExtra(Intent.EXTRA_STREAM,FilesProvider.uriFor(a,f))
-                            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-                        a.startActivity(Intent.createChooser(share,"Chia sẻ nhật ký lỗi"));
-                    }catch(Exception e){Toast.makeText(a,"Không mở được chia sẻ",Toast.LENGTH_SHORT).show();}
+                    new Thread(()->{
+                        try{
+                            File f=sessionFile(a,gameId,"report.txt");if(f==null)throw new java.io.IOException("Đường dẫn lưu nhật ký không hợp lệ");
+                            String full=body+recentNativeLog(a,gameId);
+                            try(FileOutputStream out=new FileOutputStream(f)){out.write(full.getBytes(StandardCharsets.UTF_8));}
+                            Intent share=new Intent(Intent.ACTION_SEND).setType("text/plain")
+                                .putExtra(Intent.EXTRA_STREAM,FilesProvider.uriFor(a,f))
+                                .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                            a.runOnUiThread(()->{
+                                try{a.startActivity(Intent.createChooser(share,"Chia sẻ nhật ký lỗi"));}
+                                catch(Exception e){Toast.makeText(a,"Không mở được chia sẻ",Toast.LENGTH_SHORT).show();}
+                            });
+                        }catch(Exception e){a.runOnUiThread(()->Toast.makeText(a,"Không mở được chia sẻ",Toast.LENGTH_SHORT).show());}
+                    },"yuri-rgss-report").start();
                 }).show();
         }catch(Exception e){Toast.makeText(a,"Không đọc được nhật ký lỗi",Toast.LENGTH_SHORT).show();}
     }

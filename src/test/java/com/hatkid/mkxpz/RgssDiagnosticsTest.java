@@ -32,6 +32,36 @@ public class RgssDiagnosticsTest {
   assertNotNull(dialog);
   assertTrue(org.robolectric.Shadows.shadowOf(dialog).getMessage().toString().contains("Example fatal battle error"));
  }
+ @Test public void androidAliasedPrivateRootRetainsSessionAndRejectsChildSymlinks()throws Exception{
+  Activity a=Robolectric.buildActivity(Activity.class).setup().get();
+  File base=Files.createTempDirectory("yuri-private-root").toFile();
+  File real=new File(base,"real");assertTrue(real.mkdir());
+  File alias=new File(base,"android-user0");Files.createSymbolicLink(alias.toPath(),real.toPath());
+  android.content.Context c=new android.content.ContextWrapper(a){@Override public File getFilesDir(){return alias;}};
+  // This is the old bug: the trusted system alias differs from canonical.
+  assertNotEquals(alias.getAbsoluteFile(),alias.getCanonicalFile());
+  RgssDiagnostics.markGame(c,"battle");
+  RgssDiagnostics.config(c,"battle",3,false,false,true,true);
+  RgssDiagnostics.event(c,"battle","nativeReturned",0);
+  assertTrue(RgssDiagnostics.report(c,"battle").contains("Engine kết thúc"));
+  File target=RgssDiagnostics.fileFor(c,"battle");assertNotNull(target);
+  Files.write(target.toPath(),"Actual crash".getBytes(StandardCharsets.UTF_8));
+  assertTrue(RgssDiagnostics.report(c,"battle").contains("Actual crash"));
+  File report=RgssDiagnostics.sessionFile(c,"battle","report.txt");assertNotNull(report);
+  assertTrue(com.hatkid.mkxpz.provider.FilesProvider.uriFor(c,report).toString().contains("root%2Fruntime%2Frgss-errors"));
+  File bad=new File(target.getParentFile(),"evil.txt");
+  Files.createSymbolicLink(bad.toPath(),new File(base,"outside.txt").toPath());
+  assertNull(RgssDiagnostics.fileFor(c,"evil"));
+ }
+ @Test public void recoversOldBootLogWithoutReopeningGame()throws Exception{
+  Activity a=Robolectric.buildActivity(Activity.class).setup().get();
+  File rt=AppPaths.runtime(a);
+  Files.write(new File(rt,"rgss_error_game").toPath(),"old-game".getBytes(StandardCharsets.UTF_8));
+  Files.write(new File(rt,"rgss-boot.log").toPath(),"Old boot marker".getBytes(StandardCharsets.UTF_8));
+  assertTrue(RgssDiagnostics.report(a,"old-game").contains("Khôi phục nhật ký cũ"));
+  assertTrue(RgssDiagnostics.report(a,"old-game").contains("Old boot marker"));
+  assertFalse(RgssDiagnostics.report(a,"other-game").contains("Old boot marker"));
+ }
  @Test public void stalledBootCheckpointOnlyForMatchingGame()throws Exception{
   Activity a=Robolectric.buildActivity(Activity.class).setup().get();
   RgssDiagnostics.markGame(a,"stalled");

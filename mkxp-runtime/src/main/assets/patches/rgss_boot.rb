@@ -79,6 +79,89 @@ module YuriRgssBoot
     rescue StandardError
       nil
     end
+    # Only record raises at the battle boundary or SystemExit. Native
+    # mkxp-z treats SystemExit as a normal return, so it can hide the exact
+    # source of a silent exit. Do NOT suppress or rescue game exceptions.
+    def watch_exit
+      return unless defined?(TracePoint)
+      @raise_count=0
+      @raise_watch=TracePoint.new(:raise) do |event|
+        begin
+          error=event.raised_exception
+          system_exit=error.is_a?(SystemExit)
+          next unless system_exit || (@battle_active && @raise_count<24)
+          @raise_count+=1 unless system_exit
+          kind=error.class.name
+          details=if system_exit
+                    " status=#{error.status}"
+                  elsif error.is_a?(Errno::ENOENT)
+                    " missing=#{error_text(error.message,120)}"
+                  else
+                    ""
+                  end
+          frames=Array(error.backtrace).first(4).map do |frame|
+            # Numeric script section and line only, or a bounded method label.
+            f=error_text(frame,220)
+            if f =~ /\A(\{\d+\}|Section\d+)(?::(\d+))?/i
+              "#{$1}:#{$2}"
+            elsif f =~ /\A(\d{3,5}):.*:(\d+):/
+              "Section#{$1}:#{$2}"
+            else
+              f.sub(%r{\A.*/},'')
+            end
+          end.join(" <- ")
+          note("Ruby raise #{kind}#{details} at #{frames}")
+        rescue StandardError
+          nil
+        end
+      end
+      @raise_watch.enable
+    rescue StandardError
+      nil
+    end
+    # Ruby 3.1 in mkxp-z supports target-specific TracePoint; only observe
+    # a handful of battle entry points. No method aliasing, no per-frame
+    # trace, no source/code or gameplay state logged.
+    def install_battle_probes
+      return if @battle_probes_installed
+      @battle_probes_installed=true
+      @battle_probes=[]
+      @battle_notes=0
+      targets=[]
+      targets << [::Game_Interpreter,:command_301,false] if defined?(::Game_Interpreter)
+      targets << [::BattleManager,:setup,true] if defined?(::BattleManager)
+      if defined?(::Scene_Battle)
+        [:start,:create_spriteset,:create_all_windows,:post_start,:terminate].each{|m| targets << [::Scene_Battle,m,false]}
+      end
+      targets.each do |klass,name,singleton|
+        begin
+          method=singleton ? klass.method(name) : klass.instance_method(name)
+          label="#{klass.name}.#{name}"
+          probe=TracePoint.new(:call,:return) do |event|
+            begin
+              # A targeted trace also sees nested block events only if
+              # requested; :call/:return is the method boundary.
+              next unless event.method_id==name
+              @battle_active=true if event.event==:call && [:command_301,:start].include?(name)
+              if @battle_notes<60
+                note("Battle #{label} #{event.event==:call ? 'enter' : 'leave'}")
+                @battle_notes+=1
+              end
+              @battle_active=false if name==:terminate && event.event==:return
+            rescue StandardError
+              nil
+            end
+          end
+          probe.enable(target: method)
+          @battle_probes << probe
+        rescue StandardError
+          nil
+        end
+      end
+      note("Battle probes installed: #{@battle_probes.length}") unless @battle_probes.empty?
+    rescue StandardError
+      nil
+    end
     def trace
       return unless defined?(TracePoint)
       # On a large title the old trace opened and closed a file hundreds of
@@ -102,6 +185,11 @@ module YuriRgssBoot
             @seen[index] = true
             last = expected && index == expected - 1
             note("Compiling script %03d" % index) if detailed || @seen.size <= 2 || index % 16 == 0 || last
+            # In the user's 313-section title, the main loop starts in
+            # section 311. Install before the final sections execute.
+            if expected && index>=expected-2
+              install_battle_probes
+            end
             # The final compiled section generally enters the game's main loop;
             # no reason to keep the interpreter's trace hook active afterwards.
             if last || @seen.size >= 640
@@ -123,5 +211,6 @@ end
 YuriRgssBoot.note("Ruby preload reached; RGSS scripts decoded")
 YuriRgssBoot.trace
 YuriRgssBoot.watch_fatal_handler
+YuriRgssBoot.watch_exit
 # Do not prepend/alias Graphics.update. RGSS plugins commonly alias update
 # after preload; a prepended probe would then call itself recursively.
