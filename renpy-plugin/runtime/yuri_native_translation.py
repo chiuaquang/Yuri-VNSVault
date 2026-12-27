@@ -338,31 +338,37 @@ def _string(value):
         except UnicodeError:
             return str(value).decode("utf-8", "replace")
 
+# Match the workshop's source language policy. False means the hook has no
+# authority to change language; None is Ren'Py's actual default/base language.
+_source_languages = {
+    "en": ("english","en"), "vi": ("vietnamese","vi"), "ja": ("japanese","ja"),
+    "zh-CN": ("simplified_chinese","schinese","zh_cn","zh-cn","chinese","zh"),
+    "zh-TW": ("traditional_chinese","tchinese","zh_tw","zh-tw"), "ko": ("korean","ko"),
+    "th": ("thai","th"), "id": ("indonesian","id"), "fr": ("french","fr"),
+    "de": ("german","de"), "es": ("spanish","es"), "pt": ("portuguese","portuguese_brazil","pt","pt_br"),
+    "ru": ("russian","ru"), "it": ("italian","it"), "ar": ("arabic","ar"), "hi": ("hindi","hi"),
+    "ms": ("malay","ms"), "nl": ("dutch","nl"), "pl": ("polish","pl"), "tr": ("turkish","tr"), "uk": ("ukrainian","uk")
+}
 def _english_selection():
-    """Use the actual English Ren'Py localization, not default-language dialogue."""
+    """Select explicit localization if available, otherwise game base scripts."""
     if _bridge is None:
-        return None, None
+        return False, None
     try:
-        if not _bridge.isEnabled() or _bridge.source() != "en":
-            return None, None
-        languages = renpy.known_languages()
-        selected = next((name for name in languages if name.lower() == "english"), None)
-        if selected is None:
-            selected = next((name for name in languages if name.lower() == "en"), None)
-        if selected is None:
-            return None, None
+        if not _bridge.isEnabled():
+            return False, None
+        source = _bridge.source()
+        available = {name.lower():name for name in renpy.known_languages() if isinstance(name, string_types)}
+        selected = next((available[name] for name in _source_languages.get(source, ()) if name in available), None)
         return selected, renpy.game.preferences.language
     except Exception:
-        return None, None
+        return False, None
 
 def _select_english_source():
     global _source_attempt
     selected, current = _english_selection()
-    if selected is None or current == selected:
+    if selected is False or current == selected:
         _source_attempt = None
         return True
-    # Avoid recursive changes and repeated failures. Never translate text from
-    # the wrong language while the requested English localization is inactive.
     request = (selected, current)
     if _source_attempt != request:
         _source_attempt = request
@@ -436,7 +442,7 @@ def _mapped(values, raw=None):
     if _bridge is None:
         return list(values)
     selected, current = _english_selection()
-    if selected is not None and current != selected:
+    if selected is not False and current != selected:
         return list(values)
     # Some screens (including history) split a single paragraph into multiple
     # Text strings. Only apply a joined dictionary row if each boundary is
@@ -490,7 +496,7 @@ def _observe(obj, values, raw=None, redraw=True):
     else:
         _raw_observed.pop(obj, None)
     selected, current = _english_selection()
-    if _bridge is not None and (selected is None or current == selected):
+    if _bridge is not None and (selected is False or current == selected):
         for i, item in enumerate(values):
             if not isinstance(item, string_types) or not item.strip():
                 continue

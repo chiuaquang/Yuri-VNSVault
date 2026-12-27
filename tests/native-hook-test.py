@@ -57,6 +57,16 @@ assert calls==["english"],"Switch to actual English localization"
 Bridge.translations["Hello"]="Xin chào";obj2.set_text(["Hello"])
 assert obj2.text==["Xin chào"],"English text translated after switch"
 module._tick();assert calls==["english"],"No repeated language switch"
+# A foreign localization is only selected for its explicit source. Auto and
+# missing selected language both return to Ren'Py base instead of a random tl.
+renpy.known_languages=lambda:{"english","french","vietnamese"}
+Bridge.source=classmethod(lambda cls:"fr");module._tick();assert calls[-1]=="french"
+Bridge.source=classmethod(lambda cls:"auto");module._tick();assert calls[-1] is None
+renpy.game.preferences.language="french";Bridge.source=classmethod(lambda cls:"ja")
+module._tick();assert calls[-1] is None
+Bridge.source=classmethod(lambda cls:"en");module._tick()
+assert calls[-1]=="english"
+print("PASS explicit foreign source and auto/base source")
 print("PASS native English source selection")
 print("PASS native Ren'Py hook: original visible, result updates in-place, disabling restores original")
 

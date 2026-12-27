@@ -110,7 +110,7 @@ public final class AutoTranslationService extends Service {
      if(source.equals(AssistConfig.source(c,game))&&target.equals(AssistConfig.target(c,game))){
       try{AssistConfig.mirrorDictionary(c,game);}catch(Exception ignored){}
       AssistConfig.scheduleMv(c,game,dictionary);
-      if(game.engine.equals("Ren'Py")&&"en".equals(source)&&"vi".equals(target))RenpyLocalization.schedule(game,dictionary);
+      if(game.engine.equals("Ren'Py")&&"vi".equals(target))RenpyLocalization.schedule(game,dictionary,source);
 
      }
     }

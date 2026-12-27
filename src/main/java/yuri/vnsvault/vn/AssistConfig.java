@@ -11,7 +11,19 @@ final class AssistConfig {
   if(!(Game.rgss(g.engine)||g.engine.startsWith("RPG Maker M")||g.engine.equals("Ren'Py")))return false;
   File file=TranslationLanguage.dictionary(c.getFilesDir(),g.id,source,target);return file.isFile()&&file.length()>2; // lightweight default even in UI; runtime filters unsafe rows
  }
- static String source(Context c,Game g){String saved=c.getSharedPreferences("translation",0).getString(g.id+"-source-lang",null);return TranslationLanguage.normalize(saved!=null?saved:(g.engine.startsWith("Ren'Py")||TesEnglish.has(g))?"en":TranslationLanguage.AUTO,true);}
+ static String source(Context c,Game g){
+  String saved=c.getSharedPreferences("translation",0).getString(g.id+"-source-lang",null);
+  if(saved!=null)return TranslationLanguage.normalize(saved,true);
+  if(TesEnglish.has(g))return "en";
+  // Fresh Ren'Py games start with the base language. Preserve legacy English
+  // selection for users who already accumulated translations without an explicit setting.
+  if(g.engine.startsWith("Ren'Py")){
+   String to=target(c,g);File legacy=TranslationLanguage.dictionary(c.getFilesDir(),g.id,"en",to);
+   if(legacy.isFile()&&legacy.length()>2)return "en";
+   try{File local=adjacentFile(g,"en",to);if(local.isFile()&&local.length()>2)return "en";}catch(IOException ignored){}
+  }
+  return TranslationLanguage.AUTO;
+ }
  static String target(Context c,Game g){return TranslationLanguage.normalize(c.getSharedPreferences("translation",0).getString(g.id+"-target-lang",TranslationLanguage.DEFAULT_TARGET),false);}
  static File dictionaryFile(Context c,Game g){return TranslationLanguage.dictionary(c.getFilesDir(),g.id,source(c,g),target(c,g));}
  static boolean adjacentGame(Game g){return g.engine.startsWith("RPG Maker")||g.engine.equals("Ren'Py");}

@@ -30,8 +30,8 @@ final class RenpyNative {
    // A companion from an older version may have translated locally before
    // the main app persisted a copy. Read its cache, not a model/API.
    mergeCached(c,g,source,target);
-   if(!dictionary.isFile()&&"en".equals(source)&&"vi".equals(target)&&new File(g.root(),"game/tl/vietnamese").isDirectory()){
-    try{Map<String,String> nativeRows=RenpyLocalization.readVietnamese(g);if(!nativeRows.isEmpty())ManualDictionary.mergeMissing(dictionary,nativeRows);}catch(Exception ignored){}
+   if(!dictionary.isFile()&&"vi".equals(target)&&new File(g.root(),"game/tl/vietnamese").isDirectory()){
+    try{Map<String,String> nativeRows=RenpyLocalization.readVietnamese(g,source);if(!nativeRows.isEmpty())ManualDictionary.mergeMissing(dictionary,nativeRows);}catch(Exception ignored){}
    }
   }
   SharedPreferences p=c.getSharedPreferences("translation",0);
@@ -57,7 +57,7 @@ final class RenpyNative {
     Map<String,String> existing=ManualDictionary.read(dest);Map<String,String> added=new LinkedHashMap<>();Iterator<String> keys=incoming.keys();
     while(keys.hasNext()){String k=keys.next(),v=incoming.optString(k,"");if(!k.isEmpty()&&!v.isEmpty()&&!k.equals(v)&&!existing.containsKey(k)&&TranslationCore.valid(k,v))added.put(k,v);}
     if(added.isEmpty())return 0;Map<String,String> merged=ManualDictionary.mergeMissing(dest,added);if(source.equals(AssistConfig.source(c,g))&&target.equals(AssistConfig.target(c,g)))try{AssistConfig.mirrorDictionary(c,g);}catch(Exception ignored){}
-    if("en".equals(source)&&"vi".equals(target))try{RenpyLocalization.schedule(g,merged);}catch(Exception ignored){}return added.size();
+    if("vi".equals(target))try{RenpyLocalization.schedule(g,merged,source);}catch(Exception ignored){}return added.size();
    }
   }catch(Exception ignored){}return 0;
  }

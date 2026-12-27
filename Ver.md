@@ -2,6 +2,13 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
+## 0.2.44 — Ren’Py trích xuất script gốc và điều khiển chuột
+- Xưởng Việt hóa đọc script .rpy, .rpyc (RPYC1/RPYC2) và script đóng gói .rpa (RPA 2/3) mà không chạy mã Python của game; trích hội thoại, lựa chọn và văn bản giao diện nhận diện được. Tự nhận diện đọc gốc; nếu chọn ngôn ngữ cụ thể, ưu tiên tl tương ứng nếu có, nếu không dùng gốc, không trộn tl khác.
+- Catalog cũ thiếu script sẽ được quét lại; giữ nguyên từ điển và tiến độ dịch. Plugin chọn nguồn khi chơi theo cùng quy tắc. Game archive 1,5 GB do người dùng cung cấp đọc được 39.586 chuỗi tiếng Anh từ 6 script, không báo lỗi đọc trên máy kiểm thử (~17 giây sau tối ưu).
+- Xuất bản dịch .rpy theo từng tên script/chương trong tl/vietnamese, cả script đóng gói; giữ nguyên khóa old và ID translate có sẵn. Với thoại chỉ có AST biên dịch không xác minh được ID, sử dụng từ điển lúc chạy, không tự bịa ID hoặc sửa mã game. Hỗ trợ nguồn đã chọn sang tiếng Việt.
+- RPG Maker MV/MZ, XP/VX/VX Ace: con trỏ mũi tên tự ẩn sau 3 giây không thao tác, hiện lại khi chạm/di chuyển; chạm vùng game chỉ di chuyển, nút L/M/R thực hiện nhấp chuột. Giữ nút khi kéo, không gửi nhấp ngoài ý muốn.
+- Chưa xác minh chơi lâu trên Android vật lý; giữ nguyên chữ ký và versionCode = 1.
+
 ## 0.2.43 — Ổn định MV/MZ, con trỏ và Plugin Renpy
 - Sửa lỗi nhận nhầm phiên bản Ren’Py: ưu tiên runtime thật từ thư mục `renpy/`, chỉ dùng `game/script_version.txt` khi không tìm được metadata engine. Ví dụ script 7.4.5 nhưng engine 8.2.3 sẽ chọn 8.2.3.
 - Thêm mục Plugin Renpy ở Chi tiết tác phẩm, Cấu hình và Cài đặt: kiểm tra phiên bản engine/script, chọn tự động hoặc chọn một trong các runtime, lưu riêng từng game; yêu cầu plugin cùng phiên bản ứng dụng.

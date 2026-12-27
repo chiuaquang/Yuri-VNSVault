@@ -37,7 +37,7 @@ final class WorkshopCache {
   * the original cache on disk; revalidate with today's safety rules. */
  static File catalogFile(File files,String id,String engine,String source){
   boolean pair=engine.startsWith("Ren'Py")||Game.rgss(engine);
-  return new File(files,(engine.startsWith("Ren'Py")?"catalog-renpy-v6/":"catalog-v5/")+id+(pair?"-"+source:"")+".json");
+  return new File(files,(engine.startsWith("Ren'Py")?"catalog-renpy-v7/":"catalog-v5/")+id+(pair?"-"+source:"")+".json");
  }
  static TranslationCore.Catalog readCompatible(File files,String id,String engine,String source)throws Exception{
   File target=catalogFile(files,id,engine,source);

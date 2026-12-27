@@ -57,7 +57,7 @@ public final class NativeDictionaryProvider extends ContentProvider {
     }}
     out.putBoolean("ok",true);return out;
    }
-   if("exportRpy".equals(method)){if(!"en".equals(s)||!"vi".equals(t))throw new IOException("Xuất RPY cần Anh → Việt");out.putString("status",RenpyLocalization.exportSaved(c,g));out.putBoolean("ok",true);return out;}
+   if("exportRpy".equals(method)){if(!"vi".equals(t)||!s.equals(AssistConfig.source(c,g)))throw new IOException("Xuất RPY cần cặp dịch đang chọn với tiếng Việt đích");out.putString("status",RenpyLocalization.exportSaved(c,g));out.putBoolean("ok",true);return out;}
    if("settings".equals(method)){
     android.content.SharedPreferences.Editor edit=c.getSharedPreferences("translation",0).edit().putString(g.id+"-source-lang",s).putString(g.id+"-target-lang",t).putString(g.id+"-renpy-live-choice",choice).putBoolean(g.id,extras.getBoolean("enabled",false));if(extras.containsKey("dictionaryOnly"))edit.putBoolean(g.id+"-dictionary-only",extras.getBoolean("dictionaryOnly"));edit.commit();
     out.putBoolean("ok",true);return out;

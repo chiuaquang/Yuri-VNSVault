@@ -66,7 +66,7 @@ final class PortableTranslation {
   if(!supports(g))throw new IOException("Gói chia sẻ hiện hỗ trợ RPG Maker (MV/MZ/XP/VX/Ace) và Ren’Py.");
   TranslationCore.Catalog c=new TranslationCore.Catalog();
   boolean localized=false,blocked=false;
-  if(g.engine.equals("Ren'Py")&&"en".equals(source))try{localized=RenpyLocalization.preferred(g,c);}catch(IOException e){blocked=true;}
+  if(g.engine.equals("Ren'Py")&&!"auto".equals(source))try{localized=RenpyLocalization.preferred(g,c,source);}catch(IOException e){blocked=true;}
   if(!localized&&!blocked)c=TranslationCore.extract(g);
   TreeSet<String> keys=new TreeSet<>();
   for(String k:c.context.keySet()){TranslationCore.checkInterrupted();if(TranslationCore.useful(k)&&(!Game.rgss(g.engine)||!"en".equals(source)||RenpySourceFilter.englishScript(k)))keys.add(k);}
@@ -114,7 +114,7 @@ final class PortableTranslation {
    if(f.isHidden()||!f.getCanonicalPath().startsWith(base.getPath()+File.separator))continue;
    if(f.isDirectory()){
     if(Arrays.asList("save","saves","cache","images","audio","music","movies","gui","fonts").contains(n))continue;
-    if(n.equals("tl")){if("en".equals(source)){File[] langs=f.listFiles();if(langs!=null)for(File lang:langs)if(lang.isDirectory()&&(lang.getName().equalsIgnoreCase("english")||lang.getName().equalsIgnoreCase("en")))collectRenpy(base,lang,out,depth+2,source);}continue;}
+    if(n.equals("tl")){if(RenpyLocalization.LANGUAGE_DIRS.containsKey(source)){File[] langs=f.listFiles();Set<String> names=new HashSet<>(Arrays.asList(RenpyLocalization.LANGUAGE_DIRS.get(source)));if(langs!=null)for(File lang:langs)if(lang.isDirectory()&&names.contains(lang.getName().toLowerCase(Locale.ROOT)))collectRenpy(base,lang,out,depth+2,source);}continue;}
     collectRenpy(base,f,out,depth+1,source);
    }else if(f.isFile()){
     if(n.startsWith("zz_yuri_")||n.startsWith("zz_lx")||n.startsWith("yuri_"))continue;

@@ -25,8 +25,11 @@ public final class RenpySavedLaunchTest {
    ok(new RenpyNative.RuntimeInfo(ctx,g).selected.equals("7.4.11"),"Manual runtime preference applies only when explicitly set");
    Game otherGame=new Game("Another","Ren'Py",gameRoot,"");ok(RenpyNative.runtimeOverride(ctx,otherGame).isEmpty(),"Runtime choices stay separate for each game");
    RenpyNative.setRuntimeOverride(ctx,g,"");ok(new RenpyNative.RuntimeInfo(ctx,g).selected.equals("8.2.3"),"Switching Plugin Renpy to automatic restores correct engine selection");
+   ok(AssistConfig.source(ctx,g).equals("auto"),"New RenPy game starts with default/base source");
    File exported=TranslationStorage.renpy(gameRoot,"en","vi");TranslationStorage.write(exported,new JSONObject().put("Hello world","Xin chào").toString());
    SharedPreferences prefs=ctx.getSharedPreferences("translation",0);
+   ok(AssistConfig.source(ctx,g).equals("en"),"Prior English dictionary preserves English source on upgrade");
+   prefs.edit().putString(g.id+"-source-lang","en").commit();
    RenpyNative.LaunchState state=RenpyNative.prepareLaunchState(ctx,g);
    ok(state.enabled&&state.only&&state.hasPref&&state.uri.endsWith("/"+g.id+"/en/vi"),"RenPy saved local dictionary restored and pair-pinned for existing companion, no live provider");
    ok(ManualDictionary.read(TranslationLanguage.dictionary(ctx.getFilesDir(),g.id,"en","vi")).get("Hello world").equals("Xin chào"),"RenPy actual private saved dictionary contains restored text");

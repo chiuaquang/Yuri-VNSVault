@@ -53,15 +53,15 @@ public class PointerOverlayEventTest {
   menu.setControls(Arrays.asList(new QuickGameMenu.Action(QuickGameMenu.CURSOR,"Bật con trỏ",()->pointer.enable(true))),Collections.emptyList());
   menu.open();layout(root);View toggle=find(menu,"Bật con trỏ");assertNotNull(toggle);toggle.performClick();layout(root);
   assertTrue(pointer.isPointerEnabled());assertTrue("cursor visible immediately after actual menu toggle",drawn(pointer));
-  tap(root,390,155);assertTrue(mouse.contains("1:1"));assertTrue(mouse.contains("2:1"));assertTrue(mouse.contains("3:1"));
+  tap(root,390,155);assertTrue(mouse.contains("0:0"));assertFalse(mouse.contains("1:1"));
   assertTrue("cursor remains visible after finger lift",drawn(pointer));assertEquals(390,pointer.cursorX(),.01f);
   mouse.clear();long t=SystemClock.uptimeMillis();touch(root,MotionEvent.ACTION_DOWN,380,130,t);idle(600);touch(root,MotionEvent.ACTION_UP,380,130,t);idle(60);
-  assertTrue(mouse.contains("1:2"));assertTrue(mouse.contains("4:2"));assertTrue(mouse.contains("2:2"));assertFalse(mouse.contains("1:1"));
+  assertTrue(mouse.contains("0:0"));assertFalse(mouse.contains("1:2"));assertFalse(mouse.contains("4:2"));assertFalse(mouse.contains("1:1"));
   menu.close();layout(root);mouse.clear();
   TouchControl key=touch.getLayout().controls.stream().filter(c->TouchControl.BUTTON.equals(c.type)).findFirst().get();
   float cx=Math.max(key.widthDp()/2f,Math.min(W-key.widthDp()/2f,key.x*W)),cy=Math.max(key.size/2f,Math.min(H-key.size/2f,key.y*H));
   tap(root,cx,cy);assertTrue("virtual key still receives its own touch",keys.contains(key.key+":true"));assertTrue(keys.contains(key.key+":false"));assertTrue(mouse.isEmpty());
-  touch.setVisibility(View.GONE);layout(root);tap(root,410,140);assertTrue("hidden gamepad leaves cursor active",mouse.contains("3:1"));assertTrue(drawn(pointer));
+  touch.setVisibility(View.GONE);layout(root);tap(root,410,140);assertTrue("hidden gamepad leaves cursor active",mouse.contains("0:0"));assertTrue(drawn(pointer));
   mouse.clear();pointer.enable(false);assertEquals(View.GONE,pointer.getVisibility());tap(root,400,140);assertTrue(mouse.isEmpty());a.finish();
  }
  @Test public void nativeMouseModeCanOutliveHiddenGamepad(){
@@ -70,8 +70,8 @@ public class PointerOverlayEventTest {
   root.addView(pointer,new FrameLayout.LayoutParams(-1,-1));TouchOverlay touch=new TouchOverlay(a,"pointer-rgss-test",false);touch.setPointerView(pointer);
   root.addView(touch,new FrameLayout.LayoutParams(-1,-1));touch.setMouseMode(true);layout(root);
   assertTrue(pointer.isPointerEnabled());assertTrue(drawn(pointer));
-  tap(root,400,160);assertTrue(events.contains("3:1"));
-  touch.setVisibility(View.GONE);layout(root);events.clear();tap(root,410,170);assertTrue(events.contains("3:1"));
+  tap(root,400,160);assertTrue(events.contains("0:0"));
+  touch.setVisibility(View.GONE);layout(root);events.clear();tap(root,410,170);assertTrue(events.contains("0:0"));
   touch.setMouseMode(false);assertFalse(pointer.isPointerEnabled());a.finish();
  }
  @Test public void explicitMouseButtonsStayAtCursorAndReleaseSafely(){
@@ -93,12 +93,32 @@ public class PointerOverlayEventTest {
   assertTrue(events.contains("3:4:390:150"));assertTrue(events.contains("4:2:390:150"));
   assertEquals(390,pointer.cursorX(),.01f);assertEquals(150,pointer.cursorY(),.01f);
   events.clear();assertTrue(pointer.begin(1,W/2f,by));assertTrue(pointer.begin(2,430,170));
-  pointer.move(2,450,175);pointer.finish(2,450,175);pointer.finish(1,W/2f,by);
+  pointer.move(2,450,175);pointer.finish(2,450,175);pointer.finish(1,W/2f,by);idle(60);
   assertTrue(events.contains("0:4:450:175"));assertTrue(events.contains("2:4:450:175"));
   assertFalse(events.contains("3:4:450:175")); // drag is not a click
   events.clear();assertTrue(pointer.begin(3,W/2f+step,by));pointer.release();
   assertTrue(events.contains("2:2:450:175"));assertFalse(events.contains("4:2:450:175"));
   pointer.enable(false);assertEquals(View.GONE,pointer.getVisibility());assertFalse(pointer.begin(4,W/2f,by));
+  a.finish();
+ }
+ @Test public void cursorIdleTimerAndMovementDoNotClick(){
+  Activity a=Robolectric.buildActivity(Activity.class).setup().get();FrameLayout root=new FrameLayout(a);a.setContentView(root);
+  List<String> events=new ArrayList<>();VirtualPointerView pointer=new VirtualPointerView(a,(action,button,x,y)->events.add(action+":"+button));
+  root.addView(pointer,new FrameLayout.LayoutParams(-1,-1));pointer.enable(true);layout(root);
+  assertTrue(pointer.isCursorShown());assertTrue(drawn(pointer));idle(2999);assertTrue(pointer.isCursorShown());
+  idle(1);assertFalse(pointer.isCursorShown());assertFalse(drawn(pointer));assertTrue(pointer.isPointerEnabled());
+  tap(root,400,150);assertTrue(pointer.isCursorShown());assertTrue(drawn(pointer));
+  assertTrue(events.contains("0:0"));assertTrue(events.stream().allMatch("0:0"::equals));
+  idle(3000);assertFalse(pointer.isCursorShown());events.clear();
+  float r=20*a.getResources().getDisplayMetrics().density,by=H-r-10*a.getResources().getDisplayMetrics().density,step=r*2+8*a.getResources().getDisplayMetrics().density;
+  assertTrue(pointer.begin(1,W/2f-step,by));assertTrue(pointer.isCursorShown());idle(3100);
+  assertTrue("held button keeps cursor visible",pointer.isCursorShown());
+  assertTrue(pointer.begin(2,480,180));pointer.move(2,500,200);idle(3100);
+  assertTrue("held drag keeps cursor visible",pointer.isCursorShown());
+  pointer.finish(2,500,200);pointer.finish(1,W/2f-step,by);idle(2999);assertTrue(pointer.isCursorShown());idle(1);assertFalse(pointer.isCursorShown());
+  assertTrue(events.contains("1:1"));assertTrue(events.contains("0:1"));assertTrue(events.contains("2:1"));assertFalse(events.contains("3:1"));
+  pointer.enable(false);idle(3000);assertFalse(pointer.isPointerEnabled());assertEquals(View.GONE,pointer.getVisibility());
+  pointer.enable(true);assertTrue(pointer.isCursorShown());assertEquals(W/2f,pointer.cursorX(),.01f);
   a.finish();
  }
  @Test public void webAdapterUsesBothMouseAndPointerEventsWithCorrectButtonState(){

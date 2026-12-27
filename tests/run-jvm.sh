@@ -9,7 +9,7 @@ with zipfile.ZipFile(sys.argv[1]) as i, zipfile.ZipFile(sys.argv[2],'w',zipfile.
  for n in i.namelist():
   if n.startswith('android/') and n.endswith('.class'): o.writestr(n,i.read(n))
 PY2
-java -jar "$ECJ_JAR" -source 17 -target 17 -encoding UTF-8 -nowarn -cp "$JSON_JAR:build/android-stubs.jar" -d build/test $(find tests/jvm shared/src/main/java -name '*.java') src/main/java/yuri/vnsvault/vn/{MlKitModelWorkflow,RtpImporter,RtpInnoExtractor,AutoTranslationQueue,AutoTranslationRegistry,TranslationReservation,PortableTranslation,Game,GameFolders,GameCover,TranslationCore,ManualDictionary,WorkshopCache,RenpyRuntimeCapture,WorkshopPage,RgssAhead,MvPatchWriter,RgssPatchWriter,RenpyLocalization,RenpySourceFilter,MarshalScanner,Rijndael256,TesEnglish,FilesUtil,RuntimeManager,RenpyNative,LocalServer,Asar,AssistConfig,TranslationLanguage,IndexTranslate,ProviderFailure,GoogleFree,BingWeb,OfflineModels,OfflineTranslator,ModelSettings,KeyPool,ProtectedTranslation,LiveTranslationSession,OfflineSave,DirectFolder,ImportProgress,ArchivePath,ApkGameImport,ImportNames,SupportInfo,TranslationPrompt,AiModelCatalog,Metadata}.java mkxp-runtime/src/main/java/com/hatkid/mkxpz/TrainerValueScan.java mkxp-runtime/src/main/java/com/hatkid/mkxpz/analyzer/RgssArchive.java renpy-plugin/src/main/java/yuri/vnsvault/renpy/EnginePack.java renpy-plugin/src/main/java/yuri/vnsvault/renpy/NativeText.java renpy-plugin/src/main/java/yuri/vnsvault/renpy/NativeSavedText.java renpy-plugin/src/main/java/yuri/vnsvault/renpy/NativeTrainerBridge.java renpy-plugin/src/main/java/yuri/vnsvault/renpy/TrainerCatalog.java
+java -jar "$ECJ_JAR" -source 17 -target 17 -encoding UTF-8 -nowarn -cp "$JSON_JAR:build/android-stubs.jar" -d build/test $(find tests/jvm shared/src/main/java -name '*.java') src/main/java/yuri/vnsvault/vn/{MlKitModelWorkflow,RtpImporter,RtpInnoExtractor,AutoTranslationQueue,AutoTranslationRegistry,TranslationReservation,PortableTranslation,Game,GameFolders,GameCover,TranslationCore,ManualDictionary,WorkshopCache,RenpyRuntimeCapture,WorkshopPage,RgssAhead,MvPatchWriter,RgssPatchWriter,RenpyLocalization,RenpyPackedScripts,RenpySourceFilter,MarshalScanner,Rijndael256,TesEnglish,FilesUtil,RuntimeManager,RenpyNative,LocalServer,Asar,AssistConfig,TranslationLanguage,IndexTranslate,ProviderFailure,GoogleFree,BingWeb,OfflineModels,OfflineTranslator,ModelSettings,KeyPool,ProtectedTranslation,LiveTranslationSession,OfflineSave,DirectFolder,ImportProgress,ArchivePath,ApkGameImport,ImportNames,SupportInfo,TranslationPrompt,AiModelCatalog,Metadata}.java mkxp-runtime/src/main/java/com/hatkid/mkxpz/TrainerValueScan.java mkxp-runtime/src/main/java/com/hatkid/mkxpz/analyzer/RgssArchive.java renpy-plugin/src/main/java/yuri/vnsvault/renpy/EnginePack.java renpy-plugin/src/main/java/yuri/vnsvault/renpy/NativeText.java renpy-plugin/src/main/java/yuri/vnsvault/renpy/NativeSavedText.java renpy-plugin/src/main/java/yuri/vnsvault/renpy/NativeTrainerBridge.java renpy-plugin/src/main/java/yuri/vnsvault/renpy/TrainerCatalog.java
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.CoreTest
 
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.renpy.NativeEngineTest
@@ -20,6 +20,11 @@ java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.renpy.Nati
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.shared.TranslationStorageTest
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.KeyPoolTest
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.RenpyLocalizationTest
+PACKED_FIXTURE="$(mktemp -d)"
+python3 tests/renpy-packed-fixture.py "$PACKED_FIXTURE"
+java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.RenpyPackedScriptsTest "$PACKED_FIXTURE"
+rm -rf "$PACKED_FIXTURE"
+
 
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.SupportInfoTest
 

@@ -76,7 +76,8 @@
   </tr>
 </table>
 
-- **Bản dịch theo định dạng engine:** Data JSON cho RPG Maker MV/MZ, Data `.rxdata` / `.rvdata` / `.rvdata2` cho XP/VX/VX Ace và `.rpy` cho Ren’Py.
+- **Trích xuất Ren’Py:** đọc hội thoại từ script gốc .rpy/.rpyc và archive .rpa; ưu tiên đúng thư mục tl khi chọn ngôn ngữ nguồn, tự nhận diện lấy script gốc.
+- **Bản dịch theo định dạng engine:** Data JSON cho RPG Maker MV/MZ, Data `.rxdata` / `.rvdata` / `.rvdata2` cho XP/VX/VX Ace và từng tệp `.rpy` theo script gốc cho Ren’Py.
 - **Giao diện riêng tư:** chế độ sáng/tối và tùy chọn ẩn ảnh thư viện.
 - **Quản lý dữ liệu:** giữ bản dịch, tiến độ và cài đặt riêng theo từng game; hỗ trợ chia sẻ gói Việt hóa cho game tương thích.
 
