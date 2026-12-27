@@ -1,0 +1,132 @@
+name: Build unsigned Yuri 0.2.46
+on:
+  push:
+    branches: [ci/yuri-v0.2.46-final-unsigned]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Restore repository binary resources
+        run: python3 restore-packed-assets.py && python3 tools/prepare-game-cab.py
+      - name: Restore unchanged native libraries from verified previous release
+        shell: bash
+        run: |
+          curl -fL --retry 2 https://github.com/chiuaquang/Yuri-VNSVault/releases/download/v0.2.45/Yuri-VNSVault-v0.2.45-arm64.apk -o /tmp/yuri-previous.apk
+          echo 'fc5d74b131c98bbb9fb1af8259ab6a3e5cb179591bcf6073fc669ab21f13dca1  /tmp/yuri-previous.apk' | sha256sum -c -
+          python3 - <<'PY'
+          import zipfile,pathlib
+          p=pathlib.Path('src/main/lib/arm64-v8a')
+          p.mkdir(parents=True,exist_ok=True)
+          with zipfile.ZipFile('/tmp/yuri-previous.apk') as z:
+              for n in z.namelist():
+                  if n.startswith('lib/arm64-v8a/') and n.endswith('.so'):
+                      name=n.rsplit('/',1)[-1]
+                      if name.startswith(('libggml','libllama','libmtmd','libyrtp','libyuri')):
+                          (p/name).write_bytes(z.read(n))
+          PY
+      - name: Verify required SDK and remove signing only for this CI checkout
+        run: |
+          set -euo pipefail
+          sdk="$RUNNER_TEMP/android-sdk"
+          mkdir -p "$sdk/platforms" "$sdk/build-tools" "$RUNNER_TEMP/buildtools"
+          curl -fL --retry 2 https://dl.google.com/android/repository/platform-35_r02.zip -o "$RUNNER_TEMP/platform.zip"
+          curl -fL --retry 2 https://dl.google.com/android/repository/build-tools_r35_linux.zip -o "$RUNNER_TEMP/build-tools.zip"
+          unzip -q "$RUNNER_TEMP/platform.zip" -d "$sdk/platforms"
+          unzip -q "$RUNNER_TEMP/build-tools.zip" -d "$RUNNER_TEMP/buildtools"
+          mv "$RUNNER_TEMP/buildtools/android-15" "$sdk/build-tools/35.0.0"
+          test -f "$sdk/platforms/android-35/android.jar"
+          test -x "$sdk/build-tools/35.0.0/aapt2"
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('build.gradle')
+          s=p.read_text()
+          assert 'signingConfig signingConfigs.dev' in s
+          p.write_text(s.replace('signingConfig signingConfigs.dev','signingConfig null'))
+          PY
+      - name: Run JVM and Ren'Py regression tests
+        run: |
+          curl -fL --retry 2 https://repo.maven.apache.org/maven2/org/eclipse/jdt/ecj/3.39.0/ecj-3.39.0.jar -o "$RUNNER_TEMP/ecj.jar"
+          curl -fL --retry 2 https://repo.maven.apache.org/maven2/org/json/json/20240303/json-20240303.jar -o "$RUNNER_TEMP/json.jar"
+          tar -xzf third_party/cabextract/cabextract-1.12.tar.gz -C "$RUNNER_TEMP"
+          (cd "$RUNNER_TEMP/cabextract-1.12" && ./configure --disable-shared && make -j2)
+          CABEXTRACT_TEST_BIN="$RUNNER_TEMP/cabextract-1.12/cabextract" ANDROID_JAR="$ANDROID_HOME/platforms/android-35/android.jar" ECJ_JAR="$RUNNER_TEMP/ecj.jar" JSON_JAR="$RUNNER_TEMP/json.jar" bash tests/run-jvm.sh
+          ECJ_JAR="$RUNNER_TEMP/ecj.jar" JSON_JAR="$RUNNER_TEMP/json.jar" bash tests/run-archive-decoder.sh
+          python3 tests/native-hook-test.py
+          node tests/runtime-translation-test.js
+          ruby tests/rgss-dialogue-test.rb
+          ruby tests/rgss-legacy-dialogue-test.rb
+          ruby tests/rgss-save-compat-test.rb
+      - name: Compile and package unsigned APK
+        run: chmod +x gradlew && ./gradlew --no-daemon --console=plain :packageRelease
+      - name: Upload unsigned verification artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Yuri-VNSVault-v0.2.46-unsigned
+          path: build/outputs/apk/release/*-unsigned.apk
+          if-no-files-found: error
+          retention-days: 1
+      - name: Verify and render real Android controls using simulated game screen
+        shell: bash
+        run: |
+          set -o pipefail
+          for attempt in 1 2 3; do
+            if ./gradlew --no-daemon --console=plain :testReleaseUnitTest --tests 'yuri.vnsvault.vn.ControlPalettePreviewTest' --tests 'yuri.vnsvault.vn.PointerOverlayEventTest' 2>&1 | tee /tmp/yuri-unit.log; then
+              exit 0
+            fi
+            if ! grep -q 'MavenArtifactFetcher' /tmp/yuri-unit.log; then exit 1; fi
+          done
+          exit 1
+      - name: Upload rendered control previews
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Yuri-VNSVault-v0.2.46-controls-preview
+          path: |
+            build/controls-preview/*.png
+            build/test-results/testReleaseUnitTest/TEST-yuri.vnsvault.vn.ControlPalettePreviewTest.xml
+            build/test-results/testReleaseUnitTest/TEST-yuri.vnsvault.vn.PointerOverlayEventTest.xml
+          if-no-files-found: warn
+          retention-days: 1
+      - name: Restore verified Ren'Py engine packs from previous official companion
+        run: |
+          set -euo pipefail
+          curl -fL --retry 2 https://github.com/chiuaquang/Yuri-VNSVault/releases/download/v0.2.45/Yuri-RenPy-Plugin-v0.2.45-arm64.apk -o /tmp/yuri-renpy-previous.apk
+          echo '94e78564b141e750ce89014ece76b8bb1905a5f1ff1e8d2e20dd391ba7b9426a  /tmp/yuri-renpy-previous.apk' | sha256sum -c -
+          python3 - <<'PY'
+          import zipfile, pathlib
+          out=pathlib.Path('build/renpy-native-assets/engines')
+          out.mkdir(parents=True,exist_ok=True)
+          versions=['7.3.5','7.4.11','7.5.3','7.7.1','7.8.4','8.0.3','8.1.3','8.2.3','8.3.3','8.3.4','8.3.7','8.4.1','8.5.0','8.5.3']
+          with zipfile.ZipFile('/tmp/yuri-renpy-previous.apk') as z:
+              for version in versions:
+                  data=z.read('assets/engines/'+version+'.zip')
+                  (out/(version+'.zip')).write_bytes(data)
+          PY
+          python3 tests/check-native-packs.py
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('renpy-plugin/build.gradle')
+          s=p.read_text()
+          assert 'signingConfig signingConfigs.release' in s
+          p.write_text(s.replace('signingConfig signingConfigs.release','signingConfig null'))
+          PY
+      - name: Compile and package unsigned Ren'Py companion
+        run: ./gradlew --no-daemon --console=plain :renpy-plugin:packageRelease
+      - name: Upload unsigned Ren'Py companion verification artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Yuri-RenPy-Plugin-v0.2.46-unsigned
+          path: renpy-plugin/build/outputs/apk/release/*-unsigned.apk
+          if-no-files-found: error
+          retention-days: 1
