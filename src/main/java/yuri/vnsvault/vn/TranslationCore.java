@@ -115,8 +115,33 @@ final class TranslationCore {
  static Object json(File f)throws Exception{return new JSONTokener(read(f)).nextValue();}
  static final class Catalog{LinkedHashMap<String,String> context=new LinkedHashMap<>();ArrayList<String> errors=new ArrayList<>();final Set<String> rejected=new HashSet<>();final Map<String,Set<String>> packedOldKeys=new HashMap<>();boolean migrated;}
  static void appendEnglishLocalization(Game g,Catalog c)throws Exception{if(!g.engine.startsWith("Ren'Py"))return;File root=new Game.Probe(g.root()).find("game/tl");if(root==null||!root.isDirectory())return;File[] langs=root.listFiles();if(langs==null)return;for(File lang:langs)if(lang.isDirectory()&&(lang.getName().equalsIgnoreCase("english")||lang.getName().equalsIgnoreCase("en"))){ArrayList<File> fs=new ArrayList<>();walkRpy(lang,fs,0);for(File f:fs){checkInterrupted();ren(f,(t,ctx)->{if(RenpySourceFilter.englishScript(t))c.context.putIfAbsent(t,"English localization • "+ctx);return t;},true);}}}
- static Catalog extract(Game g){checkInterrupted();Catalog c=new Catalog();for(File f:files(g))try{checkInterrupted();Mapper add=(t,p)->{checkInterrupted();if(safeSource(t,p))c.context.putIfAbsent(t,p);return t;};if(f.getName().endsWith(".json"))visit(json(f),f.getName(),add,false);else if(f.getName().endsWith(".rpy"))ren(f,add);else if(f.getName().endsWith(".ks"))tyrano(f,add);else if(g.engine.equals("NScripter"))ns(f,add);else if(g.engine.equals("RPG Maker 2000/2003"))for(String[] row:OfflineSave.database(f))add.map(row[0],row[1]);else for(MarshalScanner.Field field:new MarshalScanner(bytes(f)).fields())add.map(field.text,f.getName()+field.context);}catch(java.util.concurrent.CancellationException e){throw e;}catch(Exception e){c.errors.add(f.getName()+": "+e.getMessage());}if(g.engine.startsWith("Ren'Py"))try{RenpyPackedScripts.append(g,c,false,Collections.emptySet());}catch(java.util.concurrent.CancellationException e){throw e;}catch(Exception e){c.errors.add("Ren’Py: "+e.getMessage());}if(Game.rgss(g.engine)&&c.context.isEmpty()){try{com.hatkid.mkxpz.analyzer.RgssArchive ar=rgssArchive(g);if(ar!=null)for(com.hatkid.mkxpz.analyzer.RgssArchive.Entry e:ar.entries)if(rgssText(e.name)&&e.size>0&&e.size<=32*1024*1024&&e.offset>=0&&e.offset+e.size<=ar.file.length())try{checkInterrupted();for(MarshalScanner.Field field:new MarshalScanner(ar.read(e)).fields()){checkInterrupted();if(safeSource(field.text,e.name+field.context))c.context.putIfAbsent(field.text,e.name+field.context);}}catch(java.util.concurrent.CancellationException ex){throw ex;}catch(Exception ex){c.errors.add(e.name+": "+ex.getMessage());}}catch(java.util.concurrent.CancellationException e){throw e;}catch(Exception e){c.errors.add(e.getMessage());}}if(Game.rgss(g.engine))try{if(TesEnglish.append(g,c))c.context.entrySet().removeIf(e->!RenpySourceFilter.englishScript(e.getKey()));}catch(java.util.concurrent.CancellationException e){throw e;}catch(Exception e){c.errors.add("TES English: "+e.getMessage());}c.context.entrySet().removeIf(e->!safeSource(e.getKey(),e.getValue()));checkInterrupted();return c;}
- static com.hatkid.mkxpz.analyzer.RgssArchive rgssArchive(Game g)throws Exception{for(String n:new String[]{"Game.rgss3a","Game.rgss2a","Game.rgssad"}){File f=new File(g.root(),n);if(f.isFile())return com.hatkid.mkxpz.analyzer.RgssArchive.open(f);}return null;}
+ static Catalog extract(Game g){
+  checkInterrupted();Catalog c=new Catalog();
+  if(Game.rgss(g.engine)){
+   // Games often mix a few loose database files with the remaining maps in
+   // Game.rgssad/rgss2a/rgss3a. Resolve the complete edition-specific Data set
+   // once, with case-insensitive loose-file priority exactly like native export.
+   try{for(RgssPatchWriter.Source f:RgssPatchWriter.sources(g))try{
+    checkInterrupted();String name=f.entry==null?f.name:f.entry.name;
+    for(MarshalScanner.Field field:new MarshalScanner(f.read(),true).fields()){
+     checkInterrupted();String context=name+field.context;if(safeSource(field.text,context))c.context.putIfAbsent(field.text,context);
+    }
+   }catch(java.util.concurrent.CancellationException e){throw e;}catch(Exception e){c.errors.add(f.name+": "+e.getMessage());}}
+   catch(java.util.concurrent.CancellationException e){throw e;}catch(Exception e){c.errors.add("RGSS Data: "+e.getMessage());}
+  }else{
+   for(File f:files(g))try{checkInterrupted();Mapper add=(t,p)->{checkInterrupted();if(safeSource(t,p))c.context.putIfAbsent(t,p);return t;};
+    if(f.getName().endsWith(".json"))visit(json(f),f.getName(),add,false);else if(f.getName().endsWith(".rpy"))ren(f,add);else if(f.getName().endsWith(".ks"))tyrano(f,add);else if(g.engine.equals("NScripter"))ns(f,add);else if(g.engine.equals("RPG Maker 2000/2003"))for(String[] row:OfflineSave.database(f))add.map(row[0],row[1]);
+   }catch(java.util.concurrent.CancellationException e){throw e;}catch(Exception e){c.errors.add(f.getName()+": "+e.getMessage());}
+  }
+  if(g.engine.startsWith("Ren'Py"))try{RenpyPackedScripts.append(g,c,false,Collections.emptySet());}catch(java.util.concurrent.CancellationException e){throw e;}catch(Exception e){c.errors.add("Ren’Py: "+e.getMessage());}
+  if(Game.rgss(g.engine))try{if(TesEnglish.append(g,c))c.context.entrySet().removeIf(e->!RenpySourceFilter.englishScript(e.getKey()));}catch(java.util.concurrent.CancellationException e){throw e;}catch(Exception e){c.errors.add("TES English: "+e.getMessage());}
+  c.context.entrySet().removeIf(e->!safeSource(e.getKey(),e.getValue()));checkInterrupted();return c;
+ }
+ static com.hatkid.mkxpz.analyzer.RgssArchive rgssArchive(Game g)throws Exception{
+  String name=g.engine.equals("RPG Maker XP")?"Game.rgssad":g.engine.equals("RPG Maker VX")?"Game.rgss2a":"Game.rgss3a";
+  File f=new Game.Probe(g.root()).find(name);if(f==null||!f.isFile()||java.nio.file.Files.isSymbolicLink(f.toPath()))return null;
+  return com.hatkid.mkxpz.analyzer.RgssArchive.open(RenpyLocalization.safe(g.root(),f));
+ }
  static boolean rgssText(String n){String s=n.toLowerCase(Locale.ROOT);if(!s.startsWith("data/")||!(s.endsWith(".rvdata2")||s.endsWith(".rvdata")||s.endsWith(".rxdata")))return false;String name=new File(n).getName();name=name.substring(0,name.lastIndexOf('.'));return DATABASE.contains(name)||name.matches("Map[0-9]+");}
  static File exportMvFiles(Game g,Map<String,String> dict,File backupDirectory)throws Exception{
   if(!g.engine.startsWith("RPG Maker M"))throw new IOException("Chỉ hỗ trợ MV/MZ");if(!backupDirectory.mkdirs()&&!backupDirectory.isDirectory())throw new IOException("Không tạo được thư mục bản dịch");File root=ImportNames.reserve(backupDirectory,g.title);File original=g.root().getCanonicalFile();int count=0;for(File f:files(g)){checkInterrupted();File canonical=RenpyLocalization.safe(original,f);String rel=original.toURI().relativize(canonical.toURI()).getPath();File dest=RenpyLocalization.safe(root,new File(root,rel));Object data=json(f);visit(data,f.getName(),(t,ctx)->valid(t,dict.get(t))?dict.get(t):t,false);yuri.vnsvault.shared.TranslationStorage.write(dest,data.toString());count++;}if(count==0)throw new IOException("Không tìm thấy data JSON");return root;

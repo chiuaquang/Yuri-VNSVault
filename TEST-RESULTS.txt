@@ -146,3 +146,8 @@ v0.2.46 — build host; physical Android device remains unverified:
 - RTP XP user-supplied xp_rtp104e.exe: v0.2.45 replicated failure on explicit directory row; fixed importer succeeded, 881 files (21,310,413 bytes), ~3.8 s. Original installer never executed or distributed.
 - User-supplied Creepypasta Land RAR: original parser extracted 5 outer entries and found zero games; fixed CAB importer extracted the embedded cabinet (1,213 files, 515,411,460 bytes) and recognized RPG Maker VX Ace, ~9.6 s total on host. Only temporary installer copy removed. No game/RTP assets committed.
 - Synthetic fixtures reject traversal, absolute/case-colliding paths, file/directory conflicts, split or truncated CABs; ordinary PE/non-game CAB is not treated as a game. Real host CAB extraction and engine detection passed.
+
+Additional 0.2.46 RGSS candidate regression checks:
+- XP/VX/VX Ace mixed loose and packed maps (case variants, correct extension): tested complete extraction without script parameters.
+- Legacy text encoded as binary UTF-8 and US-ASCII tag: runtime key capture, safe native export, private/custom dialogue wrappers; original and bilingual mode transitions tested.
+- Real game-specific VX save issue requires the user-provided original ZIP or save/script files; native fallback tested with synthetic existing/missing/corrupt save paths only, never invents data.

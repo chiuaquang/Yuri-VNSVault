@@ -31,6 +31,8 @@ public final class SavedTranslationLaunchTest {
   write(new File(folder,"yuri-"+pair+".json"),new JSONObject().put("Hello world","Xin chào").put("With \\C[1] code","Sai mã").put("Obsolete row",new JSONObject().put("old",true)).toString());
  }
  public static void main(String[] args)throws Exception{
+  ok("translated".equals(RpgAssistSettings.displayOnEnable("original")),"Enabling in-game translation restores translated display instead of original-only");
+  ok("bilingual".equals(RpgAssistSettings.displayOnEnable("bilingual")),"Explicit bilingual preference survives in-game translation mode selection");
   File tmp=Files.createTempDirectory("saved-translation-launch").toFile(),downloads=new File(tmp,"Download");
   Environment.downloads=downloads;
   Context ctx=new Context(new File(tmp,"app"),new File("src/main/assets"));

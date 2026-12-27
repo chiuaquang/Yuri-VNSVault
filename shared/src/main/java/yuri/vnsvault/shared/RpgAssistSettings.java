@@ -21,6 +21,10 @@ public final class RpgAssistSettings {
   }
   return "index".equals(provider)?"index9":fallback;
  }
+ /** Selecting a translation mode in-game must not leave the display on
+  * the previously selected original-only view. An explicit bilingual view
+  * remains available and is preserved. */
+ public static String displayOnEnable(String saved){return "bilingual".equals(saved)?"bilingual":"translated";}
  public static void save(SharedPreferences p,String id,boolean rgss,boolean translate,boolean trainer,
                          boolean live,String selected,String display,boolean wrap,float font){
   String choice=LiveChoices.normalize(selected);

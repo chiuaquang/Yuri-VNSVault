@@ -149,7 +149,9 @@ public final class RgssTranslationProvider extends ContentProvider {
     if(extras==null)throw new IOException("Thiếu cấu hình");int m=extras.getInt("mode",-1);String next=extras.getString("choice","");
     if(m<0||m>2||!LiveChoices.valid(next))throw new IOException("Cấu hình không hợp lệ");
     if(source.equals(target))throw new IOException("Chọn cặp ngôn ngữ khác nhau trong Xưởng Việt hóa.");
-    close(g.id);yuri.vnsvault.shared.SessionLiveOverride.set(g.id,false);new File(AssistConfig.directory(c,g),"dialogue-state.json").delete();c.getSharedPreferences("translation",0).edit().putBoolean(g.id,m>0).putBoolean(g.id+"-rgss-live",m==2).putBoolean(g.id+"-dictionary-only",m==1).putString(g.id+"-rgss-live-choice",next).commit();mirror(c,g);return state(c,g);
+    close(g.id);yuri.vnsvault.shared.SessionLiveOverride.set(g.id,false);new File(AssistConfig.directory(c,g),"dialogue-state.json").delete();SharedPreferences prefs=c.getSharedPreferences("translation",0);SharedPreferences.Editor settings=prefs.edit().putBoolean(g.id,m>0).putBoolean(g.id+"-rgss-live",m==2).putBoolean(g.id+"-dictionary-only",m==1).putString(g.id+"-rgss-live-choice",next);
+    if(m>0)settings.putString(g.id+"-display",yuri.vnsvault.shared.RpgAssistSettings.displayOnEnable(prefs.getString(g.id+"-display","translated")));
+    settings.commit();mirror(c,g);return state(c,g);
    }
    if("lookup".equals(method)||"edit".equals(method)){
     String original=extras==null?"":extras.getString("text","");

@@ -3,7 +3,7 @@ import java.io.*;import java.nio.*;import java.nio.charset.*;import java.util.*;
 /** Ruby Marshal 4.8 reader retaining original field byte ranges; writes only UTF-8 string payloads. */
 final class MarshalScanner {
  static final class Node {String type="",s,cls;long n;Node eventCode,eventParams;int start=-1,end=-1;Map<String,Node> fields=Collections.emptyMap();List<Node> list=Collections.emptyList(),keys=Collections.emptyList();boolean utf8=true;}
- static final class Field {final String text,context;final int start,end;Field(String t,String c,int s,int e){text=t;context=c;start=s;end=e;}}
+ static final class Field {final String text,context;final int start,end;final boolean writableUtf8;Field(String t,String c,int s,int e,boolean writable){text=t;context=c;start=s;end=e;writableUtf8=writable;}}
  final byte[] bytes;final boolean compact;int pos;List<String> syms=new ArrayList<>();List<Node> objs=new ArrayList<>();MarshalScanner(byte[] b){this(b,false);}MarshalScanner(byte[] b,boolean compact){bytes=b;this.compact=compact;}
  static final String[] TYPES=new String[128];static final Node[] SMALL=new Node[512];static final Node NIL=new Node(),TRUE=new Node(),FALSE=new Node();static{for(int i=0;i<TYPES.length;i++)TYPES[i]=String.valueOf((char)i);for(int i=0;i<SMALL.length;i++){Node n=new Node();n.type="i";n.n=i-128;SMALL[i]=n;}NIL.type="0";TRUE.type="T";FALSE.type="F";}
  int read()throws IOException{if(pos>=bytes.length)throw new EOFException();return bytes[pos++]&255;}int number()throws IOException{int n=(byte)read();if(n==0)return 0;if(n>4)return n-5;if(n< -4)return n+5;int v=0;for(int i=0;i<Math.abs(n);i++)v|=read()<<(8*i);if(n<0&&n>-4)v|=(-1)<<(8*-n);return v;}
@@ -25,7 +25,11 @@ final class MarshalScanner {
   return "RPG::System::Words".equals(n.cls)&&k.matches("@(?:hp|sp|str|dex|agi|int|atk|pdef|mdef|weapon|armor[1-4]|attack|skill|guard|item|equip|gold)");
  }
  List<Field> fields()throws IOException{ArrayList<Field> out=new ArrayList<>();collect(parse(),"",Collections.newSetFromMap(new IdentityHashMap<>()),out);return out;}
- void add(Node n,String p,List<Field> out){if(n!=null&&n.start>=0&&n.utf8&&TranslationCore.safeSource(n.s,p))out.add(new Field(n.s,p,n.start,n.end));}
+ // Read valid UTF-8 bytes in visible fields even when legacy Ruby marks
+ // the string US-ASCII or binary. Keep the original encoding tag intact:
+ // such strings may use the runtime dictionary, but native export must not
+ // inject a Vietnamese payload under an incompatible explicit tag.
+ void add(Node n,String p,List<Field> out){if(n!=null&&n.start>=0&&n.s!=null&&TranslationCore.safeSource(n.s,p))out.add(new Field(n.s,p,n.start,n.end,n.utf8));}
  void addList(Node n,String p,List<Field> out){for(int i=0;i<n.list.size();i++)add(n.list.get(i),p+"/"+i,out);}
  void collect(Node n,String p,Set<Node> seen,List<Field> out){
   TranslationCore.checkInterrupted();if(!seen.add(n))return;
@@ -81,5 +85,5 @@ final class MarshalScanner {
  }
  static void length(OutputStream out,int n)throws IOException{if(n==0){out.write(0);return;}if(n<123){out.write(n+5);return;}int count=0,temp=n;while(temp!=0){count++;temp>>>=8;}out.write(count);for(int i=0;i<count;i++)out.write((n>>>(8*i))&255);}
  byte[] patch(Map<String,String> dict)throws IOException{return patch(dict,"",false);}
- byte[] patch(Map<String,String> dict,String context,boolean englishOnly)throws IOException{Node root=parse();List<Field> fields=new ArrayList<>();collect(root,"",Collections.newSetFromMap(new IdentityHashMap<>()),fields);Set<Integer> blocked=new HashSet<>();unsafeReferences(root,Collections.newSetFromMap(new IdentityHashMap<>()),blocked);TreeMap<Integer,Field> changes=new TreeMap<>();for(Field f:fields)if(!blocked.contains(f.start)&&TranslationCore.safeSource(f.text,context+f.context)&&(!englishOnly||RenpySourceFilter.englishScript(f.text))&&dict.containsKey(f.text)&&!Objects.equals(f.text,dict.get(f.text))&&TranslationCore.valid(f.text,dict.get(f.text)))changes.put(f.start,f);ByteArrayOutputStream out=new ByteArrayOutputStream();int p=0;for(Field f:changes.values()){if(f.start<p)continue;out.write(bytes,p,f.start-p);byte[] replacement=dict.get(f.text).getBytes(StandardCharsets.UTF_8);out.write('"');length(out,replacement.length);out.write(replacement);p=f.end;}out.write(bytes,p,bytes.length-p);return out.toByteArray();}
+ byte[] patch(Map<String,String> dict,String context,boolean englishOnly)throws IOException{Node root=parse();List<Field> fields=new ArrayList<>();collect(root,"",Collections.newSetFromMap(new IdentityHashMap<>()),fields);Set<Integer> blocked=new HashSet<>();unsafeReferences(root,Collections.newSetFromMap(new IdentityHashMap<>()),blocked);TreeMap<Integer,Field> changes=new TreeMap<>();for(Field f:fields)if(f.writableUtf8&&!blocked.contains(f.start)&&TranslationCore.safeSource(f.text,context+f.context)&&(!englishOnly||RenpySourceFilter.englishScript(f.text))&&dict.containsKey(f.text)&&!Objects.equals(f.text,dict.get(f.text))&&TranslationCore.valid(f.text,dict.get(f.text)))changes.put(f.start,f);ByteArrayOutputStream out=new ByteArrayOutputStream();int p=0;for(Field f:changes.values()){if(f.start<p)continue;out.write(bytes,p,f.start-p);byte[] replacement=dict.get(f.text).getBytes(StandardCharsets.UTF_8);out.write('"');length(out,replacement.length);out.write(replacement);p=f.end;}out.write(bytes,p,bytes.length-p);return out.toByteArray();}
 }

@@ -70,6 +70,8 @@ java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.SavedTr
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.RenpySavedLaunchTest
 
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.RgssPatchWriterTest
+java -jar "$ECJ_JAR" -source 17 -target 17 -encoding UTF-8 -nowarn -cp "build/test:$JSON_JAR:build/android-stubs.jar" -d build/test src/main/java/yuri/vnsvault/vn/RgssSaveBackup.java tests/RgssCustomSaveBackupTest.java
+java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.RgssCustomSaveBackupTest
 
 java -jar "$ECJ_JAR" -source 17 -target 17 -d build/test mkxp-runtime/src/main/java/com/hatkid/mkxpz/FloatingMenuPosition.java tests/FloatingMenuPositionTest.java
 java -cp build/test com.hatkid.mkxpz.FloatingMenuPositionTest

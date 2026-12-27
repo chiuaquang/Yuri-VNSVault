@@ -301,6 +301,11 @@ public class MainActivity extends SDLActivity
             }
             File boot = extractAsset("patches/rgss_boot.rb", "rgss_boot.rb");
             if (boot != null) preload.put(boot.getAbsolutePath());
+            // save_data writes through Ruby, load_data uses a case-sensitive
+            // virtual filesystem. Safely recover existing loose custom saves
+            // for XP, VX and VX Ace without changing resource loading.
+            File saveCompat = extractAsset("patches/rgss_save_compat.rb", "rgss_save_compat.rb");
+            if (saveCompat != null) preload.put(saveCompat.getAbsolutePath());
             if(rgss==3){
                 File legacy=extractAsset("patches/rgss_legacy_compat.rb","rgss_legacy_compat.rb");
                 if(legacy!=null)preload.put(legacy.getAbsolutePath());

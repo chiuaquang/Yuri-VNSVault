@@ -23,6 +23,14 @@ public final class RgssPatchWriterTest {
   for(int i=0;i<payload.length;i++){out.write((payload[i]^seed>>>(8*(i%4)))&255);if(i%4==3)seed=seed*7+3;}
   return out.toByteArray();
  }
+ static byte[] archiveV1(String name,byte[] payload)throws Exception{
+  byte[] n=name.getBytes(StandardCharsets.UTF_8);int k=0xDEADCAFE;
+  ByteArrayOutputStream out=new ByteArrayOutputStream();out.write(new byte[]{'R','G','S','S','A','D',0,1});
+  u32(out,n.length^k);k=k*7+3;for(byte b:n){out.write((b^k)&255);k=k*7+3;}
+  u32(out,payload.length^k);k=k*7+3;
+  for(int i=0;i<payload.length;i++){out.write((payload[i]^k>>>(8*(i%4)))&255);if(i%4==3)k=k*7+3;}
+  return out.toByteArray();
+ }
  static void checkEvent(File f,String expected,boolean xp)throws Exception{
   byte[] bytes=Files.readAllBytes(f.toPath());MarshalScanner.Node root=new MarshalScanner(bytes).parse();
   ok(root.list.get(0).fields.get("@parameters").list.get(0).s.equals(expected),"Native file "+f.getName()+" has actual translated event text");
@@ -54,6 +62,13 @@ public final class RgssPatchWriterTest {
     checkEvent(exported,"Hãy mở cửa.",xp);
     // A manual export with an edited dictionary starts from original bytes, never layers translations.
     dict.remove("Open the door.");RgssPatchWriter.writeNow(game,patch,dict,true);checkEvent(exported,"Open the door.",xp);
+    File mix=new File(base,"mixed-"+ext);mix.mkdirs();Game mixed=new Game(engine,engine,mix,"Game.exe");
+    String archiveName=xp?"GAME.RGSSAD":ext.equals(".rvdata")?"GAME.RGSS2A":"GAME.RGSS3A";
+    byte[] packed=ext.equals(".rvdata2")?archive("DATA\\map002"+ext.toUpperCase(Locale.ROOT),original):archiveV1("DATA\\map002"+ext.toUpperCase(Locale.ROOT),original);
+    put(new File(mix,archiveName),packed);put(new File(mix,"data/ACTORS"+ext.toUpperCase(Locale.ROOT)),actor);
+    TranslationCore.Catalog mixedCatalog=TranslationCore.extract(mixed);
+    ok(mixedCatalog.context.containsKey("Alice Baker")&&mixedCatalog.context.containsKey("Open the door."),"Mixed loose and packed extraction with case variants: "+engine);
+    ok(mixedCatalog.context.get("Open the door.").endsWith("event "+(xp?101:401)),"Packed scanner keeps technical entries out: "+engine);
    }
    File root=new File(base,"Archived");root.mkdirs();Game g=new Game("Archive","RPG Maker VX Ace",root,"Game.exe");
    byte[] encrypted=archive("Data\\Map002.rvdata2",events(401));File ar=new File(root,"Game.rgss3a");put(ar,encrypted);
@@ -76,6 +91,10 @@ public final class RgssPatchWriterTest {
    legacy.delete();AssistConfig.ensureAdjacent(g,"en","vi",working);
    ok(!legacy.exists(),"RGSS launch no longer creates a public JSON backup");
 
+   ByteArrayOutputStream tagged=new ByteArrayOutputStream();tagged.write(new byte[]{4,8});tagged.write('o');CoreTest.sym(tagged,"RPG::EventCommand");MarshalScanner.length(tagged,2);CoreTest.sym(tagged,"@code");tagged.write('i');MarshalScanner.length(tagged,401);CoreTest.sym(tagged,"@parameters");tagged.write('[');MarshalScanner.length(tagged,1);tagged.write('I');CoreTest.str(tagged,"Read this sign");MarshalScanner.length(tagged,1);CoreTest.sym(tagged,"E");tagged.write('F');
+   byte[] legacyEncoding=tagged.toByteArray();List<MarshalScanner.Field> visible=new MarshalScanner(legacyEncoding).fields();
+   ok(visible.size()==1&&visible.get(0).text.equals("Read this sign")&&!visible.get(0).writableUtf8,"Visible US-ASCII tagged text is extracted for XP/VX runtime dictionary");
+   ok(Arrays.equals(legacyEncoding,new MarshalScanner(legacyEncoding).patch(Collections.singletonMap("Read this sign","Đọc biển này"),"Map002.rvdata",true)),"Native export preserves incompatible explicit encoding tag and payload");
    byte[] metadata=events(101);
    ok(Arrays.equals(metadata,new MarshalScanner(metadata).patch(Collections.singletonMap("Open the door.","Mở cửa."),"Map001.rvdata2",true)),"VX/Ace face metadata code 101 never translated");
   }finally{FilesUtil.remove(base);}

@@ -299,8 +299,18 @@ module TsumigeyaRuntime
       }
     end
     def text(value)
+      # XP/VX Marshal 4.8 strings have no encoding tag; mkxp may expose
+      # English UTF-8 punctuation as ASCII-8BIT. Prefer valid UTF-8 bytes
+      # before legacy Shift-JIS, matching the on-disk extraction keys.
+      if value.encoding == Encoding::BINARY
+        utf8=value.dup.force_encoding(Encoding::UTF_8)
+        return utf8 if utf8.valid_encoding?
+        return value.dup.force_encoding('Windows-31J').encode('UTF-8')
+      end
       value.encode('UTF-8')
     rescue EncodingError
+      utf8=value.dup.force_encoding(Encoding::UTF_8)
+      return utf8 if utf8.valid_encoding?
       value.dup.force_encoding('Windows-31J').encode('UTF-8')
     end
     # Match game control tokens before translating visible strings. The Java
@@ -1112,10 +1122,11 @@ module TsumigeyaRuntime
     end
     def legacy_queue(edition)
       if edition=='XP' && defined?($game_temp) && $game_temp && $game_temp.respond_to?(:message_text)
-        $game_temp.message_text
+        raw=$game_temp.message_text
+        return text(raw) if raw.is_a?(String)
       elsif %w[VX VX\ Ace].include?(edition) && defined?($game_message) && $game_message && $game_message.respond_to?(:texts)
         lines=$game_message.texts
-        return lines.join("\n") if lines.is_a?(Array) && lines.all? { |line| line.is_a?(String) }
+        return lines.map { |line| text(line) }.join("\n") if lines.is_a?(Array) && lines.all? { |line| line.is_a?(String) }
       end
     rescue StandardError
       nil
@@ -1356,6 +1367,7 @@ module TsumigeyaRuntime
       context=@message_render
       return raw unless context && context[:fiber].equal?(Fiber.current) && raw.is_a?(String) && @config['translation']
       return context[:result].dup if context[:result]
+      raw=text(raw)
       keys=current_keys(raw)
       keys.each { |key| translate(key) }
       @current_dialogue={raw:raw.dup,keys:keys,sequence:YuriRgssJson.nonce,late:false,window:context[:window],pages:0,finished:false}
@@ -1522,14 +1534,13 @@ module TsumigeyaRuntime
          window.instance_variable_defined?(:@contents_showing) &&
          window.instance_variable_get(:@contents_showing)==false &&
          !$game_temp.nil? && $game_temp.respond_to?(:message_text)
-        raw=$game_temp.message_text
+        raw=legacy_queue('XP')
       elsif @config['edition']=='VX' && defined?($game_message) && $game_message &&
          window.respond_to?(:openness) && window.openness==0 &&
          window.instance_variable_defined?(:@text) && window.instance_variable_get(:@text).nil? &&
          !window.instance_variable_get(:@opening) && !window.instance_variable_get(:@closing) &&
          $game_message.respond_to?(:texts)
-        lines=$game_message.texts
-        raw=lines.join("\n") if lines.is_a?(Array) && lines.all? { |line| line.is_a?(String) }
+        raw=legacy_queue('VX')
       end
       unless raw.is_a?(String) && !raw.empty?
         window.instance_variable_set(:@yuri_legacy_wait,nil) if legacy_queue(@config['edition']).to_s.empty?
@@ -1562,8 +1573,13 @@ module TsumigeyaRuntime
     def hook_messages
       return unless @config['translation'] && defined?(Window_Message)
       return if @message_class == Window_Message.object_id
+      # Do not mistake a VX plugin that happens to define process_all_text
+      # for the stock VX Ace fiber. Also avoid marking an unfinished class.
+      ace_fiber=@config['edition']=='VX Ace' && (Window_Message.method_defined?(:process_all_text) || Window_Message.private_method_defined?(:process_all_text))
+      legacy_methods=[:refresh,:start_message].select { |name| Window_Message.method_defined?(name) || Window_Message.private_method_defined?(name) }
+      return unless ace_fiber || !legacy_methods.empty?
       @message_class = Window_Message.object_id
-      if Window_Message.method_defined?(:process_all_text) || Window_Message.private_method_defined?(:process_all_text)
+      if ace_fiber
         hook_game_message
         original=Window_Message.instance_method(:process_all_text)
         page_method=Window_Message.instance_method(:new_page) if Window_Message.method_defined?(:new_page) || Window_Message.private_method_defined?(:new_page)
@@ -1602,8 +1618,8 @@ module TsumigeyaRuntime
           end
         end)
       end
-      [:refresh, :start_message].each do |name|
-        next unless Window_Message.method_defined?(name)
+      legacy_methods.each do |name|
+        private_method=Window_Message.private_method_defined?(name)
         original = Window_Message.instance_method(name)
         flag = "@tsumigeya_message_#{name}"
         wrapper = Module.new do
@@ -1620,6 +1636,7 @@ module TsumigeyaRuntime
             end
           end
         end
+        wrapper.send(:private,name) if private_method
         Window_Message.prepend(wrapper)
       end
     end

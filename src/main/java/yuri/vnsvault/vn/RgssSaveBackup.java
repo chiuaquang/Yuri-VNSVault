@@ -17,9 +17,9 @@ final class RgssSaveBackup {
   if(parts.length>1&&!SAVE_FOLDERS.contains(parts[0]))return false;
   for(String p:parts)if(p.isEmpty()||p.equals(".")||p.equals("..")||p.startsWith("."))return false;
   String name=parts[parts.length-1];
-  if(!name.matches(".+\\.(?:rxdata|rvdata|rvdata2|sav)"))return false;
-  if(parts.length==1)return name.matches("(?:save|autosave|quicksave)[ _-]?[0-9]*\\.(?:rxdata|rvdata|rvdata2|sav)");
-  return !name.matches("(?:scripts|actors|animations|armors|classes|commonevents|enemies|items|map[0-9]*|mapinfos|skills|states|system|tilesets|troops|weapons)\\.(?:rxdata|rvdata|rvdata2)");
+  if(!name.matches(".+\\.(?:rxdata|rvdata|rvdata2|sav|cdat)"))return false;
+  if(parts.length==1)return name.matches("(?:save|autosave|quicksave)[ _-]?[0-9]*\\.(?:rxdata|rvdata|rvdata2|sav|cdat)");
+  return !name.matches("(?:scripts|actors|animations|armors|classes|commonevents|enemies|items|map[0-9]*|mapinfos|skills|states|system|tilesets|troops|weapons)\\.(?:rxdata|rvdata|rvdata2|cdat)");
  }
  private static String relative(File root,File f)throws IOException {
   return root.getCanonicalFile().toPath().relativize(f.getAbsoluteFile().toPath().normalize()).toString().replace(File.separatorChar,'/');

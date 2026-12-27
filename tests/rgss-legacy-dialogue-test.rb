@@ -75,6 +75,14 @@ Dir.mktmpdir do |dir|
     output=wrapped.drawn.first
     check("#{edition} translated words wrap within visible page",output&&output.lines.size>1&&output.lines.map(&:chomp).join(' ')==long_translation&&output.lines.all?{|t|wrapped.contents.text_size(t.chomp).width<=112})
     check("#{edition} dictionary remains original unwrapped content",JSON.parse(File.read(File.join(dir,'translations.json')))[long_source]==long_translation)
+    binary_source="I'm not ready…".b
+    File.write(File.join(dir,'translations.json'),JSON.generate({"I'm not ready…"=>"Tôi chưa sẵn sàng…"}))
+    TsumigeyaRuntime.instance_variable_set(:@dict_mtime,nil)
+    TsumigeyaRuntime.instance_variable_set(:@last,0);Graphics.update
+    $game_temp.message_text=edition=='XP' ? binary_source : nil
+    $game_message.texts=edition=='VX' ? [binary_source] : []
+    bwindow=Window_Message.new;bwindow.update
+    check("#{edition} legacy binary UTF-8 matches stored source punctuation",bwindow.drawn.first.to_s.lines.map(&:chomp).join(' ')=="Tôi chưa sẵn sàng…")
     def wrapped.width;120;end
     short='Bản dịch vừa hộp thoại'
     clamped=TsumigeyaRuntime.legacy_wrapped(wrapped,'different',short)
@@ -109,4 +117,19 @@ Dir.mktmpdir do |dir|
     check("#{edition} no overflow injected when new page cannot be guaranteed",TsumigeyaRuntime.legacy_wrapped(wrapped,'different',too_tall)==too_tall)
 
   end
+  Object.send(:remove_const,:Window_Message)
+  class Window_Message < Window_Base
+    attr_reader :drawn
+    def initialize;@drawn=[];@text=nil;end
+    def openness;0;end
+    def update;start_message;end
+    def process_all_text;raise 'VX custom method is not stock Ace fiber';end
+    private
+    def start_message;@drawn << $game_message.texts.join("\n");end
+  end
+  TsumigeyaRuntime.instance_variable_get(:@config)['edition']='VX'
+  File.write(File.join(dir,'translations.json'),JSON.generate({'Read this sign'=>'Đọc biển này'}))
+  TsumigeyaRuntime.instance_variable_set(:@dict_mtime,nil);TsumigeyaRuntime.instance_variable_set(:@last,0);Graphics.update
+  $game_message.texts=['Read this sign'];w=Window_Message.new;w.update
+  check('VX custom process_all_text does not suppress private legacy start_message',w.drawn==['Đọc biển này'] && w.private_methods.include?(:start_message))
 end
