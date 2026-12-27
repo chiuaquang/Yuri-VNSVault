@@ -80,7 +80,7 @@ final class RenpyLocalization {
   // Public runtime JSON is written by the companion before its notification. The main app's
   // reviewed dictionary takes precedence over matching live entries.
   File visible=yuri.vnsvault.shared.TranslationStorage.renpy(g.root(),"en","vi");mergeJson(visible,merged);
-  try{mergeJson(yuri.vnsvault.shared.TranslationStorage.download(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS),g.title,g.id,"en","vi"),merged);}catch(Exception ignored){}
+  try{mergeJson(yuri.vnsvault.shared.TranslationStorage.downloadExisting(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS),g.title,g.id,"en","vi"),merged);}catch(Exception ignored){}
   mergeJson(TranslationLanguage.dictionary(c.getFilesDir(),g.id,"en","vi"),merged);
   if(merged.isEmpty())throw new IOException("Không tìm thấy câu dịch Anh → Việt đã lưu");File dir=languageDir(g.root(),"vietnamese");Result result=writeResult(g,merged);return result.files.size()+" file .rpy"+(result.fallback>0?" • "+result.fallback+" câu cache chưa khớp ID thoại":"")+" • "+dir.getAbsolutePath();
  }

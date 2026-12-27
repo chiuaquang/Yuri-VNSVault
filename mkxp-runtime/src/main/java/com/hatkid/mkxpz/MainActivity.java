@@ -337,20 +337,14 @@ public class MainActivity extends SDLActivity
             if (preload.length() > 0)
                 conf.put("preloadScript", preload);
 
-            // RTP (standard RPG Maker graphics/sounds most XP/VX games need):
-            // mkxp-z/RTP/<Standard|RPGVX|RPGVXAce> on the storage or in app storage
+            // Shared Download/Yuri VNSVault/RTP is preferred. Keep old private
+            // and /mkxp-z locations as fallback; never combine different editions.
             JSONArray rtp = new JSONArray();
             int rv = rgss > 0 ? rgss : 1;
             String rtpName = rv == 3 ? "RPGVXAce" : rv == 2 ? "RPGVX" : "Standard";
-            for (File base : new File[] {new File(AppPaths.root(this), "RTP"), new File(AppPaths.traditional(), "RTP")}) {
-                File d = new File(base, rtpName);
-                if (new File(d, "Graphics").isDirectory())
-                    rtp.put(d.getAbsolutePath());
-                else if (new File(base, "Graphics").isDirectory())
-                    rtp.put(base.getAbsolutePath());
-            }
-            if (rtp.length() > 0)
-                conf.put("RTP", rtp);
+            File selectedRtp=AppPaths.rtpDirectory(this,rtpName);
+            if(selectedRtp!=null)rtp.put(selectedRtp.getAbsolutePath());
+            if (rtp.length() > 0) conf.put("RTP",rtp);
 
             File out = new File(AppPaths.runtime(this), "launch_" + id + ".json");
             try (OutputStream os = new FileOutputStream(out)) {

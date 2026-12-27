@@ -75,6 +75,13 @@ public class RtpImporterTest {
    ok(new File(base,"RPGVX/Graphics/Recovered.png").isFile(),"Interrupted install recovers prior RTP");
    reject(()->RtpImporter.commit(new File(temp,"missing"),target,new File(base,"backup")),"Bad staging denied at commit");
    ok(new File(target,"Graphics/Characters/Hero.png").isFile(),"Failed commit does not delete previous RTP");
+   File newRoot=new File(temp,"Download/Yuri VNSVault/RTP");
+   ok(RtpImporter.migrate(target,newRoot,2),"Previously installed RTP copied to public location without reimport");
+   File copied=new File(newRoot,"RPGVXAce/Graphics/Characters/Hero.png");
+   ok(copied.isFile()&&new File(target,"Graphics/Characters/Hero.png").isFile(),"Public migrated RTP and original fallback both retained");
+   write(copied,"user update");
+   ok(!RtpImporter.migrate(target,newRoot,2)&&new String(Files.readAllBytes(copied.toPath()),StandardCharsets.UTF_8).equals("user update"),"Upgrade is idempotent and never overwrites existing public resources");
+   reject(()->RtpImporter.migrate(invalid,new File(temp,"broken-migration"),2),"Invalid old RTP cannot commit public copy");
    ByteArrayInputStream input=new ByteArrayInputStream("zip data fixture".getBytes(StandardCharsets.UTF_8));File spool=new File(temp,"spool.zip");List<Integer> spoolPercent=new ArrayList<>();
    RtpImporter.spool(input,spool,-1,new RtpImporter.Session((m,p)->spoolPercent.add(p)));
    ok(spool.length()>0&&spoolPercent.contains(-1),"Unknown archive size uses byte progress without fake percent");

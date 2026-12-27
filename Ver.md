@@ -2,6 +2,11 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
+## 0.2.37 — Giữ nguyên tên game, dữ liệu mkxp-z trong Download/Yuri VNSVault
+- Thư mục game nhập mới và bản dịch dùng tên gốc, không nối ID. Nếu trùng tên thì thêm (2), (3) để giữ riêng từng game. Tự chuyển thư mục bản dịch kiểu cũ có hậu tố đúng ID sang tên sạch nếu nhận diện an toàn; giữ file JSON, patch và bản hiệu đính. Thư mục game cũ không xác định được quyền sở hữu không bị đổi tên tự động.
+- mkxp-z dùng Download/Yuri VNSVault làm vị trí chia sẻ mặc định. RTP mới ưu tiên Download/Yuri VNSVault/RTP; nếu có quyền ghi, bộ RTP đã nhập cũ được sao chép qua vùng staging và xác nhận rồi mới sử dụng, không ghi đè bộ RTP công khai có sẵn. Vẫn nhận RTP và game ở vùng lưu trữ cũ khi cần.
+- Giữ save trong thư mục game RGSS, xuất bản sao qua trình chọn tệp; thư viện native và IPC trợ giúp vẫn nằm trong vùng riêng của Android để chạy an toàn.
+
 ## 0.2.36 — Ưu tiên dịch trước, giữ logo mở đầu RGSS
 - Xưởng Việt hóa chuyển đổi catalog có sẵn từ bản cũ (v1–v5), kiểm tra lại mã và ngữ cảnh, dùng lại các câu đã dịch phù hợp cặp ngôn ngữ. Mục kỹ thuật cũ không xuất hiện trong danh sách; không xóa file gốc hay ghi đè bản hiệu đính. Chỉ trích xuất khi cache không thể dùng hoặc người dùng yêu cầu.
 - Đọc trước đối thoại, lựa chọn của sự kiện đang chạy và sự kiện gần nhân vật trên bản đồ đã nạp. Tận dụng catalog TES từng trích xuất để dự đoán câu kế tiếp trong cùng scenario, không quét lại game trong lúc chơi.

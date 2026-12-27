@@ -38,7 +38,7 @@ public final class NativeDictionaryProvider extends ContentProvider {
      ManualDictionary.requireValid(original,translated);
      LinkedHashMap<String,String> dict=ManualDictionary.read(dictFile);
      try{File visible=yuri.vnsvault.shared.TranslationStorage.renpy(g.root(),s,t);Map<String,String> runtime=new LinkedHashMap<>();RenpyLocalization.mergeJson(visible,runtime);runtime.forEach(dict::putIfAbsent);}catch(Exception ignored){}
-     try{File visible=yuri.vnsvault.shared.TranslationStorage.download(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS),g.title,g.id,s,t);Map<String,String> runtime=new LinkedHashMap<>();RenpyLocalization.mergeJson(visible,runtime);runtime.forEach(dict::putIfAbsent);}catch(Exception ignored){}
+     try{File visible=yuri.vnsvault.shared.TranslationStorage.downloadExisting(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS),g.title,g.id,s,t);Map<String,String> runtime=new LinkedHashMap<>();RenpyLocalization.mergeJson(visible,runtime);runtime.forEach(dict::putIfAbsent);}catch(Exception ignored){}
      dict.put(original,translated);ManualDictionary.replace(dictFile,dict);
      // Companion has its cache and public mirror; writing here makes this reviewed key authoritative in the workshop.
      if(s.equals(AssistConfig.source(c,g))&&t.equals(AssistConfig.target(c,g)))try{AssistConfig.mirrorDictionary(c,g);}catch(Exception ignored){}

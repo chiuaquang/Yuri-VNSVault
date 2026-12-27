@@ -48,7 +48,7 @@ final class GameFolders {
     static ArrayList<File> publicRoots(File imports, Collection<File> volumes) {
         ArrayList<File> roots = new ArrayList<>();
         roots.add(imports);
-        for (File v : volumes) roots.addAll(namedDirectories(v, "games"));
+        for (File v : volumes) {roots.addAll(namedDirectories(v, "games"));roots.addAll(namedDirectories(v, "mkxp-z"));}
         return roots;
     }
 
@@ -56,7 +56,7 @@ final class GameFolders {
         String name = folder.getName().toLowerCase(Locale.ROOT);
         File parent = folder.getParentFile();
         return name.equals("__macosx")
-            || ((name.equals("translations")||name.equals("offline models")) && parent != null && parent.getName().equalsIgnoreCase("Yuri VNSVault"));
+            || ((name.equals("translations")||name.equals("offline models")||name.equals("rtp")) && parent != null && (parent.getName().equalsIgnoreCase("Yuri VNSVault")||parent.getName().equalsIgnoreCase("mkxp-z")));
     }
 
     /** Create both markers before importing assets; never overwrite existing marker data. */

@@ -34,10 +34,9 @@ public final class GameLibrary
             }
         }
 
-        // 2. Traditional folder: /storage/emulated/0/mkxp-z
+        // 2. Public Yuri folder plus previously used mkxp-z folder.
         if (includeTraditional) {
-            File trad = AppPaths.traditional();
-            if (trad.isDirectory()) {
+            for (File trad : new File[]{AppPaths.traditional(), AppPaths.legacyTraditional()}) if (trad.isDirectory()) {
                 GameInfo root = GameInfo.detect(trad, GameInfo.Source.TRADITIONAL);
                 if (root != null) {
                     out.add(root);

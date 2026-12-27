@@ -272,7 +272,7 @@ final class RtpImporter {
   }finally{if(!committed&&stage.exists())FilesUtil.remove(stage);}
  }
  /** Directory rename is on the same private filesystem. Never replace existing RTP until validation passes. */
- static void commit(File stage,File target,File backup)throws IOException{
+ static synchronized void commit(File stage,File target,File backup)throws IOException{
   if(!stage.isDirectory()||!new File(stage,"Graphics").isDirectory())throw new IOException("RTP mới chưa hoàn chỉnh.");
   if(Files.isSymbolicLink(target.toPath())||backup.exists())throw new IOException("Đường dẫn cài RTP không an toàn.");
   boolean old=target.exists();
@@ -281,6 +281,24 @@ final class RtpImporter {
    if(old&&!backup.renameTo(target))throw new IOException("Không cài được RTP; bản cũ vẫn ở "+backup.getName()+".");
    throw new IOException("Không thể cài RTP mới; RTP cũ vẫn giữ nguyên.");
   }
+ }
+ /** Upgrade a previously imported RTP to public storage without writing
+  * over any user-selected destination. Copy and validate in an isolated
+  * staging root; retain the original as a safe fallback. */
+ static boolean migrate(File source,File publicBase,int edition)throws IOException{
+  File target=new File(publicBase,DIRS[edition]);
+  if(Files.isSymbolicLink(source.toPath())||!source.isDirectory()||!new File(source,"Graphics").isDirectory()||Files.exists(target.toPath(),java.nio.file.LinkOption.NOFOLLOW_LINKS))return false;
+  ArchivePath.ensureDirectory(publicBase);
+  File temp=new File(publicBase,".rtp-migration-"+UUID.randomUUID());
+  ArchivePath.ensureDirectory(temp);
+  try{
+   Result copied=install(local(source),temp,edition,new Session((msg,pct)->{}),null);
+   synchronized(RtpImporter.class){
+    if(Files.exists(target.toPath(),java.nio.file.LinkOption.NOFOLLOW_LINKS))return false;
+    if(!copied.path.renameTo(target))throw new IOException("Không thể chuyển RTP tới Download.");
+   }
+   return true;
+  }finally{FilesUtil.remove(temp);}
  }
  /** Repair an interrupted rename after process death, before starting another transaction. */
  static void recover(File base,int edition){

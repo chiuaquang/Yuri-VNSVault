@@ -2,6 +2,9 @@ package yuri.vnsvault.vn;
 
 import java.io.*;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.FileAlreadyExistsException;
+import java.nio.file.LinkOption;
 
 /** Allocate readable import directories atomically without overwriting existing games. */
 final class ImportNames {
@@ -14,6 +17,23 @@ final class ImportNames {
   // Keep room for collision suffixes on Android filesystems (255 UTF-8 bytes per component).
   while(s.getBytes(StandardCharsets.UTF_8).length>230)s=s.substring(0,s.offsetByCodePoints(s.length(),-1));
   return s;
+ }
+ /** Rename only the newly allocated, fully extracted folder owned by this
+  * import. Never touch linked games or existing destination data. */
+ static File renameNew(File owned,String title)throws IOException{
+  File source=owned.getCanonicalFile(),root=source.getParentFile();
+  if(root==null||!source.isDirectory()||Files.isSymbolicLink(owned.toPath()))throw new IOException("Thư mục nhập không an toàn");
+  String name=FilesUtil.clean(title==null?"Game":title).replaceAll("[\\p{Cntrl}]","_").replaceFirst("[. ]+$","");
+  if(name.trim().isEmpty())name="Game";
+  while(name.getBytes(StandardCharsets.UTF_8).length>230)name=name.substring(0,name.offsetByCodePoints(name.length(),-1));
+  for(int i=1;i<=10000;i++){
+   File dest=new File(root,i==1?name:name+" ("+i+")");
+   if(source.equals(dest.getCanonicalFile()))return source;
+   if(Files.exists(dest.toPath(),LinkOption.NOFOLLOW_LINKS))continue;
+   try{return Files.move(source.toPath(),dest.toPath()).toFile();}
+   catch(FileAlreadyExistsException ignored){}
+  }
+  throw new IOException("Quá nhiều thư mục trùng tên");
  }
  static File reserve(File parent,String base)throws IOException{
   File root=parent.getCanonicalFile();

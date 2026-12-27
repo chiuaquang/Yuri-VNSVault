@@ -410,7 +410,7 @@ public final class GameAnalyzer
         if (o.has("iniStatus")) s.append("\nGame.ini: ").append(o.optString("iniStatus"));
         if (o.has("rtp")) {
             int v = o.optInt("rgssVersion", 1);
-            s.append("\nRTP: ").append(o.optString("rtp")).append(" → mkxp-z/RTP/")
+            s.append("\nRTP: ").append(o.optString("rtp")).append(" → Download/Yuri VNSVault/RTP/")
              .append(v == 3 ? "RPGVXAce" : v == 2 ? "RPGVX" : "Standard");
         }
         if (o.has("scriptCount")) s.append(" (").append(o.optInt("scriptCount")).append(" scripts)");

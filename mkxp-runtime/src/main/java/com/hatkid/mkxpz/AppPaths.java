@@ -22,7 +22,7 @@ import java.io.File;
  */
 public final class AppPaths
 {
-    public static final String TRADITIONAL_FOLDER_NAME = "mkxp-z";
+    public static final String TRADITIONAL_FOLDER_NAME = "Yuri VNSVault";
 
     private AppPaths() {}
 
@@ -66,11 +66,38 @@ public final class AppPaths
         return ensure(new File(ctx.getFilesDir(), "runtime"));
     }
 
-    /** The classic "/storage/emulated/0/mkxp-z" folder. */
+    /** Public Yuri game and RTP location; generated executables and IPC remain private. */
     @SuppressWarnings("deprecation")
     public static File traditional()
     {
-        return new File(Environment.getExternalStorageDirectory(), TRADITIONAL_FOLDER_NAME);
+        return new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), TRADITIONAL_FOLDER_NAME);
+    }
+
+    /** Read-only fallback for older installations; do not create it anew. */
+    @SuppressWarnings("deprecation")
+    public static File legacyTraditional() { return new File(Environment.getExternalStorageDirectory(), "mkxp-z"); }
+
+    public static File[] rtpRoots(Context ctx) {
+        return new File[]{new File(traditional(),"RTP"),new File(ctx.getFilesDir(),"RTP"),new File(legacyTraditional(),"RTP")};
+    }
+
+    public static File rtpDirectory(Context ctx,String edition) {
+        File[] roots=rtpRoots(ctx);
+        for(File base:roots) {
+            File typed=new File(base,edition);
+            if(new File(typed,"Graphics").isDirectory())return typed;
+        }
+        for(File base:roots)if(new File(base,"Graphics").isDirectory())return base;
+        return null;
+    }
+
+    /** Public storage when Android permits access; private fallback otherwise. */
+    public static File rtpImportRoot(Context ctx) {
+        File publicRoot=new File(traditional(),"RTP");
+        try {
+            if((publicRoot.isDirectory()||publicRoot.mkdirs())&&publicRoot.canWrite())return publicRoot;
+        } catch(SecurityException ignored) {}
+        return ensure(new File(ctx.getFilesDir(),"RTP"));
     }
 
     @SuppressWarnings("deprecation")
