@@ -50,7 +50,7 @@ public class PlayerActivity extends Activity {
   touch.setGlobal(68,100,webDiagonal);pointerView.enable(webMouse);controls.addView(touch,new FrameLayout.LayoutParams(-1,-1));touch.setVisibility(show?View.VISIBLE:View.GONE);
   touch.setListener(new TouchOverlay.Listener(){public void onLayoutSaved(TouchLayout layout){gameToast("Đã lưu phím ảo cho trò chơi này");}public void onEditorClosed(){touch.setVisibility(show?View.VISIBLE:View.GONE);controlMenu.setVisibility(View.VISIBLE);}});
   controlMenu=QuickGameMenu.iconButton(this,QuickGameMenu.PAD,"Mở điều khiển game",false);
-  FrameLayout.LayoutParams m=new FrameLayout.LayoutParams(dp(40),dp(40),Gravity.TOP|Gravity.RIGHT);m.setMargins(0,dp(14),dp(14),0);controls.addView(controlMenu,m);
+  FrameLayout.LayoutParams m=new FrameLayout.LayoutParams(dp(32),dp(32),Gravity.TOP|Gravity.RIGHT);m.setMargins(0,dp(14),dp(14),0);controls.addView(controlMenu,m);
   quickMenu=new QuickGameMenu(this);controls.addView(quickMenu,new FrameLayout.LayoutParams(-1,-1));quickMenu.setOnRefresh(this::refreshQuickMenu);quickMenu.setOnVisibility(open->controlMenu.setVisibility(open||touch.isEditing()?View.GONE:View.VISIBLE));
   controlMenu.setOnClickListener(v->{touch.releasePressed();pointerView.release();if(!quickMenu.isOpen()&&!show){show=true;touch.setVisibility(View.VISIBLE);getSharedPreferences("gamepad",0).edit().putBoolean(g.id+"-visible",true).apply();}refreshQuickMenu();quickMenu.setAnchor(controlMenu);quickMenu.toggle();});
   refreshQuickMenu();

@@ -561,7 +561,7 @@ public class MainActivity extends SDLActivity
         mMenuButton = QuickGameMenu.iconButton(this,QuickGameMenu.PAD,"Mở điều khiển game",false);
         mMenuButton.setId(android.view.View.generateViewId());
         mMenuButton.setOnClickListener(v -> {if(mTouch!=null)mTouch.releasePressed();if(!mDrawer.isOpen()&&!mGamepadWanted&&mTouch!=null){mGamepadWanted=true;Prefs.get(this).edit().putBoolean("show_gamepad_"+mGameId,true).apply();mTouch.setVisibility(android.view.View.VISIBLE);}rebuildDrawer();mDrawer.setAnchor(mMenuButton);mDrawer.toggle();});
-        int menuSize=Ui.dp(this,mIsOneShot?40:48);
+        int menuSize=Ui.dp(this,mIsOneShot?40:32);
         RelativeLayout.LayoutParams lp = new RelativeLayout.LayoutParams(menuSize,menuSize);
         lp.addRule(RelativeLayout.ALIGN_PARENT_TOP);
         // Keep OneShot's adjacent journal button in its established special layout.

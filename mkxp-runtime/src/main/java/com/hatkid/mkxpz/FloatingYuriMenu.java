@@ -31,8 +31,8 @@ final class FloatingYuriMenu{
   activity=a;this.parent=parent;this.button=button;this.fps=fps;this.touch=touch;
   prefs=a.getSharedPreferences("yuri-floating-menu",0);key=gameId;
   wantedX=prefs.getFloat(key+"-x",1f);wantedY=prefs.getFloat(key+"-y",0f);
-  size=Ui.dp(a,48);gap=Ui.dp(a,4);slop=ViewConfiguration.get(a).getScaledTouchSlop();
-  button.setContentDescription("Mở menu Yuri • Việt hóa và Trainer • kéo để di chuyển");
+  size=button.getLayoutParams()!=null&&button.getLayoutParams().width>0?button.getLayoutParams().width:Ui.dp(a,32);gap=Ui.dp(a,4);slop=ViewConfiguration.get(a).getScaledTouchSlop();
+  button.setContentDescription("Mở điều khiển trò chơi • kéo để di chuyển");
   button.setOnTouchListener(this::onTouch);
   parent.addOnLayoutChangeListener(layout);fps.addOnLayoutChangeListener(layout);
   parent.post(this::reposition);

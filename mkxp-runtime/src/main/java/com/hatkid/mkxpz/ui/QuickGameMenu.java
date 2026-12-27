@@ -34,7 +34,7 @@ public final class QuickGameMenu extends FrameLayout {
     private int edge=Gravity.END;
     public QuickGameMenu(Context c){
         super(c);ctx=c;setVisibility(GONE);setClickable(false);
-        panel=new LinearLayout(c);panel.setOrientation(LinearLayout.VERTICAL);panel.setGravity(Gravity.CENTER_HORIZONTAL);panel.setPadding(dp(4),dp(8),dp(4),dp(8));
+        panel=new LinearLayout(c);panel.setOrientation(LinearLayout.VERTICAL);panel.setGravity(Gravity.CENTER_HORIZONTAL);panel.setPadding(dp(3),0,dp(3),0);
         addView(panel,new FrameLayout.LayoutParams(-2,-2,Gravity.END|Gravity.TOP));
     }
     int dp(float x){return Math.round(x*getResources().getDisplayMetrics().density);}
@@ -49,7 +49,7 @@ public final class QuickGameMenu extends FrameLayout {
     public void close(){open=false;second=false;setVisibility(GONE);panel.removeAllViews();if(quickReset!=null){removeView(quickReset);quickReset=null;}if(visibilityListener!=null)visibilityListener.accept(false);}
     public boolean back(){if(!open)return false;if(second){second=false;render();}else close();return true;}
     @Override protected void onSizeChanged(int w,int h,int oldw,int oldh){super.onSizeChanged(w,h,oldw,oldh);if(open)post(this::render);}
-    private int circleSize(){int height=getHeight()>0?getHeight():getResources().getDisplayMetrics().heightPixels;return Math.max(dp(36),Math.min(dp(42),(height-dp(50))/5));}
+    private int circleSize(){int height=getHeight()>0?getHeight():getResources().getDisplayMetrics().heightPixels;return Math.max(dp(30),Math.min(dp(34),(height-dp(50))/5));}
     private void render(){
         panel.removeAllViews();if(quickReset!=null){removeView(quickReset);quickReset=null;}int size=circleSize();int gap=dp(10);FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)panel.getLayoutParams();lp.gravity=edge|Gravity.TOP;lp.setMargins(gap,gap,gap,gap);panel.setLayoutParams(lp);
         if(!second){
@@ -63,7 +63,7 @@ public final class QuickGameMenu extends FrameLayout {
             // Secondary tools use the same floating circles, with short accessible labels.
             LinearLayout heading=new LinearLayout(ctx);heading.setGravity(Gravity.CENTER_VERTICAL);ImageButton back=iconButton(ctx,BACK,"Quay lại điều khiển",false);heading.addView(back,new LinearLayout.LayoutParams(dp(40),dp(40)));back.setOnClickListener(v->{second=false;render();});TextView t=new TextView(ctx);t.setText("CÔNG CỤ GAME");t.setTextColor(Color.WHITE);t.setTextSize(12);t.setPadding(dp(8),0,dp(12),0);heading.addView(t);panel.addView(heading);
             ScrollView scroll=new ScrollView(ctx);scroll.setFillViewport(false);scroll.setVerticalScrollBarEnabled(false);LinearLayout content=new LinearLayout(ctx);content.setOrientation(LinearLayout.VERTICAL);scroll.addView(content);
-            int cols=3;for(int i=0;i<tools.size();i+=cols){LinearLayout row=new LinearLayout(ctx);row.setGravity(Gravity.CENTER_HORIZONTAL);for(int j=0;j<cols&&i+j<tools.size();j++)addCircle(row,tools.get(i+j),Math.min(size,dp(49)),true);content.addView(row);}
+            int cols=3;for(int i=0;i<tools.size();i+=cols){LinearLayout row=new LinearLayout(ctx);row.setGravity(Gravity.CENTER_HORIZONTAL);for(int j=0;j<cols&&i+j<tools.size();j++)addCircle(row,tools.get(i+j),dp(44),true);content.addView(row);}
             int height=Math.max(dp(92),(getHeight()>0?getHeight():getResources().getDisplayMetrics().heightPixels)-dp(68));panel.addView(scroll,new LinearLayout.LayoutParams(-2,Math.min(height,((tools.size()+cols-1)/cols)*dp(79))));
         }
     }
@@ -76,7 +76,7 @@ public final class QuickGameMenu extends FrameLayout {
     public static ImageButton iconButton(Context c,String icon,String title,boolean active){
         ImageButton b=new ImageButton(c);b.setContentDescription(title);b.setTooltipText(title);b.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
         GradientDrawable fill=new GradientDrawable();fill.setShape(GradientDrawable.OVAL);fill.setColor(active?0xC24A5264:0xB5232326);GradientDrawable mask=new GradientDrawable();mask.setShape(GradientDrawable.OVAL);mask.setColor(Color.WHITE);b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x66FFFFFF),fill,mask));
-        int pad=Math.round(c.getResources().getDisplayMetrics().density*10);b.setPadding(pad,pad,pad,pad);b.setImageDrawable(new Glyph(icon));return b;
+        int pad=Math.round(c.getResources().getDisplayMetrics().density*7);b.setPadding(pad,pad,pad,pad);b.setImageDrawable(new Glyph(icon));return b;
     }
     public static Drawable glyph(String icon){return new Glyph(icon);}
     private static final class Glyph extends Drawable {

@@ -607,14 +607,14 @@ public class TouchOverlay extends FrameLayout
         editorPanel.setClipChildren(false);
         editorPanel.setClickable(false);
         editorPanel.setContentDescription("Công cụ chỉnh phím ảo");
-        int d=Ui.dp(ctx,49),g=Ui.dp(ctx,5),step=d+g;
+        int d=Ui.dp(ctx,36),g=Ui.dp(ctx,4),step=d+g;
         panelWidth=2*step+d;panelHeight=step+d;
         undoIcon=editorIcon("↶","Hoàn tác",0,0,d,()->undo());
         editorIcon("✓","Lưu phím ảo",2*step,0,d,()->stopEditor(true));
         editorIcon("+","Tạo phím ảo",0,step,d,this::addDialog);
         editorIcon("×","Hủy thay đổi",step,step,d,()->stopEditor(false));
         editIcon=editorIcon("✎","Chỉnh phím đang chọn",2*step,step,d,()->{if(selected!=null)editDialog(selected);});
-        selectedCount=Ui.text(ctx,"0",18,Color.WHITE);
+        selectedCount=Ui.text(ctx,"0",15,Color.WHITE);
         selectedCount.setGravity(Gravity.CENTER);
         selectedCount.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         selectedCount.setShadowLayer(Ui.dp(ctx,2),0,Ui.dp(ctx,1),Color.BLACK);
@@ -656,7 +656,7 @@ public class TouchOverlay extends FrameLayout
         android.widget.ImageButton icon=new android.widget.ImageButton(ctx);
         icon.setImageDrawable(new EditorSymbol(glyph));
         icon.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
-        int pad=Ui.dp(ctx,12);icon.setPadding(pad,pad,pad,pad);
+        int pad=Ui.dp(ctx,8);icon.setPadding(pad,pad,pad,pad);
         icon.setContentDescription(description);
         icon.setFocusable(true);icon.setClickable(true);setTooltip(icon,description);
         android.graphics.drawable.GradientDrawable idle=new android.graphics.drawable.GradientDrawable();
