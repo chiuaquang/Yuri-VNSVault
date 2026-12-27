@@ -63,7 +63,7 @@ public final class RgssTranslationProvider extends ContentProvider {
  }
  static boolean accepts(Game g,String source,String text){return TranslationCore.useful(text)&&(!"en".equals(source)||RenpySourceFilter.englishScript(text));}
  static void augment(Context c,Game g,String source,TranslationCore.Catalog catalog){
-  for(String name:new String[]{"extracted.json","missing.json","recent.json","current.json"})try{for(String t:captured(c,g,name,50000))if(accepts(g,source,t))catalog.context.putIfAbsent(t,"RGSS • Nội dung khi chơi");}catch(java.util.concurrent.CancellationException e){throw e;}catch(Exception e){catalog.errors.add("RGSS "+name+": "+ProviderFailure.reason(e));}
+  for(String name:new String[]{"extracted.json","missing.json","recent.json","current.json","prefetch.json"})try{for(String t:captured(c,g,name,50000))if(accepts(g,source,t))catalog.context.putIfAbsent(t,"RGSS • Nội dung khi chơi");}catch(java.util.concurrent.CancellationException e){throw e;}catch(Exception e){catalog.errors.add("RGSS "+name+": "+ProviderFailure.reason(e));}
   if("en".equals(source))catalog.context.keySet().removeIf(t->!accepts(g,source,t));
  }
  private static String choice(Context c,Game g){return LiveChoices.normalize(c.getSharedPreferences("translation",0).getString(g.id+"-rgss-live-choice",ModelSettings.defaultChoice(c,false)));}
