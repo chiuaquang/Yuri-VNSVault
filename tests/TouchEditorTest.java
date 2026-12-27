@@ -37,6 +37,21 @@ public final class TouchEditorTest{
         l.mouseMode=true;h.record(before,l);
         check(!h.pop().layout.mouseMode,"mouse mode change undo");
         check(EditorHistory.same(h.original().layout,TouchLayout.webDefault()),"cancel snapshot remains original");
+        TouchControl b=l.controls.get(1);
+        check(b.rectangular()&&Math.abs(b.widthDp()-b.size*2.8f)<.01f,"legacy wide control retains natural dimensions");
+        before=EditorHistory.snapshot(l,b);
+        b.shape=TouchControl.ROUNDED;b.size=42;b.width=135;b.haptic=true;h.record(before,l);
+        try {
+            TouchControl decoded=TouchControl.fromJson(b.toJson());
+            check(decoded.rectangular()&&decoded.widthDp()==135&&decoded.size==42&&decoded.haptic,"rectangular geometry and vibration persist");
+            decoded.shape=TouchControl.CIRCLE;
+            check(decoded.widthDp()==decoded.size&&!decoded.rectangular(),"circle stays circular regardless of previous width");
+            org.json.JSONObject bad=b.toJson().put("width",9000);
+            check(TouchControl.fromJson(bad).width==290,"independent width bounded");
+        }catch(Exception e){throw new AssertionError(e);}
+        EditorHistory.Snapshot geom=h.pop();
+        l=EditorHistory.copy(geom.layout);
+        check(TouchControl.WIDE.equals(l.controls.get(1).shape)&&!l.controls.get(1).haptic&&l.controls.get(1).width==0,"undo restores shape, width and vibration");
         l.controls.get(0).pressed=true;l.controls.get(0).latched=true;
         TouchControl released=EditorHistory.copy(l).controls.get(0);
         check(!released.pressed&&!released.latched,"draft cannot retain runtime pressed states");

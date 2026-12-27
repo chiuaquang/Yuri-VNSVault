@@ -180,7 +180,7 @@ public class TouchOverlay extends FrameLayout
         return Math.max(pad,Math.min(extent-pad,value));
     }
     private float radius(TouchControl c) { return Ui.dp(ctx, c.size) * (editing ? 1f : globalScale) / 2f; }
-    private float radiusX(TouchControl c){return radius(c)*(TouchControl.WIDE.equals(c.shape)?2.8f:1f);}
+    private float radiusX(TouchControl c){return c.rectangular()?Ui.dp(ctx,c.widthDp())*(editing?1f:globalScale)/2f:radius(c);}
 
     private TouchControl hit(float x, float y)
     {
@@ -190,7 +190,7 @@ public class TouchOverlay extends FrameLayout
             float r = radius(c) * 1.15f;
             float dx = x - px(c), dy = y - py(c);
             float d = dx * dx + dy * dy;
-            boolean inside=TouchControl.WIDE.equals(c.shape)?Math.abs(dx)<=radiusX(c)*1.15f&&Math.abs(dy)<=r:d<=r*r;
+            boolean inside=c.rectangular()?Math.abs(dx)<=radiusX(c)*1.15f&&Math.abs(dy)<=r:d<=r*r;
             if (inside && (d < bestD || (editing && d==bestD && c==selected))) {
                 best = c;
                 bestD = d;
@@ -223,6 +223,11 @@ public class TouchOverlay extends FrameLayout
         }
         for (TouchControl c : layout.controls)
             drawControl(canvas, c);
+        if(editing&&dragMoved&&selected!=null){
+            fill.setColor(0xBBFFFFFF);fill.setStrokeWidth(Math.max(1,Ui.dp(ctx,1)));
+            canvas.drawLine(px(selected),0,px(selected),getHeight(),fill);
+            canvas.drawLine(0,py(selected),getWidth(),py(selected),fill);
+        }
         if (layout.mouseMode && !editing) {
             textP.setTextSize(Ui.dp(ctx, 11));
             textP.setColor(0x99FFFFFF);
@@ -268,12 +273,18 @@ public class TouchOverlay extends FrameLayout
         }
         if (TouchControl.MOUSE.equals(c.type) && layout.mouseMode)
             fill.setColor(0xFFF5C542);
-        if(TouchControl.WIDE.equals(c.shape)){
-            float rx=radiusX(c);rect.set(cx-rx,cy-r,cx+rx,cy+r);stroke.setStrokeWidth(Ui.dp(ctx,c==selected?3:2.8f));cv.drawRoundRect(rect,Ui.dp(ctx,4),Ui.dp(ctx,4),fill);cv.drawRoundRect(rect,Ui.dp(ctx,4),Ui.dp(ctx,4),stroke);
+        if(c.rectangular()){
+            float rx=radiusX(c);rect.set(cx-rx,cy-r,cx+rx,cy+r);
+            float rounding=TouchControl.RECTANGLE.equals(c.shape)?0:Math.min(Math.min(r,rx)*.35f,Ui.dp(ctx,12));
+            if(TouchControl.WIDE.equals(c.shape))rounding=Ui.dp(ctx,4);
+            cv.drawRoundRect(rect,rounding,rounding,fill);cv.drawRoundRect(rect,rounding,rounding,stroke);
         }else{cv.drawCircle(cx,cy,r,fill);cv.drawCircle(cx,cy,r,stroke);}
         String t = TouchControl.MOUSE.equals(c.type) ? "🖱" : c.label;
-        float ts = r * (TouchControl.WIDE.equals(c.shape)?0.70f:t.length() <= 2 ? 0.75f : t.length() <= 5 ? 0.56f : 0.34f);
+        float ts = r * (c.rectangular()?0.70f:t.length() <= 2 ? 0.75f : t.length() <= 5 ? 0.56f : 0.34f);
         textP.setTextSize(ts);
+        float available=radiusX(c)*1.72f;
+        float measured=textP.measureText(t);
+        if(measured>available&&measured>0){ts*=available/measured;textP.setTextSize(ts);}
         cv.drawText(t, cx, cy + ts * 0.35f, textP);
         if (c.toggle) {
             textP.setTextSize(r * 0.28f);
@@ -300,6 +311,7 @@ public class TouchOverlay extends FrameLayout
         // Two fingers on the same control shouldn't execute a toggle twice.
         for(int i=0;i<held.size();i++)if(held.valueAt(i)==c)return;
         held.put(pointerId, c);
+        if(c.haptic)performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
         if (TouchControl.DPAD.equals(c.type)) {
             updateDpad(c, pointerId, x, y);
             return;
@@ -641,7 +653,7 @@ public class TouchOverlay extends FrameLayout
         int d=Ui.dp(ctx,36),g=Ui.dp(ctx,4),step=d+g;
         panelWidth=2*step+d;panelHeight=step+d;
         undoIcon=editorIcon("↶","Hoàn tác",0,0,d,()->undo());
-        editorIcon("✓","Lưu phím ảo",2*step,0,d,()->stopEditor(true));
+        editorIcon("✓","Lưu phím ảo",2*step,Ui.dp(ctx,3),d,()->stopEditor(true));
         editorIcon("+","Tạo phím ảo",0,step,d,this::addDialog);
         editorIcon("×","Hủy thay đổi",step,step,d,()->stopEditor(false));
         editIcon=editorIcon("✎","Chỉnh phím đang chọn",2*step,step,d,()->{if(selected!=null)editDialog(selected);});
@@ -685,7 +697,15 @@ public class TouchOverlay extends FrameLayout
 
     private View editorIcon(String glyph,String description,int x,int y,int size,Runnable click){
         android.widget.ImageButton icon=new android.widget.ImageButton(ctx);
-        icon.setImageDrawable(new EditorSymbol(glyph));
+        int drawable=0;
+        switch(glyph){
+            case "↶":drawable=R.drawable.mdi_undo;break;
+            case "✓":drawable=R.drawable.mdi_check_bold;break;
+            case "×":drawable=R.drawable.mdi_close;break;
+            case "+":drawable=R.drawable.mdi_plus;break;
+            case "✎":drawable=R.drawable.mdi_pencil_outline;break;
+        }
+        icon.setImageDrawable(drawable==0?new EditorSymbol(glyph):ctx.getDrawable(drawable));
         icon.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
         int pad=Ui.dp(ctx,8);icon.setPadding(pad,pad,pad,pad);
         icon.setContentDescription(description);
@@ -872,25 +892,54 @@ public class TouchOverlay extends FrameLayout
         LinearLayout box=new LinearLayout(ctx);box.setOrientation(LinearLayout.VERTICAL);
         int p=Ui.dp(ctx,18);box.setPadding(p,Ui.dp(ctx,8),p,0);
         EditText name=new EditText(ctx);CheckBox toggle=new CheckBox(ctx);
+        CheckBox haptic=new CheckBox(ctx);haptic.setText("Rung khi bấm");haptic.setChecked(c.haptic);
+        android.widget.Spinner shape=new android.widget.Spinner(ctx);
         boolean button=TouchControl.BUTTON.equals(c.type);
         if(button){
             name.setSingleLine(true);name.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(24)});
             name.setText(c.label);box.addView(name);
             toggle.setText(R.string.touch_toggle);toggle.setChecked(c.toggle);box.addView(toggle);
+            box.addView(Ui.text(ctx,"Hình dáng phím",14,Color.WHITE));
+            android.widget.ArrayAdapter<String> shapes=new android.widget.ArrayAdapter<>(ctx,android.R.layout.simple_spinner_item,new String[]{"Tròn","Chữ nhật","Chữ nhật bo góc","Nút ngang cổ điển"});
+            shapes.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);shape.setAdapter(shapes);
+            shape.setSelection(TouchControl.RECTANGLE.equals(c.shape)?1:TouchControl.ROUNDED.equals(c.shape)?2:TouchControl.WIDE.equals(c.shape)?3:0);
+            box.addView(shape);
         }
-        TextView sizeLabel=Ui.text(ctx,ctx.getString(R.string.touch_size)+" · "+Math.round(c.size)+" dp",14,Color.WHITE);
+        box.addView(haptic);
+        String sizeTitle=button?"Chiều cao":ctx.getString(R.string.touch_size);
+        TextView sizeLabel=Ui.text(ctx,sizeTitle+" · "+Math.round(c.size)+" dp",14,Color.WHITE);
         SeekBar size=new SeekBar(ctx);size.setMax(260);size.setProgress(Math.round(c.size)-30);
         TextView alphaLabel=Ui.text(ctx,ctx.getString(R.string.touch_opacity)+" · "+c.opacity+"%",14,Color.WHITE);
         SeekBar alpha=new SeekBar(ctx);alpha.setMax(95);alpha.setProgress(c.opacity-5);
-        size.setOnSeekBarChangeListener(new EditorSeek(v->sizeLabel.setText(ctx.getString(R.string.touch_size)+" · "+(v+30)+" dp")));
+        size.setOnSeekBarChangeListener(new EditorSeek(v->sizeLabel.setText(sizeTitle+" · "+(v+30)+" dp")));
         alpha.setOnSeekBarChangeListener(new EditorSeek(v->alphaLabel.setText(ctx.getString(R.string.touch_opacity)+" · "+(v+5)+"%")));
-        box.addView(sizeLabel);box.addView(size);box.addView(alphaLabel);box.addView(alpha);
-        Ui.dialog(ctx).setTitle(R.string.touch_edit_button).setView(box)
+        box.addView(sizeLabel);box.addView(size);
+        TextView widthLabel=Ui.text(ctx,"Chiều rộng · "+Math.round(c.widthDp())+" dp",14,Color.WHITE);
+        SeekBar width=new SeekBar(ctx);width.setMax(260);width.setProgress(Math.round(c.widthDp())-30);
+        width.setOnSeekBarChangeListener(new EditorSeek(v->widthLabel.setText("Chiều rộng · "+(v+30)+" dp")));
+        if(button){
+            box.addView(widthLabel);box.addView(width);
+            android.widget.AdapterView.OnItemSelectedListener geometry=new android.widget.AdapterView.OnItemSelectedListener(){
+                public void onItemSelected(android.widget.AdapterView<?> parent,View view,int pos,long id){
+                    width.setEnabled(pos!=0);widthLabel.setAlpha(pos==0?.58f:1f);
+                }
+                public void onNothingSelected(android.widget.AdapterView<?> parent){}
+            };
+            shape.setOnItemSelectedListener(geometry);width.setEnabled(shape.getSelectedItemPosition()!=0);
+        }
+        box.addView(alphaLabel);box.addView(alpha);
+        android.widget.ScrollView scroller=new android.widget.ScrollView(ctx);scroller.addView(box);scroller.setFillViewport(false);
+        Ui.dialog(ctx).setTitle(R.string.touch_edit_button).setView(scroller)
             .setPositiveButton(android.R.string.ok,(d,w)->{
                 if(!editing||selected!=c)return;
                 EditorHistory.Snapshot before=historySnapshot();
-                if(button){c.label=name.getText().toString().trim();c.toggle=toggle.isChecked();}
-                c.size=30+size.getProgress();c.opacity=5+alpha.getProgress();record(before);
+                if(button){
+                    c.label=name.getText().toString().trim();c.toggle=toggle.isChecked();
+                    String[] styles={TouchControl.CIRCLE,TouchControl.RECTANGLE,TouchControl.ROUNDED,TouchControl.WIDE};
+                    c.shape=styles[Math.max(0,Math.min(3,shape.getSelectedItemPosition()))];
+                    c.width=c.rectangular()?30+width.getProgress():0;
+                }
+                c.haptic=haptic.isChecked();c.size=30+size.getProgress();c.opacity=5+alpha.getProgress();record(before);
             })
             .setNeutralButton(R.string.touch_delete,(d,w)->{if(selected==c)deleteSelected();})
             .setNegativeButton(R.string.cancel,null).show();

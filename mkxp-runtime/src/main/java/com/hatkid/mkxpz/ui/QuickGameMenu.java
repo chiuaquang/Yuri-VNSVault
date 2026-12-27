@@ -57,8 +57,15 @@ public final class QuickGameMenu extends FrameLayout {
         if(!second){panel.setBackground(null);
             // The staggered 3/2/1 arrangement follows the control interaction model,
             // while all pictograms are drawn here rather than reusing another APK.
-            int[] rowCounts={3,2,1};int index=0;
-            for(int count:rowCounts){LinearLayout row=new LinearLayout(ctx);row.setGravity(Gravity.CENTER);for(int i=0;i<count&&index<quick.size();i++,index++)addCircle(row,quick.get(index),size,false);panel.addView(row);}
+            float[] xx={.50f,1.68f,2.88f,.66f,2.12f,1.43f},yy={.50f,.53f,.85f,1.78f,1.86f,2.84f};
+            FrameLayout cluster=new FrameLayout(ctx);int index=0;
+            for(;index<Math.min(6,quick.size());index++){
+                Action action=quick.get(index);ImageButton button=iconButton(ctx,action.icon,action.title,action.active);
+                FrameLayout.LayoutParams cell=new FrameLayout.LayoutParams(size,size,Gravity.TOP|Gravity.LEFT);
+                cell.leftMargin=Math.round((xx[index]-.5f)*size);cell.topMargin=Math.round((yy[index]-.5f)*size);
+                cluster.addView(button,cell);button.setOnClickListener(v->perform(action,false));
+            }
+            panel.addView(cluster,new LinearLayout.LayoutParams(Math.round(size*3.4f),Math.round(size*3.35f)));
             if(index<quick.size()){Action extra=quick.get(index++);quickReset=iconButton(ctx,extra.icon,extra.title,extra.active);FrameLayout.LayoutParams rp=new FrameLayout.LayoutParams(size,size,edge|Gravity.BOTTOM);rp.setMargins(dp(10),0,dp(10),dp(10));addView(quickReset,rp);quickReset.setOnClickListener(v->{close();if(extra.run!=null)extra.run.run();});}
             if(index<quick.size()){LinearLayout row=new LinearLayout(ctx);row.setGravity(Gravity.CENTER);while(index<quick.size())addCircle(row,quick.get(index++),size,false);panel.addView(row);}
         }else{
@@ -67,32 +74,42 @@ public final class QuickGameMenu extends FrameLayout {
             panel.setBackground(null);
             LinearLayout heading=new LinearLayout(ctx);heading.setGravity(Gravity.END);ImageButton back=iconButton(ctx,BACK,"Quay lại điều khiển",false);heading.addView(back,new LinearLayout.LayoutParams(dp(34),dp(34)));back.setOnClickListener(v->{setSecondary(false);render();});panel.addView(heading,new LinearLayout.LayoutParams(-1,-2));
             ScrollView scroll=new ScrollView(ctx);scroll.setFillViewport(false);scroll.setVerticalScrollBarEnabled(false);LinearLayout content=new LinearLayout(ctx);content.setOrientation(LinearLayout.VERTICAL);scroll.addView(content);
-            int cols=3;for(int i=0;i<tools.size();i+=cols){LinearLayout row=new LinearLayout(ctx);row.setGravity(Gravity.END);for(int j=0;j<cols&&i+j<tools.size();j++)addCircle(row,tools.get(i+j),dp(36),true);content.addView(row);}
-            int height=Math.max(dp(92),(getHeight()>0?getHeight():getResources().getDisplayMetrics().heightPixels)-dp(54));panel.addView(scroll,new LinearLayout.LayoutParams(-2,Math.min(height,((tools.size()+cols-1)/cols)*dp(65))));
+            int cols=3;for(int i=0;i<tools.size();i+=cols){LinearLayout row=new LinearLayout(ctx);row.setGravity(Gravity.END);for(int j=0;j<cols&&i+j<tools.size();j++)addCircle(row,tools.get(i+j),size,false);content.addView(row);}
+            int height=Math.max(dp(92),(getHeight()>0?getHeight():getResources().getDisplayMetrics().heightPixels)-dp(54));panel.addView(scroll,new LinearLayout.LayoutParams(-2,Math.min(height,((tools.size()+cols-1)/cols)*(size+dp(4)))));
         }
+    }
+    private void perform(Action a,boolean label){
+        if(a.run==null){showTools();return;}
+        boolean keep=!second&&!label&&(CURSOR.equals(a.icon)||DIAGONAL.equals(a.icon)||FOUR.equals(a.icon)||KEYBOARD.equals(a.icon));
+        if(!keep)close();a.run.run();if(keep&&onRefresh!=null)onRefresh.run();
     }
     private void addCircle(LinearLayout row,Action a,int size,boolean label){
         ImageButton button=iconButton(ctx,a.icon,a.title,a.active);
-        Runnable perform=()->{if(a.run==null){showTools();return;}boolean keep=!label&&(CURSOR.equals(a.icon)||DIAGONAL.equals(a.icon)||FOUR.equals(a.icon)||KEYBOARD.equals(a.icon));if(!keep)close();a.run.run();if(keep&&onRefresh!=null)onRefresh.run();};button.setOnClickListener(v->perform.run());
+        Runnable perform=()->perform(a,label);button.setOnClickListener(v->perform.run());
         if(!label){LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(size,size);p.setMargins(dp(2),dp(2),dp(2),dp(2));row.addView(button,p);}
         else{LinearLayout cell=new LinearLayout(ctx);cell.setOrientation(LinearLayout.VERTICAL);cell.setGravity(Gravity.CENTER);cell.setPadding(dp(3),dp(3),dp(3),dp(3));cell.addView(button,new LinearLayout.LayoutParams(size,size));TextView title=new TextView(ctx);title.setGravity(Gravity.CENTER);title.setText(a.title);title.setTextColor(0xfff8f8f8);title.setTextSize(10);title.setMaxLines(2);title.setShadowLayer(4,0,1,Color.BLACK);cell.addView(title,new LinearLayout.LayoutParams(dp(68),dp(24)));title.setOnClickListener(v->perform.run());row.addView(cell,new LinearLayout.LayoutParams(dp(74),-2));}
     }
     public static ImageButton iconButton(Context c,String icon,String title,boolean active){
         ImageButton b=new ImageButton(c);b.setContentDescription(title);b.setTooltipText(title);b.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
         GradientDrawable fill=new GradientDrawable();fill.setShape(GradientDrawable.OVAL);fill.setColor(active?0xC24A5264:0xB5232326);GradientDrawable mask=new GradientDrawable();mask.setShape(GradientDrawable.OVAL);mask.setColor(Color.WHITE);b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x66FFFFFF),fill,mask));
-        int pad=Math.round(c.getResources().getDisplayMetrics().density*7);b.setPadding(pad,pad,pad,pad);b.setImageDrawable(iconDrawable(c,icon));return b;
+        int pad=Math.round(c.getResources().getDisplayMetrics().density*6);b.setPadding(pad,pad,pad,pad);b.setImageDrawable(iconDrawable(c,icon));return b;
     }
     // Published MIT JoiPad resources (original vectors, not extracted from the APK).
-    private static Drawable iconDrawable(Context c,String icon){
+    public static Drawable iconDrawable(Context c,String icon){
         int id=0;
         switch(icon){
-            case KEYBOARD:id=com.hatkid.mkxpz.R.drawable.joipad_keyboard;break;
+            case PAD:id=com.hatkid.mkxpz.R.drawable.mdi_controller;break;
+            case PAD_HIDDEN:id=com.hatkid.mkxpz.R.drawable.mdi_controller_off;break;
+            case CURSOR:id=com.hatkid.mkxpz.R.drawable.mdi_cursor_default;break;
+            case STAR:id=com.hatkid.mkxpz.R.drawable.mdi_star_four_points;break;
+            case EDIT:id=com.hatkid.mkxpz.R.drawable.mdi_pencil_outline;break;
+            case KEYBOARD:id=com.hatkid.mkxpz.R.drawable.mdi_keyboard;break;
             case RESET:id=com.hatkid.mkxpz.R.drawable.joipad_refresh;break;
             case ROTATE:id=com.hatkid.mkxpz.R.drawable.joipad_rotate;break;
             case AUDIO:id=com.hatkid.mkxpz.R.drawable.joipad_sound_on;break;
             case SETTINGS:id=com.hatkid.mkxpz.R.drawable.joipad_settings;break;
             case TRAINER:id=com.hatkid.mkxpz.R.drawable.joipad_flare;break;
-            case CLOSE:id=com.hatkid.mkxpz.R.drawable.joipad_close;break;
+            case CLOSE:id=com.hatkid.mkxpz.R.drawable.mdi_close;break;
         }
         return id==0?new Glyph(icon):c.getDrawable(id);
     }

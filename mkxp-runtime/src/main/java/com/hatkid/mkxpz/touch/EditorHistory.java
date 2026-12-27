@@ -30,7 +30,7 @@ final class EditorHistory {
         TouchLayout out=new TouchLayout();out.mouseMode=src.mouseMode;
         for(TouchControl c:src.controls){
             TouchControl cloned=new TouchControl(c.type,c.key,c.label,c.x,c.y,c.size);
-            cloned.shape=c.shape;cloned.opacity=c.opacity;cloned.toggle=c.toggle;out.controls.add(cloned);
+            cloned.shape=c.shape;cloned.width=c.width;cloned.haptic=c.haptic;cloned.opacity=c.opacity;cloned.toggle=c.toggle;out.controls.add(cloned);
         }
         return out;
     }
@@ -40,7 +40,7 @@ final class EditorHistory {
             TouchControl x=a.controls.get(i),y=b.controls.get(i);
             if(!Objects.equals(x.type,y.type)||!Objects.equals(x.shape,y.shape)||x.key!=y.key||!Objects.equals(x.label,y.label)||
                 Float.compare(x.x,y.x)!=0||Float.compare(x.y,y.y)!=0||Float.compare(x.size,y.size)!=0||
-                x.opacity!=y.opacity||x.toggle!=y.toggle)return false;
+                Float.compare(x.width,y.width)!=0||x.haptic!=y.haptic||x.opacity!=y.opacity||x.toggle!=y.toggle)return false;
         }
         return true;
     }

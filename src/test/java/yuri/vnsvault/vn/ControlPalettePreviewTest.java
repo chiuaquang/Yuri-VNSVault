@@ -7,6 +7,7 @@ import android.view.*;
 import android.widget.*;
 import com.hatkid.mkxpz.touch.TouchOverlay;
 import com.hatkid.mkxpz.touch.TouchLayout;
+import com.hatkid.mkxpz.touch.TouchControl;
 import com.hatkid.mkxpz.ui.QuickGameMenu;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -61,6 +62,10 @@ public class ControlPalettePreviewTest {
    String empty=new TouchLayout().toJson().put("version",1).toString();java.nio.file.Files.write(file.toPath(),empty.getBytes(java.nio.charset.StandardCharsets.UTF_8));
    assertTrue(TouchLayout.load(a,gameId,false,web).controls.isEmpty());assertEquals(empty,new String(java.nio.file.Files.readAllBytes(file.toPath()),java.nio.charset.StandardCharsets.UTF_8));
    assertTrue((web?TouchLayout.classicWebDefault():TouchLayout.classicRgssDefault()).save(a,gameId));assertEquals(web?5:12,TouchLayout.load(a,gameId,false,web).controls.size());
+   TouchLayout customShape=web?TouchLayout.webDefault():TouchLayout.genericDefault();
+   TouchControl button=customShape.controls.get(1);button.shape=TouchControl.ROUNDED;button.width=120;button.size=44;button.haptic=true;
+   assertTrue(customShape.save(a,gameId));TouchControl restored=TouchLayout.load(a,gameId,false,web).controls.get(1);
+   assertEquals(TouchControl.ROUNDED,restored.shape);assertEquals(120,restored.widthDp(),.001f);assertEquals(44,restored.size,.001f);assertTrue(restored.haptic);
   }a.finish();
  }
 

@@ -32,3 +32,6 @@ Image supplied by the project owner; resized for all app and plugin brand resour
 
 ## JoiPad input components (0.2.42)
 - [JoiPad](https://github.com/joiplay/joipad), MIT, Copyright (c) 2021 JoiPlay, pinned commit `0a74ea17e224e6ef256c56d3eb5807de1a3df4c8`. The original `KeyboardUtils.java` and selected control vector resources (prefixed `joipad_`) are reused; Yuri supplies its own modern floating palette, game input and editor. Full original MIT text is bundled in `mkxp-runtime/src/main/assets/licenses/joipad-MIT.txt`. [Commons](https://github.com/joiplay/commons), MIT, commit `a389ce27960cc665b5fa05a9cf8f864ca38949f3`, was reviewed; no Commons runtime code or proprietary JoiPlay APK resources are redistributed.
+
+### Pictogrammers Material Design Icons
+The virtual-control icons under `mkxp-runtime/src/main/res/drawable/mdi_*.xml` are Android vector conversions of public SVGs from [@mdi/svg 7.0.96](https://www.npmjs.com/package/@mdi/svg/v/7.0.96), including controller/controller-off, cursor, four-point star, pencil, keyboard, undo, check, close and plus. Apache-2.0 (Pictogrammers Free License; full text in the bundled licenses directory). These are sourced from the public icon library, not from a decompiled APK.
