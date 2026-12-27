@@ -2,6 +2,12 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
+## 0.2.34 — Sửa lỗi văng trận và chỉ số Bitmap trong VX Ace
+- Theo traceback thực tế: lớp popup LNX/SVXP trả về trước khi khởi tạo Sprite native; khi vào trận, dispose gây MKXPError. Khôi phục nhánh khởi tạo popup ẩn đã có sẵn của plugin, giữ nguyên popup chiến đấu và không che lỗi khác.
+- Menu chỉ số dùng mẫu biểu thức có tác dụng vẽ; mkxp-z trả Bitmap sau draw_text, khiến template in thêm #<Bitmap:0x…>. Bỏ đúng giá trị trả về Bitmap trong template; số, chuỗi và lỗi thật vẫn giữ nguyên.
+- Chỉ khớp chữ ký script nhận biết ở RGSS3, sửa bản đã giải nén trong RAM; không ghi đè file script, lưu game hay bản dịch.
+- Giữ giới hạn FPS tùy chọn và nhật ký từ 0.2.33.
+
 ## 0.2.33 — Sửa nhật ký RGSS trên Android, theo dõi chuyển cảnh chiến đấu
 - Sửa xác thực thư mục dữ liệu hợp lệ khi Android dùng liên kết hệ thống /data/user/0 và /data/data; vẫn chặn liên kết con thoát khỏi thư mục ứng dụng.
 - Đọc lại checkpoint cũ theo marker game, hiển thị lịch sử thoát Android nếu chưa có PID đối chiếu; thêm sao chép và chia sẻ ngay trong thư viện. Khi chia sẻ, thử bổ sung log native của PID RGSS đã thoát nếu Android còn lưu.

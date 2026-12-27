@@ -293,6 +293,10 @@ public class MainActivity extends SDLActivity
             }
             File boot = extractAsset("patches/rgss_boot.rb", "rgss_boot.rb");
             if (boot != null) preload.put(boot.getAbsolutePath());
+            if(rgss==3){
+                File legacy=extractAsset("patches/rgss_legacy_compat.rb","rgss_legacy_compat.rb");
+                if(legacy!=null)preload.put(legacy.getAbsolutePath());
+            }
             if (mAnalysis != null && GameAnalyzer.contains(mAnalysis.optJSONArray("patches"), "win32api")) {
                 File script = extractAsset("patches/win32api.rb", "patch_win32api.rb");
                 if (script != null) preload.put(script.getAbsolutePath());
