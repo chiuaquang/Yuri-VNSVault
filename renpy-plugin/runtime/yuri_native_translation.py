@@ -645,6 +645,63 @@ def _patched(self, *args, **kwargs):
         pass
     return result
 
+def _install_selected_font():
+    """Only replace conventional dialogue/interface fonts, never image/icon
+    fonts or an arbitrary custom FontGroup. The selected asset lives in the
+    signed plugin's private storage, not in the user's game directory."""
+    try:
+        import os
+        import renpy.text.font as font_module
+        path = _bridge.selectedFontPath()
+        if not path or not os.path.isfile(path):
+            return
+        name = os.path.basename(path)
+        if not re.match(r"^YuriSelected-[a-f0-9]{64}\.(ttf|otf)$", name):
+            return
+        native_load = renpy.loader.load
+        native_get_font = font_module.get_font
+
+        def selected_load(filename, *args, **kwargs):
+            # One unique virtual asset only. No general filesystem path
+            # override; original engine loader handles every other file.
+            if filename == name:
+                return open(path, "rb")
+            return native_load(filename, *args, **kwargs)
+
+        def selected_get_font(fn, *args, **kwargs):
+            if isinstance(fn, string_types):
+                candidates = set()
+                store = getattr(renpy, "store", None)
+                gui = getattr(store, "gui", None)
+                for field in ("text_font", "name_text_font", "interface_text_font"):
+                    value = getattr(gui, field, None)
+                    if isinstance(value, string_types):
+                        candidates.add(value)
+                style = getattr(store, "style", None)
+                for field in ("default", "say_dialogue", "say_label"):
+                    try:
+                        value = getattr(style, field).font
+                        if isinstance(value, string_types):
+                            candidates.add(value)
+                    except Exception:
+                        pass
+                # Respect explicit rich-text/icon fonts; replace only the
+                # game's own standard TrueType/OpenType text family.
+                if fn in candidates and fn.lower().endswith((".ttf", ".otf")):
+                    try:
+                        return native_get_font(name, *args, **kwargs)
+                    except Exception:
+                        pass
+            return native_get_font(fn, *args, **kwargs)
+
+        renpy.loader.load = selected_load
+        font_module.get_font = selected_get_font
+        import renpy.text.text as text_module
+        if getattr(text_module, "get_font", None) is native_get_font:
+            text_module.get_font = selected_get_font
+    except Exception:
+        pass
+
 def init():
     global _bridge, _original, _original_update, _trainer
     if _original is not None:
@@ -656,6 +713,7 @@ def init():
             _trainer = autoclass("yuri.vnsvault.renpy.NativeTrainerBridge")
         except Exception:
             _trainer = None
+        _install_selected_font()
         import renpy.text.text as text_module
         _original = text_module.Text.set_text
         text_module.Text.set_text = _patched

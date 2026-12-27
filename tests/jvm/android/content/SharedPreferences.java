@@ -6,6 +6,7 @@ public class SharedPreferences {
  public synchronized int getInt(String k,int v){Object x=values.get(k);return x instanceof Integer?(Integer)x:v;}
  public synchronized float getFloat(String k,float v){Object x=values.get(k);return x instanceof Float?(Float)x:v;}
  public synchronized String getString(String k,String v){Object x=values.get(k);return x instanceof String?(String)x:v;}
+ public synchronized Map<String,?> getAll(){return new HashMap<>(values);}
  public Editor edit(){return new Editor(this);}
  public static class Editor{
   private final SharedPreferences owner;private final Map<String,Object> changes=new HashMap<>();private final Set<String> removals=new HashSet<>();

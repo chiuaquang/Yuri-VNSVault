@@ -80,3 +80,18 @@ assert.equal(win.convertEscapeCharacters(pages),pages,'explicit page boundary su
 const positioned='\x1bPX[10]abcdefghijklm nop';
 assert.equal(win.convertEscapeCharacters(positioned),positioned,'absolute-position plugin text left unchanged');
 console.log('PASS native MV/MZ inline sizes and page/control boundaries');
+const fontAssist={read:()=>({}),options:{displayMode:'original',selectedFont:true,fontFamily:'YuriSelectedFont'},errors:[]};
+class FontBitmap {
+    constructor(){this.fontFace='GameFont';}
+    initialize(){}
+    _makeFontNameText(){return '20px '+this.fontFace;}
+    drawText(){return this._makeFontNameText();}
+    measureTextWidth(){return this._makeFontNameText();}
+}
+const fontCtx={...ctx,TsumigeyaAssist:fontAssist,Bitmap:FontBitmap,Window_Base:class {resetFontSettings(){} convertEscapeCharacters(t){return t;}},Game_Message:class {add(t){this.text=t;}setChoices(){}}};
+fontCtx.window=fontCtx;vm.runInNewContext(source,fontCtx);
+const fb=new FontBitmap();
+assert.equal(fb.drawText('text',0,0,100),'20px YuriSelectedFont,GameFont');
+assert.equal(fb.measureTextWidth('text'),'20px YuriSelectedFont,GameFont');
+assert.equal(fb.fontFace,'GameFont');
+console.log('PASS selected font reaches native MV/MZ bitmap rendering and measurement without changing game font state');

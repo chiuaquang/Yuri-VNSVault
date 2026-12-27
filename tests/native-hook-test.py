@@ -151,3 +151,24 @@ module._original=orig
 missing=Text();missing.set_text(["A missing dialogue line from a custom screen."])
 assert "A missing dialogue line from a custom screen." in recorded
 print("PASS display history/direct and deferred updates, complete split paragraph, source-only runtime capture")
+
+# Font hook exercises actual get_font/loader entry points without a game.
+import tempfile
+font_mod=types.ModuleType("renpy.text.font")
+calls=[]
+font_mod.get_font=lambda fn,*a,**kw:(calls.append(fn),fn)[1]
+renpy.text.font=font_mod
+sys.modules["renpy.text.font"]=font_mod
+renpy.loader=types.SimpleNamespace(load=lambda filename,*a,**kw:"native:"+filename)
+renpy.store=types.SimpleNamespace(gui=types.SimpleNamespace(text_font="dialogue.ttf"),style=types.SimpleNamespace())
+with tempfile.TemporaryDirectory() as folder:
+ chosen=pathlib.Path(folder)/("YuriSelected-"+("a"*64)+".ttf")
+ chosen.write_bytes(b"selected font fixture")
+ Bridge.selectedFontPath=classmethod(lambda cls:str(chosen))
+ module._install_selected_font()
+ assert font_mod.get_font("dialogue.ttf",24)==chosen.name
+ assert font_mod.get_font("icons.ttf",18)=="icons.ttf"
+ with renpy.loader.load(chosen.name,directory="fonts") as font:
+  assert font.read()==b"selected font fixture"
+ assert renpy.loader.load("images/title.png")=="native:images/title.png"
+print("PASS Ren'Py selected per-game text font, icon font and other assets preserved")

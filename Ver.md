@@ -2,7 +2,11 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
-## 0.2.47 — Khởi chạy và bản dịch RPG Maker
+## 0.2.47 — Dịch trực tiếp, hiệu năng RPG Maker và Fonts
+- ML Kit tự nhận diện nguồn theo từng câu, dùng ngữ cảnh khi câu ngắn hoặc chưa đủ rõ; hỗ trợ nội dung nhiều ngôn ngữ. Thiếu gói ngôn ngữ hoặc chưa nhận diện được một câu không chặn các câu khác. Chọn nguồn cụ thể thì bỏ qua văn bản nhận diện chắc chắn thuộc ngôn ngữ khác, giữ nguyên nội dung kỹ thuật.
+- RPG Maker XP/VX: không khóa vòng cập nhật khung thoại 12–35 giây khi chưa có bản dịch. Hiển thị câu gốc ngay, cập nhật bản dịch đến sau khi trang thoại còn phù hợp; giữ mã điều khiển, lựa chọn và tiến trình game.
+- Fonts: tích hợp Noto Sans, Noto Serif có dấu tiếng Việt, quản lý/nhập TTF hoặc OTF, chọn riêng từng game RPG Maker MV/MZ/XP/VX/VX Ace và Ren’Py, có tùy chọn giữ font gốc. Không ghi đè font trong game.
+- Kiểm thử máy phát triển xác nhận các đường xử lý trên; chưa xác nhận gameplay trực tiếp trên Samsung Galaxy A17 5G.
 - Bỏ bước chặn khởi chạy để tải ngôn ngữ/model dịch cho RPG Maker và Ren’Py. Game mở bình thường, sử dụng bản dịch đã lưu hoặc nguyên bản nếu model chưa có. Người dùng vẫn có thể kiểm tra/tải model khi chủ động chọn dịch; không tự bật hộp thoại yêu cầu tải khi đang chơi.
 - RPG Maker XP Pokémon Essentials: xử lý đường thoại riêng ghép nhiều dòng bằng dấu cách, dùng bản dịch đã lưu theo từng dòng và giữ nguyên dữ liệu/lệnh sự kiện; bổ sung nhận dạng hàm hiển thị toàn câu.
 - XP/VX/VX Ace: thêm chẩn đoán số mục từ điển đã nạp, chế độ và hook thoại thực tế; nhật ký chỉ lấy module, symbol và địa chỉ tương đối của luồng native bị lỗi trên Android 12+, không lấy bộ nhớ thô hoặc data game.

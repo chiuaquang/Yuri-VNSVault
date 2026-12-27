@@ -11,6 +11,7 @@
         var opts = assist.options || {};
         var fontScale = typeof opts.fontScale === 'number' && opts.fontScale > 0 && opts.fontScale <= 1 ? opts.fontScale : 0.92;
         var fontFamily = typeof opts.fontFamily === 'string' ? opts.fontFamily.trim() : '';
+        var selectedFont = opts.selectedFont === true;
         var wordWrap = opts.wordWrap !== false;
         function widthScale(x) { return typeof x === "number" && isFinite(x) ? Math.max(0.5, Math.min(1, x)) : 1; }
         var wrapWidth = widthScale(opts.wrapWidth);
@@ -476,10 +477,22 @@
         }
         function install() {
             if (!window.DataManager || !window.Bitmap || !window.Window_Base) return false;
+            if (selectedFont) {
+                // Both MV and MZ rebuild fontFace during Window_Base resets.
+                // Prefix the selected local face at the native canvas boundary
+                // used by measurement AND drawing, without altering game data.
+                hook(Bitmap.prototype, '_makeFontNameText', function (original) { return function () {
+                    var prior = this.fontFace;
+                    try { this.fontFace = 'YuriSelectedFont,' + prior; return original.apply(this, arguments); }
+                    finally { this.fontFace = prior; }
+                }; });
+                if (typeof document !== 'undefined' && document.fonts && document.fonts.load)
+                    document.fonts.load('16px YuriSelectedFont').then(function () { refreshLoaded(); }).catch(function () {});
+            }
             hook(Bitmap.prototype, 'initialize', function (original) { return function () {
                 var result = original.apply(this, arguments);
                 if (typeof this.fontFace === 'string') {
-                    var prefix = fontFamily ? ('"' + fontFamily.replace(/"/g, '') + '",') : '';
+                    var prefix = !selectedFont && fontFamily ? ('"' + fontFamily.replace(/"/g, '') + '",') : '';
                     this.fontFace = prefix + this.fontFace + ',"PingFang SC","Hiragino Sans",sans-serif';
                 }
                 return result;

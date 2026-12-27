@@ -72,7 +72,7 @@ public final class AutoTranslationService extends Service {
   volatile Map<String,String> visibleDictionary=Collections.emptyMap();
   volatile Snapshot snapshot;volatile AutoTranslationService owner;volatile Thread worker;volatile LiveTranslationSession session;
   volatile boolean stopped=false,paused=false,finished=false;volatile long revision=0;long lastSave=0,lastCheck=0,lastNotification=0,lastNativeMerge=0,diskStamp=-1,diskLength=-1;int retries=0,failed=0,doneCount=0,unchangedCount=0;
-  long runtimeCheck=0;int runtimeAdded=0;final Set<String> prioritySeen=new HashSet<>();
+  long runtimeCheck=0;int runtimeAdded=0;final Set<String> prioritySeen=new HashSet<>(),excludedLanguage=new HashSet<>();
   PowerManager.WakeLock wake;
   Job(Context c,Game game,String source,String target,String provider,String indexModel,int batch,Map<String,String> catalog,int scanErrors,boolean privacy)throws Exception{
    this.c=c;this.game=game;gameJson=game.json().toString();key=key(game,source,target);this.source=source;this.target=target;this.provider=provider;this.indexModel=indexModel;this.scanErrors=scanErrors;this.privacy=privacy;
@@ -85,7 +85,7 @@ public final class AutoTranslationService extends Service {
    AutoTranslationService service=owner;if(service!=null){long now=System.currentTimeMillis();if(finished||now-lastNotification>=1000){lastNotification=now;try{service.manager().notify(NOTIFICATION,service.notification(this));}catch(Exception ignored){}}}
   }
   synchronized void recount(){int done=0,same=0;for(String s:catalog.keySet()){String v=dictionary.get(s);if(v!=null){done++;if(s.equals(v))same++;}}doneCount=done;unchangedCount=same;}
-  synchronized void update(String state,String reason){snapshot=new Snapshot(key,state,reason,doneCount,catalog.size(),retries,failed,scanErrors,unchangedCount,revision);persist();}
+  synchronized void update(String state,String reason){snapshot=new Snapshot(key,state,reason,doneCount,Math.max(0,catalog.size()-excludedLanguage.size()),retries,failed,scanErrors,unchangedCount,revision);persist();}
   synchronized void toggle(){if(stopped||finished)return;paused=!paused;AutoTranslationRegistry.paused=paused;try{AssistConfig.syncRgssConfig(c,game);}catch(Exception ignored){}update(paused?"paused":"running","");notifyAll();}
   synchronized void stop(){if(stopped||finished)return;stopped=true;paused=false;AutoTranslationRegistry.paused=true;try{AssistConfig.syncRgssConfig(c,game);}catch(Exception ignored){}update("stopping","");notifyAll();LiveTranslationSession s=session;if(s!=null)s.close();Thread t=worker;if(t!=null)t.interrupt();}
   synchronized void await()throws InterruptedException{while(paused&&!stopped){checkpoint(true);update("paused","");wait(500);}if(stopped||Thread.currentThread().isInterrupted())throw new InterruptedException("Đã dừng");}
@@ -95,7 +95,7 @@ public final class AutoTranslationService extends Service {
    dictionary.clear();dictionary.putAll(disk);
    pending.forEach(dictionary::putIfAbsent);diskStamp=file.lastModified();diskLength=file.length();lastCheck=System.currentTimeMillis();recount();visibleDictionary=Collections.unmodifiableMap(new LinkedHashMap<>(dictionary));revision++;
   }
-  synchronized boolean has(String text)throws Exception{long now=System.currentTimeMillis();if(now-lastCheck>=2000){if(file.lastModified()!=diskStamp||file.length()!=diskLength||game.engine.equals("Ren'Py")&&now-lastNativeMerge>=15000)reload();else lastCheck=now;}return dictionary.containsKey(text);}
+  synchronized boolean has(String text)throws Exception{if(excludedLanguage.contains(text))return true;long now=System.currentTimeMillis();if(now-lastCheck>=2000){if(file.lastModified()!=diskStamp||file.length()!=diskLength||game.engine.equals("Ren'Py")&&now-lastNativeMerge>=15000)reload();else lastCheck=now;}return dictionary.containsKey(text);}
   synchronized void accept(Map<String,String> values)throws Exception{
    for(Map.Entry<String,String> e:values.entrySet())if(!dictionary.containsKey(e.getKey())){dictionary.put(e.getKey(),e.getValue());pending.put(e.getKey(),e.getValue());if(catalog.containsKey(e.getKey())){doneCount++;if(e.getKey().equals(e.getValue()))unchangedCount++;}}
    if(Game.rgss(game.engine))RgssTranslationProvider.publishCurrent(c,game,source,target,dictionary);
@@ -143,14 +143,16 @@ public final class AutoTranslationService extends Service {
    session=new LiveTranslationSession(null,source,target,provider,indexModel,TranslationPrompt.combine(c,p.getString(game.id+"-prompt","")),p.getString(game.id+"-glossary",""));
    session.configureOffline(c);if(yuri.vnsvault.shared.LiveChoices.configuredService(provider))session.configurePaid(ModelSettings.get(c,provider));
    if(provider.equals("mlkit")){
-    String from=source;
     if(TranslationLanguage.AUTO.equals(source)){
-     StringBuilder sample=new StringBuilder();for(String t:catalog.keySet()){if(dictionary.containsKey(t))continue;sample.append(TranslationCore.PROTECTED.matcher(t).replaceAll("")).append('\n');if(sample.length()>=2500)break;}
-     String detect=(String)Class.forName("yuri.vnsvault.vn.MlKitBridge").getMethod("detect",String.class).invoke(null,sample.toString());from=TranslationLanguage.detectedCode(detect);if(from==null)throw new ProviderFailure("Chọn ngôn ngữ gốc cụ thể cho ML Kit",true);
+     // Auto means mixed languages. Check only the target at job startup;
+     // each actual source is recognized and checked separately.
+     session.offerCatalogSource(catalog.keySet());update("preparing","Đang kiểm tra ngôn ngữ đích ML Kit");
+     MlKitBridge.requireModels("auto",TranslationLanguage.mlKitCode(target));
+    }else{
+     if(!TranslationLanguage.mlKitCompatible(source,target))throw new ProviderFailure("ML Kit không hỗ trợ cặp ngôn ngữ",true);
+     session.effectiveSource=source;update("preparing","Đang kiểm tra gói ngôn ngữ ML Kit đã tải");
+     MlKitBridge.prepareWithProgress(TranslationLanguage.mlKitCode(source),TranslationLanguage.mlKitCode(target),true,modelProgress->update("preparing",MlKitBridge.phaseName(modelProgress.phase)+" • "+modelProgress.code+" • "+modelProgress.verified+"/"+modelProgress.total+" model"));
     }
-    if(!TranslationLanguage.mlKitCompatible(from,target))throw new ProviderFailure("ML Kit không hỗ trợ cặp ngôn ngữ",true);
-    session.effectiveSource=from;update("preparing","Đang kiểm tra gói ngôn ngữ ML Kit đã tải");
-    MlKitBridge.prepareWithProgress(TranslationLanguage.mlKitCode(from),TranslationLanguage.mlKitCode(target),true,modelProgress->update("preparing",MlKitBridge.phaseName(modelProgress.phase)+" • "+modelProgress.code+" • "+modelProgress.verified+"/"+modelProgress.total+" model"));
    }
   }
   List<String> translate(List<String> batch)throws Exception{
@@ -160,7 +162,12 @@ public final class AutoTranslationService extends Service {
     // Another live job may have completed a source while the auto worker waited.
     if(file.lastModified()!=diskStamp||file.length()!=diskLength)reload();
     ArrayList<String> missing=new ArrayList<>();LinkedHashMap<String,String> resolved=new LinkedHashMap<>();
-    for(String original:batch){String value=dictionary.get(original);if(value==null)value=TranslationReservation.value(file,original);if(TranslationCore.valid(original,value))resolved.put(original,value);else missing.add(original);}
+    for(String original:batch){
+     String value=dictionary.get(original);if(value==null)value=TranslationReservation.value(file,original);
+     if(TranslationCore.valid(original,value))resolved.put(original,value);
+     else if(session.acceptsExplicitSource(original))missing.add(original);
+     else synchronized(this){excludedLanguage.add(original);}
+    }
     LiveTranslationSession s=session;List<String> out=Collections.emptyList();
     if(!missing.isEmpty()){
      if(provider.equals("index"))out=s.translateIndex(missing);
@@ -196,9 +203,9 @@ public final class AutoTranslationService extends Service {
    finally{
     if(stopped)state="stopped";
     try{checkpoint(true);reload();}catch(Exception e){state="incomplete";reason=ProviderFailure.reason(e);pending.clear();try{reload();}catch(Exception ignored){}}
-    if(doneCount==catalog.size()&&!state.equals("stopped")&&pending.isEmpty()){state="complete";reason=scanErrors>0?"Đã xử lý văn bản trích xuất được; vẫn có tệp chưa đọc được.":"";}
+    if(doneCount==catalog.size()-excludedLanguage.size()&&!state.equals("stopped")&&pending.isEmpty()){state="complete";reason=scanErrors>0?"Đã xử lý văn bản trích xuất được; vẫn có tệp chưa đọc được.":"";}
     else if(state.equals("complete"))state="incomplete";
-    failed=Math.max(0,catalog.size()-doneCount);
+    failed=Math.max(0,catalog.size()-excludedLanguage.size()-doneCount);
     if(session!=null)session.close();TranslationReservation.clear(this);if(wake!=null&&wake.isHeld())wake.release();finish(state,reason);
     synchronized(AutoTranslationService.class){if(active==this){active=null;AutoTranslationRegistry.gameId="";}}try{AssistConfig.syncRgssConfig(c,game);}catch(Exception ignored){}
     AutoTranslationService service=owner;if(service!=null){service.stopForeground(Service.STOP_FOREGROUND_DETACH);service.stopSelf();}

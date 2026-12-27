@@ -156,7 +156,17 @@ public final class MlKitBridge {
   throw new ProviderFailure("ML Kit chưa tải: "+String.join(", ",labels)+". Tải ngôn ngữ ở Cài đặt → Models trước khi dịch.",true);
  }
  public static String preparationStatus(){MlKitModelWorkflow.Progress p=pairStatus;return p==null?"":phaseName(p.phase)+" • "+p.code+" • "+p.verified+"/"+p.total+" model";}
- public static String detect(String text)throws Exception{LanguageIdentifier identifier=LanguageIdentification.getClient();try{return waitTask(identifier.identifyLanguage(text),30000);}finally{identifier.close();}}
+ private static final Object LANGUAGE_ID_LOCK=new Object();
+ private static LanguageIdentifier liveLanguageIdentifier;
+ public static String detect(String text)throws Exception{
+  // Keep one process-local LanguageIdentifier across individual sentence
+  // requests rather than repeatedly constructing an SDK model client.
+  synchronized(LANGUAGE_ID_LOCK){
+   if(liveLanguageIdentifier==null)liveLanguageIdentifier=LanguageIdentification.getClient();
+   try{return waitTask(liveLanguageIdentifier.identifyLanguage(text),10000);}
+   catch(Exception e){try{liveLanguageIdentifier.close();}catch(Exception ignored){}liveLanguageIdentifier=null;throw e;}
+  }
+ }
  public static ArrayList<String> englishLines(List<String> lines)throws Exception{
   ArrayList<String> accepted=new ArrayList<>();LanguageIdentifier identifier=LanguageIdentification.getClient(new LanguageIdentificationOptions.Builder().setConfidenceThreshold(.60f).build());
   try{for(String line:lines){if(Thread.currentThread().isInterrupted())throw new InterruptedException();if(RenpySourceFilter.acceptEnglish(line,text->waitTask(identifier.identifyLanguage(text),4000)))accepted.add(line);}}finally{identifier.close();}return accepted;

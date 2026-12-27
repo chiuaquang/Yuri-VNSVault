@@ -43,6 +43,16 @@ public final class SavedTranslationLaunchTest {
     write(new File(root,engine.equals("MV")?"js/rpg_core.js":"js/rmmz_core.js"),"// fixture");
     Game g=Game.detect(root);p.edit().putString(g.id+"-source-lang","en").putString(g.id+"-target-lang","vi").commit();
     setupLegacy(downloads,g,"en-vi");
+    p.edit().putString(g.id+YuriFonts.KEY,YuriFonts.SANS).commit();
+    try(LocalServer fontServer=openTestServer(ctx,g,true)){
+     ok(response(fontServer,"config.json").getBoolean("selectedFont"),engine+" chosen font bound to actual launch");
+     HttpURLConnection fc=fontServer.openLocal(fontServer.host()+"/__yuri_assist__/selected-font","GET",Collections.emptyMap());
+     try(InputStream fin=fc.getInputStream()){ok(fc.getResponseCode()==200&&"font/ttf".equals(fc.getContentType())&&fin.read()==0,engine+" per-game font served on guarded loopback");}finally{fc.disconnect();}
+     p.edit().remove(g.id+YuriFonts.KEY).commit();
+     ok(response(fontServer,"config.json").getBoolean("selectedFont"),engine+" running game retains previously selected font until reopen");
+    }
+    try(LocalServer noFont=openTestServer(ctx,g,true)){ok(!response(noFont,"config.json").getBoolean("selectedFont"),engine+" default font restored upon next launch");}
+
     ModelSettings.setDefault(ctx,false,"index35");
     ok("index35".equals(ModelSettings.gameChoice(ctx,g)),engine+" unset game follows global model default");
     SharedPreferences legacySettings=ctx.getSharedPreferences("translate_settings",0);
@@ -148,6 +158,13 @@ public final class SavedTranslationLaunchTest {
     File root=new File(tmp,variants[i]);write(new File(root,"Data/Scripts."+suffixes[i]),"stub");
     Game g=Game.detect(root);p.edit().putString(g.id+"-source-lang","en").putString(g.id+"-target-lang","vi").commit();
     setupLegacy(downloads,g,"en-vi");
+    p.edit().putString(g.id+YuriFonts.KEY,YuriFonts.SERIF).commit();
+    YuriFonts.Entry chosen=YuriFonts.selected(ctx,g);
+    File mount=YuriFonts.prepare(ctx,chosen);
+    ok(mount.isFile()&&mount.getParentFile().getName().equals("Fonts")&&mount.getParentFile().getParentFile().equals(YuriFonts.mount(ctx,chosen)),variants[i]+" selected native font is in private RTP Fonts root");
+    JSONObject fontConfig=AssistConfig.config(ctx,g);
+    ok(fontConfig.getBoolean("selectedFont")&&"Noto Serif".equals(fontConfig.getString("fontFamily")),variants[i]+" correct mkxp font family in launch configuration");
+    p.edit().remove(g.id+YuriFonts.KEY).commit();
     File wrapper=AssistConfig.prepareRgss(ctx,g),folder=wrapper.getParentFile();
     JSONObject conf=new JSONObject(TranslationCore.read(new File(folder,"config.json"))),rows=new JSONObject(TranslationCore.read(new File(folder,"translations.json")));
     ok(wrapper.isFile()&&conf.getBoolean("translation")&&rows.length()==1&&"Xin chào".equals(rows.optString("Hello world")),variants[i]+" real RGSS preload has restored selected-pair safe dictionary at startup");

@@ -9,12 +9,22 @@ import org.json.*;
 /** Explicitly enabled per game, one bounded provider request at a time. */
 final class LiveTranslationSession implements Closeable {
  // Injectable transport boundary enables deterministic dispatch tests without contacting paid vendors.
- interface Transport {String http(String url,String body,String auth)throws Exception;String mlkit(String text,String from,String to)throws Exception;String offline(String provider,String text,String from,String to)throws Exception;default String bing(String text,String from,String to)throws Exception{throw new IOException("Bing test transport not configured");}}
+ interface Transport {String http(String url,String body,String auth)throws Exception;String mlkit(String text,String from,String to)throws Exception;String offline(String provider,String text,String from,String to)throws Exception;default String detect(String sample)throws Exception{return "und";}default String bing(String text,String from,String to)throws Exception{throw new IOException("Bing test transport not configured");}}
  private final Transport transport;
  private final BingWeb bing=new BingWeb();
  android.content.Context offlineContext;final File file;File backupFile,patchDirectory;Game patchGame;final String source,target,provider,model,style,glossary;
  final ReentrantLock lock=new ReentrantLock();
- volatile boolean enabled=true;volatile String error="";volatile HttpURLConnection connection;String effectiveSource="";
+ volatile boolean enabled=true;volatile String error="";volatile HttpURLConnection connection;volatile String effectiveSource="";
+ private final LiveAutoLanguage automaticLanguage=new LiveAutoLanguage();
+ private final LinkedHashMap<String,Long> deferredRows=new LinkedHashMap<>();
+ private final Map<String,Long> unavailableUntil=new HashMap<>();
+ private final Map<String,String> unavailableReason=new HashMap<>();
+ synchronized boolean canTry(String raw){Long next=deferredRows.get(raw);return next==null||next<=System.currentTimeMillis();}
+ private synchronized void defer(String raw,long millis){
+  deferredRows.put(raw,millis==Long.MAX_VALUE?millis:System.currentTimeMillis()+millis);
+  while(deferredRows.size()>1024)deferredRows.remove(deferredRows.keySet().iterator().next());
+ }
+
  final LinkedHashMap<String,String> cache=new LinkedHashMap<>();
  final HashSet<String> translatedValues=new HashSet<>();
  // Bound isolated invalid-row retries without disabling unrelated live text.
@@ -28,6 +38,27 @@ final class LiveTranslationSession implements Closeable {
  LiveTranslationSession(File file,String source,String target,String provider,String model,String style,String glossary,Transport transport)throws Exception{
   this.file=file;this.source=source;this.target=target;this.provider=provider;this.model=model;this.style=style;this.glossary=glossary;this.transport=transport;
   refreshShared();
+ }
+ void observeSourceContext(Iterable<String> lines){if(provider.equals("mlkit")&&TranslationLanguage.AUTO.equals(source))automaticLanguage.observe(lines);}
+ void offerCatalogSource(Iterable<String> lines){if(provider.equals("mlkit")&&TranslationLanguage.AUTO.equals(source))automaticLanguage.hints(lines);}
+ private String detectSource(String sample)throws Exception{
+  if(transport!=null)return transport.detect(sample);
+  return (String)Class.forName("yuri.vnsvault.vn.MlKitBridge").getMethod("detect",String.class).invoke(null,sample);
+ }
+ private void resolveAutoSource(String original)throws Exception{
+  if(!provider.equals("mlkit")||!TranslationLanguage.AUTO.equals(source))return;
+  String chosen=automaticLanguage.choose(original,this::detectSource);
+  if(chosen.isEmpty())throw new ProviderFailure.RowDeferred(LiveAutoLanguage.WAITING,true);
+  effectiveSource=chosen;
+  Long until=unavailableUntil.get(chosen);
+  if(until!=null&&until>System.currentTimeMillis())throw new ProviderFailure.RowDeferred(unavailableReason.get(chosen),false);
+ }
+ boolean acceptsExplicitSource(String original)throws Exception{
+  if(TranslationLanguage.AUTO.equals(source))return true;
+  String certain;
+  try{certain=automaticLanguage.certain(original,this::detectSource);}
+  catch(Exception unavailable){if(Thread.currentThread().isInterrupted())throw unavailable;return true;} // honor the explicitly chosen source if detection is inconclusive
+  return certain.isEmpty()||certain.equals(source);
  }
  void refreshShared()throws Exception{
   if(file==null||!file.isFile())return;
@@ -45,7 +76,7 @@ final class LiveTranslationSession implements Closeable {
    if(!enabled)return result(found,error,false);
    refreshShared();ArrayList<String> missing=new ArrayList<>();HashSet<String> seen=new HashSet<>();
    for(int i=0;i<Math.min(12,lines.length());i++){String t=lines.optString(i);if(t.length()>4096||!seen.add(t))continue;
-    if(cache.containsKey(t)){found.put(t,cache.get(t));continue;}String staged=file==null?null:TranslationReservation.value(file,t);if(staged!=null){found.put(t,staged);continue;}if(!translatedValues.contains(t)&&TranslationCore.useful(t)&&invalidRows.getOrDefault(t,0)<3)missing.add(t);
+    if(cache.containsKey(t)){found.put(t,cache.get(t));continue;}String staged=file==null?null:TranslationReservation.value(file,t);if(staged!=null){found.put(t,staged);continue;}if(!translatedValues.contains(t)&&TranslationCore.useful(t)&&invalidRows.getOrDefault(t,0)<3&&canTry(t)){if(acceptsExplicitSource(t))missing.add(t);else defer(t,Long.MAX_VALUE);}
    }
    if(missing.isEmpty())return result(found,"",false);
    if(file!=null){
@@ -61,8 +92,8 @@ final class LiveTranslationSession implements Closeable {
     Iterator<String> it=missing.iterator();while(it.hasNext()){String t=it.next();String value=cache.get(t);if(value==null)value=TranslationReservation.value(file,t);if(value!=null){found.put(t,value);it.remove();}}
     if(missing.isEmpty())return result(found,"",false);
    }
-   if(provider.equals("mlkit")&&effectiveSource.isEmpty()&&TranslationLanguage.AUTO.equals(source)){String sample=TranslationCore.PROTECTED.matcher(String.join("\n",missing)).replaceAll("");String raw=(String)Class.forName("yuri.vnsvault.vn.MlKitBridge").getMethod("detect",String.class).invoke(null,sample);effectiveSource=TranslationLanguage.detectedCode(raw);if(effectiveSource==null){effectiveSource="";throw new ProviderFailure("ML Kit: chưa nhận diện được nguồn; chọn thủ công trong Việt hóa",true);}}
-   LinkedHashMap<String,String> accepted=new LinkedHashMap<>();
+   observeSourceContext(missing);
+   LinkedHashMap<String,String> accepted=new LinkedHashMap<>();HashSet<String> deferred=new HashSet<>();String rowError="";
    if(provider.equals("index")||provider.equals("ai")){
     List<String> translations=provider.equals("index")?translateIndex(missing):translateAi(missing);
     if(!enabled)return result(found,"",false);
@@ -71,17 +102,21 @@ final class LiveTranslationSession implements Closeable {
     // Some providers perform a bounded single-sentence request. Keep earlier
     // valid results even when the next sentence must wait or fails.
     try{
-     for(String raw:missing){if(!enabled)break;String tr;try{tr=translateGameText(raw);}catch(Exception malformed){if(!ProtectedTranslation.invalid(malformed))throw malformed;continue;}if(TranslationCore.valid(raw,tr)){accepted.put(raw,tr);if(current!=null&&enabled)current.ready(Collections.unmodifiableMap(new LinkedHashMap<>(accepted)));}}
+     for(String raw:missing){if(!enabled)break;String tr;try{tr=translateGameText(raw);}
+      catch(ProviderFailure.RowDeferred e){deferred.add(raw);rowError=e.getMessage();defer(raw,e.retry?1000:15000);continue;}
+      catch(Exception malformed){if(!ProtectedTranslation.invalid(malformed))throw malformed;continue;}if(TranslationCore.valid(raw,tr)){accepted.put(raw,tr);if(current!=null&&enabled)current.ready(Collections.unmodifiableMap(new LinkedHashMap<>(accepted)));}}
     }catch(Exception e){if(enabled&&!accepted.isEmpty())commitAccepted(found,accepted);throw e;}
    }
    if(!enabled)return result(found,"",false);
-   for(String raw:missing)if(!accepted.containsKey(raw))rememberInvalid(raw);
+   for(String raw:missing)if(!accepted.containsKey(raw)&&!deferred.contains(raw))rememberInvalid(raw);
    if(!accepted.isEmpty()){if(current!=null&&(provider.equals("index")||provider.equals("ai")))current.ready(Collections.unmodifiableMap(accepted));commitAccepted(found,accepted);}
+   else if(!deferred.isEmpty()){error=rowError;return result(found,error,true);}
    else{
     error="Một số câu không giữ đúng mã game; câu khác vẫn được dịch";
     for(String raw:missing)if(!ProtectedTranslation.protectedText(raw))distinctPlainFailure.add(raw);
     if(distinctPlainFailure.size()>=3)enabled=false;
    }
+   if(!deferred.isEmpty()&&error.isEmpty())error=rowError;
    return result(found,error,false);
   }catch(Exception e){if(!enabled)return result(found,"",false);Throwable cause=ProviderFailure.unwrap(e);error=ProviderFailure.reason(cause);
    if(cause instanceof ProviderFailure&&((ProviderFailure)cause).busy)return result(found,error,true);
@@ -141,16 +176,31 @@ final class LiveTranslationSession implements Closeable {
   String raw=keyPool.run(key->http(targetUrl,payload,key.isEmpty()?"":"Bearer "+key));String ans=new JSONObject(raw).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content").trim();if(ans.startsWith("```"))ans=ans.replaceFirst("^```(?:json)?\\s*","").replaceFirst("\\s*```$","");JSONArray a=new JSONArray(ans);if(a.length()!=inputs.size())throw new ProtectedTranslation.InvalidResponse("AI trả sai số dòng");ArrayList<String> out=new ArrayList<>();for(int i=0;i<a.length();i++){Object value=a.opt(i);out.add(value instanceof String?(String)value:"");}return out;
  }
  void configureOffline(android.content.Context c)throws Exception{if(yuri.vnsvault.shared.LiveChoices.localModel(provider)){offlineContext=c.getApplicationContext();OfflineModels.Spec spec=OfflineModels.get(provider);OfflineModels.checkPair(spec,source,target);if(android.os.Build.VERSION.SDK_INT<28)throw new ProviderFailure("Model GGUF cần Android 9 trở lên.",true);if(!OfflineModels.present(spec))throw new ProviderFailure("Tải model trong Cài đặt → Models trước khi dịch.",true);}}
- String translateGameText(String text)throws Exception{if(yuri.vnsvault.shared.LiveChoices.localModel(provider)&&transport==null)return OfflineTranslator.gameText(offlineContext,provider,source,target,text,()->!enabled,file!=null);try{return ProtectedTranslation.translate(text,this::translateOne);}catch(ProtectedTranslation.InvalidResponse bad){return "";}}
+ String translateGameText(String text)throws Exception{
+  if(provider.equals("mlkit")&&TranslationLanguage.AUTO.equals(source)){
+   resolveAutoSource(text);
+   if(TranslationLanguage.mlKitCode(effectiveSource).equals(TranslationLanguage.mlKitCode(target)))return text;
+  }
+  if(yuri.vnsvault.shared.LiveChoices.localModel(provider)&&transport==null)return OfflineTranslator.gameText(offlineContext,provider,source,target,text,()->!enabled,file!=null);
+  try{return ProtectedTranslation.translate(text,this::translateOne);}
+  catch(ProtectedTranslation.InvalidResponse bad){return "";}
+ }
  String translateOne(String text)throws Exception{
   if(yuri.vnsvault.shared.LiveChoices.localModel(provider)){if(transport!=null)return transport.offline(provider,text,source,target);if(offlineContext==null)throw new ProviderFailure("Thiếu cấu hình model offline",true);return OfflineTranslator.request(offlineContext,provider,source,target,text,()->!enabled);}
   if(provider.equals("mlkit")){
-   if(effectiveSource.isEmpty()){effectiveSource=source;if(TranslationLanguage.AUTO.equals(source)){String raw=(String)Class.forName("yuri.vnsvault.vn.MlKitBridge").getMethod("detect",String.class).invoke(null,text);effectiveSource=TranslationLanguage.detectedCode(raw);if(effectiveSource==null){effectiveSource="";throw new ProviderFailure("ML Kit: hãy chọn ngôn ngữ gốc cụ thể",true);}}if(!TranslationLanguage.mlKitCompatible(effectiveSource,target))throw new ProviderFailure("ML Kit: cặp ngôn ngữ không hỗ trợ",true);}
+   if(effectiveSource.isEmpty()){if(TranslationLanguage.AUTO.equals(source))resolveAutoSource(text);else effectiveSource=source;}
    if(!TranslationLanguage.mlKitCompatible(effectiveSource,target))throw new ProviderFailure("ML Kit: cặp ngôn ngữ không hỗ trợ",true);
    String from=TranslationLanguage.mlKitCode(effectiveSource),to=TranslationLanguage.mlKitCode(target);
-   if(transport!=null)return transport.mlkit(text,from,to);
-   try{return (String)Class.forName("yuri.vnsvault.vn.MlKitBridge").getMethod("translateReady",String.class,String.class,String.class,boolean.class).invoke(null,text,from,to,true);}
-   catch(java.lang.reflect.InvocationTargetException e){Throwable cause=ProviderFailure.unwrap(e);if(cause instanceof Exception)throw (Exception)cause;throw e;}
+   try{
+    if(transport!=null)return transport.mlkit(text,from,to);
+    return (String)Class.forName("yuri.vnsvault.vn.MlKitBridge").getMethod("translateReady",String.class,String.class,String.class,boolean.class).invoke(null,text,from,to,true);
+   }
+   catch(Exception e){Throwable cause=ProviderFailure.unwrap(e);
+    if(TranslationLanguage.AUTO.equals(source)&&cause instanceof ProviderFailure&&ProviderFailure.reason(cause).startsWith("ML Kit chưa tải:")){
+     String reason=ProviderFailure.reason(cause);unavailableUntil.put(effectiveSource,System.currentTimeMillis()+15000);unavailableReason.put(effectiveSource,reason);
+     throw new ProviderFailure.RowDeferred(reason,false);
+    }
+    if(cause instanceof Exception)throw (Exception)cause;throw e;}
   }
   if(provider.equals("cloud")){JSONObject req=new JSONObject().put("q",new JSONArray().put(text)).put("target",target).put("format","text");if(!TranslationLanguage.AUTO.equals(source))req.put("source",source);String raw=keyPool.run(key->http(configuredEndpoint+(configuredEndpoint.contains("?")?"&":"?")+"key="+URLEncoder.encode(key,"UTF-8"),req.toString(),null));return new JSONObject(raw).getJSONObject("data").getJSONArray("translations").getJSONObject(0).getString("translatedText");}
   if(provider.equals("deepl")){JSONObject req=new JSONObject().put("text",new JSONArray().put(text)).put("target_lang",TranslationLanguage.deeplCode(target,false));if(!TranslationLanguage.AUTO.equals(source))req.put("source_lang",TranslationLanguage.deeplCode(source,true));String raw=keyPool.run(key->http(configuredEndpoint,req.toString(),"DeepL-Auth-Key "+key));return new JSONObject(raw).getJSONArray("translations").getJSONObject(0).getString("text");}

@@ -4,7 +4,7 @@ import android.content.*;import android.database.Cursor;import android.net.Uri;i
 public final class NativeDictionaryProvider extends ContentProvider {
  @Override public boolean onCreate(){return true;}
  @Override public ParcelFileDescriptor openFile(Uri uri,String mode)throws FileNotFoundException{
-  List<String> parts=uri.getPathSegments();if(!"r".equals(mode)||(parts.size()!=1&&parts.size()!=3))throw new FileNotFoundException();
+  List<String> parts=uri.getPathSegments();if("r".equals(mode)&&parts.size()==2&&"font".equals(parts.get(1))){try{Game g=authorizedGame(parts.get(0));YuriFonts.Entry font=YuriFonts.selected(getContext(),g);if(font!=null)return ParcelFileDescriptor.open(YuriFonts.prepare(getContext(),font),ParcelFileDescriptor.MODE_READ_ONLY);}catch(SecurityException e){throw e;}catch(Exception e){throw new FileNotFoundException("Font unavailable");}throw new FileNotFoundException("Font unavailable");}if(!"r".equals(mode)||(parts.size()!=1&&parts.size()!=3))throw new FileNotFoundException();
   try{Game g=authorizedGame(parts.get(0));Context c=getContext();
    String from=parts.size()==1?AssistConfig.source(c,g):parts.get(1),to=parts.size()==1?AssistConfig.target(c,g):parts.get(2);
    PortableTranslation.checkPair(from,to);

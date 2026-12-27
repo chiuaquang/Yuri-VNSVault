@@ -47,7 +47,7 @@ public final class RgssTranslationUi {
    }
    // A local model occupied by background translation is a queue delay,
    // not a provider failure. Give the current dialogue another quick chance.
-   if(b.getBoolean("busy",false)){nextPoll=now+100;return;}
+   if(b.getBoolean("busy",false)){nextPoll=now+(error.startsWith(LiveAutoLanguage.WAITING)?500:100);return;}
    // Transient IPC/network errors are retried, not permanently disabling the mode.
    if(!b.getBoolean("ok",false)||!error.isEmpty()){nextPoll=now+Math.min(30000,1000L<<Math.min(5,failures++));}
    else {failures=0;nextPoll=b.getBoolean("work",false)?0:android.os.SystemClock.elapsedRealtime()+(b.getBoolean("current",false)?30:90);}

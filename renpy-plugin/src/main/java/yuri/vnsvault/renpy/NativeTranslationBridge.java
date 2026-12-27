@@ -32,7 +32,9 @@ public final class NativeTranslationBridge {
   synchronized void schedule(long delay){if(scheduled||queue.isEmpty())return;scheduled=true;configWorker.schedule(this::send,delay,TimeUnit.MILLISECONDS);}
   void send(){ArrayList<String> lines=new ArrayList<>();int chars=0;synchronized(this){while(!queue.isEmpty()&&lines.size()<64&&chars+queue.peek().length()<96000){String text=queue.remove();lines.add(text);chars+=text.length();}}try{Bundle args=new Bundle();args.putString("source",s);args.putString("target",t);args.putString("choice","mlkit");args.putStringArrayList("lines",lines);Bundle reply=ctx.getContentResolver().call(BROKER,"capture",id,args);if(reply==null||!reply.getBoolean("ok"))throw new IOException("Capture unavailable");synchronized(this){failures=0;}}catch(Exception denied){synchronized(this){if(++failures<=3){for(int i=lines.size()-1;i>=0;i--)queue.addFirst(lines.get(i));}else for(String text:lines)seen.remove(text);}}finally{synchronized(this){scheduled=false;schedule(failures==0?0:2000);}}}
  }
- private static Translator client;private static String clientPair="",latinAuto="";private static boolean mlkitReady=false;private static volatile String missingSource="";
+ private static Translator client;private static String clientPair="",latinAuto="";private static LanguageIdentifier languageIdentifier;private static final LinkedHashMap<String,String> languageCache=new LinkedHashMap<>();private static boolean mlkitReady=false;private static volatile String missingSource="";
+ private static volatile String fontPath="";
+ public static String selectedFontPath(){return fontPath;}
  private NativeTranslationBridge(){}
  public static String[] languages(boolean from){return from?LABELS.clone():Arrays.copyOfRange(LABELS,1,LABELS.length);}
  public static String codeAt(int index,boolean from){return CODES[from?index:index+1];}
@@ -43,6 +45,7 @@ public final class NativeTranslationBridge {
  static boolean validId(String id){return id!=null&&id.matches("[a-fA-F0-9-]{36}");}
  public static synchronized void configure(Context c,Intent i){
   if(captures!=null)captures.schedule(0);context=c.getApplicationContext();String id=i.getStringExtra("GAME_ID");gameId=validId(id)?id:"00000000-0000-0000-0000-"+String.format(Locale.ROOT,"%012x",Math.abs((long)String.valueOf(i.getStringExtra("GAME_PATH")).hashCode()));
+  fontPath="";try{String supplied=i.getStringExtra("YURI_FONT_PATH");if(supplied!=null){File f=new File(supplied).getCanonicalFile(),root=new File(context.getFilesDir(),"yuri-fonts/"+gameId).getCanonicalFile();if(f.getParentFile().equals(root)&&f.isFile()&&f.getName().matches("YuriSelected-[a-f0-9]{64}\\.(ttf|otf)"))fontPath=f.getPath();}}catch(Exception ignored){}
   gameRoot=new File(String.valueOf(i.getStringExtra("GAME_PATH")));gameTitle=String.valueOf(i.getStringExtra("GAME_NAME"));
   SharedPreferences p=context.getSharedPreferences("native_translate",0);
   String mainChoice=i.getStringExtra("LIVE_CHOICE");choice=LiveChoices.valid(mainChoice)?mainChoice:LiveChoices.normalize(p.getString(gameId+".choice","mlkit"));p.edit().putString(gameId+".choice",choice).apply();backupStatus="";rpyStatus="";lastRpyRequest=0;rpyQueued=false;rpyAgain=false;
@@ -55,7 +58,7 @@ public final class NativeTranslationBridge {
   enabled=hasApp?appEnabled:p.getBoolean(gameId+".enabled",appEnabled);
   dictionaryOnly=i.getBooleanExtra("DICTIONARY_ONLY",false);
   p.edit().putBoolean(gameId+".mainEnabled",appEnabled).putBoolean(gameId+".enabled",enabled).apply();
-  epoch++;missingSource="";reviewedRevision="";reviewedPoll.set(0);pending.clear();retries.clear();recent.clear();cooldown=0;latinAuto="";networkPaused=false;consecutiveFailures=0;cache=new ConcurrentHashMap<>();
+  epoch++;missingSource="";reviewedRevision="";reviewedPoll.set(0);pending.clear();retries.clear();recent.clear();cooldown=0;latinAuto="";synchronized(languageCache){languageCache.clear();}networkPaused=false;consecutiveFailures=0;cache=new ConcurrentHashMap<>();
   load(cacheFile(gameId,source,target),cache,false);
   try{load(TranslationStorage.renpy(gameRoot,source,target),cache,true);}catch(Exception ignored){}try{load(TranslationStorage.downloadExisting(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS),gameTitle,gameId,source,target),cache,false);}catch(Exception ignored){}
   if(i.getBooleanExtra("USE_DICTIONARY",false)&&source.equals(mainS)&&target.equals(mainT))load(new File(context.getFilesDir(),"active-dictionary.json"),cache,true);
@@ -124,7 +127,7 @@ public final class NativeTranslationBridge {
  public static synchronized boolean setChoice(String selected){
   if(!LiveChoices.valid(selected))return false;
   if("mlkit".equals(selected)&&(modelCode(source).equals(modelCode(target))||"zh-TW".equals(target))){status="ML Kit không hỗ trợ cặp ngôn ngữ đã chọn";return false;}
-  flush();missingSource="";choice=selected;dictionaryOnly=false;epoch++;pending.clear();retries.clear();cooldown=0;latinAuto="";networkPaused=false;consecutiveFailures=0;
+  flush();missingSource="";choice=selected;dictionaryOnly=false;epoch++;pending.clear();retries.clear();cooldown=0;latinAuto="";synchronized(languageCache){languageCache.clear();}networkPaused=false;consecutiveFailures=0;
   if(context!=null)context.getSharedPreferences("native_translate",0).edit().putString(gameId+".choice",choice).apply();
   status=enabled?"Sẵn sàng • "+choiceLabel():"Đã tắt";generation.incrementAndGet();pushSettings();return true;
  }
@@ -141,7 +144,7 @@ public final class NativeTranslationBridge {
  public static synchronized void setEnabled(boolean value){if(!value)flush();epoch++;pending.clear();enabled=value;if(context!=null)context.getSharedPreferences("native_translate",0).edit().putBoolean(gameId+".enabled",value).apply();status=value?"Sẵn sàng • "+choiceLabel():"Đã tắt";cooldown=0;networkPaused=false;consecutiveFailures=0;generation.incrementAndGet();pushSettings();}
  public static synchronized void setLanguages(String s,String t){
   if(!allowedPair(s,t)||s.equals(t)||("mlkit".equals(choice)&&(modelCode(s).equals(modelCode(t))||"zh-TW".equals(t)))){status="Dịch vụ không hỗ trợ cặp ngôn ngữ";return;}
-  flush();epoch++;missingSource="";reviewedRevision="";reviewedPoll.set(0);pending.clear();retries.clear();recent.clear();cooldown=0;source=s;target=t;latinAuto="";cache=new ConcurrentHashMap<>();load(cacheFile(gameId,s,t),cache,false);try{load(TranslationStorage.renpy(gameRoot,s,t),cache,true);}catch(Exception ignored){}try{load(TranslationStorage.downloadExisting(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS),gameTitle,gameId,s,t),cache,false);}catch(Exception ignored){}dirty=cache.isEmpty()?0:1;backupStatus="";savedIndex=new NativeSavedText();savedIndex.reset(cache);captures=new RuntimeCaptures(context,gameId,source,target);
+  flush();epoch++;missingSource="";reviewedRevision="";reviewedPoll.set(0);pending.clear();retries.clear();recent.clear();cooldown=0;source=s;target=t;latinAuto="";synchronized(languageCache){languageCache.clear();}cache=new ConcurrentHashMap<>();load(cacheFile(gameId,s,t),cache,false);try{load(TranslationStorage.renpy(gameRoot,s,t),cache,true);}catch(Exception ignored){}try{load(TranslationStorage.downloadExisting(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS),gameTitle,gameId,s,t),cache,false);}catch(Exception ignored){}dirty=cache.isEmpty()?0:1;backupStatus="";savedIndex=new NativeSavedText();savedIndex.reset(cache);captures=new RuntimeCaptures(context,gameId,source,target);
   context.getSharedPreferences("native_translate",0).edit().putString(gameId+".source",s).putString(gameId+".target",t).apply();status=enabled?"Sẵn sàng • ngôn ngữ đã đổi":"Đã tắt";generation.incrementAndGet();pushSettings();
  }
  public static boolean isEnabled(){return enabled;}
@@ -189,10 +192,16 @@ public final class NativeTranslationBridge {
    try{
     if(run!=epoch||!enabled)return;
     String from=s,translated;
+    if(!"auto".equals(s)){
+     String certain="";
+     try{if(!mlkitReady){RenpyModelGate.initialize(context);mlkitReady=true;}certain=detectCertain(original);}catch(Exception ignored){}
+     if(!certain.isEmpty()&&!s.equals(certain)){if(run==epoch)retries.put(original,Long.MAX_VALUE);return;}
+    }
     if("mlkit".equals(service)){
      // The game lives in :game_engine, separate from the manifest ML Kit provider.
      if(!mlkitReady){RenpyModelGate.initialize(context);mlkitReady=true;}
      from="auto".equals(s)?detect(original):s;
+     if(from.isEmpty())throw new PendingLanguage();
      if(modelCode(from).equals(modelCode(t))){if(run==epoch){cache.putIfAbsent(original,original);savedIndex.add(original);dirty++;generation.incrementAndGet();}return;}
      Translator translator=clientFor(from,t);
      translated=NativeText.translate(original,text->Tasks.await(translator.translate(text),40,TimeUnit.SECONDS));
@@ -202,20 +211,48 @@ public final class NativeTranslationBridge {
     }
     if(run==epoch&&enabled&&NativeText.compatible(original,translated)&&cache.size()<200000){cache.putIfAbsent(original,translated);savedIndex.add(original);dirty++;consecutiveFailures=0;status="Đang dịch • "+LiveChoices.label(service)+" • "+label(from)+" → "+label(t);generation.incrementAndGet();if(dirty>=8||System.currentTimeMillis()-lastFlush>2500)flush();}
     else if(run==epoch&&enabled)throw new IOException("Dịch vụ trả bản dịch không giữ mã game");
-   }catch(AutoPending waiting){if(run==epoch){status="Câu đang được tự động dịch";retries.put(original,System.currentTimeMillis()+3500);generation.incrementAndGet();}}
+   }catch(PendingLanguage unknown){if(run==epoch){status="ML Kit: đang chờ thêm câu thoại để nhận diện";retries.put(original,System.currentTimeMillis()+1500);generation.incrementAndGet();}}
+   catch(RenpyModelGate.MissingLanguage missing){if(run==epoch&&"auto".equals(s)){missingSource=missing.source;status="ML Kit: "+missing.getMessage()+" • Các ngôn ngữ khác vẫn dịch";retries.put(original,System.currentTimeMillis()+15000);generation.incrementAndGet();}else if(run==epoch){missingSource=missing.source;networkPaused=true;status="ML Kit: "+missing.getMessage()+" • Đã tạm dừng dịch mới";generation.incrementAndGet();}}
+   catch(AutoPending waiting){if(run==epoch){status="Câu đang được tự động dịch";retries.put(original,System.currentTimeMillis()+3500);generation.incrementAndGet();}}
    catch(Exception e){if(run==epoch){String error=e.getMessage();if(error==null)error=e.getClass().getSimpleName();status=LiveChoices.label(service)+": "+error;if(e instanceof RenpyModelGate.MissingLanguage)missingSource=((RenpyModelGate.MissingLanguage)e).source;if(e instanceof RenpyModelGate.MissingLanguage||(e instanceof RemoteFailure&&((RemoteFailure)e).stop)||++consecutiveFailures>=3){networkPaused=true;status+=" • Đã tạm dừng dịch mới; chọn dịch vụ khác hoặc thử lại";}cooldown=System.currentTimeMillis()+12000;retries.put(original,cooldown);generation.incrementAndGet();}}
    finally{if(run==epoch)pending.remove(original);}
   });
   return original;
  }
+ private static final class PendingLanguage extends IOException{}
+ private static String natural(String value){return yuri.vnsvault.shared.GameTextSafety.PROTECTED.matcher(value).replaceAll(" ").trim();}
+ private static String detectCertain(String text)throws Exception{
+  String plain=natural(text);if(plain.isEmpty())return "";
+  int latin=0,kana=0,han=0,hangul=0,thai=0;
+  for(int i=0;i<plain.length();){int cp=plain.codePointAt(i);i+=Character.charCount(cp);Character.UnicodeScript sc=Character.UnicodeScript.of(cp);
+   if(sc==Character.UnicodeScript.LATIN&&Character.isLetter(cp))latin++;
+   else if(sc==Character.UnicodeScript.HIRAGANA||sc==Character.UnicodeScript.KATAKANA)kana++;
+   else if(sc==Character.UnicodeScript.HAN)han++;
+   else if(sc==Character.UnicodeScript.HANGUL)hangul++;
+   else if(sc==Character.UnicodeScript.THAI&&Character.isLetter(cp))thai++;
+  }
+  if(kana>0&&kana+han>=Math.max(2,latin))return "ja";
+  if(hangul>=Math.max(2,latin))return "ko";if(thai>=Math.max(2,latin))return "th";
+  if(Arrays.asList("new game","load game","save game","exit game","start game","game over").contains(plain.toLowerCase(Locale.ROOT)))return "en";
+  if(plain.codePoints().filter(Character::isLetter).count()< (han>0?3:9))return "";
+  synchronized(languageCache){String saved=languageCache.get(plain);if(saved!=null)return saved;}
+  if(languageIdentifier==null)languageIdentifier=LanguageIdentification.getClient();
+  String lang=Tasks.await(languageIdentifier.identifyLanguage(plain),12,TimeUnit.SECONDS);
+  String result="";
+  if(lang!=null&&!lang.isEmpty()&&!"und".equals(lang)){
+   if(lang.startsWith("zh"))result=lang.contains("Hant")||lang.endsWith("TW")?"zh-TW":"zh-CN";
+   else{String base=lang.split("-")[0];if(TranslateLanguage.fromLanguageTag(modelCode(base))!=null)result=base;}
+  }
+  synchronized(languageCache){languageCache.put(plain,result);while(languageCache.size()>128)languageCache.remove(languageCache.keySet().iterator().next());}
+  return result;
+ }
  private static String detect(String text)throws Exception{
-  if(text.matches("(?s).*[\\u3040-\\u30ff].*"))return "ja";
-  if(text.matches("(?s).*[\\uac00-\\ud7af].*"))return "ko";
-  if(text.matches("(?s).*[\\u3400-\\u9fff].*"))return "zh-CN";
-  if(!latinAuto.isEmpty())return latinAuto;
-  LanguageIdentifier detector=LanguageIdentification.getClient();
-  try{String lang=Tasks.await(detector.identifyLanguage(text),12,TimeUnit.SECONDS);if(lang!=null&&!"und".equals(lang)){String base=lang.split("-")[0];if(TranslateLanguage.fromLanguageTag(modelCode(base))!=null){latinAuto=base;return base;}}}finally{detector.close();}
-  return "en";
+  String result=detectCertain(text);
+  if(!result.isEmpty()){latinAuto=result;return result;}
+  // Only inconclusive short labels inherit the nearest language; never
+  // assign English to arbitrary dialogue or permanently pin Latin text.
+  if(natural(text).codePoints().filter(Character::isLetter).count()<18)return latinAuto;
+  return "";
  }
  private static Translator clientFor(String s,String t)throws Exception{
   String a=TranslateLanguage.fromLanguageTag(modelCode(s)),b=TranslateLanguage.fromLanguageTag(modelCode(t));

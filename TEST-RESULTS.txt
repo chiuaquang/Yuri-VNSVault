@@ -165,3 +165,10 @@ v0.2.47 candidate — host checks, Android physical-device verification pending:
 - RPG Maker XP custom Pokémon Essentials entry point: exact joined 101/401 fixture uses existing row translations without changing the event list; direct whole-message fallback. Archived Witch’s House VX game not yet supplied.
 - Ruby runtime regression: 238 PASS lines including saved-only XP and VX fixtures.
 - Model launch gate removed from both application and Ren'Py companion through the shared policy; explicit model readiness/download still available.
+
+=== v0.2.47 integrated candidate ===
+PASS 1043 JVM assertions including ML Kit per-line language selection and font validation
+PASS 259 Ruby assertions covering XP/VX immediate dialogue, safe late replacement and custom bitmap fonts
+PASS 5 JavaScript assertions including MV/MZ selected-font rendering
+PASS 7 native-hook Python assertions; RenPy font selection and saved translation
+Physical Android gameplay and Pokemon Rizu native crash remain unverified.

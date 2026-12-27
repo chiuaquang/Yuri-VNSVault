@@ -62,7 +62,10 @@ final class AutoTranslationQueue {
    }catch(InterruptedException e){throw e;}catch(Exception e){fault=unwrap(e);lastError=ProviderFailure.reason(fault);}
    control.await();
    if(!valid.isEmpty()){store.accept(valid);noProgress=0;}
-   else if(!retry&&batch.stream().anyMatch(s->!ProtectedTranslation.protectedText(s)))noProgress++;
+   else if(!retry&&!(fault instanceof ProviderFailure.RowDeferred)){
+    boolean unresolved=false;for(String s:batch)if(!store.has(s)&&!ProtectedTranslation.protectedText(s)){unresolved=true;break;}
+    if(unresolved)noProgress++;
+   }
    if(fault!=null&&hard(fault))return new Result(remaining(all,store),retries,lastError,true);
    if(fault!=null&&transientFailure(fault)){
     networkStreak++;
@@ -74,7 +77,9 @@ final class AutoTranslationQueue {
     continue;
    }
    if(fault!=null||valid.size()<batch.size()){
-    if(fault==null)lastError="Bản dịch không giữ mã game hoặc xuống dòng";
+    if(fault instanceof ProviderFailure.RowDeferred&&!((ProviderFailure.RowDeferred)fault).retry)
+     for(String s:batch)attempts.put(s,MAX_ATTEMPTS);
+    if(fault==null){boolean unresolved=false;for(String s:batch)if(!store.has(s)){unresolved=true;break;}if(unresolved)lastError="Bản dịch không giữ mã game hoặc xuống dòng";}
     for(String s:batch)if(!store.has(s)){
      if(attempts.get(s)>=MAX_ATTEMPTS)failed++;
      else queue.addLast(s);

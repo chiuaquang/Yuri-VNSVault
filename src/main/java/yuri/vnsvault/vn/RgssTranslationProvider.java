@@ -24,7 +24,7 @@ public final class RgssTranslationProvider extends ContentProvider {
    // Workshop data, if already present, can predict TES dialogue that is
    // dynamically assembled by custom scripts. Never scan a game on the live worker.
    File catalog=WorkshopCache.catalogFile(c.getFilesDir(),g.id,g.engine,source);
-   if(catalog.isFile())new Thread(()->{try{TranslationCore.Catalog ready=WorkshopCache.readCatalog(catalog);if(ready!=null&&live.enabled)catalogAhead=new RgssAhead(ready.context);}catch(Exception ignored){}},"rgss-ahead-cache").start();
+   if(catalog.isFile())new Thread(()->{try{TranslationCore.Catalog ready=WorkshopCache.readCatalog(catalog);if(ready!=null&&live.enabled){catalogAhead=new RgssAhead(ready.context);live.offerCatalogSource(ready.context.keySet());}}catch(Exception ignored){}},"rgss-ahead-cache").start();
   }
   boolean matches(String s,String t,String c){return source.equals(s)&&target.equals(t)&&choice.equals(c);}
  }
@@ -113,6 +113,12 @@ public final class RgssTranslationProvider extends ContentProvider {
     missing.addAll(ahead);if(current.isEmpty())missing.addAll(captured(c,g,"missing.json",5000));
     if(missing.isEmpty()){Session old=existing(g.id);if(old!=null&&old.matches(source,target,choice))mirrorThrottled(c,g,old);out.putBoolean("ok",true);return out;}
     Session s=session(c,g,source,target,choice);
+    // Observe all currently captured rows before the provider batch cap.
+    // Otherwise a stale short menu label can starve longer new dialogue.
+    if("mlkit".equals(s.live.provider)&&TranslationLanguage.AUTO.equals(source)){
+     s.live.observeSourceContext(current);s.live.observeSourceContext(ahead);
+     s.live.observeSourceContext(missing);
+    }
     JSONArray lines=new JSONArray();boolean cached=false;LinkedHashMap<String,String> immediate=new LinkedHashMap<>();int cap=(s.live.provider.equals("index")||s.live.provider.equals("ai"))?(!current.isEmpty()?4:2):s.live.provider.equals("mlkit")?(!current.isEmpty()?8:3):1;
     if(!s.live.lock.tryLock()){out.putBoolean("ok",true);out.putBoolean("busy",true);return out;}
     try{
@@ -126,7 +132,7 @@ public final class RgssTranslationProvider extends ContentProvider {
       String staged=TranslationReservation.value(s.live.file,t);if(staged!=null){if(current.contains(t)||ahead.contains(t))immediate.put(t,staged);continue;}
       if(!current.contains(t)&&lines.length()>0&&!current.isEmpty()&&current.contains(lines.optString(0)))break;
       int limit=s.live.provider.equals("mlkit")&&!current.contains(t)?3:cap;
-      if(lines.length()<limit)lines.put(t);else break;
+      if(!s.live.canTry(t))continue;if(lines.length()<limit)lines.put(t);else break;
      }
     }finally{s.live.lock.unlock();}
     publishCurrent(c,g,source,target,immediate);

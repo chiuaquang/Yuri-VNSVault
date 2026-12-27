@@ -87,4 +87,17 @@ Dir.mktmpdir do |dir|
   TsumigeyaRuntime.instance_variable_get(:@config)['displayMode']='translated'
   SceneManager.scene=Scene_CustomQuest.new
   check('Nonstandard custom dialogue scenes do not receive menu fallback',TsumigeyaRuntime.translate_drawn('Cancel')=='Cancel')
+  # Explicit per-game font is active for native glyphs even when the user
+  # disables translation; measurement and rendering restore game font state.
+  config=TsumigeyaRuntime.instance_variable_get(:@config)
+  config['selectedFont']=true
+  config['fontFamily']='Noto Serif'
+  config['translation']=false
+  selected=Bitmap.new
+  selected.draw_text(0,0,100,25,'English')
+  check('Selected native font applies even with translation disabled and restores game font',selected.drawn.last[1]=='Noto Serif' && selected.font.name=='Default')
+  config['selectedFont']=false
+  selected.draw_text(0,25,100,25,'English')
+  check('Native original font restored when selection cleared',selected.drawn.last[1]=='Default')
+
 end

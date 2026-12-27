@@ -58,12 +58,50 @@ Dir.mktmpdir do |dir|
     $game_message.texts=edition=='VX' ? [line] : []
     window=Window_Message.new
     window.update
-    check("#{edition} idle window waits without drawing English",window.updates==0&&window.drawn.empty?)
+    check("#{edition} missing translation opens native original immediately",window.updates==1 && window.drawn==[line])
+    check("#{edition} missing translation is queued to foreground provider",JSON.parse(File.read(File.join(dir,'current.json')))==[line])
+    80.times { window.update }
+    check("#{edition} native updates continue without provider response",window.updates==81 && window.drawn==[line])
     File.write(File.join(dir,'dialogue-response.json'),JSON.generate({'source'=>'en','target'=>'vi','translations'=>{line=>"Xin chào #{edition}"}}))
+    TsumigeyaRuntime.instance_variable_set(:@last,0);Graphics.update
+    check("#{edition} late response redraws safe complete original once",window.contents.drawn==["Xin chào #{edition}"] && window.contents.cleared.size==1 && window.drawn==[line])
+    TsumigeyaRuntime.instance_variable_set(:@last_caption,Time.now.to_f-2)
+    TsumigeyaRuntime.instance_variable_set(:@last,0);Graphics.update
+    check("#{edition} finished translation does not revive stale pending indicator",!JSON.parse(File.read(File.join(dir,'caption.json')))['pending'] && window.contents.cleared.size==1)
     window.update
-    check("#{edition} opens native dialogue with translation",window.updates==1&&window.drawn==["Xin chào #{edition}"])
-    window.update
-    check("#{edition} visible window not blocked",window.updates==2)
+    check("#{edition} visible window not blocked",window.updates==82)
+    # A foreground response already delivered before showing a page is applied
+    # at the native render boundary even with a previously unchanged file stat.
+    ready="Ready #{edition}"
+    File.write(File.join(dir,'dialogue-response.json'),JSON.generate({'source'=>'en','target'=>'vi','translations'=>{ready=>"Sẵn sàng #{edition}"}}))
+    TsumigeyaRuntime.instance_variable_set(:@last,0);Graphics.update
+    $game_temp.message_text=edition=='XP' ? ready : nil
+    $game_message.texts=edition=='VX' ? [ready] : []
+    immediate=Window_Message.new;immediate.update
+    check("#{edition} already-delivered response applied on first draw",immediate.drawn==["Sẵn sàng #{edition}"] && immediate.updates==1)
+    choice_source="Pick #{edition} option"
+    $game_temp.message_text=edition=='XP' ? choice_source : nil
+    $game_message.texts=edition=='VX' ? [choice_source] : []
+    choice_game=edition=='XP' ? $game_temp : $game_message
+    def choice_game.choice_max;1;end
+    choice=Window_Message.new;choice.update
+    File.write(File.join(dir,'dialogue-response.json'),JSON.generate({'source'=>'en','target'=>'vi','translations'=>{choice_source=>"Chọn #{edition}"}}))
+    TsumigeyaRuntime.instance_variable_set(:@last,0);Graphics.update
+    10.times { choice.update }
+    check("#{edition} choices are not held or late-repainted, native update runs once per frame",choice.drawn==[choice_source] && choice.contents.cleared.empty? && choice.updates==11)
+    def choice_game.choice_max;0;end
+    if edition=='VX'
+      typing_source='Not yet paused in VX'
+      $game_message.texts=[typing_source]
+      typing=Window_Message.new;typing.update
+      typing.instance_variable_set(:@text,'remaining')
+      File.write(File.join(dir,'dialogue-response.json'),JSON.generate({'source'=>'en','target'=>'vi','translations'=>{typing_source=>'Đang đọc'}}))
+      TsumigeyaRuntime.instance_variable_set(:@last,0);Graphics.update
+      check('VX late response does not rewind partially revealed page',typing.contents.cleared.empty? && typing.updates==1)
+      typing.instance_variable_set(:@text,nil)
+      TsumigeyaRuntime.instance_variable_set(:@last,0);Graphics.update
+      check('VX completion transition repaints once without another native start',typing.contents.drawn==['Đang đọc'] && typing.contents.cleared.size==1 && typing.drawn==[typing_source])
+    end
     long_source="Additional #{edition} line"
     long_translation="Bản dịch dài vừa đủ xuống nhiều hàng"
     File.write(File.join(dir,'translations.json'),JSON.generate({long_source=>long_translation}))
@@ -123,9 +161,8 @@ Dir.mktmpdir do |dir|
     missing="Late #{edition} line"
     $game_temp.message_text=edition=='XP' ? missing : nil
     $game_message.texts=edition=='VX' ? [missing] : []
-    def TsumigeyaRuntime.live_wait_seconds;0.01;end
-    before=Window_Message.new;before.update;sleep 0.03;before.update
-    check("#{edition} bounded timeout opens original once, keeps priority",before.drawn==[missing]&&JSON.parse(File.read(File.join(dir,'current.json')))==[missing])
+    before=Window_Message.new;before.update;before.update
+    check("#{edition} missing original opens once without any timeout, keeps priority",before.drawn==[missing]&&before.updates==2&&JSON.parse(File.read(File.join(dir,'current.json')))==[missing])
     File.write(File.join(dir,'translations.json'),JSON.generate({missing=>'Đã dịch'}))
     TsumigeyaRuntime.instance_variable_set(:@dict_mtime,nil);TsumigeyaRuntime.instance_variable_set(:@last,0);Graphics.update
     check("#{edition} late saved reply repaints displayed bitmap without starting message again",before.contents.drawn==['Đã dịch']&&before.contents.cleared.size==1&&before.drawn==[missing])
@@ -135,7 +172,20 @@ Dir.mktmpdir do |dir|
     File.write(File.join(dir,'translations.json'),JSON.generate({missing=>'Bản mới'}))
     TsumigeyaRuntime.instance_variable_set(:@dict_mtime,nil);TsumigeyaRuntime.instance_variable_set(:@last,0);Graphics.update
     check("#{edition} stale page is not redrawn after queue changes",before.contents.cleared.size==1)
-    def TsumigeyaRuntime.live_wait_seconds;12.0;end
+    # Full dictionary replacements arriving close together are coalesced, but
+    # the tiny pair-pinned current response remains available immediately.
+    mirror_source="Next #{edition} mirror"
+    File.write(File.join(dir,'translations.json'),JSON.generate({mirror_source=>'Bản mới'}))
+    TsumigeyaRuntime.instance_variable_set(:@last,0);Graphics.update
+    check("#{edition} rapid durable snapshot does not rebuild dictionary on each tick",TsumigeyaRuntime.dictionary_value(mirror_source).nil?)
+    $game_temp.message_text=edition=='XP' ? mirror_source : nil
+    $game_message.texts=edition=='VX' ? [mirror_source] : []
+    File.write(File.join(dir,'dialogue-response.json'),JSON.generate({'source'=>'en','target'=>'vi','translations'=>{mirror_source=>'Bản mới'}}))
+    mirrored=Window_Message.new;mirrored.update
+    check("#{edition} foreground response still opens translated during mirror coalescing",mirrored.drawn==['Bản mới'] && mirrored.updates==1)
+    TsumigeyaRuntime.instance_variable_set(:@dict_reload_at,Process.clock_gettime(Process::CLOCK_MONOTONIC)-3)
+    TsumigeyaRuntime.instance_variable_set(:@last,0);Graphics.update
+    check("#{edition} latest durable dictionary is eventually applied",TsumigeyaRuntime.dictionary_value(mirror_source)=='Bản mới')
     too_tall=('rất dài '*40).strip
     check("#{edition} no overflow injected when new page cannot be guaranteed",TsumigeyaRuntime.legacy_wrapped(wrapped,'different',too_tall)==too_tall)
 
@@ -155,6 +205,8 @@ Dir.mktmpdir do |dir|
   TsumigeyaRuntime.instance_variable_set(:@dict_mtime,nil);TsumigeyaRuntime.instance_variable_set(:@last,0);Graphics.update
   $game_message.texts=['Read this sign'];w=Window_Message.new;w.update
   check('VX custom process_all_text does not suppress private legacy start_message',w.drawn==['Đọc biển này'] && w.private_methods.include?(:start_message))
+  $game_message.texts=['Custom unread line'];w=Window_Message.new;w.update
+  check('VX custom window missing translation still calls private legacy renderer immediately',w.drawn==['Custom unread line'])
   # Essentials explicitly localizes map/script text before replacing dynamic
   # placeholders. Other categories (e.g. gameplay identifiers) stay intact.
   module MessageTypes

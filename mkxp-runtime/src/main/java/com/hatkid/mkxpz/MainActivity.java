@@ -360,6 +360,15 @@ public class MainActivity extends SDLActivity
             String rtpName = rv == 3 ? "RPGVXAce" : rv == 2 ? "RPGVX" : "Standard";
             File selectedRtp=AppPaths.rtpDirectory(this,rtpName);
             if(selectedRtp!=null)rtp.put(selectedRtp.getAbsolutePath());
+            // Selected font is mounted as a resource-only private RTP root.
+            // mkxp enumerates Fonts/*.ttf and *.otf before loading game Ruby.
+            if(!compatibility && intent!=null){
+                String mount=intent.getStringExtra("yuri.font_mount");
+                if(mount!=null)try{
+                    File root=new File(getFilesDir(),"yuri-fonts").getCanonicalFile(),fontRoot=new File(mount).getCanonicalFile();
+                    if(fontRoot.getParentFile().equals(root)&&fontRoot.getName().matches("noto-sans|noto-serif|[a-f0-9]{64}")&&new File(fontRoot,"Fonts").isDirectory())rtp.put(fontRoot.getPath());
+                }catch(java.io.IOException ignored){}
+            }
             if (rtp.length() > 0) conf.put("RTP",rtp);
 
             File out = new File(AppPaths.runtime(this), "launch_" + id + ".json");

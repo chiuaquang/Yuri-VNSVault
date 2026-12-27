@@ -769,7 +769,7 @@ module TsumigeyaRuntime
       prior = nil
       changed = false
       begin
-        if @config['translation'] && value.is_a?(String) && text(value).match?(/[^\u0000-\u007f]/) && bitmap.respond_to?(:font) && defined?(Font)
+        if value.is_a?(String) && (@config['selectedFont'] || (@config['translation'] && text(value).match?(/[^\u0000-\u007f]/))) && bitmap.respond_to?(:font) && defined?(Font)
           preferred = @config['fontFamily'].is_a?(String) && !@config['fontFamily'].strip.empty? ? @config['fontFamily'].strip : nil
           chosen = if preferred && Font.exist?(preferred)
             preferred
@@ -1333,8 +1333,28 @@ module TsumigeyaRuntime
         return
       end
       reload_current_response
-      dirty=@current_dialogue[:late] || @current_dialogue[:revision]!=@dictionary_revision
-      return unless dirty
+      # The legacy original remains playable while translation is outstanding.
+      # Only re-resolve on a new dictionary revision or once native rendering
+      # reaches a safe finished page; never repeatedly measure the same page.
+      if legacy
+        ready=legacy_page_finished?(@current_dialogue)
+        phase_changed=@current_dialogue[:redraw_ready]!=ready
+        revision_changed=@current_dialogue[:revision]!=@dictionary_revision
+        @current_dialogue[:redraw_ready]=ready
+        provider_active=!!(@config['auto'] || (@config['live'] && !live_wait_stopped?))
+        provider_changed=@current_dialogue[:provider_active]!=provider_active
+        @current_dialogue[:provider_active]=provider_active
+        unless revision_changed || phase_changed || provider_changed || !@current_dialogue[:caption_initialized]
+          # Keep the existing status dot alive, without running the dictionary
+          # resolver and bitmap measurement continuously on an untranslated page.
+          publish_caption(true,true,'') if @current_dialogue[:caption_pending] && (!@last_caption || Time.now.to_f-@last_caption>=1.0)
+          return
+        end
+        @current_dialogue[:caption_initialized]=true
+      else
+        dirty=@current_dialogue[:late] || @current_dialogue[:revision]!=@dictionary_revision
+        return unless dirty
+      end
       @current_dialogue[:revision]=@dictionary_revision
       result,complete,translated=current_translation
       changed=result!=@current_dialogue[:shown_result]
@@ -1345,11 +1365,13 @@ module TsumigeyaRuntime
       if complete && changed && !translated.empty? && plain_page_redraw(result)
         @current_dialogue[:shown_result]=result.dup
         @current_dialogue[:late]=false
+        @current_dialogue[:caption_pending]=false
+        @current_dialogue[:caption_text]=translated
         publish_caption(false)
         return
       end
       @current_dialogue[:late]=!complete || (changed && !translated.empty? && (!@current_dialogue[:finished] || (@current_dialogue[:legacy] && !legacy_page_finished?(@current_dialogue))))
-      pending=!complete && (@config['live'] || @config['auto'])
+      pending=!complete && (legacy ? @current_dialogue[:provider_active] : (@config['live'] || @config['auto']))
       active=pending
       now=Time.now.to_f
       if @current_dialogue[:caption_text]!=translated || @current_dialogue[:caption_pending]!=pending || !@last_caption || now-@last_caption>=1.0
@@ -1481,7 +1503,6 @@ module TsumigeyaRuntime
     end
     def translate_message(window=nil)
       return unless @config['translation'] && @config['displayMode']!='original'
-      reload_current_response
       edition=@config['edition']
       original=legacy_queue(edition)
       return unless original.is_a?(String) && !original.empty?
@@ -1489,6 +1510,14 @@ module TsumigeyaRuntime
       return if previous && previous[:legacy]==edition && previous[:window].equal?(window) &&
         previous[:legacy_queue]==original && !previous[:finished]
       keys=current_keys(original)
+      # Read any already-arrived foreground/prefetch response before the native
+      # renderer starts. Missing rows must never suspend Window_Message#update:
+      # a stock XP/VX interpreter is waiting on that window to consume its queue.
+      if window && %w[XP VX].include?(edition)
+        @response_mtime=nil if @legacy_current_keys!=keys
+        @legacy_current_keys=keys
+      end
+      reload_current_response
       keys.each { |key| translate(key) }
       translated,complete=resolve_dialogue(original)
       wrapped=legacy_wrapped(window,original,translated)
@@ -1543,51 +1572,6 @@ module TsumigeyaRuntime
           end
         end
       end)
-    end
-    def legacy_wait?(window)
-      return false unless @config['translation'] && @config['displayMode']!='original' && (@config['live'] || @config['auto'])
-      # Only stock idle-window signatures. Custom windows without these fields
-      # keep their existing update/draw path; never delay battle or scene updates.
-      raw=nil
-      if @config['edition']=='XP' && defined?($game_temp) && $game_temp &&
-         window.instance_variable_defined?(:@contents_showing) &&
-         window.instance_variable_get(:@contents_showing)==false &&
-         !$game_temp.nil? && $game_temp.respond_to?(:message_text)
-        raw=legacy_queue('XP')
-      elsif @config['edition']=='VX' && defined?($game_message) && $game_message &&
-         window.respond_to?(:openness) && window.openness==0 &&
-         window.instance_variable_defined?(:@text) && window.instance_variable_get(:@text).nil? &&
-         !window.instance_variable_get(:@opening) && !window.instance_variable_get(:@closing) &&
-         $game_message.respond_to?(:texts)
-        raw=legacy_queue('VX')
-      end
-      unless raw.is_a?(String) && !raw.empty?
-        window.instance_variable_set(:@yuri_legacy_wait,nil) if legacy_queue(@config['edition']).to_s.empty?
-        return false
-      end
-      # New idle page invalidates the prior visible-page snapshot, even when
-      # the game repeats the exact same sentence.
-      if @current_dialogue && @current_dialogue[:legacy] && @current_dialogue[:finished] && @current_dialogue[:window].equal?(window)
-        clear_dialogue
-        window.instance_variable_set(:@yuri_legacy_wait,nil)
-      end
-      keys=current_keys(raw)
-      return false if keys.empty? || keys.all? { |key| dictionary_value(key) }
-      wait=window.instance_variable_get(:@yuri_legacy_wait)
-      now=Process.clock_gettime(Process::CLOCK_MONOTONIC)
-      if !wait || wait[0]!=raw
-        wait=[raw.dup,now+live_wait_seconds]
-        window.instance_variable_set(:@yuri_legacy_wait,wait)
-        keys.each { |key| translate(key) }
-        @legacy_current_keys=keys
-        @response_mtime=nil
-        publish_current(keys)
-      end
-      reload_current_response
-      return false if resolve_dialogue(raw)[1] || (!@config['auto'] && live_wait_stopped?)
-      now<wait[1]
-    rescue StandardError
-      false
     end
     # Essentials' real Interpreter joins consecutive event rows with
     # spaces before MessageTypes.getFromMapHash, unlike stock XP's newline
@@ -1761,17 +1745,10 @@ module TsumigeyaRuntime
         end)
         return
       end
-      # Legacy XP/VX: defer only an idle stock window. Other windows and the
-      # normal scene continue updating while the provider works.
+      # Legacy XP/VX: translate from available data at the original native
+      # refresh/start_message boundary. Never skip an update to wait for a
+      # provider. Late safe plain-page redraw is handled by update_caption.
       hook_game_message
-      if Window_Message.method_defined?(:update)
-        Window_Message.prepend(Module.new do
-          def update(*args,&block)
-            return if TsumigeyaRuntime.legacy_wait?(self)
-            super(*args,&block)
-          end
-        end)
-      end
       legacy_methods.each do |name|
         private_method=Window_Message.private_method_defined?(name)
         original = Window_Message.instance_method(name)
@@ -2025,6 +2002,17 @@ module TsumigeyaRuntime
       file = path('translations.json')
       stat = File.stat(file)
       return if @dict_mtime == stat.mtime && @dict_size == stat.size
+      # XP/VX can receive a durable mirror after each live batch. Parsing and
+      # rebuilding the full dictionary is render-thread work; coalesce closely
+      # spaced writes. The bounded current-message response is still read every
+      # tick and before rendering, so this does not delay a foreground result.
+      if %w[XP VX].include?(@config['edition']) && (@config['live'] || @config['auto'])
+        now=Process.clock_gettime(Process::CLOCK_MONOTONIC)
+        return if @dict_mtime && @dict_reload_at && now-@dict_reload_at<2.0
+        @dict_reload_at=now
+      else
+        @dict_reload_at=nil
+      end
       next_dictionary = read('translations.json')
       if next_dictionary.is_a?(Hash) && next_dictionary.all? { |k,v| k.is_a?(String) && v.is_a?(String) }
         @visual_dirty = true if @recent && @recent.any? { |key| @dictionary[key] != next_dictionary[key] }
@@ -2124,6 +2112,7 @@ module TsumigeyaRuntime
       @last = now
       begin
         reload_config
+        reload_current_response if @current_dialogue && @current_dialogue[:legacy]
         # While the message fiber waits, consume the tiny response first. Avoid
         # parsing a large dictionary on the render thread during the wait budget.
         if @current_dialogue && !@current_dialogue[:late] && !@current_dialogue[:finished] && @message_render && !@message_render[:result]

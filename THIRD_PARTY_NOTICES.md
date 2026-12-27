@@ -41,3 +41,6 @@ Yuri bundles the arm64-v8a runtime and matching Python/engine assets from offici
 
 ## RPG Maker CAB self-extracting archives
 - [cabextract 1.12](https://www.cabextract.org.uk/) (GPL-3.0), upstream source archive and Termux ARM64 distribution hashes in `third_party/cabextract/NOTICE.md`; the original license is bundled. The reader operates only on validated cabinet containers; Yuri never runs a Windows installer.
+
+## Vietnamese fonts (0.2.47)
+- [Noto Sans and Noto Serif](https://github.com/notofonts/noto-fonts), SIL Open Font License 1.1. The font binaries and full OFL license are bundled in `src/main/assets/yuri-fonts/`. Original font names are preserved.
