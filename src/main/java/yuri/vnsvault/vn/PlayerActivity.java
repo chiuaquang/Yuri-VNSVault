@@ -73,14 +73,27 @@ public class PlayerActivity extends Activity {
   controlMenu.setOnClickListener(v->{touch.releasePressed();pointerView.release();if(!quickMenu.isOpen()&&!show){show=true;touch.setVisibility(View.VISIBLE);getSharedPreferences("gamepad",0).edit().putBoolean(g.id+"-visible",true).apply();}refreshQuickMenu();quickMenu.setAnchor(controlMenu);quickMenu.toggle();});
   refreshQuickMenu();
  }
- void refreshQuickMenu(){if(quickMenu==null)return;ArrayList<QuickGameMenu.Action> primary=new ArrayList<>(), tools=new ArrayList<>();
+ void refreshQuickMenu(){if(quickMenu==null)return;boolean tyrano=g.engine.equals("TyranoScript");ArrayList<QuickGameMenu.Action> primary=new ArrayList<>(), tools=new ArrayList<>();
   primary.add(new QuickGameMenu.Action(QuickGameMenu.CURSOR,webMouse?"Tắt con trỏ":"Bật con trỏ",()->{webMouse=!webMouse;pointerView.enable(webMouse);getSharedPreferences("gamepad",0).edit().putBoolean(g.id+"-mouse",webMouse).apply();},webMouse));
-  primary.add(new QuickGameMenu.Action(QuickGameMenu.STAR,"Công cụ trò chơi",null));
+  primary.add(new QuickGameMenu.Action(tyrano?QuickGameMenu.MENU:QuickGameMenu.STAR,"Công cụ trò chơi",null));
   primary.add(new QuickGameMenu.Action(show?QuickGameMenu.PAD_HIDDEN:QuickGameMenu.PAD,show?"Ẩn phím ảo":"Hiện phím ảo",()->{touch.closeKeyboard();show=!show;touch.setVisibility(show?View.VISIBLE:View.GONE);getSharedPreferences("gamepad",0).edit().putBoolean(g.id+"-visible",show).apply();}));
   primary.add(new QuickGameMenu.Action(webDiagonal?QuickGameMenu.DIAGONAL:QuickGameMenu.FOUR,webDiagonal?"Chuyển 4 hướng":"Chuyển 8 hướng",()->{webDiagonal=!webDiagonal;touch.setDiagonal(webDiagonal);getSharedPreferences("gamepad",0).edit().putBoolean(g.id+"-diagonal",webDiagonal).apply();},webDiagonal));
   primary.add(new QuickGameMenu.Action(QuickGameMenu.EDIT,"Tạo / chỉnh phím ảo",()->{pointerView.release();controlMenu.setVisibility(View.GONE);touch.startEditor();}));
   primary.add(new QuickGameMenu.Action(QuickGameMenu.KEYBOARD,touch.isKeyboardOpen()?"Đóng bàn phím":"Bàn phím",touch::toggleKeyboard,touch.isKeyboardOpen()));
   primary.add(new QuickGameMenu.Action(QuickGameMenu.RESET,"Tải lại game",()->{loadErrorShown=false;web.loadUrl(server.url());}));
+  if(tyrano){
+   LocalServer current=server;LiveTranslationSession currentLive=current==null?null:current.live;boolean live=currentLive!=null&&currentLive.enabled;String pair=TranslationLanguage.label(launchSource==null?"auto":launchSource)+" → "+TranslationLanguage.label(launchTarget==null?"vi":launchTarget);
+   quickMenu.setToolDrawer("Yuri · TyranoScript",pair+" • "+(live?"Dịch trực tiếp đang bật":"Dịch trực tiếp đã tắt"),"Lưu tiến độ bằng menu gốc của game trước khi tải lại hoặc thoát.");
+   tools.add(new QuickGameMenu.Action(QuickGameMenu.TRANSLATE,"Bản dịch & chế độ hiển thị",this::translation).section("VIỆT HÓA"));
+   tools.add(new QuickGameMenu.Action(QuickGameMenu.LIVE,live?"Dịch trực tiếp · Đang bật":"Dịch trực tiếp · Đã tắt",this::liveMenu,live).section("VIỆT HÓA"));
+   tools.add(new QuickGameMenu.Action(QuickGameMenu.EDIT,"Chỉnh bản dịch",this::editDialogue).section("VIỆT HÓA"));
+   tools.add(new QuickGameMenu.Action(QuickGameMenu.SETTINGS,"Font / cỡ chữ / xuống dòng",this::showTyranoAppearance).section("VIỆT HÓA"));
+   tools.add(new QuickGameMenu.Action(QuickGameMenu.TRAINER,"Trainer",this::openNativeTrainer).section("TRỢ GIÚP"));
+   tools.add(new QuickGameMenu.Action(QuickGameMenu.AUDIO,"Âm thanh",()->{resumeAudio();gameToast("Chạm vào màn hình game và kiểm tra âm lượng đa phương tiện.");}).section("TRÒ CHƠI"));
+   tools.add(new QuickGameMenu.Action(QuickGameMenu.ROTATE,"Xoay màn hình",()->setRequestedOrientation(getRequestedOrientation()==android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT?android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE:android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT)).section("TRÒ CHƠI"));
+   tools.add(new QuickGameMenu.Action(QuickGameMenu.RESET,"Tải lại game",()->{loadErrorShown=false;web.loadUrl(server.url());}).section("TRÒ CHƠI"));
+   tools.add(new QuickGameMenu.Action(QuickGameMenu.EXIT,"Thoát game",this::confirmExit).section("TRÒ CHƠI"));
+  }else{
   tools.add(new QuickGameMenu.Action(QuickGameMenu.TRANSLATE,"Việt hóa",this::translation));
   tools.add(new QuickGameMenu.Action(QuickGameMenu.LIVE,"Dịch trực tiếp",this::liveMenu));
   if(g.engine.equals("TyranoScript")||rpgWeb())tools.add(new QuickGameMenu.Action(QuickGameMenu.SETTINGS,"Font / cỡ chữ / xuống dòng",this::showTyranoAppearance));
@@ -90,6 +103,7 @@ public class PlayerActivity extends Activity {
   tools.add(new QuickGameMenu.Action(QuickGameMenu.AUDIO,"Âm thanh",()->{resumeAudio();gameToast("Chạm vào màn hình game và kiểm tra âm lượng đa phương tiện.");}));
   tools.add(new QuickGameMenu.Action(QuickGameMenu.EDIT,"Chỉnh bản dịch",this::editDialogue));
   tools.add(new QuickGameMenu.Action(QuickGameMenu.EXIT,"Thoát game",this::confirmExit));
+  }
   quickMenu.setControls(primary,tools);
  }
  void openNativeTrainer(){if(rpgWeb()){web.evaluateJavascript("(function(){var a=window.TsumigeyaAssist;if(a&&typeof a.openYuriPanel==='function'){a.openYuriPanel();return true;}return false;})()",r->{if(!"true".equals(r))trainer();});}else trainer();}

@@ -19,14 +19,16 @@ import java.util.List;
 
 /** Original compact game-control palette: six floating circles, no menu sheet or hamburger. */
 public final class QuickGameMenu extends FrameLayout {
-    public static final String CURSOR="cursor", STAR="star", PAD="pad", PAD_HIDDEN="pad-hidden", DIAGONAL="8D", FOUR="4D", EDIT="edit", KEYBOARD="keyboard", BACK="back", ROTATE="rotate", RESET="reset", TRANSLATE="translate", TRAINER="trainer", AUDIO="audio", EXIT="exit", INFO="info", SETTINGS="settings", FPS="fps", FILE="file", FOLDER="folder", PLAY="play", LIVE="live", CLOSE="close";
+    public static final String CURSOR="cursor", STAR="star", PAD="pad", PAD_HIDDEN="pad-hidden", DIAGONAL="8D", FOUR="4D", EDIT="edit", KEYBOARD="keyboard", BACK="back", ROTATE="rotate", RESET="reset", TRANSLATE="translate", TRAINER="trainer", AUDIO="audio", EXIT="exit", INFO="info", SETTINGS="settings", FPS="fps", FILE="file", FOLDER="folder", PLAY="play", LIVE="live", CLOSE="close", MENU="menu";
     public static final class Action {
-        public final String icon,title; public final Runnable run; public final boolean active;
+        public final String icon,title,section; public final Runnable run; public final boolean active;
         public Action(String icon,String title,Runnable run){this(icon,title,run,false);}
-        public Action(String icon,String title,Runnable run,boolean active){this.icon=icon;this.title=title;this.run=run;this.active=active;}
+        public Action(String icon,String title,Runnable run,boolean active){this(icon,title,run,active,"");}
+        private Action(String icon,String title,Runnable run,boolean active,String section){this.icon=icon;this.title=title;this.run=run;this.active=active;this.section=section;}
+        public Action section(String name){return new Action(icon,title,run,active,name==null?"":name);}
     }
     private final Context ctx;
-    private ImageButton quickReset;
+    private ImageButton quickReset;private View toolScrim;private String drawerTitle="",drawerSubtitle="",drawerNote="";
     private Runnable onRefresh; private java.util.function.Consumer<Boolean> visibilityListener, toolsListener;
     private final LinearLayout panel;
     private final ArrayList<Action> quick=new ArrayList<>(), tools=new ArrayList<>();
@@ -39,6 +41,12 @@ public final class QuickGameMenu extends FrameLayout {
     }
     int dp(float x){return Math.round(x*getResources().getDisplayMetrics().density);}
     public void setControls(List<Action> controls,List<Action> secondary){quick.clear();quick.addAll(controls);tools.clear();tools.addAll(secondary);if(open)render();}
+    /** Opt-in labelled drawer for a web engine; other engines retain their
+     * existing compact floating tools unchanged. */
+    public void setToolDrawer(String title,String subtitle,String note){
+        drawerTitle=title==null?"":title;drawerSubtitle=subtitle==null?"":subtitle;drawerNote=note==null?"":note;
+        if(open&&second)render();
+    }
     public void setOnRefresh(Runnable refresh){onRefresh=refresh;}
     public void setOnVisibility(java.util.function.Consumer<Boolean> listener){visibilityListener=listener;}
     public void setOnToolsVisibility(java.util.function.Consumer<Boolean> listener){toolsListener=listener;}
@@ -48,12 +56,63 @@ public final class QuickGameMenu extends FrameLayout {
     public void setAnchor(View anchor){int width=getWidth();if(width<=0&&anchor.getParent() instanceof View)width=((View)anchor.getParent()).getWidth();edge=width>0&&anchor.getLeft()+anchor.getWidth()/2<width/2?Gravity.START:Gravity.END;}
     public void open(){open=true;setSecondary(false);setVisibility(VISIBLE);bringToFront();render();if(visibilityListener!=null)visibilityListener.accept(true);}
     public void showTools(){open=true;setSecondary(true);setVisibility(VISIBLE);bringToFront();render();if(visibilityListener!=null)visibilityListener.accept(true);}
-    public void close(){open=false;setSecondary(false);setVisibility(GONE);panel.removeAllViews();if(quickReset!=null){removeView(quickReset);quickReset=null;}if(visibilityListener!=null)visibilityListener.accept(false);}
+    public void close(){open=false;setSecondary(false);setVisibility(GONE);panel.removeAllViews();removeToolScrim();if(quickReset!=null){removeView(quickReset);quickReset=null;}if(visibilityListener!=null)visibilityListener.accept(false);}
     public boolean back(){if(!open)return false;if(second){setSecondary(false);render();}else close();return true;}
     @Override protected void onSizeChanged(int w,int h,int oldw,int oldh){super.onSizeChanged(w,h,oldw,oldh);if(open)post(this::render);}
     private int circleSize(){int height=getHeight()>0?getHeight():getResources().getDisplayMetrics().heightPixels;return Math.max(dp(30),Math.min(dp(34),(height-dp(50))/5));}
+    private void removeToolScrim(){if(toolScrim!=null){removeView(toolScrim);toolScrim=null;}}
+    private boolean groupedDrawer(){return !drawerTitle.isEmpty();}
+    private GradientDrawable rounded(int fill,int border,int radius){
+        GradientDrawable d=new GradientDrawable();d.setColor(fill);d.setCornerRadius(dp(radius));
+        if(border!=0)d.setStroke(dp(1),border);return d;
+    }
+    private TextView text(String value,int color,float sp,boolean bold){
+        TextView t=new TextView(ctx);t.setText(value);t.setTextColor(color);t.setTextSize(sp);
+        if(bold)t.setTypeface(Typeface.create("sans-serif-medium",Typeface.NORMAL));
+        return t;
+    }
+    private void renderGroupedTools(){
+        // A light scrim catches outside taps only on the labelled tools page;
+        // closing it restores the exact gamepad/pointer state via toolsListener.
+        toolScrim=new View(ctx);toolScrim.setBackgroundColor(0x50000000);toolScrim.setContentDescription("Chạm ngoài để đóng menu");
+        toolScrim.setOnClickListener(v->close());addView(toolScrim,0,new FrameLayout.LayoutParams(-1,-1));
+        panel.bringToFront();panel.setBackground(rounded(0xFA242831,0xFF454A57,18));panel.setElevation(dp(9));panel.setPadding(dp(14),dp(12),dp(14),dp(12));panel.setClickable(true);
+        int screenW=getWidth()>0?getWidth():getResources().getDisplayMetrics().widthPixels,screenH=getHeight()>0?getHeight():getResources().getDisplayMetrics().heightPixels;
+        int availableW=Math.max(dp(100),screenW-dp(20)),availableH=Math.max(dp(100),screenH-dp(20));
+        FrameLayout.LayoutParams params=(FrameLayout.LayoutParams)panel.getLayoutParams();
+        params.width=Math.min(dp(338),availableW);params.height=Math.min(dp(580),availableH);params.gravity=edge|Gravity.TOP;params.setMargins(dp(10),dp(10),dp(10),dp(10));panel.setLayoutParams(params);
+        LinearLayout top=new LinearLayout(ctx);top.setGravity(Gravity.CENTER_VERTICAL);panel.addView(top,new LinearLayout.LayoutParams(-1,-2));
+        ImageButton back=iconButton(ctx,BACK,"Quay lại điều khiển",false);back.setOnClickListener(v->{setSecondary(false);render();});top.addView(back,new LinearLayout.LayoutParams(dp(36),dp(36)));
+        LinearLayout titles=new LinearLayout(ctx);titles.setOrientation(LinearLayout.VERTICAL);titles.setPadding(dp(10),0,dp(8),0);
+        TextView title=text(drawerTitle,0xFFF7F8FC,17,true);titles.addView(title);
+        if(!drawerSubtitle.isEmpty()){TextView sub=text(drawerSubtitle,0xFFB9C4DD,12,false);sub.setMaxLines(2);titles.addView(sub);}
+        top.addView(titles,new LinearLayout.LayoutParams(0,-2,1));
+        ImageButton close=iconButton(ctx,CLOSE,"Đóng menu trò chơi",false);close.setOnClickListener(v->close());top.addView(close,new LinearLayout.LayoutParams(dp(36),dp(36)));
+        View divider=new View(ctx);divider.setBackgroundColor(0xFF404552);LinearLayout.LayoutParams div=new LinearLayout.LayoutParams(-1,dp(1));div.setMargins(0,dp(10),0,dp(4));panel.addView(divider,div);
+        ScrollView scroll=new ScrollView(ctx);scroll.setFillViewport(false);scroll.setVerticalScrollBarEnabled(true);
+        LinearLayout list=new LinearLayout(ctx);list.setOrientation(LinearLayout.VERTICAL);scroll.addView(list,new ScrollView.LayoutParams(-1,-2));
+        String section=null;
+        for(Action action:tools){
+            if(!action.section.equals(section)){
+                section=action.section;
+                if(!section.isEmpty()){TextView group=text(section,0xFF9CAED2,12,true);group.setPadding(dp(4),dp(9),0,dp(5));list.addView(group,new LinearLayout.LayoutParams(-1,-2));}
+            }
+            LinearLayout row=new LinearLayout(ctx);row.setOrientation(LinearLayout.HORIZONTAL);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(10),dp(5),dp(10),dp(5));row.setMinimumHeight(dp(48));row.setFocusable(true);row.setClickable(true);
+            GradientDrawable fill=rounded(action.active?0xFF3B465E:0xFF2E333F,0xFF414755,10);row.setBackground(new RippleDrawable(ColorStateList.valueOf(0x30FFFFFF),fill,rounded(Color.WHITE,0,10)));
+            android.widget.ImageView icon=new android.widget.ImageView(ctx);icon.setImageDrawable(iconDrawable(ctx,action.icon));icon.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);icon.setPadding(dp(3),dp(3),dp(3),dp(3));icon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);row.addView(icon,new LinearLayout.LayoutParams(dp(29),dp(29)));
+            TextView label=text(action.title,EXIT.equals(action.icon)?0xFFFFB1B1:0xFFF2F5FB,14,true);label.setPadding(dp(10),0,dp(5),0);label.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);row.addView(label,new LinearLayout.LayoutParams(0,-2,1));
+            TextView arrow=text("›",0xFF9FB0D1,21,false);arrow.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);row.addView(arrow,new LinearLayout.LayoutParams(-2,-2));
+            row.setContentDescription(action.title);row.setOnClickListener(v->perform(action,true));
+            LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(-1,-2);rp.setMargins(0,0,0,dp(5));list.addView(row,rp);
+        }
+        panel.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        if(!drawerNote.isEmpty()){
+            TextView note=text(drawerNote,0xFFB6BFCE,11,false);note.setPadding(dp(4),dp(5),dp(4),0);note.setMaxLines(2);panel.addView(note,new LinearLayout.LayoutParams(-1,-2));
+        }
+    }
     private void render(){
-        panel.removeAllViews();if(quickReset!=null){removeView(quickReset);quickReset=null;}int size=circleSize();int gap=dp(10);FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)panel.getLayoutParams();lp.gravity=edge|Gravity.TOP;lp.setMargins(gap,gap,gap,gap);panel.setLayoutParams(lp);
+        panel.removeAllViews();removeToolScrim();if(quickReset!=null){removeView(quickReset);quickReset=null;}panel.setElevation(0);panel.setPadding(dp(3),0,dp(3),0);panel.setClickable(false);int size=circleSize();int gap=dp(10);FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)panel.getLayoutParams();lp.width=-2;lp.height=-2;lp.gravity=edge|Gravity.TOP;lp.setMargins(gap,gap,gap,gap);panel.setLayoutParams(lp);
+        if(second&&groupedDrawer()){renderGroupedTools();return;}
         if(!second){panel.setBackground(null);
             // The staggered 3/2/1 arrangement follows the control interaction model,
             // while all pictograms are drawn here rather than reusing another APK.
@@ -126,6 +185,7 @@ public final class QuickGameMenu extends FrameLayout {
             switch(icon){
                 case CURSOR:fill(canvas,9,4,39,27,26,27,20,43,14,40,20,25,9,32);break;
                 case STAR:fill(canvas,24,2,31,17,46,24,31,31,24,46,17,31,2,24,17,17);break;
+                case MENU:line(canvas,8,12,40,12);line(canvas,8,24,40,24);line(canvas,8,36,40,36);break;
                 case PAD:case PAD_HIDDEN:round(canvas,4,12,44,36,10);p.setColor(0xff29292c);line(canvas,9,24,21,24);line(canvas,15,18,15,30);canvas.drawCircle(34,20,2.7f,p);canvas.drawCircle(39,26,2.7f,p);canvas.drawCircle(29,26,2.7f,p);if(PAD_HIDDEN.equals(icon)){p.setColor(0xff2b2b2e);p.setStrokeWidth(8);line(canvas,6,5,42,43);p.setColor(Color.WHITE);p.setStrokeWidth(4);line(canvas,6,5,42,43);}break;
                 case EDIT:fill(canvas,7,34,33,8,41,16,15,42,4,44);p.setColor(0xff29292c);line(canvas,29,12,37,20);break;
                 case KEYBOARD:round(canvas,3,10,45,37,5);p.setColor(0xff29292c);for(int x=8;x<43;x+=7)for(int y=15;y<29;y+=6)round(canvas,x,y,x+4,y+4,1);round(canvas,13,31,35,34,1);break;

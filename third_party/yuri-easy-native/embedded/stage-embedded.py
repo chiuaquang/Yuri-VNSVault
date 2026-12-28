@@ -4,7 +4,7 @@ No external game, executable, audio asset, or private user data is copied.
 The native runtime already uses org.yuri.sdl3; SDL2 is not modified.
 """
 from pathlib import Path
-import shutil,hashlib,re,sys,xml.etree.ElementTree as ET
+import shutil,hashlib,re,sys,subprocess,xml.etree.ElementTree as ET
 root=Path(sys.argv[1]).resolve()
 src=Path(sys.argv[2]).resolve()
 out=root/'build/easyrpg-embedded'
@@ -29,6 +29,7 @@ for p in (src/'sdl').glob('*.java'):
     assert 'package org.yuri.sdl3;' in p.read_text()
     shutil.copy2(p,dst/p.name)
 for p in (here/'java').glob('*.java'): shutil.copy2(p,out/'java/org/easyrpg/player/player'/p.name)
+subprocess.run([sys.executable,str(here/'apply-ui.py'),str(out/'java')],check=True)
 for p in (src/'native').glob('*.so'):
     (out/'jniLibs/arm64-v8a').mkdir(parents=True,exist_ok=True);shutil.copy2(p,out/'jniLibs/arm64-v8a'/p.name)
 (out/'assets').mkdir();shutil.copy2(src/'yuri-rtp-graphics.zip',out/'assets/yuri-rtp-graphics.zip')
