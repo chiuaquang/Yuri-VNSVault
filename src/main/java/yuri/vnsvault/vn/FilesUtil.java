@@ -35,7 +35,7 @@ final class FilesUtil {
    if(in==null)throw new IOException("Không đọc được ZIP/7z/RAR/APK");
    // Stream ordinary ZIPs from cloud providers; only seek-only formats or
    // password-protected ZIP require a temporary copy.
-   if(suffix.equals(".zip")&&password==null){unzip(in,dest);return;}
+   if(suffix.equals(".zip")&&password==null){phase("Đang giải nén ZIP trực tiếp");unzip(in,dest);return;}
    File archive=File.createTempFile("game-",suffix,c.getCacheDir());
    try{
     phase("Đang đọc tệp nén từ nguồn không hỗ trợ truy cập trực tiếp");
@@ -70,9 +70,10 @@ final class FilesUtil {
     String rawName=e.getName();if(e.isDirectory()&&("./".equals(rawName)||".".equals(rawName)))continue;
     String name=ArchivePath.checked(rawName,false);if(!seen.add(name))throw new IOException("ZIP chứa đường dẫn trùng");
     if(e.isDirectory())ArchivePath.ensureDirectory(ArchivePath.destination(dest,name));
-    else{ImportProgress.file(name);File f=ArchivePath.newOutput(dest,name);try(OutputStream o=new FileOutputStream(f)){int n;while((n=z.read(b))!=-1){ImportProgress.bytes(n);total+=n;if(total>ArchivePath.MAX_BYTES)throw new IOException("ZIP quá lớn");o.write(b,0,n);}}}
+    else{ImportProgress.file(name);File f=ArchivePath.newOutput(dest,name);try(OutputStream o=new FileOutputStream(f)){int n;while((n=z.read(b))!=-1){ImportProgress.check();total+=n;if(total>ArchivePath.MAX_BYTES)throw new IOException("ZIP quá lớn");o.write(b,0,n);ImportProgress.bytes(n);}}}
     z.closeEntry();
    }
+   ImportProgress.finish();
   }catch(ZipException e){if(ArchivePasswordRequired.detected(e))throw new ArchivePasswordRequired(false);throw e;}
  }
  static void zipDir(File root,File file,String prefix)throws IOException{try(ZipOutputStream z=new ZipOutputStream(new BufferedOutputStream(new FileOutputStream(file)))){z.setLevel(0);zipVisit(root,root,z,prefix);}}

@@ -60,6 +60,7 @@ final class RarGameImport {
     }
     if(written[0]!=size)throw new IOException("RAR dữ liệu không đầy đủ");
    }
+   ImportProgress.finish();
   }catch(WrongPasswordException|InitDeciphererFailedException e){throw new ArchivePasswordRequired(password!=null);}
   catch(CorruptHeaderException e){if(password!=null)throw new ArchivePasswordRequired(true);throw new IOException("RAR bị lỗi header");}
   catch(CrcErrorException e){if(password!=null)throw new ArchivePasswordRequired(true);throw new IOException("RAR bị lỗi CRC");}

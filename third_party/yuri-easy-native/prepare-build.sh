@@ -19,6 +19,8 @@ pin https://github.com/EasyRPG/liblcf.git "$LCF" "$WORK/Player/lib/liblcf"
 cd "$WORK/Player"
 git apply --check "$HERE/upstream/dialogue.patch"
 git apply "$HERE/upstream/dialogue.patch"
+git apply --check "$HERE/upstream/save-exit.patch"
+git apply "$HERE/upstream/save-exit.patch"
 git apply --check "$HERE/rtp/upstream/rtp-graphics.patch"
 git apply "$HERE/rtp/upstream/rtp-graphics.patch"
 mkdir -p builds/android/app/src/main/assets
@@ -30,6 +32,7 @@ python3 - <<'PY'
 from pathlib import Path
 p=Path('builds/android/app/build.gradle')
 s=p.read_text().replace("compileSdkVersion 37","compileSdkVersion 36").replace("targetSdkVersion 37","targetSdkVersion 36").replace('applicationId "org.easyrpg.player"','applicationId "yuri.vnsvault.easyrpg"').replace('assetPacks = [":assets"]','// Standalone APK companion, no Play asset delivery')
+s=s.replace('signingConfig = signingConfigs.release','signingConfig = null')
 p.write_text(s)
 p=Path('builds/android/gradle.properties')
 s=p.read_text(); import re
@@ -40,6 +43,7 @@ p.write_text(s)
 p=Path('builds/android/app/src/main/AndroidManifest.xml')
 s=p.read_text().replace('<application','<uses-permission android:name="yuri.vnsvault.permission.EASYRPG_BRIDGE"/>\n    <queries><package android:name="yuri.vnsvault.vn"/></queries>\n    <application',1)
 s=s.replace('android:allowBackup="true"','android:allowBackup="false"').replace('android:label="@string/app_name"','android:label="Yuri EasyRPG"')
+s=s.replace('<!-- Startup Activity -->','<provider android:name=".player.YuriSaveProvider" android:authorities="yuri.vnsvault.easyrpg.saves" android:exported="true" android:readPermission="yuri.vnsvault.permission.EASYRPG_BRIDGE" android:writePermission="yuri.vnsvault.permission.EASYRPG_BRIDGE"/>\n        <!-- Startup Activity -->')
 s=s.replace('<!-- Startup Activity -->','<activity android:name=".player.YuriLaunchActivity" android:permission="yuri.vnsvault.permission.EASYRPG_BRIDGE" android:exported="true"/>\n        <!-- Startup Activity -->')
 s=s.replace('android:exported="true"\n            android:preferMinimalPostProcessing','android:exported="false"\n            android:preferMinimalPostProcessing')
 p.write_text(s)
@@ -62,11 +66,11 @@ yes | ./android-sdk/cmdline-tools/latest/bin/sdkmanager --sdk_root="$PWD/android
 export ANDROID_HOME="$PWD/android-sdk" ANDROID_SDK_ROOT="$PWD/android-sdk"
 export EASYRPG_BUILDSCRIPTS="$WORK/buildscripts"
 cd "$WORK/Player/builds/android"
-# Gradle debug output is NOT release-signed; CI signing must use Yuri signing identity.
-# A separate release build can provide Gradle ORG_GRADLE_PROJECT_RELEASE_STORE_* secrets.
-./gradlew --no-daemon :app:assembleDebug -PABI_FILTERS_DEBUG=arm64-v8a -PcmakeOptions=-DPLAYER_BUILD_LIBLCF=ON
-APK=app/build/outputs/apk/debug/app-debug.apk
+# Build unsigned release APK. The original Yuri signing identity is applied outside CI.
+./gradlew --no-daemon :app:assembleRelease -PABI_FILTERS_RELEASE=arm64-v8a -PcmakeOptions=-DPLAYER_BUILD_LIBLCF=ON
+APK=app/build/outputs/apk/release/app-release-unsigned.apk
 test -s "$APK"
 unzip -l "$APK" | grep 'lib/arm64-v8a/libeasyrpg_android.so'
 unzip -l "$APK" | grep 'lib/arm64-v8a/libSDL3.so'
-echo "Unsigned-for-Yuri debug companion at $APK; do not release."
+unzip -l "$APK" | grep 'assets/yuri-rtp-graphics.zip'
+echo "Unsigned release companion at $APK; sign with original Yuri key before distribution."

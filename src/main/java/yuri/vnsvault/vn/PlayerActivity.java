@@ -2,7 +2,7 @@ package yuri.vnsvault.vn;
 import android.app.*;import android.os.*;import android.content.*;import android.graphics.Color;import android.graphics.drawable.GradientDrawable;import android.view.*;import android.webkit.*;import android.widget.*;import java.io.*;import java.net.HttpURLConnection;import java.util.*;import org.json.*;
 import com.hatkid.mkxpz.ui.QuickGameMenu;import com.hatkid.mkxpz.touch.TouchOverlay;import com.hatkid.mkxpz.touch.TouchLayout;import com.hatkid.mkxpz.touch.WebKeySpec;
 public class PlayerActivity extends Activity {
- Game g;volatile LocalServer server;WebView web;FrameLayout frame,controls;TouchOverlay touch;ImageButton controlMenu;QuickGameMenu quickMenu;WebPointerView pointerView;boolean webMouse=false,webDiagonal=true;long started;volatile boolean closing=false;boolean show=true,returnFromTranslator=false,loadErrorShown=false;String launchSource,launchTarget;TextView status;int dp(int x){return Math.round(x*getResources().getDisplayMetrics().density);} @Override public void onCreate(Bundle b){super.onCreate(b);setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);getWindow().getDecorView().setSystemUiVisibility(5894);frame=new FrameLayout(this);frame.setBackgroundColor(Color.BLACK);setContentView(frame);status=new TextView(this);status.setText("Đang chuẩn bị trò chơi…");status.setTextColor(Color.WHITE);status.setGravity(17);frame.addView(status,new FrameLayout.LayoutParams(-1,-1));try{g=new Game(new JSONObject(getIntent().getStringExtra("game")));show=getSharedPreferences("gamepad",0).getBoolean(g.id+"-visible",false);}catch(Exception e){finish();return;}new Thread(()->{try{LocalServer s=new LocalServer(this,g,getIntent().getBooleanExtra("yuri.skip_live_once",false));try{s.checkLaunch();}catch(Exception ex){s.close();throw ex;}runOnUiThread(()->{if(closing){s.close();return;}server=s;initWeb();});}catch(Exception e){runOnUiThread(()->{if(!closing&&!isFinishing())new AlertDialog.Builder(this).setTitle("Không thể chạy game").setMessage(e.getMessage()==null?e.getClass().getSimpleName():e.getMessage()).setCancelable(false).setPositiveButton("Quay lại",(d,w)->finish()).show();});}},"player-prepare").start();}
+ Game g;volatile LocalServer server;WebView web;FrameLayout frame,controls;TouchOverlay touch;ImageButton controlMenu;QuickGameMenu quickMenu;WebPointerView pointerView;boolean webMouse=false,webDiagonal=true;long started;volatile boolean closing=false,easyNativeGet=false;boolean show=true,returnFromTranslator=false,loadErrorShown=false;String launchSource,launchTarget;TextView status;int dp(int x){return Math.round(x*getResources().getDisplayMetrics().density);} @Override public void onCreate(Bundle b){super.onCreate(b);setVolumeControlStream(android.media.AudioManager.STREAM_MUSIC);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);getWindow().getDecorView().setSystemUiVisibility(5894);frame=new FrameLayout(this);frame.setBackgroundColor(Color.BLACK);setContentView(frame);status=new TextView(this);status.setText("Đang chuẩn bị trò chơi…");status.setTextColor(Color.WHITE);status.setGravity(17);frame.addView(status,new FrameLayout.LayoutParams(-1,-1));try{g=new Game(new JSONObject(getIntent().getStringExtra("game")));show=getSharedPreferences("gamepad",0).getBoolean(g.id+"-visible",false);}catch(Exception e){finish();return;}new Thread(()->{try{LocalServer s=new LocalServer(this,g,getIntent().getBooleanExtra("yuri.skip_live_once",false));try{s.checkLaunch();}catch(Exception ex){s.close();throw ex;}runOnUiThread(()->{if(closing){s.close();return;}server=s;initWeb();});}catch(Exception e){runOnUiThread(()->{if(!closing&&!isFinishing())new AlertDialog.Builder(this).setTitle("Không thể chạy game").setMessage(e.getMessage()==null?e.getClass().getSimpleName():e.getMessage()).setCancelable(false).setPositiveButton("Quay lại",(d,w)->finish()).show();});}},"player-prepare").start();}
  void initWeb(){launchSource=server.launchSource;launchTarget=server.launchTarget;frame.removeAllViews();web=new WebView(this);web.setBackgroundColor(Color.BLACK);WebSettings s=web.getSettings();s.setJavaScriptEnabled(true);s.setDomStorageEnabled(true);s.setDatabaseEnabled(true);s.setAllowFileAccess(false);s.setAllowContentAccess(false);s.setAllowFileAccessFromFileURLs(false);s.setAllowUniversalAccessFromFileURLs(false);s.setMediaPlaybackRequiresUserGesture(false);s.setUseWideViewPort(true);s.setLoadWithOverviewMode(true);s.setSupportZoom(false);s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);String host=server.host();web.setWebViewClient(new WebViewClient(){
   boolean local(String url){return url.startsWith(host+"/")||url.equals(host);}
   boolean passive(String url){return url.startsWith("blob:")||url.startsWith("data:");}
@@ -11,13 +11,14 @@ public class PlayerActivity extends Activity {
    String u=r.getUrl().toString();
    if(passive(u))return null;
    if(!local(u))return errorResponse(403,"Blocked","Yêu cầu ngoài game đã bị chặn.");
+   if(EasyRpgWebPolicy.nativeGet(easyNativeGet,host,u,r.getMethod()))return null;
    // GET/HEAD are streamed straight from the app's loopback server. Never copy the game,
    // expose Android filesystem paths to WebView, or send local game content through a proxy.
    if("GET".equals(r.getMethod())||"HEAD".equals(r.getMethod()))return localResponse(u,r.getMethod(),r.getRequestHeaders());
    return null; // POST/PUT/DELETE retain native WebView handling, with session cookie.
   }
   @Override public void onReceivedError(WebView w,WebResourceRequest req,WebResourceError error){if(req.isForMainFrame()||easyCriticalResource(req.getUrl().toString()))showLoadError(error.getDescription().toString());}
-  @Override public void onReceivedHttpError(WebView w,WebResourceRequest req,WebResourceResponse response){if(req.isForMainFrame()||easyCriticalResource(req.getUrl().toString()))showLoadError("HTTP "+response.getStatusCode()+" — "+response.getReasonPhrase());}
+  @Override public void onReceivedHttpError(WebView w,WebResourceRequest req,WebResourceResponse response){boolean critical=req.isForMainFrame()||easyCriticalResource(req.getUrl().toString());if(EasyRpgWebPolicy.fallback(easyNativeGet,critical,response.getStatusCode()))easyNativeGet=false;if(critical)showLoadError("HTTP "+response.getStatusCode()+" — "+response.getReasonPhrase());}
   @Override public void onPageFinished(WebView view,String url){if(!loadErrorShown)resumeAudio();}
   @Override public boolean onRenderProcessGone(WebView view,RenderProcessGoneDetail detail){
    // A dead renderer cannot be reused. Leave saved data intact and let
@@ -35,7 +36,7 @@ public class PlayerActivity extends Activity {
     .setCancelable(false).setPositiveButton("Về thư viện",(d,w)->finish()).show();
    return true;
   }
- });web.setWebChromeClient(new WebChromeClient(){@Override public boolean onConsoleMessage(ConsoleMessage m){android.util.Log.d("LXGameEngine",m.message());return true;}});frame.addView(web,new FrameLayout.LayoutParams(-1,-1));controls=new FrameLayout(this);frame.addView(controls,new FrameLayout.LayoutParams(-1,-1));controls.setClickable(false);createControls();CookieManager cookies=CookieManager.getInstance();cookies.setAcceptCookie(true);cookies.setCookie(host,server.cookie()+"; Path=/; HttpOnly; SameSite=Strict",ok->{if(!closing&&web!=null)web.loadUrl(server.url());});started=System.currentTimeMillis();}
+ });web.setWebChromeClient(new WebChromeClient(){@Override public boolean onConsoleMessage(ConsoleMessage m){android.util.Log.d("LXGameEngine",m.message());return true;}});frame.addView(web,new FrameLayout.LayoutParams(-1,-1));controls=new FrameLayout(this);frame.addView(controls,new FrameLayout.LayoutParams(-1,-1));controls.setClickable(false);createControls();CookieManager cookies=CookieManager.getInstance();cookies.setAcceptCookie(true);cookies.setCookie(host,server.cookie()+"; Path=/; HttpOnly; SameSite=Strict",ok->{easyNativeGet=g!=null&&EasyRpgWebPolicy.enabled(g.engine,ok);if(!closing&&web!=null)web.loadUrl(server.url());});started=System.currentTimeMillis();}
  WebResourceResponse errorResponse(int code,String reason,String message){
   return new WebResourceResponse("text/plain","UTF-8",code,reason,Collections.singletonMap("Cache-Control","no-store"),new ByteArrayInputStream(message.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
  }
@@ -82,6 +83,7 @@ public class PlayerActivity extends Activity {
   primary.add(new QuickGameMenu.Action(QuickGameMenu.RESET,"Tải lại game",()->{loadErrorShown=false;web.loadUrl(server.url());}));
   tools.add(new QuickGameMenu.Action(QuickGameMenu.TRANSLATE,"Việt hóa",this::translation));
   tools.add(new QuickGameMenu.Action(QuickGameMenu.LIVE,"Dịch trực tiếp",this::liveMenu));
+  if(g.engine.equals("TyranoScript"))tools.add(new QuickGameMenu.Action(QuickGameMenu.SETTINGS,"Font / cỡ chữ / xuống dòng",this::showTyranoAppearance));
   tools.add(new QuickGameMenu.Action(QuickGameMenu.TRAINER,"Trainer",this::openNativeTrainer));
   tools.add(new QuickGameMenu.Action(QuickGameMenu.ROTATE,"Xoay màn hình",()->setRequestedOrientation(getRequestedOrientation()==android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT?android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE:android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT)));
   tools.add(new QuickGameMenu.Action(QuickGameMenu.RESET,"Tải lại game",()->{loadErrorShown=false;web.loadUrl(server.url());}));
@@ -113,6 +115,48 @@ public class PlayerActivity extends Activity {
     },"edit-game-translation").start());
    }catch(Exception e){gameToast("Chưa có hội thoại gần đây. Hãy chơi tới đoạn hội thoại rồi thử lại.");}
   });
+ }
+ private boolean tyranoAppearanceBusy;
+ void showTyranoAppearance(){
+  final LocalServer active=server;
+  if(active==null||web==null||closing||!g.engine.equals("TyranoScript"))return;
+  if(tyranoAppearanceBusy){gameToast("Đang áp dụng cấu hình hiển thị");return;}
+  final SharedPreferences saved=getSharedPreferences("translation",0);
+  List<YuriFonts.Entry> fonts=YuriFonts.entries(this);List<String> labels=new ArrayList<>();labels.add("Font gốc của game");
+  String selected=saved.getString(g.id+YuriFonts.KEY,"");int choice=0;
+  for(int i=0;i<fonts.size();i++){labels.add(fonts.get(i).label());if(fonts.get(i).id.equals(selected))choice=i+1;}
+  LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);box.setPadding(dp(18),dp(10),dp(18),dp(8));
+  TextView hint=new TextView(this);hint.setText("Áp dụng trực tiếp cho thoại và lựa chọn chữ chuẩn; không đổi ảnh, chữ trang trí đặc biệt hoặc mã game.");box.addView(hint);
+  Spinner picker=new Spinner(this);ArrayAdapter<String> adapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,labels);adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);picker.setAdapter(adapter);picker.setSelection(choice);box.addView(picker);
+  TextView preview=new TextView(this);preview.setText(YuriFonts.SAMPLE);preview.setTextSize(20);preview.setPadding(0,dp(8),0,dp(8));box.addView(preview);
+  picker.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
+   public void onItemSelected(android.widget.AdapterView<?> parent,android.view.View view,int pos,long id){preview.setTypeface(pos==0?android.graphics.Typeface.DEFAULT:YuriFonts.preview(PlayerActivity.this,fonts.get(pos-1)));}
+   public void onNothingSelected(android.widget.AdapterView<?> parent){}
+  });
+  int initialSize=Math.max(50,Math.min(100,Math.round(saved.getFloat(g.id+"-font",.92f)*100)));
+  TextView sizeLabel=new TextView(this);sizeLabel.setText("Cỡ chữ • "+initialSize+"%");box.addView(sizeLabel);
+  SeekBar size=new SeekBar(this);size.setMax(50);size.setProgress(initialSize-50);box.addView(size);
+  size.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar bar,int value,boolean user){sizeLabel.setText("Cỡ chữ • "+(50+value)+"%");preview.setTextSize(20f*(50+value)/100f);}public void onStartTrackingTouch(SeekBar bar){}public void onStopTrackingTouch(SeekBar bar){}});
+  preview.setTextSize(20f*initialSize/100f);
+  CheckBox wrap=new CheckBox(this);wrap.setText("Tự xuống dòng (Word Wrap)");wrap.setChecked(saved.getBoolean(g.id+"-wrap",true));box.addView(wrap);
+  int initialWidth=Math.max(50,Math.min(100,saved.getInt(g.id+"-wrap-width",100)));
+  TextView widthLabel=new TextView(this);widthLabel.setText("Độ rộng trong khung thoại • "+initialWidth+"%");box.addView(widthLabel);
+  SeekBar width=new SeekBar(this);width.setMax(50);width.setProgress(initialWidth-50);width.setEnabled(wrap.isChecked());box.addView(width);
+  wrap.setOnCheckedChangeListener((v,on)->width.setEnabled(on));
+  width.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar bar,int value,boolean user){widthLabel.setText("Độ rộng trong khung thoại • "+(50+value)+"%");}public void onStartTrackingTouch(SeekBar bar){}public void onStopTrackingTouch(SeekBar bar){}});
+  TextView language=new TextView(this);language.setText("Ngôn ngữ: "+TranslationLanguage.label(launchSource)+" → "+TranslationLanguage.label(launchTarget)+". Đổi cặp ngôn ngữ trong Xưởng rồi mở lại game.");box.addView(language);
+  ScrollView scroll=new ScrollView(this);scroll.addView(box);
+  new AlertDialog.Builder(this).setTitle("TyranoScript • Hiển thị").setView(scroll).setNegativeButton("Hủy",null).setPositiveButton("Áp dụng",(d,w)->{
+   if(tyranoAppearanceBusy||closing||server!=active)return;
+   int pos=picker.getSelectedItemPosition();String id=pos<=0?"":fonts.get(pos-1).id;
+   int fontScale=50+size.getProgress(),wrapWidth=50+width.getProgress();boolean autoWrap=wrap.isChecked();tyranoAppearanceBusy=true;
+   new Thread(()->{try{
+    JSONObject config=active.setTyranoAppearance(id,fontScale,autoWrap,wrapWidth);
+    runOnUiThread(()->{if(closing||web==null||server!=active){tyranoAppearanceBusy=false;return;}
+     web.evaluateJavascript("(function(){var a=window.__YuriTyranoAppearance;return !!(a&&a.apply("+config.toString()+"));})()",result->{tyranoAppearanceBusy=false;gameToast("true".equals(result)?"Đã áp dụng font và xuống dòng":"Đã lưu cấu hình; mở lại game để áp dụng");});
+    });
+   }catch(Exception e){runOnUiThread(()->{tyranoAppearanceBusy=false;if(!closing)gameToast("Không áp dụng được cấu hình: "+ProviderFailure.reason(e));});}},"tyrano-appearance").start();
+  }).show();
  }
  private boolean translationTitlePending=false;
  void translation(){LocalServer active=server;if(active==null)return;final int[] entries={active.cachedDictionaryCount()};String subtitle=translationTitle(entries[0]);AlertDialog dialog=new AlertDialog.Builder(this).setTitle(subtitle).setItems(new String[]{"Mở xưởng dịch ngay","Bật bản dịch","Song ngữ","Hiện văn bản gốc","Kiểm tra trạng thái","Chỉnh sửa bản dịch trực tiếp"},(d,w)->{if(w==5){editDialogue();return;}if(w==0){openInGameTranslator();return;}if(w==4){if(webTranslation())web.evaluateJavascript("(function(){var a=window.TsumigeyaAssist,l=window.__YuriLive;return a?{ready:!!a.translationReady,count:a.dictionaryCount?a.dictionaryCount():0,errors:a.errors,live:l&&l.status?l.status():null}:null})()",r->translationStatus(entries[0],r));else gameToast(entries[0]+" bản dịch; mở lại game để nạp từ điển.");return;}if(entries[0]==0&&w!=3&&active.cachedDictionaryCount()==0){new AlertDialog.Builder(this).setTitle("Chưa có bản dịch").setMessage("Bật dịch không tự tạo bản dịch. Anh cần dịch văn bản hoặc nhập từ điển trước.").setPositiveButton("Mở xưởng dịch",(di,k)->openInGameTranslator()).setNegativeButton("Đóng",null).show();return;}if(!launchSource.equals(AssistConfig.source(this,g))||!launchTarget.equals(AssistConfig.target(this,g))){gameToast("Hãy mở lại game để dùng cặp ngôn ngữ đã chọn.");return;}String mode=w==1?"translated":w==2?"bilingual":"original";if(w==2&&g.engine.equals("TyranoScript")){gameToast("TyranoScript chỉ hỗ trợ bản dịch hoặc văn bản gốc.");return;}getSharedPreferences("translation",0).edit().putBoolean(g.id,w!=3).putString(g.id+"-display",mode).apply();applyGameTranslation(mode,true);}).show();

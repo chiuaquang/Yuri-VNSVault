@@ -53,6 +53,18 @@ public final class TyranoLiveLaunchTest{
    try{ok(save.getResponseCode()==200,"Tyrano private save write over token bridge");}finally{save.disconnect();}
    HttpURLConnection blocked=saveRequest(server,"GET","invalid-token");
    try{ok(blocked.getResponseCode()==403,"Tyrano save private bridge blocks invalid session token");}finally{blocked.disconnect();}
+   JSONObject appearance=server.setTyranoAppearance(YuriFonts.SANS,70,true,60);
+   ok(appearance.optString("selectedFontId").equals(YuriFonts.SANS)&&Math.abs(appearance.optDouble("fontScale")-.70)<.001&&Math.abs(appearance.optDouble("wrapWidth")-.60)<.001&&appearance.getBoolean("wordWrap"),"Tyrano appearance applies font, size and wrap width in active session");
+   String liveFont=appearance.getString("tyranoFontUrl");
+   HttpURLConnection font=server.openLocal(server.host()+liveFont,"GET",java.util.Collections.emptyMap());
+   try(InputStream fin=font.getInputStream()){ok(font.getResponseCode()==200&&"font/ttf".equals(font.getContentType())&&fin.read()==0,"Tyrano user-selected registered font served in active session");}finally{font.disconnect();}
+   boolean badFont=false;try{server.setTyranoAppearance("../unknown.ttf",70,true,60);}catch(IOException e){badFont=true;}
+   ok(badFont&&SavedTranslationLaunchTest.response(server,"config.json").getString("selectedFontId").equals(YuriFonts.SANS),"Tyrano unregistered font rejected without losing active font");
+   JSONObject original=server.setTyranoAppearance("",100,false,100);
+   ok(!original.getBoolean("selectedFont")&&original.optString("tyranoFontUrl").isEmpty()&&!original.getBoolean("wordWrap"),"Tyrano original font and wrapping restored");
+   HttpURLConnection staleFont=server.openLocal(server.host()+liveFont,"GET",java.util.Collections.emptyMap());
+   try{ok(staleFont.getResponseCode()==404,"Tyrano stale dynamic font URL no longer serves old selected face");}finally{staleFont.disconnect();}
+   server.setTyranoAppearance(YuriFonts.SERIF,80,true,75);
    ok(server.startLive("google","")&&server.live!=null,"Tyrano accepts existing Android live provider");
    ok(SavedTranslationLaunchTest.response(server,"config.json").getBoolean("liveTranslation"),"Tyrano config exposes enabled live translation");
    ok(bridge(server,"Hello world").optString("Hello world").equals("Xin chào thế giới"),"Tyrano live HTTP bridge returns cached translation with no provider network");
@@ -60,6 +72,11 @@ public final class TyranoLiveLaunchTest{
    ok(SavedTranslationLaunchTest.response(server,"translations.json").optString("Hello world").equals("Chào thế giới"),"Manual edit updates Tyrano runtime dictionary");
    server.stopLive();
    ok(!SavedTranslationLaunchTest.response(server,"config.json").getBoolean("liveTranslation"),"Tyrano live can stop");
+  }
+  try(LocalServer server=SavedTranslationLaunchTest.openTestServer(c,g,true)){
+   JSONObject conf=SavedTranslationLaunchTest.response(server,"config.json");
+   ok(YuriFonts.SERIF.equals(conf.getString("selectedFontId"))&&Math.abs(conf.optDouble("fontScale")-.8)<.001&&Math.abs(conf.optDouble("wrapWidth")-.75)<.001,"Tyrano appearance persisted per game at new launch");
+   ok(SavedTranslationLaunchTest.response(server,"translations.json").has("Hello world"),"Tyrano changing font does not change dictionary or selected language pair");
   }
   // Same actual HTTP bridge and pair pinning used by the new Tyrano JS
   // hook. An injected ML Kit transport makes the tests network-independent.

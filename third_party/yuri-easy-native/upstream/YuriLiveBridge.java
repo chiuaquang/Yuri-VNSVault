@@ -21,18 +21,23 @@ public final class YuriLiveBridge {
     private static final LinkedHashMap<String,Long> rejected=new LinkedHashMap<>();
     private static Context context;
     private static String id="",source="",target="",token="";
-    private static boolean enabled,loading,scheduled;
+    private static boolean enabled,loading,scheduled,wrap;
     private static long generation;
     private YuriLiveBridge() {}
 
     public static synchronized void start(Context c,String gameId,String from,String to,String session,boolean live) {
+        start(c,gameId,from,to,session,live,false);
+    }
+    public static synchronized void start(Context c,String gameId,String from,String to,String session,boolean live,boolean wordWrap) {
+        wrap=wordWrap;
         generation++; context=c.getApplicationContext();id=gameId;source=from;target=to;token=session;
         enabled=live;loading=true;scheduled=false;saved.clear();targets.clear();pending.clear();rejected.clear();
         long gen=generation;worker.execute(()->load(gen,c,gameId,from,to,session));
     }
     public static synchronized void stop() {
-        generation++; enabled=false;loading=false;scheduled=false;pending.clear();rejected.clear();saved.clear();targets.clear();context=null;id="";token="";
+        generation++; enabled=false;wrap=false;loading=false;scheduled=false;pending.clear();rejected.clear();saved.clear();targets.clear();context=null;id="";token="";
     }
+    public static synchronized boolean wordWrap(){return wrap;}
     private static void load(long gen,Context c,String game,String from,String to,String session) {
         LinkedHashMap<String,String> result=new LinkedHashMap<>();
         Uri uri=BROKER.buildUpon().appendPath("dictionary").appendPath(game).appendPath(session).appendPath(from).appendPath(to).build();

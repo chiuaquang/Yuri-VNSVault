@@ -8,6 +8,8 @@ test -f "$ndk/build/cmake/android.toolchain.cmake"
 work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
 cp -a third_party/onscripter-engine "$work/source"
 patch -d "$work/source" -p1 --batch --forward < tools/ons-saved-translation.patch
+patch -d "$work/source" -p1 --batch --forward < tools/ons-live-translation.patch
+patch -d "$work/source" -p1 --batch --forward < tools/ons-live-hardening.patch
 cmake -S "$work/source" -B "$work/build" -G Ninja \
  -DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" \
  -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM=android-26 -DANDROID_STL=c++_static \

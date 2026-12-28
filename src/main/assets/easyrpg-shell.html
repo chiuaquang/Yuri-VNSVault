@@ -33,6 +33,41 @@
     var failed = false, initialized = false, settled = false, lost = false;
     var started = Date.now(), timer = null;
     var seen = {index: false, database: false, tree: false};
+
+    // The official SDL3 WebAssembly backend presents software ImageData to
+    // Canvas2D. Do not treat a loaded URL or a resolved Module as a frame.
+    // Observe only a sparse sample until the first non-black present/timeout.
+    var painted = false, nonBlack = false, nextProbe = 0, paintContext = null;
+    var originalGetContext = canvas.getContext, originalPresent = null;
+    function stopPaintProbe() {
+      try { if (originalGetContext && canvas.getContext === watchedContext) canvas.getContext = originalGetContext; } catch (_) {}
+      try { if (paintContext && paintContext.putImageData === watchedPresent) paintContext.putImageData = originalPresent; } catch (_) {}
+    }
+    function watchedContext(kind) {
+      var ctx = originalGetContext.apply(this, arguments);
+      if (kind === '2d' && ctx && !paintContext && typeof ctx.putImageData === 'function') {
+        try { paintContext = ctx; originalPresent = ctx.putImageData; ctx.putImageData = watchedPresent; } catch (_) { paintContext = null; originalPresent = null; }
+      }
+      return ctx;
+    }
+    function watchedPresent(image) {
+      var result = originalPresent.apply(this, arguments);
+      painted = true;
+      if (initialized && (!resourceTiming || (seen.index && seen.database && seen.tree)) && Date.now() >= nextProbe) {
+        nextProbe = Date.now() + 300;
+        var pixels = image && image.data;
+        if (pixels && pixels.length >= 4) {
+          var step = Math.max(4, Math.floor(pixels.length / 256 / 4) * 4);
+          for (var i = 0; i + 3 < pixels.length; i += step) {
+            if (pixels[i+3] && (pixels[i] > 12 || pixels[i+1] > 12 || pixels[i+2] > 12)) { nonBlack = true; break; }
+          }
+        }
+        if (nonBlack) stopPaintProbe();
+      }
+      return result;
+    }
+    try { if (typeof originalGetContext === 'function') canvas.getContext = watchedContext; } catch (_) {}
+
     function status(text) {
       if (!statusEl) return;
       statusEl.textContent = text;
@@ -40,6 +75,7 @@
     }
     function failure(text) {
       failed = true;
+      stopPaintProbe();
       if (timer) { clearTimeout(timer); timer = null; }
       status(text + ' • Kiểm tra dữ liệu game/RTP hoặc mở lại game.');
     }
@@ -56,22 +92,26 @@
     function pollBoot() {
       timer = null;
       if (failed || settled) return;
-      if (resourceTiming) {
+      if (resourceTiming && !(seen.index && seen.database && seen.tree)) {
         try { performance.getEntriesByType('resource').forEach(function (entry) { resource(entry.name); }); }
         catch (_) { resourceTiming = false; }
       }
-      if (initialized && seen.index && seen.database && seen.tree) {
+      if (nonBlack && initialized && (!resourceTiming || (seen.index && seen.database && seen.tree))) {
         settled = true;
         if (!lost) status('');
+        console.info('[Yuri EasyRPG] non-black SDL canvas presented');
         return;
       }
       var elapsed = Date.now() - started;
       if (elapsed > 20000) {
         settled = true;
-        status(initialized ? 'EasyRPG còn chờ tài nguyên. Nếu màn hình đen, kiểm tra RTP hoặc dữ liệu trò chơi.' : 'EasyRPG chưa khởi động xong. Kiểm tra runtime.');
+        stopPaintProbe();
+        var assets = [seen.index ? 'index đã thấy' : 'index ?', seen.database ? 'LDB đã thấy' : 'LDB ?', seen.tree ? 'LMT đã thấy' : 'LMT ?'].join(' · ');
+        var reason = !initialized ? 'Chưa khởi tạo runtime' : !painted ? 'Chưa nhận khung hình SDL' : 'Chưa xác nhận hình ảnh khác màu đen';
+        status('EasyRPG: ' + reason + ' (' + assets + '). Nếu vẫn đen, chụp thông báo này và gửi báo lỗi; chạm để ẩn khi game chạy được.');
+        console.warn('[Yuri EasyRPG] boot timeout: ' + reason + '; ' + assets);
         return;
       }
-      if (initialized && !resourceTiming) { settled = true; status(''); return; }
       timer = setTimeout(pollBoot, 500);
     }
     // A working engine in an older WebView may not expose resource timings.
@@ -98,7 +138,7 @@
       lost = true; if (!failed) status('Đang khôi phục hình ảnh EasyRPG…');
     });
     canvas.addEventListener('webglcontextrestored', function () {
-      lost = false; if (settled && initialized && !failed) status('');
+      lost = false; if (settled && initialized && nonBlack && !failed) status('');
     });
     window.addEventListener('load', function () {
       if (typeof createEasyRpgPlayer !== 'function') { failure('Không tải được engine EasyRPG'); return; }
@@ -125,7 +165,7 @@
         failure('Lỗi EasyRPG: ' + String(err && err.message ? err.message : err).slice(0, 180));
       });
     });
-    window.addEventListener('pagehide', function () { if (timer) clearTimeout(timer); });
+    window.addEventListener('pagehide', function () { if (timer) clearTimeout(timer); stopPaintProbe(); });
   }());
 </script>
 </body>

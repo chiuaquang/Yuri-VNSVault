@@ -39,6 +39,7 @@ final class FastZipGameImport {
     }
     if(written!=e.getSize()||e.getCrc()!=crc.getValue())throw new IOException("ZIP hỏng hoặc sai CRC: "+name);
    }
+   ImportProgress.finish();
   }catch(ZipException e){if(ArchivePasswordRequired.detected(e))throw new ArchivePasswordRequired(false);throw e;}
  }
 }

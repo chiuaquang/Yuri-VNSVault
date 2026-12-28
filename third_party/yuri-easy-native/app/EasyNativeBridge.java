@@ -7,6 +7,16 @@ public final class EasyNativeBridge extends ContentProvider {
  static final String AUTHORITY="yuri.vnsvault.easyrpg.bridge";
  static final Map<String,LiveTranslationSession> sessions=new HashMap<>();
  static String pref(String id){return id+"-token";}
+ static boolean requested(SharedPreferences p,String id){return p.getBoolean(id+"-easy-live",false);}
+ static boolean consent(SharedPreferences p,String id,String choice){return !yuri.vnsvault.shared.LiveChoices.online(choice)||choice.equals(p.getString(id+"-easy-approved",""));}
+ static boolean approved(Context c,Game g,String token,String source,String target,String choice){
+  SharedPreferences p=c.getSharedPreferences("translation",0),state=config(c);
+  return token.equals(state.getString(pref(g.id),""))&&state.getBoolean(g.id+"-live",false)
+   &&choice.equals(state.getString(g.id+"-choice",""))&&choice.equals(ModelSettings.gameChoice(c,g))
+   &&source.equals(AssistConfig.source(c,g))&&target.equals(AssistConfig.target(c,g))
+   &&AssistConfig.translationEnabled(c,g,source,target)&&requested(p,g.id)&&consent(p,g.id,choice)
+   &&!p.getBoolean(g.id+"-dictionary-only",false)&&!source.equals(target);
+ }
  static android.content.SharedPreferences config(Context c){return c.getSharedPreferences("easy_native",0);}
  static File stage(Context c,String id,String token){return new File(c.getCacheDir(),"easy-native/"+id+"/"+token);}
  static Game authorized(Context c,String id)throws Exception{
@@ -30,7 +40,7 @@ public final class EasyNativeBridge extends ContentProvider {
     case "dictionary":f=TranslationLanguage.dictionary(c.getFilesDir(),g.id,p.get(3),p.get(4));break;
     case "po":f=new File(stage(c,g.id,p.get(2)),"translation.zip");break;
     case "saves":f=new File(stage(c,g.id,p.get(2)),"saves.zip");break;
-    case "font":YuriFonts.Entry e=YuriFonts.selected(c,g);f=YuriFonts.prepare(c,e==null?YuriFonts.BUILTIN[0]:e);break;
+    case "font":YuriFonts.Entry e=YuriFonts.byId(c,config(c).getString(g.id+"-font",""));f=YuriFonts.prepare(c,e==null?YuriFonts.BUILTIN[0]:e);break;
     default:throw new FileNotFoundException();
    }
    if(f!=null&&f.isFile())return ParcelFileDescriptor.open(f,ParcelFileDescriptor.MODE_READ_ONLY);
@@ -43,10 +53,11 @@ public final class EasyNativeBridge extends ContentProvider {
    if(extras==null)throw new IOException("Missing request");
    String token=extras.getString("token",""),s=extras.getString("source",""),t=extras.getString("target","");
    Game g=checked(id,token,s,t);Context c=getContext();SharedPreferences p=c.getSharedPreferences("translation",0);
-   if(!p.getBoolean(id+"-live",false)||p.getBoolean(id+"-dictionary-only",false)||!AssistConfig.translationEnabled(c,g,s,t))return out;
-   ArrayList<String> texts=extras.getStringArrayList("texts");if(texts==null||texts.size()>12)throw new IOException("Invalid batch");
-   JSONArray lines=new JSONArray();for(String row:texts)if(row!=null&&row.length()<=4096)lines.put(row);
-   String choice=ModelSettings.gameChoice(c,g);if(!yuri.vnsvault.shared.LiveChoices.valid(choice))throw new IOException("Invalid model");
+   String choice=config(c).getString(id+"-choice","");
+   if(!yuri.vnsvault.shared.LiveChoices.valid(choice)||!approved(c,g,token,s,t,choice)){reset(id);return out;}
+   ArrayList<String> texts=extras.getStringArrayList("texts");if(texts==null||texts.isEmpty()||texts.size()>12)throw new IOException("Invalid batch");
+   JSONArray lines=new JSONArray();int length=0;for(String row:texts){if(row==null||row.length()>4096||(length+=row.length())>24000)throw new IOException("Invalid batch");if(TranslationCore.useful(row))lines.put(row);}
+   if(lines.length()==0){out.putBoolean("enabled",true);out.putString("translations","{}");return out;}
    String provider=yuri.vnsvault.shared.LiveChoices.provider(choice),model=yuri.vnsvault.shared.LiveChoices.model(choice);
    LiveTranslationSession x;
    synchronized(sessions){
@@ -59,7 +70,8 @@ public final class EasyNativeBridge extends ContentProvider {
      x.backupFile=AssistConfig.backupFile(c,g);sessions.put(id,x);
     }
    }
-   JSONObject response=x.translate(lines);out.putBoolean("enabled",response.optBoolean("enabled"));out.putString("translations",response.optJSONObject("translations").toString());out.putString("error",response.optString("error"));
+   if(!approved(c,g,token,s,t,choice)){reset(id);return out;}
+   JSONObject response=x.translate(lines,values->{},()->!approved(c,g,token,s,t,choice));out.putBoolean("enabled",response.optBoolean("enabled")&&approved(c,g,token,s,t,choice));out.putString("translations",response.optJSONObject("translations")==null?"{}":response.optJSONObject("translations").toString());out.putString("error",response.optString("error"));
   }catch(SecurityException ex){throw ex;}catch(Exception e){out.putString("error",ProviderFailure.reason(e));}
   return out;
  }

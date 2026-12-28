@@ -16,15 +16,15 @@ import java.util.zip.*;
 public final class YuriLaunchActivity extends Activity {
     static final Uri BROKER=Uri.parse("content://yuri.vnsvault.easyrpg.bridge");
     private static final int REQUEST_TREE=1201;
-    private String id,doc,from,to,token,language;
-    private boolean live;
+    private String id,doc,from,to,token,language,fontExt;
+    private boolean live,wrap;
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
         try{
             Intent i=getIntent();id=UUID.fromString(i.getStringExtra("GAME_ID")).toString();
             doc=i.getStringExtra("DOCUMENT_ID");from=i.getStringExtra("SOURCE_LANG");to=i.getStringExtra("TARGET_LANG");
             token=UUID.fromString(i.getStringExtra("SESSION_TOKEN")).toString();language=i.getStringExtra("LANGUAGE_ID");
-            live=i.getBooleanExtra("LIVE",false);
+            live=i.getBooleanExtra("LIVE",false);wrap=i.getBooleanExtra("WORD_WRAP",false);fontExt=i.getStringExtra("FONT_EXT");if(!"otf".equals(fontExt))fontExt="ttf";
             if(!validDoc(doc)||from==null||to==null||language==null||!language.matches("[A-Za-z0-9-]{0,64}"))throw new IllegalArgumentException("Cấu hình game không hợp lệ");
             String saved=getSharedPreferences("yuri_trees",MODE_PRIVATE).getString(id,null);
             Uri uri=saved==null?null:Uri.parse(saved);
@@ -85,7 +85,7 @@ public final class YuriLaunchActivity extends Activity {
                     extract("po",languages.getParentFile(),true);
                     File font=new File(languages,language+"/Font");if(font.mkdirs()||font.isDirectory()){
                         try(InputStream in=getContentResolver().openInputStream(uri("font"))){
-                            if(in!=null){File first=new File(font,"Font.ttf"),second=new File(font,"Font2.ttf");copy(in,first,20*1024*1024);try(InputStream again=new FileInputStream(first)){copy(again,second,20*1024*1024);}}
+                            if(in!=null){File first=new File(font,"Font."+fontExt),second=new File(font,"Font2."+fontExt);copy(in,first,20*1024*1024);try(InputStream again=new FileInputStream(first)){copy(again,second,20*1024*1024);}}
                         }catch(FileNotFoundException ignored){}
                     }
                     args.add("--language-path");args.add(languages.getAbsolutePath());
@@ -94,14 +94,14 @@ public final class YuriLaunchActivity extends Activity {
                 runOnUiThread(()->{
                     if(isFinishing())return;
                     SettingsManager.init(getApplicationContext());
-                    if(!language.isEmpty()||live)YuriLiveBridge.start(this,id,from,to,token,live);else YuriLiveBridge.stop();
+                    if(!language.isEmpty()||live)YuriLiveBridge.start(this,id,from,to,token,live,wrap);else YuriLiveBridge.stop();
                     Intent player=new Intent(this,EasyRpgPlayerActivity.class);
                     player.putExtra(EasyRpgPlayerActivity.TAG_COMMAND_LINE,args.toArray(new String[0]));
                     player.putExtra(EasyRpgPlayerActivity.TAG_SAVE_PATH,saves.getAbsolutePath());
                     player.putExtra(EasyRpgPlayerActivity.TAG_LOG_FILE,new File(base,"player.log").getAbsolutePath());
                     player.putExtra(EasyRpgPlayerActivity.TAG_STANDALONE,true);
                     player.putExtra("YURI_GAME_ID",id);player.putExtra("YURI_TOKEN",token);
-                    startActivity(player);finish();
+                    boolean marked=false;try{YuriSaveProvider.begin(this,id,token);marked=true;startActivity(player);finish();}catch(Exception e){if(marked)YuriSaveProvider.end(id);YuriLiveBridge.stop();error("Không mở được EasyRPG: "+e.getMessage());}
                 });
             }catch(Exception e){runOnUiThread(()->error("Không mở được EasyRPG: "+e.getMessage()));}
         },"yuri-native-prepare").start();

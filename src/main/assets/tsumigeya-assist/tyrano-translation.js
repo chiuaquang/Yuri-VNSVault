@@ -13,34 +13,16 @@
     }
     rebuildTargets();
     var displayMode = opts.displayMode === 'original' ? 'original' : 'translated';
-    var fontScale = typeof opts.fontScale === 'number' && opts.fontScale > 0 && opts.fontScale <= 1 ? opts.fontScale : 0.92;
-    var fontFamily = typeof opts.fontFamily === 'string' ? opts.fontFamily.trim() : '';
     try {
         fs = require('fs');
         directory = assist.base.indexOf('file:') === 0 ? require('url').fileURLToPath(assist.base) : require('path').join(nw.App.startPath, decodeURIComponent(new URL(assist.base).pathname));
         if (fs.lstatSync(directory).isSymbolicLink()) throw Error('Thư mục trợ giúp là liên kết tượng trưng');
     } catch (_) { fs = null; }
 
-    function injectFontStyle() {
-        if (typeof document === 'undefined' || !document.head) return;
-        if (!fontFamily && fontScale === 1) return;
-        var style = document.getElementById('tsumigeya-tyrano-style');
-        if (!style) {
-            style = document.createElement('style');
-            style.id = 'tsumigeya-tyrano-style';
-            document.head.appendChild(style);
-        }
-        var rules = [];
-        if (fontFamily) rules.push('font-family:"' + fontFamily.replace(/"/g, '') + '","PingFang SC","Hiragino Sans",sans-serif !important;');
-        if (fontScale !== 1) rules.push('line-height:1.45;');
-        style.textContent = '.message_inner,.glink_button,.tyrano_button{' + rules.join('') + '}';
-    }
-    injectFontStyle();
-
     if (typeof window.addEventListener === 'function') {
         window.addEventListener('keydown', function (ev) {
             if (ev && ev.shiftKey && ev.key === 'F9') {
-                displayMode = displayMode === 'original' ? 'translated' : 'original';
+                assist.setDisplayMode(displayMode === 'original' ? 'translated' : 'original');
                 if (typeof ev.preventDefault === 'function') ev.preventDefault();
             }
         });
@@ -102,7 +84,7 @@
     };
     assist.dictionaryCount=function(){return Object.keys(dictionary).length;};
     assist.getDisplayMode=function(){return displayMode;};
-    assist.setDisplayMode=function(mode){displayMode=mode==="original"?"original":"translated";};
+    assist.setDisplayMode=function(mode){displayMode=mode==="original"?"original":"translated";if(window.__YuriTyranoAppearance)window.__YuriTyranoAppearance.setTranslationActive(displayMode!=="original");};
     assist.flushMissing=function(){if(window.TsumigeyaIOSBridge) window.TsumigeyaIOSBridge.syncMissing(missing.slice());};
 
     // Android live translation: reuse the token-protected LocalServer provider.

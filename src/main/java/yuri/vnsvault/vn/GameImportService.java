@@ -79,7 +79,7 @@ public final class GameImportService extends Service {
  private Notification notification(Job j){
   int waiting; synchronized(LOCK){waiting=queue.size();}
   String[] lines=j.message.split("\n");String simple=lines[0]+(lines.length>1?" • "+lines[1]:"")+(waiting>0?" • "+waiting+" game chờ":"");
-  Notification.Builder b=new Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle("Yuri • "+j.title()).setContentText(simple).setStyle(new Notification.BigTextStyle().bigText(simple)).setContentIntent(open()).setOnlyAlertOnce(true).setVisibility(Notification.VISIBILITY_PRIVATE).setOngoing(true).setShowWhen(false).setProgress(100,Math.max(0,j.percent),j.percent<0);
+  Notification.Builder b=new Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle("Yuri • "+j.title()).setContentText(simple).setStyle(new Notification.BigTextStyle().bigText(simple)).setContentIntent(open()).setOnlyAlertOnce(true).setVisibility(Notification.VISIBILITY_PRIVATE).setOngoing(true).setShowWhen(false).setProgress(j.percent<0?0:100,Math.max(0,j.percent),j.percent<0);
   if(!j.committing&&(j.progress==null||!j.progress.cancelled)){PendingIntent stop=PendingIntent.getService(this,NOTIFICATION+2,new Intent(this,GameImportService.class).setAction(CANCEL).putExtra("token",j.token),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);b.addAction(new Notification.Action.Builder(null,"Hủy tác vụ",stop).build());}
   return b.build();
  }
@@ -97,7 +97,7 @@ public final class GameImportService extends Service {
   if(destroyed)return;
   Job job; synchronized(LOCK){if(active!=null){update(active);return;}job=queue.pollFirst();active=job;}
   if(job==null){stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();return;}
-  job.progress=new ImportProgress(s->{job.message=s;ImportProgress p=job.progress;job.percent=p==null||p.expected<=0?-1:(int)Math.min(100,Math.round(100d*p.bytes/p.expected));update(job);});
+  job.progress=new ImportProgress(s->{job.message=s;ImportProgress p=job.progress;job.percent=p==null?-1:p.percent();update(job);});
   update(job);new Thread(()->run(job),"yuri-game-import").start();
  }
  private void update(Job j){if(active==j)try{manager().notify(NOTIFICATION,notification(j));}catch(Exception ignored){}}

@@ -7,6 +7,17 @@
 #include <jni.h>
 #include "platform/android/android.h"
 namespace YuriLive {
+inline bool WordWrap() {
+    JNIEnv* env=EpAndroid::env;
+    if (!env) return false;
+    jclass cls=env->FindClass("org/easyrpg/player/player/YuriLiveBridge");
+    if(!cls||env->ExceptionCheck()){env->ExceptionClear();return false;}
+    jmethodID method=env->GetStaticMethodID(cls,"wordWrap","()Z");
+    bool wrap=false;
+    if(method&&!env->ExceptionCheck()) wrap=env->CallStaticBooleanMethod(cls,method);
+    if(env->ExceptionCheck()){env->ExceptionClear();wrap=false;}
+    env->DeleteLocalRef(cls);return wrap;
+}
 inline bool Lookup(std::string& text) {
     if(text.empty() || text.size()>16384 || !EpAndroid::env) return true;
     JNIEnv* env=EpAndroid::env;
@@ -38,7 +49,7 @@ inline bool Lookup(std::string& text) {
 }
 }
 #else
-namespace YuriLive { inline bool Lookup(std::string&) {return true;} }
+namespace YuriLive { inline bool Lookup(std::string&) {return true;} inline bool WordWrap(){return false;} }
 #endif
 namespace YuriLive {
 inline bool Resolve(std::vector<std::string>& rows) {

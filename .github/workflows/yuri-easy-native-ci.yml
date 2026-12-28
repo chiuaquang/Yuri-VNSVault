@@ -1,4 +1,4 @@
-name: Verify experimental EasyRPG native ARM64
+name: Build Yuri EasyRPG native ARM64 unsigned release
 on:
   push:
     branches: [ci/yuri-v0.2.53-easyrpg-native]
@@ -24,16 +24,16 @@ jobs:
           cd third_party/yuri-easy-native
           g++ -std=c++17 -Wall -Wextra tests/native_dialogue_test.cpp -o /tmp/yuri-easy-hook-test
           /tmp/yuri-easy-hook-test
-      - name: Build EasyRPG SDL3 proof of concept
+      - name: Build Yuri EasyRPG SDL3 release
         shell: bash
         run: |
           BUILD_APK=1 bash third_party/yuri-easy-native/prepare-build.sh "$RUNNER_TEMP/yuri-easyrpg"
-      - name: Upload experimental native compile proof
+      - name: Upload unsigned native release candidate
         uses: actions/upload-artifact@v4
         with:
-          name: Yuri-EasyRPG-native-debug-only
+          name: Yuri-EasyRPG-v0.2.53-unsigned
           path: |
-            ${{ runner.temp }}/yuri-easyrpg/Player/builds/android/app/build/outputs/apk/debug/app-debug.apk
+            ${{ runner.temp }}/yuri-easyrpg/Player/builds/android/app/build/outputs/apk/release/app-release-unsigned.apk
             ${{ runner.temp }}/yuri-easyrpg/source-pins.txt
           if-no-files-found: error
-          retention-days: 2
+          retention-days: 7

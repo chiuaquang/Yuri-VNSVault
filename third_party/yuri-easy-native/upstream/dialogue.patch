@@ -21,7 +21,7 @@
  
  	// Let's find the choices
  	if (index + 1 >= static_cast<int>(list.size())) return {};
-@@ -964,27 +965,31 @@
+@@ -964,27 +965,46 @@
  		return false;
  	}
  
@@ -65,13 +65,27 @@
 -		else {
 -			break;
 -		}
--	}
++	// Player's native word-wrapping handles page length, but not embedded
++	// message commands or choices across pages. Limit wrapping to plain
++	// text without a face, choice or number input to preserve control flow.
++	bool plain = true;
++	for (const auto& row : dialogue) {
++		if (row.find('\\') != std::string::npos || row.find('\f') != std::string::npos || row.find('$') != std::string::npos) plain = false;
++	}
++	bool interactive = false;
++	if (next < static_cast<int>(list.size())) {
++		auto code = static_cast<Cmd>(ResolveEventCommand(list[next]).code);
++		interactive = code == Cmd::ShowChoice || code == Cmd::InputNumber;
++	}
++	if (plain && !interactive && Main_Data::game_system->GetMessageFaceName().empty() && YuriLive::WordWrap()) {
++		pm.SetWordWrapped(true);
+ 	}
 +	for (auto& row : dialogue) pm.PushLine(std::move(row));
 +	index = next;
  
  	// Handle Choices or number
  	if (index < static_cast<int>(list.size())) {
-@@ -992,7 +997,7 @@
+@@ -992,7 +1012,7 @@
  		const auto& next_cmd = ResolveEventCommand(list[index]);
  
  		if (static_cast<Cmd>(next_cmd.code) == Cmd::ShowChoice) {
@@ -80,7 +94,7 @@
  			// If choices fit on screen
  			if (static_cast<int>(s_choices.size()) <= (4 - pm.NumLines())) {
  				pm.SetChoiceCancelType(next_cmd.parameters[0]);
-@@ -1070,12 +1075,14 @@
+@@ -1070,12 +1090,14 @@
  		return false;
  	}
  
