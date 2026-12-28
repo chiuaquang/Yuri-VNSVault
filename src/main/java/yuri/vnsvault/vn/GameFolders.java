@@ -89,7 +89,7 @@ final class GameFolders {
             try{Game.scanFast(root, local, managed);}catch(InterruptedIOException e){throw e;}catch(IOException e){if(firstError==null)firstError=e;}
             for (Game game : local) {
                 ImportProgress.check();
-                if (games.add(key(game.root()))) found.add(game);
+                if (games.add(game.storageKey())) found.add(game);
             }
         }
         if(found.isEmpty()&&firstError!=null)throw firstError;

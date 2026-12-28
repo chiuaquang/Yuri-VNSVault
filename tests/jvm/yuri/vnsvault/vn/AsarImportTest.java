@@ -21,7 +21,7 @@ public class AsarImportTest {
   JSONObject files=new JSONObject();ByteArrayOutputStream payload=new ByteArrayOutputStream();
   Map<String,String> entries=new LinkedHashMap<>();entries.put(prefix+"index.html","<html>Tyrano test</html>");
   if(marker)entries.put(prefix+"tyrano/plugins/kag/kag.js","// fixture");
-  entries.put(prefix+"data/scenario/scene.ks","[s]");entries.put(prefix+"data/image/generated.png","fixture image");
+  entries.put(prefix+"data/scenario/scene.ks","Hello from the archive.[p]");if(marker){entries.put(prefix+"tyrano/libs.js","// bundled script");entries.put(prefix+"data/system/Config.tjs",";projectID = fixture");}entries.put(prefix+"data/image/generated.png","fixture image");
   for(Map.Entry<String,String> e:entries.entrySet()){
    byte[] b=e.getValue().getBytes(StandardCharsets.UTF_8);JSONObject info=new JSONObject().put("size",b.length);
    if(unpacked&&e.getKey().endsWith(".png")){info.put("unpacked",true);put(new File(file.getPath()+".unpacked",e.getKey()),e.getValue());}
@@ -45,31 +45,32 @@ public class AsarImportTest {
    byte[] input=Files.readAllBytes(archive.toPath());
    List<Game> games=linked(source,managed);
    check(games.size()==1&&games.get(0).engine.equals("TyranoScript")&&games.get(0).title.equals("LNP001"),"Linked folder scan recognizes resources/app.asar");
-   check(games.get(0).pendingAsar&&!managed.exists(),"Discovery does not extract until user selects Add");
-   Game g=Asar.prepare(games.get(0),managed);
-   check(!g.linked&&g.root().getCanonicalPath().startsWith(managed.getCanonicalPath()+File.separator),"ASAR links use managed copy, not source");
-   check(g.webRoot().equals(g.root())&&g.entry.equals("index.html"),"Ready Tyrano web entry");
-   check(Files.readString(new File(g.root(),"data/image/generated.png").toPath()).equals("fixture image"),"Unpacked companion copied exactly");
+   Game g=games.get(0);
+   check(g.linked&&g.packedAsar()&&!managed.exists(),"Discovery links directly without extraction or managed copy");
+   check(g.root().equals(source)&&g.entry.equals("index.html")&&g.asar.equals("resources/app.asar"),"Ready virtual web entry");
+   Asar.Reader reader=Asar.open(g);
+   check(reader.text(reader.find("data/image/generated.png")).equals("fixture image"),"Read unpacked companion directly");
+   check(reader.text(reader.find("DATA/SCENARIO/SCENE.KS")).contains("Hello from"),"Case-insensitive indexed lookup");
+   try(InputStream in=reader.open(reader.find("data/scenario/scene.ks"),6,4)){check(new String(in.readAllBytes(),StandardCharsets.UTF_8).equals("from"),"Bounded random-access read");}
    check(Arrays.equals(input,Files.readAllBytes(archive.toPath()))&&!new File(source,"lx-asar-extracted").exists(),"Original archive and folder remain untouched");
-   put(new File(g.root(),"game-save.txt"),"save survives");
-   check(linked(source,managed).get(0).root().equals(g.root())&&new File(g.root(),"game-save.txt").isFile(),"Repeated scan reuses existing copy and keeps saves");
+   check(new Game(g.json()).asar.equals(g.asar)&&linked(source,managed).get(0).storageKey().equals(g.storageKey()),"Persisted path and stable rescanning");
    File nested=new File(tmp,"Nested");File raw=fixture(nested,"Contents/Resources/app.asar","app/dist/web/",true,false,false);
-   Game n=Asar.prepare(linked(nested,managed).get(0),managed);
-   check(n.title.equals("Nested")&&new File(n.root(),"index.html").isFile()&&n.root().getPath().endsWith("app/dist/web"),"macOS + deeply nested web root recognized");
-   check(linked(nested,managed).get(0).root().equals(n.root()),"Nested root reused on repeated scan");
+   Game n=linked(nested,managed).get(0);
+   check(n.title.equals("Nested")&&n.entry.equals("app/dist/web/index.html")&&Asar.open(n).layout.webPrefix.equals("app/dist/web/"),"macOS and nested virtual root");
    File rawDest=new File(tmp,"rawDest");rawDest.mkdir();
-   File web=FilesUtil.decodeFile(raw,FilesUtil.archiveSuffix("APP.ASAR"),rawDest,null);
-   check(Game.detect(web).engine.equals("TyranoScript")&&web.getPath().endsWith("app/dist/web"),"Selected raw ASAR file decoder returns nested launch root");
+   FilesUtil.decodeFile(raw,FilesUtil.archiveSuffix("APP.ASAR"),rawDest,null);
+   List<Game> rawGames=new ArrayList<>();Game.scan(rawDest,rawGames,0);
+   check(rawGames.size()==1&&rawGames.get(0).packedAsar()&&Arrays.equals(Files.readAllBytes(raw.toPath()),Files.readAllBytes(new File(rawDest,"app.asar").toPath()))&&rawDest.list().length==1,"SAF fallback copies only intact container");
    check(ImportNames.base("LNP001.asar",true).equals("LNP001"),"ASAR suffix stripped from import title");
    File copied=new File(tmp,"Copied");fixture(copied,"resources/app.asar","www/",true,true,false);
    List<Game> copyGames=new ArrayList<>();Game.scan(copied,copyGames,0);
-   check(copyGames.size()==1&&copyGames.get(0).root().getPath().endsWith("lx-asar-extracted/www"),"Folder-copy/archive import scanner extracts nested Tyrano ASAR");
+   check(copyGames.size()==1&&copyGames.get(0).root().equals(copied)&&copyGames.get(0).packedAsar()&&!new File(copied,"lx-asar-extracted").exists(),"Folder-copy/archive scan keeps nested ASAR intact");
    File generic=new File(tmp,"GenericElectron");fixture(generic,"app.asar","",false,false,false);
    boolean genericRejected=false;try{linked(generic,managed);}catch(IOException e){genericRejected=e.getMessage().contains("không chứa game");}check(genericRejected,"Generic Electron ASAR is not a Tyrano game");
    File genericDest=new File(tmp,"genericDest");genericDest.mkdir();boolean rejected=false;try{FilesUtil.decodeFile(new File(generic,"app.asar"),".asar",genericDest,null);}catch(IOException e){rejected=e.getMessage().contains("không chứa game");}
-   check(rejected&&Objects.requireNonNull(genericDest.list()).length==0,"Raw unrelated Electron package rejected before writing assets");
+   check(rejected&&Objects.requireNonNull(genericDest.list()).length==0,"Raw unrelated Electron package rejected before copying");
    File broken=new File(tmp,"Broken");File brokenAsar=fixture(broken,"resources/app.asar","",true,true,false);FilesUtil.remove(new File(brokenAsar.getPath()+".unpacked"));
-   boolean missing=false;try{Asar.prepare(linked(broken,managed).get(0),managed);}catch(IOException e){missing=e.getMessage().contains(".unpacked");}
+   boolean missing=false;try{linked(broken,managed);}catch(IOException e){missing=e.getMessage().contains(".unpacked");}
    check(missing&&!new File(managed,"Broken").exists(),"Missing companion has clear error, no published partial game");
    File bad=new File(tmp,"Unsafe");fixture(bad,"app.asar","",true,false,true);boolean unsafe=false;try{linked(bad,managed);}catch(IOException e){unsafe=e.getMessage().contains("không an toàn");}
    check(unsafe&&!new File(managed,"Unsafe").exists(),"Traversal rejected, no published game");
@@ -80,10 +81,29 @@ public class AsarImportTest {
    fixture(new File(bulk,"One"),"resources/app.asar","",true,false,false);
    fixture(new File(bulk,"Two"),"resources/app.asar","",true,false,false);
    List<Game> candidates=linked(bulk,bulkDest);
-   check(candidates.size()==2&&candidates.stream().allMatch(x->x.pendingAsar)&&!bulkDest.exists(),"Bulk scan recognizes packages without copying either");
-   Asar.prepare(candidates.get(0),bulkDest);
-   check(new File(bulkDest,"One").isDirectory()&&!new File(bulkDest,"Two").exists(),"Only selected package is extracted");
+   check(candidates.size()==2&&candidates.stream().allMatch(Game::packedAsar)&&!bulkDest.exists(),"Bulk scan recognizes packages without copying either");
+   TranslationCore.Catalog catalog=TranslationCore.extract(g);
+   check(catalog.errors.isEmpty()&&catalog.context.containsKey("Hello from the archive."),"Workshop reads dialogue directly from ASAR");
+   File patch=new File(tmp,"patch.zip");TranslationCore.exportPatch(g,Collections.singletonMap("Hello from the archive.","Xin chào từ gói game."),patch);
+   try(java.util.zip.ZipFile zip=new java.util.zip.ZipFile(patch)){check(zip.size()==1&&new String(zip.getInputStream(zip.getEntry("data/scenario/scene.ks")).readAllBytes(),StandardCharsets.UTF_8).contains("Xin chào"),"Workshop exports translated scripts separately");}
+   android.content.Context ctx=new android.content.Context(new File(tmp,"app"),new File("src/main/assets"));
+   try(LocalServer server=new LocalServer(ctx,g,true)){
+    java.net.HttpURLConnection h=(java.net.HttpURLConnection)new java.net.URL(server.url()).openConnection();
+    String html=new String(h.getInputStream().readAllBytes(),StandardCharsets.UTF_8),cookie=h.getHeaderField("Set-Cookie").split(";",2)[0];
+    check(html.contains("Tyrano test")&&html.contains("android-loader.js")&&html.contains("__TSUMIGEYA_TOKEN__"),"Real HTTP launch injects translation and save hooks into archive index");
+    String base="http://127.0.0.1:"+g.port;
+    h=request(base+"/tyrano/libs.js",cookie);check(new String(h.getInputStream().readAllBytes(),StandardCharsets.UTF_8).contains("bundled script")&&h.getResponseCode()==200,"Archive JS served through runtime");
+    h=request(base+"/data/scenario/scene.ks",cookie);h.setRequestProperty("Range","bytes=6-9");check(h.getResponseCode()==206&&new String(h.getInputStream().readAllBytes(),StandardCharsets.UTF_8).equals("from"),"HTTP range does not read adjacent archive entry");
+    h=request(base+"/data/image/generated.png",cookie);h.setRequestMethod("HEAD");check(h.getResponseCode()==200&&h.getContentLength()==13,"HEAD reports unpacked length");
+    h=request(base+"/%2e%2e/secret.txt",cookie);check(h.getResponseCode()==403||h.getResponseCode()==404,"Archive traversal is blocked");
+    h=request(base+"/data/scenario/scene.ks",null);check(h.getResponseCode()==403,"Archive requests enforce session");
+   }
+   check(Arrays.equals(input,Files.readAllBytes(archive.toPath()))&&!new File(source,"data").exists(),"Playback and workshop never write packed game files");
    System.out.println("AsarImportTest: "+passed+" checks passed");
   }finally{FilesUtil.remove(tmp);}
+ }
+ static java.net.HttpURLConnection request(String url,String cookie)throws Exception{
+  java.net.HttpURLConnection h=(java.net.HttpURLConnection)new java.net.URL(url).openConnection();
+  if(cookie!=null)h.setRequestProperty("Cookie",cookie);return h;
  }
 }

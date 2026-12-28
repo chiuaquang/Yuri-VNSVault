@@ -2,6 +2,12 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
+## 0.2.56 — Đọc trực tiếp ASAR của TyranoScript (bản đang kiểm tra)
+- Nhận diện và liên kết app.asar nguyên vẹn, đọc HTML/JS/kịch bản và từng phần tài nguyên trực tiếp qua offset, không cần bung toàn bộ gói; hỗ trợ thư mục .asar.unpacked, nếu có.
+- Xưởng Việt hóa quét kịch bản trong ASAR và xuất bản dịch riêng; runtime vẫn nạp bản dịch đã lưu và dịch trực tiếp. Save lưu riêng theo ID game. Game đã nhập ở bản cũ có thể đổi thư mục về game gốc để giữ save và bản dịch.
+- Khi nguồn SAF không hỗ trợ truy cập trực tiếp, Yuri chỉ sao chép nguyên tệp ASAR; ZIP/7z/RAR chứa ASAR vẫn cần mở lớp nén ngoài. Không thực thi Electron/EXE Windows.
+- Chưa xác nhận gameplay trên thiết bị Android thực tế.
+
 ## 0.2.55 — Cải thiện TyranoScript và EasyRPG (bản đang kiểm tra)
 - EasyRPG: mở bảng Dịch / Font ngay trong game, chọn model, bản dịch lưu sẵn/dịch câu mới, xuống dòng hội thoại, font gốc hoặc font thư viện và cỡ 10–14 px cho hội thoại tiếp theo. Đổi cặp ngôn ngữ ngay khi chưa nạp PO; nếu PO đã nạp, cặp mới hoặc gỡ toàn bộ PO áp dụng khi mở lại game để không trộn ngôn ngữ. Font mới chỉ xác nhận khi engine nạp thành công; ảnh chữ và font riêng của game có thể giữ nguyên.
 - Nhận diện gói TyranoScript Electron `app.asar` trong thư mục game, nhập tệp ASAR trực tiếp, ZIP/7z/RAR và thư mục. Quét nhanh chỉ đọc header, giải nén game đã chọn vào thư mục của Yuri, hỗ trợ thư mục `.asar.unpacked`, giữ game gốc và save đã có.

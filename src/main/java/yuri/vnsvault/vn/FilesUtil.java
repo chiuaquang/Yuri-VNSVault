@@ -20,7 +20,7 @@ final class FilesUtil {
   String suffix=archiveSuffix(name(c,uri));android.os.ParcelFileDescriptor descriptor=null;
   if(suffix.equals(".asar")){
    File source=DirectFolder.resolve(c,uri);
-   if(source!=null&&source.isFile()&&source.canRead()){return Asar.extract(source,Asar.companion(source),dest);}
+   if(source!=null&&source.isFile()&&source.canRead()){return Asar.copyContainer(source,Asar.companion(source),dest);}
   }
   try{
    try{descriptor=c.getContentResolver().openFileDescriptor(uri,"r");}catch(Exception unavailable){}
@@ -63,7 +63,7 @@ final class FilesUtil {
    try{FastZipGameImport.extract(archive,dest);}catch(ArchivePasswordRequired e){throw e;}catch(ZipException e){if(protectedZip(archive))throw new ArchivePasswordRequired(false);throw e;}
   }else if(suffix.equals(".apk"))ApkGameImport.extract(archive,dest);
   else if(suffix.equals(".7z"))decoder("SevenZip",archive,dest,password,true);
-  else if(suffix.equals(".asar"))return Asar.extract(archive,null,dest);
+  else if(suffix.equals(".asar"))return Asar.copyContainer(archive,null,dest);
   else if(suffix.equals(".rar"))decoder("RarGameImport",archive,dest,password,true);
   else throw new IOException("Định dạng tệp nén chưa hỗ trợ");
   return null;
