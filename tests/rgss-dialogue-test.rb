@@ -127,6 +127,10 @@ Dir.mktmpdir do |dir|
   check('Native translated dialogue wraps measured words within face-safe width',lines.size>1&&lines.all?{|line|win.contents.text_size(line).width<=284}&&lines.join(' ')==long)
   check('Wrap is render-only and original dictionary unchanged',$game_message.texts==['Long translation']&&JSON.parse(File.read(File.join(dir,'translations.json')))['Long translation']==long)
   win.resume
+  $game_message.add(long)
+  exported=Window_Message.new;exported.start
+  check('VX Ace pretranslated native Data wraps before glyph layout',exported.drawn.lines.size>1 && exported.drawn.lines.map(&:chomp).join(' ')==long)
+  exported.resume
   $game_message.add('Long translation')
   narrow=Window_Message.new
   def narrow.width;340;end

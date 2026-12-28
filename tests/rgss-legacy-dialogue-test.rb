@@ -114,6 +114,14 @@ Dir.mktmpdir do |dir|
     check("#{edition} translated words wrap within visible page",output&&output.lines.size>1&&output.lines.map(&:chomp).join(' ')==long_translation&&output.lines.all?{|t|wrapped.contents.text_size(t.chomp).width<=112})
     check("#{edition} dictionary remains original unwrapped content",JSON.parse(File.read(File.join(dir,'translations.json')))[long_source]==long_translation)
 
+    # Native exported Data may already contain Vietnamese. It has no new
+    # translation to substitute, but must still be measured and wrapped.
+    $game_temp.message_text=edition=='XP' ? long_translation : nil
+    $game_message.texts=edition=='VX' ? [long_translation] : []
+    exported=Window_Message.new;exported.update
+    check("#{edition} pretranslated native Data wraps at first draw",exported.drawn.first.lines.size>1 && exported.drawn.first.lines.map(&:chomp).join(' ')==long_translation)
+    check("#{edition} pretranslated native page is complete without another provider call",TsumigeyaRuntime.resolve_dialogue(long_translation)==[long_translation,true])
+
     colored_source="\\C[1]#{long_source}"
     colored_translation="\\C[1]#{long_translation}"
     File.write(File.join(dir,'translations.json'),JSON.generate({colored_source=>colored_translation}))

@@ -28,6 +28,7 @@
 #include "util/util.h"
 #include "util/sdl-util.h"
 #include "util/debugwriter.h"
+#include "util/yuri-startup-log.h"
 #include "util/boost-hash.h"
 #include "util/exception.h"
 #include "util/encoding.h"
@@ -915,22 +916,29 @@ static void runRMXPScripts(BacktraceData &btData) {
         return;
     }
     
-    VALUE scriptArray;
-    
-    /* We checked if Scripts.rxdata exists, but something might
-     * still go wrong */
-    try {
-        scriptArray = kernelLoadDataInt(scriptPack.c_str(), false, false);
-    } catch (const Exception &e) {
-        showMsg(std::string("Failed to read script data: ") + e.msg);
+    struct LoadArgs { const char *path; std::string error; } args{scriptPack.c_str(),{}};
+    int state=0;
+    YuriStartup::note("Reading script container");
+    VALUE scriptArray=rb_protect([](VALUE opaque)->VALUE {
+        auto *a=reinterpret_cast<LoadArgs *>(opaque);
+        try { return kernelLoadDataInt(a->path,false,false); }
+        catch(const Exception &e) { a->error=e.msg; return Qnil; }
+    },reinterpret_cast<VALUE>(&args),&state);
+    if(state) {
+        YuriStartup::note("Ruby Marshal rejected script container");
+        rb_set_errinfo(Qnil);
+        showMsg("Unable to decode the RPG Maker script container.");
         return;
     }
-    
+    if(!args.error.empty()) {
+        YuriStartup::note("Native script container read failed");
+        showMsg("Failed to read script data: "+args.error); return;
+    }
     if (!RB_TYPE_P(scriptArray, RUBY_T_ARRAY)) {
-        showMsg("Failed to read script data");
-        return;
+        YuriStartup::note("Invalid script container type");
+        showMsg("Failed to read script data"); return;
     }
-    
+    YuriStartup::note("Script container loaded");
     rb_gv_set("$RGSS_SCRIPTS", scriptArray);
     
     long scriptCount = RARRAY_LEN(scriptArray);
@@ -941,18 +949,22 @@ static void runRMXPScripts(BacktraceData &btData) {
     for (long i = 0; i < scriptCount; ++i) {
         VALUE script = rb_ary_entry(scriptArray, i);
         
-        if (!RB_TYPE_P(script, RUBY_T_ARRAY))
-            continue;
+        if (!RB_TYPE_P(script, RUBY_T_ARRAY) || RARRAY_LEN(script)<3) {
+            YuriStartup::note("Invalid script section"); showMsg("Invalid RPG Maker script section."); return;
+        }
         
         VALUE scriptName = rb_ary_entry(script, 1);
         VALUE scriptString = rb_ary_entry(script, 2);
+        if (!RB_TYPE_P(scriptName,RUBY_T_STRING) || !RB_TYPE_P(scriptString,RUBY_T_STRING)) {
+            YuriStartup::note("Invalid script field"); showMsg("Invalid RPG Maker script field."); return;
+        }
         
         int result = Z_OK;
         unsigned long bufferLen;
         
         while (true) {
             unsigned char *bufferPtr = reinterpret_cast<unsigned char *>(
-                                                                         const_cast<char *>(decodeBuffer.c_str()));
+                                                                         &decodeBuffer[0]);
             const unsigned char *sourcePtr =
             reinterpret_cast<const unsigned char *>(RSTRING_PTR(scriptString));
             
@@ -961,11 +973,10 @@ static void runRMXPScripts(BacktraceData &btData) {
             result = uncompress(bufferPtr, &bufferLen, sourcePtr,
                                 RSTRING_LEN(scriptString));
             
-            bufferPtr[bufferLen] = '\0';
-            
             if (result != Z_BUF_ERROR)
                 break;
             
+            if(decodeBuffer.size()>=64u*1024u*1024u) { result=Z_MEM_ERROR; break; }
             decodeBuffer.resize(decodeBuffer.size() * 2);
         }
         
@@ -974,14 +985,15 @@ static void runRMXPScripts(BacktraceData &btData) {
             snprintf(buffer, sizeof(buffer), "Error decoding script %ld: '%s'", i,
                      RSTRING_PTR(scriptName));
             
+            YuriStartup::note("Script section decompression failed");
             showMsg(buffer);
-            
-            break;
+            return;
         }
         
-        rb_ary_store(script, 3, rb_utf8_str_new_cstr(decodeBuffer.c_str()));
+        rb_ary_store(script, 3, rb_utf8_str_new(decodeBuffer.data(),bufferLen));
     }
     
+    YuriStartup::note("Script sections decoded");
     /* Execute preloaded scripts */
     for (std::vector<std::string>::const_iterator i = conf.preloadScripts.begin();
          i != conf.preloadScripts.end(); ++i)
@@ -1131,7 +1143,9 @@ static void mriBindingExecute() {
     ruby_sysinit(&argc, &argv);
     
     RUBY_INIT_STACK;
+    YuriStartup::note("Initializing Ruby VM");
     ruby_init();
+    YuriStartup::note("Ruby VM initialized");
     
     std::vector<const char*> rubyArgsC{"mkxp-z"};
     rubyArgsC.push_back("-e ");
@@ -1219,7 +1233,9 @@ static void mriBindingExecute() {
     shState->setBindingData(&rbData);
     BacktraceData btData;
     
+    YuriStartup::note("Initializing Ruby bindings");
     mriBindingInit();
+    YuriStartup::note("Ruby bindings ready");
     
     std::string &customScript = conf.customScript;
     if (!customScript.empty())

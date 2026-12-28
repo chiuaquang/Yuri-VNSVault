@@ -808,6 +808,13 @@ module TsumigeyaRuntime
       r=draw_rect(args)
       return [args] unless r && bitmap.respond_to?(:width) && bitmap.respond_to?(:height)
       x,y,w,h=r
+      # Some custom dialogue draws a centered rectangle extending beyond
+      # its contents. Constrain only translated centered text to the
+      # intersecting visible rectangle, not arbitrary offscreen sprites.
+      align=args[index+1]
+      if x<0 && align==1 && x+w>0 && w>=bitmap.width
+        w=[x+w,bitmap.width].min; x=0
+      end
       return [args] unless x>=0 && y>=0 && x<bitmap.width && y<bitmap.height
       # A script may pass a width larger than its actual contents bitmap.
       # Clamp translated text to the available region, retaining alignment.
@@ -817,7 +824,7 @@ module TsumigeyaRuntime
       return [args] unless align.nil? || (align.is_a?(Integer) && align.between?(0,2))
       make=lambda { |xx,yy,ww,hh,line| out=[xx,yy,ww,hh,line];out << align unless align.nil?;out }
       fallback=make.call(x,y,safe_w,safe_h,translated)
-      return [fallback] unless @config['wordWrap'] && translated.length>=24 &&
+      return [fallback] unless @config['wordWrap']!=false && translated.length>=24 &&
         translated.match?(/\s/) && !translated.match?(/[\\\r\n\f]/) &&
         bitmap.respond_to?(:font) && bitmap.font.size.is_a?(Integer) && safe_h>=bitmap.font.size*2+6
       wrap_w=wrap_width_limit(safe_w)
@@ -893,6 +900,15 @@ module TsumigeyaRuntime
       return @frame_font_exists[name] if @frame_font_exists.key?(name)
       @frame_font_exists[name]=Font.exist?(name)
     end
+    def vietnamese_text?(value)
+      value.is_a?(String) && text(value).match?(/[À-ÖØ-öø-ÿĂăĐđĨĩŨũƠơƯư\u0300-\u036f\u1ea0-\u1ef9]/u)
+    end
+    def translated_dialogue_font?(bitmap)
+      d=@current_dialogue
+      d && d[:vietnamese_font] && d[:window] && d[:window].contents.equal?(bitmap)
+    rescue StandardError
+      false
+    end
     def with_font(bitmap, value)
       # Only touch the font when a valid non-ASCII string needs it. Failure
       # resolving or applying an optional font must not cancel a battle draw.
@@ -900,11 +916,11 @@ module TsumigeyaRuntime
       prior = nil
       changed = false
       begin
-        if value.is_a?(String) && (@config['selectedFont'] || (@config['translation'] && text(value).match?(/[^\u0000-\u007f]/))) && bitmap.respond_to?(:font) && defined?(Font)
+        if value.is_a?(String) && (@config['selectedFont'] || (@config['translation'] && (translated_dialogue_font?(bitmap) || text(value).match?(/[^\u0000-\u007f]/)))) && bitmap.respond_to?(:font) && defined?(Font)
           preferred = @config['fontFamily'].is_a?(String) && !@config['fontFamily'].strip.empty? ? @config['fontFamily'].strip : nil
           fallback=@config['fontVietnameseFallback']
           needs_vietnamese=@config['translation'] && @config['displayMode']!='original' &&
-            @config['targetLanguage']=='vi' && text(value).match?(/[À-ÖØ-öø-ÿĂăĐđĨĩŨũƠơƯư\u0300-\u036f\u1ea0-\u1ef9]/u)
+            @config['targetLanguage']=='vi' && (vietnamese_text?(value) || translated_dialogue_font?(bitmap))
           # When the native game/default font lacks Vietnamese, the bundled
           # verified Noto Sans is mounted privately. Explicit compatible
           # user fonts keep priority; an incompatible one remains for the
@@ -1062,6 +1078,14 @@ module TsumigeyaRuntime
       parts = raw.split(/(\r\n|\r|\n|\f)/,-1)
       parts.select { |p| useful_text?(p) }.uniq.first(32)
     end
+    def translated_page?(value)
+      return false unless value.is_a?(String)
+      return true if already_target?(text(value))
+      parts=value.split(/\r\n|\r|\n|\f/).select { |part| useful_text?(part) }
+      !parts.empty? && parts.all? { |part| already_target?(text(part)) }
+    rescue StandardError
+      false
+    end
     def resolve_dialogue(raw)
       return [raw,true] if @config['displayMode'] == 'original'
       exact = dictionary_value(raw)
@@ -1074,6 +1098,7 @@ module TsumigeyaRuntime
       complete = true
       resolved = raw.split(/(\r\n|\r|\n|\f)/,-1).map do |part|
         next part unless useful_text?(part)
+        next part if already_target?(text(part))
         tr = dictionary_value(part)
         complete = false unless tr
         tr || part
@@ -1254,7 +1279,7 @@ module TsumigeyaRuntime
       d=@current_dialogue; context=@message_render
       return unless d && context && d[:window].equal?(window) && context[:fiber].equal?(Fiber.current)
       return unless @config['wordWrap']!=false && @config['displayMode']!='original'
-      return unless d[:pages].to_i==1 && context[:result].is_a?(String) && context[:result]!=d[:raw]
+      return unless d[:pages].to_i==1 && context[:result].is_a?(String) && (context[:result]!=d[:raw] || translated_page?(context[:result]))
       return unless rendered.is_a?(String) && !rendered.frozen? && pos.is_a?(Hash)
       bitmap=window.contents
       return unless bitmap && pos[:x].is_a?(Numeric) && pos[:y].is_a?(Numeric) && pos[:height].is_a?(Numeric)
@@ -1332,7 +1357,7 @@ module TsumigeyaRuntime
       false
     end
     def legacy_wrapped(window, original, translated)
-      return translated unless window && translated.is_a?(String) && translated!=original
+      return translated unless window && translated.is_a?(String) && (translated!=original || translated_page?(translated))
       return translated if @config['wordWrap']==false || @config['displayMode']=='original'
       xp=@config['edition']=='XP'
       return translated unless xp || @config['edition']=='VX'
@@ -1520,6 +1545,7 @@ module TsumigeyaRuntime
       end
       if complete && changed && !translated.empty? && plain_page_redraw(result)
         @current_dialogue[:shown_result]=result.dup
+        @current_dialogue[:vietnamese_font]=vietnamese_text?(result)
         @current_dialogue[:late]=false
         @current_dialogue[:caption_pending]=false
         @current_dialogue[:caption_text]=translated
@@ -1588,6 +1614,7 @@ module TsumigeyaRuntime
       result=raw if !@config['translation'] || @config['displayMode']=='original'
       context[:result]=result.dup
       @current_dialogue[:shown_result]=result.dup
+      @current_dialogue[:vietnamese_font]=vietnamese_text?(result)
       @current_dialogue[:revision]=@dictionary_revision
       @current_dialogue[:late]=!complete
       if complete
@@ -1695,7 +1722,7 @@ module TsumigeyaRuntime
       if window && %w[XP VX].include?(edition)
         @current_dialogue={raw:original.dup,keys:keys,sequence:YuriRgssJson.nonce,late:!complete,
           window:window,pages:1,finished:false,legacy:edition,legacy_queue:wrapped.dup,
-          shown_result:translated.dup,revision:@dictionary_revision}
+          shown_result:translated.dup,vietnamese_font:vietnamese_text?(translated),revision:@dictionary_revision}
         @legacy_current_keys=keys
         publish_current(keys)
       end

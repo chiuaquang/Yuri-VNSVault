@@ -64,6 +64,9 @@ Dir.mktmpdir do |dir|
   bitmap.draw_text(200,72,300,100,'A detailed request for you')
   rows=bitmap.drawn.select { |a,_| a[0]==200 && a[1]>=72 }
   check('Translated descriptive text wraps only within a tall measured box',rows.size>=2 && rows.all? { |a,_| a[2]<=120 && a[1]+a[3]<=172 && a[4].length*6<=120 })
+  clipped=Bitmap.new(120,100)
+  clipped.draw_text(-30,0,180,100,'A detailed request for you',1)
+  check('Custom centered translated dialogue clamps and wraps rather than clipping left',clipped.drawn.size>=2 && clipped.drawn.all?{|a,_,_|a[0]==0 && a[2]<=120 && a[1]+a[3]<=100})
   bitmap.draw_text(200,176,300,24,'One short row')
   check('Translated single row clamps to bitmap width without creating additional rows',bitmap.drawn.last[0]==[200,176,120,24,'Một dòng riêng'])
   bitmap.draw_text(200,176,65,24,'One short row')
@@ -111,6 +114,12 @@ Dir.mktmpdir do |dir|
     early.drawn.map{|a,_,_|a[4]}==['Có','Không','[Bật/tắt toàn màn hình bằng F5]'])
   check('Vietnamese fallback font is applied even with no selected font and then restored',
     early.drawn.all?{|_,font,_|font=='Noto Sans'} && early.font.name=='Default')
+  # Simulate the per-glyph renderer used by the legacy and rich windows.
+  dialogue=Struct.new(:contents).new(early)
+  TsumigeyaRuntime.instance_variable_set(:@current_dialogue,{window:dialogue,vietnamese_font:true})
+  early.draw_text(0,72,25,24,'a')
+  check('All glyphs of an active Vietnamese dialogue use the same fallback font',early.drawn.last[1]=='Noto Sans' && early.font.name=='Default')
+  TsumigeyaRuntime.instance_variable_set(:@current_dialogue,nil)
   config['selectedFont']=true;config['selectedFontVietnamese']=false
   early.draw_text(0,72,250,24,'Yes')
   check('Selected font without Vietnamese uses fallback only for translated Vietnamese',early.drawn.last[1]=='Noto Sans')

@@ -119,7 +119,8 @@ public final class RgssDiagnostics {
             for(ApplicationExitInfo record:mgr.getHistoricalProcessExitReasons(ctx.getPackageName(),pid,8)){
                 if(record.getPid()!=pid||!(ctx.getPackageName()+":rgss").equals(record.getProcessName())||record.getTimestamp()<old.optLong("started"))continue;
                 boolean early=RgssStartupRecovery.earlyNative(old.optLong("started"),record.getTimestamp(),reached,
-                    record.getReason()==ApplicationExitInfo.REASON_CRASH_NATIVE,old.has("userQuit"));
+                    record.getReason()==ApplicationExitInfo.REASON_CRASH_NATIVE ||
+                    (record.getReason()==ApplicationExitInfo.REASON_EXIT_SELF && record.getStatus()!=0 && !old.has("nativeReturned")),old.has("userQuit"));
                 return RgssStartupRecovery.choose(previous,old.optBoolean("pathCache",true),early,
                     old.has("userQuit"),old.optBoolean("compatibility"));
             }

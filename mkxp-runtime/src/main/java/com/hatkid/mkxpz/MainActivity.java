@@ -288,6 +288,7 @@ public class MainActivity extends SDLActivity
             int recovery=RgssDiagnostics.startupRecovery(this,mGameId);
             com.hatkid.mkxpz.RgssDiagnostics.markGame(this,mGameId);
             File bootLog = new File(AppPaths.runtime(this), "rgss-boot.log");
+            try { android.system.Os.setenv("YURI_RGSS_BOOT_LOG",bootLog.getAbsolutePath(),true); } catch (Exception ignored) {}
             try (FileOutputStream clear = new FileOutputStream(bootLog)) {
                 clear.write("Preparing RGSS runtime\n".getBytes("UTF-8"));
             }

@@ -8,7 +8,10 @@ Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 - Kiểm tra phiên bản GitHub ngay khi mở ứng dụng (giới hạn chống gửi trùng khi chuyển cửa sổ), lặp khoảng 10 phút khi Yuri đang mở; bỏ cache 12 giờ cũ.
 - Thông báo nổi khi thoát ứng dụng: kiểm tra nền theo chu kỳ tối thiểu 15 phút, Android có thể trì hoãn; thay thế lịch 1 giờ từ phiên bản cũ. Không dùng Firebase, không yêu cầu dịch vụ chạy thường trực và không tự cài APK.
 - Giữ kiểm tra thủ công, nội dung cập nhật chính thức, quyền thông báo và chống báo trùng. Nếu GitHub giới hạn truy cập sẽ tạm lùi theo thời gian máy chủ, không gửi yêu cầu liên tục.
-- Giữ nguyên engine ARM64 đã biên dịch ở v0.2.50, versionCode 1 và chữ ký cũ.
+- Tự xuống dòng cả đoạn đã Việt hóa sẵn trong Data lẫn đoạn tra từ điển, đo phần nhìn thấy của hộp thoại XP/VX/VX Ace; giữ mã điều khiển và giới hạn trang hiện tại. Giữ font Việt đồng nhất cả khi game tự vẽ từng ký tự; tránh cắt trái khi hộp thoại tùy chỉnh căn giữa.
+- Khắc phục nguy cơ mất tín hiệu resume khi chuyển ứng dụng: đồng bộ mutex/condition của RGSS, khôi phục đúng context GL cũ và chờ bề mặt có giới hạn. Không khởi động lại game khi trở về.
+- Bổ sung checkpoint native trước Ruby, bảo vệ đọc Marshal và giải nén script, tự thử cấu hình khởi chạy an toàn hơn ở lần mở tiếp theo nếu thoát lỗi trước Ruby. Kiểm tra gói script Träumerei Chapter 1 (142 section, giải nén hợp lệ); chưa xác định chính xác lý do status=1 trên máy Android.
+- Biên dịch lại engine ARM64, versionCode 1 và chữ ký cũ. Cần xác nhận trực tiếp trên điện thoại.
 
 ## 0.2.50 — Tối ưu native RGSS, save và hiển thị thoại đã dịch
 - Sửa crash native khi khởi chạy game có tên UTF-8/ANSI trong Game.ini: kiểm tra UTF-8 trước khi dò encoding, kiểm tra kết quả iconv_open trước khi chuyển mã và có phương án Windows-1252 chỉ cho tên hiển thị. Log Traumerei Chapter 1 chỉ ra SIGSEGV trong libiconv / Config::readGameINI; đã kiểm tra lại đúng byte tiêu đề trên máy phát triển, không sửa file Game.ini của game.

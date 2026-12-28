@@ -908,17 +908,24 @@ SyncPoint::Util::~Util()
 
 void SyncPoint::Util::lock()
 {
-	locked.set();
+    SDL_LockMutex(mut);
+    locked.set();
+    SDL_UnlockMutex(mut);
 }
 
 void SyncPoint::Util::unlock(bool multi)
 {
-	locked.clear();
+    // The waiter tests locked under this same mutex. Signalling without it
+    // permits a resume to occur after the test but before SDL_CondWait,
+    // losing the wakeup forever (black frame after returning to the game).
+    SDL_LockMutex(mut);
+    locked.clear();
 
 	if (multi)
 		SDL_CondBroadcast(cond);
 	else
 		SDL_CondSignal(cond);
+    SDL_UnlockMutex(mut);
 }
 
 void SyncPoint::Util::waitForUnlock()

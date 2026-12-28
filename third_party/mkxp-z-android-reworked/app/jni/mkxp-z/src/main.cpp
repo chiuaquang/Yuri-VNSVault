@@ -39,6 +39,7 @@
 #include "sharedstate.h"
 #include "eventthread.h"
 #include "util/debugwriter.h"
+#include "util/yuri-startup-log.h"
 #include "util/exception.h"
 #include "display/gl/gl-debug.h"
 #include "display/gl/gl-fun.h"
@@ -147,15 +148,18 @@ int rgssThreadFun(void *userdata)
 
 	alcMakeContextCurrent(alcCtx);
 
+	YuriStartup::note("Initializing shared state and resource mounts");
 	try {
 		SharedState::initInstance(threadData);
 	} catch (const Exception &exc) {
+		YuriStartup::note("Shared state initialization rejected");
 		rgssThreadError(threadData, exc.msg);
 		alcDestroyContext(alcCtx);
 		return 0;
 	}
 
 	// Start script execution
+	YuriStartup::note("Shared state initialized");
 	scriptBinding->execute();
 
 	// Terminate execution
@@ -303,8 +307,13 @@ int main(int argc, char *argv[])
 #endif
 
 	// Load configuration
+	YuriStartup::note("Reading configuration");
 	Config conf;
-	conf.read(argc, argv);
+	try { conf.read(argc, argv); } catch (const Exception &exc) {
+		YuriStartup::note("Configuration rejected");
+		showInitError(exc.msg); SDL_Quit(); return 1;
+	}
+	YuriStartup::note("Configuration loaded");
 
 #ifdef MKXPZ_PORTABLE
 	Portable::applyConfig(conf, portableGame);
@@ -339,6 +348,7 @@ int main(int argc, char *argv[])
 	assert(conf.rgssVersion >= 1 && conf.rgssVersion <= 3);
 	printRgssVersion(conf.rgssVersion);
 
+	YuriStartup::note("Initializing media");
 	// Initialize SDL_image
 	int imgFlags = IMG_INIT_PNG | IMG_INIT_JPG;
 	if (IMG_Init(imgFlags) != imgFlags) {
@@ -447,6 +457,7 @@ int main(int argc, char *argv[])
 	(void)setupWindowIcon;
 #endif
 
+	YuriStartup::note("SDL window created");
 	// Open ALC audio device
 	ALCdevice *alcDev = alcOpenDevice(0);
 

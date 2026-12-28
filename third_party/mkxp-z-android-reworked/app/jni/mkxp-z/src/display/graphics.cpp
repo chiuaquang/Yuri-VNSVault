@@ -1,3 +1,4 @@
+#include "util/yuri-startup-log.h"
 /*
  ** graphics.cpp
  **
@@ -1092,9 +1093,22 @@ struct GraphicsPrivate {
         /* Releasing the GL context before sleeping and making it
          * current again on wakeup seems to avoid the context loss
          * when the app moves into the background on Android */
+        YuriStartup::note("Pausing graphics context");
         SDL_GL_MakeCurrent(threadData->window, 0);
         threadData->syncPoint.waitMainSync();
+#ifdef __ANDROID__
+        // SDL's surface may settle just after foreground notification.
+        // Keep the existing context/textures; never recreate a second
+        // context or restart the interpreter as a resume strategy.
+        int result=SDL_GL_MakeCurrent(threadData->window, glCtx);
+        for(int attempt=0; result!=0 && attempt<30; ++attempt) {
+            SDL_Delay(16);
+            result=SDL_GL_MakeCurrent(threadData->window, glCtx);
+        }
+        YuriStartup::note(result==0?"Graphics context resumed":"Graphics context resume failed");
+#else
         SDL_GL_MakeCurrent(threadData->window, glCtx);
+#endif
         
         fpsLimiter.resetFrameAdjust();
     }
