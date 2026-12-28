@@ -495,7 +495,7 @@ public class MainActivity extends Activity {
     ModelSettings.setGameChoice(this,g,selected[0]);android.content.SharedPreferences.Editor edit=p.edit().putBoolean(g.id,tr.isChecked()||enabled);
     if(easy||ons){String prefix=g.id+(easy?"-easy":"-ons");edit.putBoolean(prefix+"-live",enabled);if(online)edit.putString(prefix+"-approved",selected[0]);else edit.remove(prefix+"-approved");}
     if(easy)edit.putBoolean(g.id+"-wrap",wrap.isChecked());
-    if(tyrano){edit.putBoolean(g.id+"-trainer",trainer.isChecked()).putBoolean(g.id+"-live",enabled).putBoolean(g.id+"-dictionary-only",!enabled);if(visualChanged[0])edit.putBoolean(g.id+"-tyrano-appearance",true).putFloat(g.id+"-font",(50+size.getProgress())/100f).putBoolean(g.id+"-wrap",wrap.isChecked()).putInt(g.id+"-wrap-width",50+wrapWidth.getProgress());}
+    if(tyrano){edit.putBoolean(g.id+"-trainer",trainer.isChecked()).putBoolean(g.id+"-live",enabled).putBoolean(g.id+"-dictionary-only",!enabled);if(enabled)edit.putString(g.id+"-display",yuri.vnsvault.shared.RpgAssistSettings.displayOnEnable(p.getString(g.id+"-display","translated")));if(visualChanged[0])edit.putBoolean(g.id+"-tyrano-appearance",true).putFloat(g.id+"-font",(50+size.getProgress())/100f).putBoolean(g.id+"-wrap",wrap.isChecked()).putInt(g.id+"-wrap-width",50+wrapWidth.getProgress());}
     if(fontId[0].isEmpty())edit.remove(g.id+YuriFonts.KEY).remove(g.id+"-family");else edit.putString(g.id+YuriFonts.KEY,fontId[0]);
     edit.apply();dialog.dismiss();toast("Áp dụng khi mở game");
    };
