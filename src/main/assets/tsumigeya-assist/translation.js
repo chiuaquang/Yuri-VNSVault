@@ -491,8 +491,12 @@
             if (scale === 1 || typeof base !== 'number' || !isFinite(base) || base <= 0 || scaling.has(bitmap)) return fn();
             var size = Math.max(Math.min(8, base), Math.round(base * scale));
             scaling.add(bitmap);
-            try { bitmap.fontSize = size; return fn(); }
-            finally { bitmap.fontSize = base; scaling.delete(bitmap); }
+            try { bitmap.fontSize = size; } catch (ignored) {
+                try { bitmap.fontSize = base; } catch (_) {}
+                scaling.delete(bitmap); return fn();
+            }
+            try { return fn(); }
+            finally { try { bitmap.fontSize = base; } catch (_) {} scaling.delete(bitmap); }
         }
         function fitting(original) {
             return function (text, x, y, maxWidth) {
@@ -501,15 +505,16 @@
                 return withScaledFont(self, function () {
                     // Preserve all arguments and the native vertical baseline.
                     // Fit labels newly enlarged by a replacement face too.
-                    if (typeof translated !== 'string' || !(maxWidth > 0) || (!selectedFont && ((translated === text && !targets[text]) || displayMode === 'original')))
+                    if (typeof translated !== 'string' || translated.length <= 1 || !(maxWidth > 0) || (!selectedFont && ((translated === text && !targets[text]) || displayMode === 'original')))
                         return original.apply(self, args);
-                    var width = self.measureTextWidth(translated), saved = self.fontSize;
+                    var width, saved = self.fontSize;
+                    try { width = self.measureTextWidth(translated); } catch (ignored) { return original.apply(self,args); }
                     if (typeof saved === 'number' && width > maxWidth) {
                         var size = Math.max(Math.min(8,saved), Math.floor(saved * maxWidth / width));
                         if (size < saved) {
-                            self.fontSize = size;
+                            try { self.fontSize = size; } catch (ignored) { return original.apply(self,args); }
                             try { return original.apply(self, args); }
-                            finally { self.fontSize = saved; }
+                            finally { try { self.fontSize = saved; } catch (_) {} }
                         }
                     }
                     return original.apply(self, args);
@@ -523,8 +528,9 @@
             hook(Bitmap.prototype, '_makeFontNameText', function (original) { return function () {
                 if (!selectedFont) return original.apply(this, arguments);
                 var prior = this.fontFace;
-                try { this.fontFace = mvFontName + ',' + prior; return original.apply(this, arguments); }
-                finally { this.fontFace = prior; }
+                try { this.fontFace = mvFontName + ',' + prior; } catch (ignored) { return original.apply(this,arguments); }
+                try { return original.apply(this, arguments); }
+                finally { try { this.fontFace = prior; } catch (_) {} }
             }; });
             changeFont(opts);
             hook(DataManager, 'onLoad', function (original) { return function (object) { original.apply(this, arguments); database(object); }; });
