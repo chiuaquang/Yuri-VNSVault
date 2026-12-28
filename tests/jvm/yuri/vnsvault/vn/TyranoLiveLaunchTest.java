@@ -89,6 +89,24 @@ public final class TyranoLiveLaunchTest{
    HttpURLConnection missing=saveRequest(server,"GET",server.token);
    try{ok(missing.getResponseCode()==404,"Tyrano same save key is isolated by game id");}finally{missing.disconnect();}
   }
+  File assets=new File(tmp,"asset-case");assets.mkdirs();
+  File bg=new File(assets,"BgImage");bg.mkdirs();
+  for(int i=0;i<512;i++)SavedTranslationLaunchTest.write(new File(bg,"Image"+i+".PNG"),"fixture");
+  LocalServer.CaseIndex cache=new LocalServer.CaseIndex();
+  for(int i=0;i<512;i++){
+   File hit=LocalServer.gameResource(assets,"bgimage/image"+i+".png",false,cache);
+   if(!hit.getName().equals("Image"+i+".PNG"))throw new AssertionError("Wrong case match "+i);
+  }
+  ok(cache.scanCount()==2,"Tyrano 512 Windows-case asset lookups list only two directories");
+  File ambig=new File(bg,"duplicate.png"),ambig2=new File(bg,"DUPLICATE.PNG");
+  SavedTranslationLaunchTest.write(ambig,"a");SavedTranslationLaunchTest.write(ambig2,"b");
+  LocalServer.CaseIndex fresh=new LocalServer.CaseIndex();
+  ok(LocalServer.gameResource(assets,"BgImage/duplicate.png",false,fresh).equals(ambig.getCanonicalFile()),"Tyrano case collision exact filename takes precedence");
+  ok(!LocalServer.gameResource(assets,"BgImage/Duplicate.png",false,fresh).isFile(),"Tyrano ambiguous case alias rejected");
+  File outside=new File(tmp,"outside.txt");SavedTranslationLaunchTest.write(outside,"private");
+  Files.createSymbolicLink(new File(bg,"Unsafe.png").toPath(),outside.toPath());
+  boolean rejected=false;try{LocalServer.gameResource(assets,"bgimage/unsafe.png",false,new LocalServer.CaseIndex());}catch(IOException e){rejected=true;}
+  ok(rejected,"Tyrano cached case alias cannot escape game root");
   ok(Files.readString(new File(root,"tyrano/libs.js").toPath()).equals("// original library fixture"),"Tyrano original engine code preserved");
   ok(Files.readString(scenario.toPath()).equals("Hello world[l]\n"),"Tyrano original script preserved");
  }

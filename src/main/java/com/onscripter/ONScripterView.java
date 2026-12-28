@@ -123,13 +123,14 @@ public class ONScripterView extends DemoGLSurfaceView {
     private static UpdateHandler sHandler;
 
     private ONScripterEventListener mListener;
-    private boolean mGameReady;
+    private volatile boolean mGameReady;
     boolean mIsVideoPlaying = false;
     boolean mHasExit = false;
 
     @Override
     public void exitApp() {
         mHasExit = true;
+        mAudioThread.requestStop();
         super.exitApp();
     }
 
@@ -187,7 +188,7 @@ public class ONScripterView extends DemoGLSurfaceView {
      * @return width of the game
      */
     public int getGameWidth() {
-        return mRenderer.nativeGetWidth();
+        return mRenderer.gameWidth();
     }
 
     /**
@@ -196,7 +197,7 @@ public class ONScripterView extends DemoGLSurfaceView {
      * @return height of the game
      */
     public int getGameHeight() {
-        return mRenderer.nativeGetHeight();
+        return mRenderer.gameHeight();
     }
 
     /**
@@ -257,10 +258,12 @@ public class ONScripterView extends DemoGLSurfaceView {
     /* Called from ONScripter.h */
     @Keep
     protected void receiveReady() {
+        mRenderer.readGameDimensions();
         mGameReady = true;
         post(new Runnable() {
             @Override
             public void run() {
+                requestLayout();
                 if (mListener != null) {
                     mListener.onReady();
                 }
@@ -277,6 +280,7 @@ public class ONScripterView extends DemoGLSurfaceView {
     @Keep
     @Override
     protected void onFinish() {
+        mAudioThread.requestStop();
         super.onFinish();
         mMainHandler.post(new Runnable() {
             @Override
@@ -483,10 +487,15 @@ public class ONScripterView extends DemoGLSurfaceView {
         boolean useHQAudio;
         boolean renderOutline;
         boolean readParentAssets;
+        int initialWidth=640,initialHeight=480;
 
         public Builder(@NonNull Context context, @NonNull Uri gameUri) {
             this.context = context;
             uri = gameUri;
+        }
+
+        public Builder setInitialGameSize(int width,int height) {
+            if(width>0&&height>0){initialWidth=width;initialHeight=height;}return this;
         }
 
         public Builder setFontPath(@NonNull String fontPath) {

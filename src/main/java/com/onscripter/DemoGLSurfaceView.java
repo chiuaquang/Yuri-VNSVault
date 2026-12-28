@@ -25,6 +25,7 @@ import javax.microedition.khronos.opengles.GL10;
 class DemoRenderer extends GLSurfaceView_SDL.Renderer {
     public DemoRenderer(@NonNull ONScripterView.Builder builder) {
         mBuilder = builder;
+        gameWidth=builder.initialWidth;gameHeight=builder.initialHeight;
 
         // Get the tree uri if supported
         if (ContentResolver.SCHEME_CONTENT.equals(builder.uri.getScheme())) {
@@ -63,18 +64,15 @@ class DemoRenderer extends GLSurfaceView_SDL.Renderer {
         nativeInitJavaCallbacks();
 
         // Calls main() and never returns, hehe - we'll call eglSwapBuffers() from native code
-        doNativeInit(false);
+        doNativeInit();
     }
 
-    void doNativeInit(boolean openOnly) {
+    void doNativeInit() {
         final List<String> flags = new ArrayList<>();
         flags.add("--language");
         flags.add(Locale.getDefault().getLanguage());
         if (mTreeUri != null) {
             flags.add("--use-java-io");
-        }
-        if (openOnly) {
-            flags.add("--open-only");
         }
         if (mBuilder.renderOutline) {
             flags.add("--render-font-outline");
@@ -115,8 +113,9 @@ class DemoRenderer extends GLSurfaceView_SDL.Renderer {
 
     Point getScaledDimensions(int containerWidth, int containerHeight) {
         final Point size = new Point(containerWidth, containerHeight);
-        int gameWidth = nativeGetWidth();
-        int gameHeight = nativeGetHeight();
+        if(containerWidth<=0||containerHeight<=0)return size;
+        int gameWidth = gameWidth();
+        int gameHeight = gameHeight();
         if (gameWidth > 0 && gameHeight > 0) {
             float containerRatio = containerWidth * 1f / containerHeight;
             float gameRatio = gameWidth * 1f / gameHeight;
@@ -131,6 +130,11 @@ class DemoRenderer extends GLSurfaceView_SDL.Renderer {
         }
         return size;
     }
+
+    private volatile int gameWidth,gameHeight;
+    int gameWidth(){return gameWidth;} int gameHeight(){return gameHeight;}
+    // Called from native onReady on the interpreter thread, before the UI callback.
+    void readGameDimensions(){int w=nativeGetWidth(),h=nativeGetHeight();if(w>0&&h>0){gameWidth=w;gameHeight=h;}}
 
     private native void nativeInitJavaCallbacks();
     private native void nativeInit(String path, String[] arg);
@@ -156,7 +160,8 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
         mRenderer = new DemoRenderer(builder);
         setRenderer(mRenderer);
         mExitted = false;
-        mRenderer.doNativeInit(true);
+        // Native opens the script once on its GL thread.
+        // The bounded header estimate provides the initial view aspect ratio.
     }
 
     @Override
@@ -232,7 +237,6 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
         // Some games require saving the gloval again when going to overview to save last file
         queueEvent(mSaveGameSettingsRunnable);
         super.onPause();
-        surfaceDestroyed(this.getHolder());
     }
 
     @Override
@@ -268,7 +272,7 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
         }
     };
 
-    private Point mLastGameSize;
+    private Point mLastGameSize=new Point(0,0);
     private boolean mExitted;
 
     DemoRenderer mRenderer;

@@ -754,7 +754,7 @@ public class GLSurfaceView_SDL extends SurfaceView implements SurfaceHolder.Call
          * Initialize EGL for a given configuration spec.
          * @param configSpec
          */
-        public void start(){
+        public boolean start(){
             /*
              * Get an EGL instance
              */
@@ -769,7 +769,7 @@ public class GLSurfaceView_SDL extends SurfaceView implements SurfaceHolder.Call
              * We can now initialize EGL for that display
              */
             int[] version = new int[2];
-            mEgl.eglInitialize(mEglDisplay, version);
+            if(mEglDisplay==null||mEglDisplay==EGL10.EGL_NO_DISPLAY||!mEgl.eglInitialize(mEglDisplay, version)){mEglDisplay=null;return false;}
             mEglConfig = mEGLConfigChooser.chooseConfig(mEgl, mEglDisplay);
 
             /*
@@ -780,6 +780,8 @@ public class GLSurfaceView_SDL extends SurfaceView implements SurfaceHolder.Call
                     EGL10.EGL_NO_CONTEXT, null);
 
             mEglSurface = null;
+            if(mEglContext==null||mEglContext==EGL10.EGL_NO_CONTEXT){mEglContext=null;finish();return false;}
+            return true;
         }
 
         /*
@@ -791,31 +793,14 @@ public class GLSurfaceView_SDL extends SurfaceView implements SurfaceHolder.Call
              *  The window size has changed, so we need to create a new
              *  surface.
              */
-            if (mEglSurface != null) {
-
-                /*
-                 * Unbind and destroy the old EGL surface, if
-                 * there is one.
-                 */
-                mEgl.eglMakeCurrent(mEglDisplay, EGL10.EGL_NO_SURFACE,
-                        EGL10.EGL_NO_SURFACE, EGL10.EGL_NO_CONTEXT);
-                mEgl.eglDestroySurface(mEglDisplay, mEglSurface);
+            destroySurface();
+            if(holder==null||holder.getSurface()==null||!holder.getSurface().isValid())return null;
+            mEglSurface = mEgl.eglCreateWindowSurface(mEglDisplay, mEglConfig, holder, null);
+            if(mEglSurface==null||mEglSurface==EGL10.EGL_NO_SURFACE){mEglSurface=null;contextLost=mEgl.eglGetError()==EGL11.EGL_CONTEXT_LOST;return null;}
+            if(!mEgl.eglMakeCurrent(mEglDisplay,mEglSurface,mEglSurface,mEglContext)){
+                contextLost=mEgl.eglGetError()==EGL11.EGL_CONTEXT_LOST;
+                destroySurface();return null;
             }
-
-            /*
-             * Create an EGL surface we can render into.
-             */
-            mEglSurface = mEgl.eglCreateWindowSurface(mEglDisplay,
-                    mEglConfig, holder, null);
-
-            /*
-             * Before we can issue GL commands, we need to make sure
-             * the context is current and bound to a surface.
-             */
-            mEgl.eglMakeCurrent(mEglDisplay, mEglSurface, mEglSurface,
-                    mEglContext);
-
-
             GL gl = mEglContext.getGL();
             if (mGLWrapper != null) {
                 gl = mGLWrapper.wrap(gl);
@@ -828,26 +813,22 @@ public class GLSurfaceView_SDL extends SurfaceView implements SurfaceHolder.Call
          * Display the current render surface.
          * @return false if the context has been lost.
          */
+        private boolean contextLost;
         public boolean swap() {
-            mEgl.eglSwapBuffers(mEglDisplay, mEglSurface);
-
-            /*
-             * Always check for EGL_CONTEXT_LOST, which means the context
-             * and all associated data were lost (For instance because
-             * the device went to sleep). We need to sleep until we
-             * get a new surface.
-             */
-            return mEgl.eglGetError() != EGL11.EGL_CONTEXT_LOST;
+            if(mEglSurface==null)return false;
+            boolean ok=mEgl.eglSwapBuffers(mEglDisplay,mEglSurface);
+            contextLost=!ok&&mEgl.eglGetError()==EGL11.EGL_CONTEXT_LOST;
+            return ok;
         }
-
-        public void finish() {
-            if (mEglSurface != null) {
-                mEgl.eglMakeCurrent(mEglDisplay, EGL10.EGL_NO_SURFACE,
-                        EGL10.EGL_NO_SURFACE,
-                        EGL10.EGL_NO_CONTEXT);
-                mEgl.eglDestroySurface(mEglDisplay, mEglSurface);
-                mEglSurface = null;
+        public boolean takeContextLost(){boolean lost=contextLost;contextLost=false;return lost;}
+        public void destroySurface(){
+            if(mEglSurface!=null){
+                mEgl.eglMakeCurrent(mEglDisplay,EGL10.EGL_NO_SURFACE,EGL10.EGL_NO_SURFACE,EGL10.EGL_NO_CONTEXT);
+                mEgl.eglDestroySurface(mEglDisplay,mEglSurface);mEglSurface=null;
             }
+        }
+        public void finish() {
+            destroySurface();
             if (mEglContext != null) {
                 mEgl.eglDestroyContext(mEglDisplay, mEglContext);
                 mEglContext = null;
@@ -901,90 +882,60 @@ public class GLSurfaceView_SDL extends SurfaceView implements SurfaceHolder.Call
             }
 
             mEglHelper = new EglHelper();
-            // mEglHelper.start();
-            mNeedStart = true;
-            mSizeChanged = true;
-            SwapBuffers();
-            SwapBuffers();
-
-            mRenderer.onDrawFrame(mGL);
-
-            mEglHelper.finish();
-
-            /*
-                synchronized (sGLThreadManager) {
-                    stopEglLocked();
-                 }
-                sGLThreadManager.threadExiting(this);
-             */
-
-            sEglSemaphore.release();
+            lifecycle=new OnsEglLifecycle(new OnsEglLifecycle.Driver(){
+                public boolean startContext(){return mEglHelper.start();}
+                public boolean createWindow(){mGL=(GL10)mEglHelper.createSurface(getHolder());return mGL!=null;}
+                public void releaseWindow(){mEglHelper.destroySurface();}
+                public void finishContext(){mEglHelper.finish();}
+            });
+            try{
+                // EGL must be ready before the single native interpreter loop.
+                while(!SwapBuffers()){synchronized(this){if(mDone)return;}}
+                mRenderer.onDrawFrame(mGL);
+            }finally{
+                lifecycle.close();sEglSemaphore.release();
+            }
         }
 
-        @Override
-        public boolean SwapBuffers() {
-
-            boolean tellRendererSurfaceCreated = false;
-            boolean tellRendererSurfaceChanged = false;
-
-            /*
-             * This is our main activity thread's loop, we go until
-             * asked to quit.
-             */
-            try {
-
-                /*
-                 *  Update the asynchronous state (window size)
-                 */
-                int w, h;
-                boolean changed;
-                synchronized (this) {
+        @Override public boolean SwapBuffers() {
+            try{
+                int w,h;boolean changed;
+                for(;;){
                     Runnable r;
-                    while ((r = getEvent()) != null) {
-                        r.run();
+                    while((r=getEvent())!=null)r.run();
+                    boolean unavailable;
+                    synchronized(this){
+                        if(mDone)return false;
+                        unavailable=mPaused||!mHasSurface;
+                        if(!needToWait()){
+                            changed=mSizeChanged;w=mWidth;h=mHeight;
+                            mSizeChanged=false;mRequestRender=false;break;
+                        }
                     }
-                    if (mPaused) {
-                        mEglHelper.finish();
-                        mNeedStart = true;
-                    }
-                    while (needToWait()) {
-                        wait();
-                    }
-                    if (mDone) {
-                        return false;
-                    }
-                    changed = mSizeChanged;
-                    w = mWidth;
-                    h = mHeight;
-                    mSizeChanged = false;
-                    mRequestRender = false;
+                    // Release just the old window outside the UI-facing lock.
+                    if(unavailable)lifecycle.bind(false,false);
+                    synchronized(this){if(unavailable)mSizeChanged=true;if(needToWait()&&!mDone)wait();}
                 }
-                if (mNeedStart) {
-                    mEglHelper.start();
-                    tellRendererSurfaceCreated = true;
-                    changed = true;
-                    mNeedStart = false;
+                boolean newContext=!contextNotified;
+                boolean newWindow=changed||!lifecycle.ready();
+                if(!lifecycle.bind(true,changed)){
+                    if(mEglHelper.takeContextLost()){lifecycle.contextLost();contextNotified=false;}
+                    synchronized(this){mSizeChanged=true;}
+                    Thread.sleep(24);return false;
                 }
-                if (changed) {
-                    mGL = (GL10) mEglHelper.createSurface(getHolder());
-                    tellRendererSurfaceChanged = true;
+                if(newContext){mRenderer.onSurfaceCreated(mGL,mEglHelper.mEglConfig);contextNotified=true;}
+                if(newContext||newWindow)mRenderer.onSurfaceChanged(mGL,w,h);
+                boolean swapped=mEglHelper.swap();
+                if(!swapped){
+                    if(mEglHelper.takeContextLost()){lifecycle.contextLost();contextNotified=false;}
+                    else lifecycle.releaseWindow();
+                    synchronized(this){mSizeChanged=true;}
+                    Thread.sleep(24);
                 }
-                if (tellRendererSurfaceCreated) {
-                    mRenderer.onSurfaceCreated(mGL, mEglHelper.mEglConfig);
-                    tellRendererSurfaceCreated = false;
-                }
-                if (tellRendererSurfaceChanged) {
-                    mRenderer.onSurfaceChanged(mGL, w, h);
-                    tellRendererSurfaceChanged = false;
-                }
-                /*
-                 * Once we're done with GL, we need to call swapBuffers()
-                 * to instruct the system to display the rendered frame
-                 */
-                return mEglHelper.swap();
-
-            } catch (java.lang.InterruptedException e) {
-                return false;
+                return swapped;
+            }catch(InterruptedException e){
+                synchronized(this){mDone=true;notifyAll();}
+                Thread.currentThread().interrupt();return false;
             }
         }
 
@@ -1032,41 +983,25 @@ public class GLSurfaceView_SDL extends SurfaceView implements SurfaceHolder.Call
         public void surfaceCreated() {
             synchronized(this) {
                 mHasSurface = true;
-                notify();
+                mSizeChanged = true;
+                notifyAll();
             }
         }
 
         public void surfaceDestroyed() {
             synchronized(this) {
                 mHasSurface = false;
-                notify();
+                mSizeChanged = true;
+                notifyAll();
             }
         }
 
         public void onPause() {
-            synchronized (this) {
-                mPaused = true;
-                mWidthBack = mWidth;
-                mHeightBack = mHeight;
-            }
+            synchronized(this){mPaused=true;notifyAll();}
         }
 
-        public void onResume()
-        {
-            synchronized (this){
-                // Avoid running onResume twice to crash
-                if (!mPaused) {
-                    return;
-                }
-                mWidth = 0;
-                mHeight = 0;
-                mPaused = false;
-                notify();
-            }
-            onWindowResize(mWidthBack, mHeightBack);
-
-            // In case older versions of Android don't create surface do it after main thread yields
-            post(mSurfaceCreatedRunnable);
+        public void onResume(){
+            synchronized(this){if(!mPaused)return;mPaused=false;mSizeChanged=true;notifyAll();}
         }
 
         public void onWindowResize(int w, int h) {
@@ -1086,7 +1021,9 @@ public class GLSurfaceView_SDL extends SurfaceView implements SurfaceHolder.Call
                 notify();
             }
             try {
-                join();
+                // Do not hang Android UI if the native game has not yet processed quit.
+                join(1200);
+                if(isAlive())interrupt();
             } catch (InterruptedException ex) {
                 Thread.currentThread().interrupt();
             }
@@ -1098,7 +1035,7 @@ public class GLSurfaceView_SDL extends SurfaceView implements SurfaceHolder.Call
          */
         public void queueEvent(Runnable r) {
             synchronized(this) {
-                mEventQueue.add(r);
+                mEventQueue.add(r);notifyAll();
             }
         }
 
@@ -1112,29 +1049,19 @@ public class GLSurfaceView_SDL extends SurfaceView implements SurfaceHolder.Call
             return null;
         }
 
-        private final Runnable mSurfaceCreatedRunnable = new Runnable() {
-            @Override
-            public void run() {
-                if (!mHasSurface) {
-                    mGLThread.surfaceCreated();
-                }
-            }
-        };
-
         private boolean mDone;
         private boolean mPaused;
         private boolean mHasSurface;
         private int mWidth;
         private int mHeight;
-        private int mWidthBack;
-        private int mHeightBack;
         private int mRenderMode;
         private boolean mRequestRender;
         private final Renderer mRenderer;
         private final ArrayList<Runnable> mEventQueue = new ArrayList<Runnable>();
         private EglHelper mEglHelper;
+        private OnsEglLifecycle lifecycle;
         private GL10 mGL = null;
-        private boolean mNeedStart = false;
+        private boolean contextNotified;
     }
 
     static class LogWriter extends Writer {

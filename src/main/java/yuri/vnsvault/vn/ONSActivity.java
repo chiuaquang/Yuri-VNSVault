@@ -1,7 +1,7 @@
 package yuri.vnsvault.vn;
 import android.app.*;import android.os.*;import android.content.*;import android.graphics.Color;import android.net.Uri;import android.view.*;import android.widget.*;import com.onscripter.ONScripterView;import com.onscripter.exception.NativeONSException;import org.json.*;import java.io.*;import java.util.*;
 public class ONSActivity extends Activity {
- ONScripterView game;Game entry;FrameLayout root;boolean exiting=false,paused,auto=false,skip=false;File preparedDictionary,pendingFont;boolean pendingStart;int translatedTokens;
+ ONScripterView game;Game entry;FrameLayout root;boolean exiting=false,paused,auto=false,skip=false;File preparedDictionary,pendingFont;boolean pendingStart,nativeReady,nativeError;int translatedTokens;int[] initialSize=OnsStartup.normal();TextView loading;
  int dp(int a){return Math.round(a*getResources().getDisplayMetrics().density);}
  @Override public void onCreate(Bundle b){
   super.onCreate(b);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);getWindow().getDecorView().setSystemUiVisibility(5894);root=new FrameLayout(this);root.setBackgroundColor(Color.BLACK);setContentView(root);
@@ -10,6 +10,7 @@ public class ONSActivity extends Activity {
   TextView preparing=new TextView(this);preparing.setText("Đang chuẩn bị NScripter…");preparing.setTextColor(Color.WHITE);preparing.setGravity(Gravity.CENTER);root.addView(preparing,new FrameLayout.LayoutParams(-1,-1));
   new Thread(()->{
    File dictionary=null,font=null;int count=0;String notice=null;
+   int[] size=OnsStartup.normal();try{size=OnsStartup.dimensions(entry);}catch(IOException ignored){}
    try{
     String from=AssistConfig.source(this,entry),to=AssistConfig.target(this,entry);
     AssistConfig.restoreForLaunch(this,entry,from,to);
@@ -31,10 +32,10 @@ public class ONSActivity extends Activity {
     }
     if(font==null){YuriFonts.Entry selected=YuriFonts.selected(this,entry);if(selected!=null)try{font=YuriFonts.prepare(this,selected);}catch(Exception ignored){}}
    }catch(Throwable e){if(dictionary!=null)dictionary.delete();dictionary=null;count=0;font=null;notice=e.getMessage()==null?"Không nạp được bản dịch NScripter.":e.getMessage();}
-   final File dict=dictionary,selectedFont=font;final int n=count;final String message=notice;
+   final File dict=dictionary,selectedFont=font;final int n=count;final String message=notice;final int[] gameSize=size;
    runOnUiThread(()->{
     if(exiting||isFinishing()||isDestroyed()){if(dict!=null)dict.delete();return;}
-    root.removeView(preparing);preparedDictionary=dict;translatedTokens=n;
+    root.removeView(preparing);preparedDictionary=dict;translatedTokens=n;initialSize=gameSize;
     if(message!=null){new AlertDialog.Builder(this).setTitle("Việt hóa NScripter").setMessage(message+"\nGame gốc không bị thay đổi. Anh có thể chơi bằng ngôn ngữ gốc.").setNegativeButton("Quay lại",(d,w)->finish()).setPositiveButton("Chơi game",(d,w)->queueGame(null)).setCancelable(false).show();}
     else queueGame(selectedFont);
    });
@@ -44,7 +45,7 @@ public class ONSActivity extends Activity {
  void queueGame(File font){if(paused){pendingStart=true;pendingFont=font;}else startGame(font);}
  void startGame(File font){
   try{
-   ONScripterView.Builder builder=new ONScripterView.Builder(this,Uri.fromFile(entry.root())).useHQAudio().useRenderOutline();
+   ONScripterView.Builder builder=new ONScripterView.Builder(this,Uri.fromFile(entry.root())).useHQAudio().useRenderOutline().setInitialGameSize(initialSize[0],initialSize[1]);
    if(preparedDictionary!=null){builder.setYuriSavedTranslations(preparedDictionary.getAbsolutePath());}
    if(font!=null)builder.setFontPath(font.getAbsolutePath());
    else if(!new File(entry.root(),"default.ttf").isFile()){
@@ -53,12 +54,13 @@ public class ONSActivity extends Activity {
    game=builder.create();game.setONScripterEventListener(new ONScripterView.ONScripterEventListener(){
     public void autoStateChanged(boolean s){auto=s;}public void skipStateChanged(boolean s){skip=s;}public void singlePageStateChanged(boolean s){}
     public void videoRequested(Uri uri,boolean click,boolean loop){runOnUiThread(()->Toast.makeText(ONSActivity.this,"Video nội bộ chưa tương thích",Toast.LENGTH_SHORT).show());}
-    public void onNativeError(NativeONSException e,String line,String backtrace){if(!exiting)new AlertDialog.Builder(ONSActivity.this).setTitle("Lỗi tương thích NScripter").setMessage(e.getMessage()).setPositiveButton("Thoát",(d,w)->quit()).show();}
-    public void onReady(){/* Keep the private dictionary until Activity destruction for GL recreation. */}
+    public void onNativeError(NativeONSException e,String line,String backtrace){nativeError=true;if(!exiting)new AlertDialog.Builder(ONSActivity.this).setTitle("Lỗi tương thích NScripter").setMessage(e.getMessage()).setPositiveButton("Thoát",(d,w)->quit()).show();}
+    public void onReady(){nativeReady=true;if(loading!=null)root.removeView(loading);loading=null;}
     public void onUserMessage(ONScripterView.UserMessage msg){Toast.makeText(ONSActivity.this,"Save có thể bị lỗi",Toast.LENGTH_LONG).show();}
-    public void onGameFinished(){exiting=true;setResult(RESULT_OK);finish();}
+    public void onGameFinished(){if(nativeError&&!exiting)return;if(!nativeReady&&!exiting){if(!nativeError)new AlertDialog.Builder(ONSActivity.this).setTitle("Không khởi động được NScripter").setMessage("Không mở được script hoặc runtime. Kiểm tra thư mục game và tệp script.") .setPositiveButton("Quay lại",(d,w)->finish()).setCancelable(false).show();return;}exiting=true;setResult(RESULT_OK);finish();}
    });
-   root.addView(game,new FrameLayout.LayoutParams(-1,-1));
+   root.addView(game,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));
+   loading=new TextView(this);loading.setText("Đang khởi động ONScripter…");loading.setTextColor(Color.WHITE);loading.setGravity(Gravity.CENTER);loading.setBackgroundColor(Color.BLACK);root.addView(loading,new FrameLayout.LayoutParams(-1,-1));
    TextView m=new TextView(this);m.setText("☰");m.setTextSize(20);m.setGravity(17);m.setTextColor(Color.WHITE);m.setBackgroundColor(0xaa30405c);FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(dp(44),dp(36),Gravity.TOP|Gravity.RIGHT);lp.setMargins(0,dp(8),dp(8),0);root.addView(m,lp);
    m.setOnClickListener(v->new AlertDialog.Builder(this).setTitle(entry.title).setItems(new String[]{"Menu trò chơi","Tăng chữ","Cỡ chữ mặc định","Bản dịch đã lưu","Thoát"},(d,w)->{if(w==0)game.sendNativeKeyPress(KeyEvent.KEYCODE_ESCAPE);if(w==1)game.setFontScaling(1.2);if(w==2)game.setFontScaling(1.0);if(w==3)new AlertDialog.Builder(this).setTitle("Việt hóa NScripter").setMessage((translatedTokens>0?"Đã chuẩn bị "+translatedTokens+" thoại/lựa chọn từ từ điển.":"Chưa có bản dịch được chuẩn bị.")+"\nDùng Xưởng Việt hóa để dịch và mở lại game. Chưa hỗ trợ dịch tự động trực tiếp.").setPositiveButton("OK",null).show();if(w==4)confirm();}).show());
   }catch(Throwable e){fail(e);}

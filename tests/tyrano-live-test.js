@@ -58,5 +58,20 @@ const source=fs.readFileSync('src/main/assets/tsumigeya-assist/tyrano-translatio
  assert.equal(renders[12].pm.val,'Stop live','disabling live releases pending tag');
  response({translations:{'Stop live':'Dừng'},enabled:true});await micro();assert.equal(renders.length,13,'stale provider result ignored');
  assert(!requests.flat().includes('&f.button_name'));
+ live.setEnabled(true);
+ invoke('text','val','sf.flag = true;');
+ assert.equal(renders[13].pm.val,'sf.flag = true;','assignment outside script tag preserved conservatively');
+ flush(45);assert(!requests.flat().includes('sf.flag = true;'),'assignment not dispatched to provider');
+ // Initial template tag translation must work before the first polling tick.
+ const earlyWindow={TsumigeyaAssist:{options:{},read:()=>({'最初の台詞':'Lời thoại đầu tiên'})},tyrano:{plugin:{kag:{tag:{text:{start:pm=>pm.val},glink:{start:pm=>pm.text}}}}}};
+ vm.runInNewContext(source,{window:earlyWindow,Map,Set,Object,JSON,Number,String,Array,Promise,setInterval:()=>1,clearInterval:()=>{}});
+ assert.equal(earlyWindow.tyrano.plugin.kag.tag.text.start({val:'最初の台詞'}),'Lời thoại đầu tiên');
+ assert.equal(earlyWindow.tyrano.plugin.kag.tag.glink.start({text:'最初の台詞'}),'Lời thoại đầu tiên');
+ // Capturing duplicate unknown lines uses constant-time membership; flush
+ // sends one entry even when the same line is requested repeatedly.
+ let captured=[];earlyWindow.TsumigeyaIOSBridge={syncMissing:lines=>captured=lines};
+ for(let i=0;i<2000;i++)earlyWindow.TsumigeyaAssist.translate('Repeated unknown line');
+ earlyWindow.TsumigeyaAssist.flushMissing();
+ assert.equal(captured.length,1);
  console.log('PASS Tyrano cached dialogue/choices, async wait and prefetch, deadline/stale safety, revision and code protection');
 })().catch(e=>{console.error(e);process.exit(1);});

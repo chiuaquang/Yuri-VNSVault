@@ -1,6 +1,6 @@
 (function () {
     'use strict';
-    var assist = window.TsumigeyaAssist, dictionary = assist.read('translations.json') || {}, targets = Object.create(null), missing = [], missingDirty = false, fs = null, directory = null, hooked = false;
+    var assist = window.TsumigeyaAssist, dictionary = assist.read('translations.json') || {}, targets = Object.create(null), missing = [], missingSet = new Set(), missingDirty = false, fs = null, directory = null, hooked = false;
     var dictionaryStat = null, opts = assist.options || {};
     function rebuildTargets() {
         targets = Object.create(null);
@@ -54,6 +54,7 @@
         return typeof text === 'string' && text.length <= 4096 &&
             !/^\s*(?:[&#@*;]|\/\/|\/\*|(?:if|while|for|eval)\s*\(|(?:let|const|var)\s+)/i.test(text) &&
             !/[<>]/.test(text) && !/^\S*[_$]\S*$/.test(text) &&
+            !/^\s*(?:[A-Za-z_$][\w.$\[\]'"]*\s*(?:=|\+=|-=|==|===|=>)|(?:function|class)\s+[A-Za-z_$]|[A-Za-z_$][\w.$]*\s*\([^)]*\)\s*;)/i.test(text) &&
             !/^[A-Za-z]{1,8}[-_]?\d{1,8}[A-Za-z]*$/.test(text.trim()) &&
             !/\.(?:png|jpg|jpeg|webp|ogg|wav|mp3|js|ks|json|exe|dat|ttf|otf)$/i.test(text.trim()) &&
             /\p{L}/u.test(text.replace(/\[[^\]]*\]|\{[^}]*\}|\\[A-Za-z]+(?:\[[^\]]*\])?|\$[\w.]+/g, ''));
@@ -77,9 +78,9 @@
         while (recent.size > 40) recent.delete(recent.keys().next().value);
     }
     function capture(text) {
-        if (useful(text) && !has(targets, text) && missing.indexOf(text) < 0) {
-            missing.push(text);
-            if (missing.length > 5000) missing.shift();
+        if (useful(text) && !has(targets, text) && !missingSet.has(text)) {
+            missing.push(text);missingSet.add(text);
+            if (missing.length > 5000) missingSet.delete(missing.shift());
             missingDirty = true;
         }
     }
@@ -96,7 +97,7 @@
             dictionary=next; rebuildTargets();
             // A workshop save may finish while a live request is queued.
             pending.forEach(function(q,t){if(known(t)!==null){q.resolve(known(t));pending.delete(t);}});
-            missing=missing.filter(function(t){return known(t)===null;});
+            missing=missing.filter(function(t){return known(t)===null;});missingSet=new Set(missing);
         }
     };
     assist.dictionaryCount=function(){return Object.keys(dictionary).length;};
@@ -225,7 +226,7 @@
         status:function(){var saved=activeText&&exact(activeText)!==null?1:0;return {live:enabled,mode:displayMode,pending:pending.size,lines:activeText?1:0,saved:saved,applied:saved&&activeValue===exact(activeText)?1:0,error:lastError};}
     };
     if(opts.liveTranslation)setEnabled(true);
-    if (window.tyrano && tyrano.plugin && tyrano.plugin.kag) wrap(tyrano.plugin.kag.tag);
+    if (window.tyrano && window.tyrano.plugin && window.tyrano.plugin.kag) wrap(window.tyrano.plugin.kag.tag);
     function hook() {
         if (!window.TYRANO || !TYRANO.kag || !TYRANO.kag.ftag) return;
         var tags = TYRANO.kag.ftag.master_tag;
@@ -241,7 +242,7 @@
                     if (next && !Array.isArray(next) && typeof next === 'object') {
                         dictionary = next;
                         rebuildTargets();
-                        missing = missing.filter(function (s) { return !Object.prototype.hasOwnProperty.call(dictionary, s); });
+                        missing = missing.filter(function (s) { return !Object.prototype.hasOwnProperty.call(dictionary, s); });missingSet=new Set(missing);
                     }
                 });
             }
@@ -261,7 +262,7 @@
                     rebuildTargets();
                 }
                 var before = missing.length;
-                missing = missing.filter(function (s) { return !Object.prototype.hasOwnProperty.call(dictionary, s); });
+                missing = missing.filter(function (s) { return !Object.prototype.hasOwnProperty.call(dictionary, s); });missingSet=new Set(missing);
                 if (missing.length !== before) missingDirty = true;
             }
             if (missingDirty) {

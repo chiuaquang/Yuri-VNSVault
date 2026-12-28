@@ -17,7 +17,7 @@
   #status {
     position: fixed; top: 12px; left: 50%; transform: translateX(-50%);
     color: #fff; font: 13px -apple-system, sans-serif;
-    background: rgba(0,0,0,0.6); padding: 6px 12px; border-radius: 999px;
+    background: rgba(0,0,0,0.6); padding: 6px 12px; border-radius: 999px; pointer-events: none; max-width: 90%; text-align: center;
   }
 </style>
 </head>
@@ -26,28 +26,107 @@
 <div id="status">Đang tải EasyRPG…</div>
 <script src="/__tsumigeya__/easyrpg/index.js"></script>
 <script>
-  window.addEventListener('load', function () {
+  (function () {
+    'use strict';
     var canvas = document.getElementById('canvas');
     var statusEl = document.getElementById('status');
-    if (typeof createEasyRpgPlayer !== 'function') {
-      if (statusEl) statusEl.textContent = 'Không tải được engine EasyRPG.';
-      return;
+    var failed = false, initialized = false, settled = false, lost = false;
+    var started = Date.now(), timer = null;
+    var seen = {index: false, database: false, tree: false};
+    function status(text) {
+      if (!statusEl) return;
+      statusEl.textContent = text;
+      statusEl.style.display = text ? '' : 'none';
     }
-    createEasyRpgPlayer({
-      canvas: canvas,
-      game: 'default',
-      saveFs: undefined
-    }).then(function (Module) {
-      window.easyrpgPlayer = Module;
-      if (typeof Module.initApi === 'function') {
-        Module.initApi();
+    function failure(text) {
+      failed = true;
+      if (timer) { clearTimeout(timer); timer = null; }
+      status(text + ' • Kiểm tra dữ liệu game/RTP hoặc mở lại game.');
+    }
+    function resource(url) {
+      // Only track the three critical startup files, not frame rendering,
+      // game dialogue, saves, or a verbose listing of all asset requests.
+      if (!url || url.indexOf('/__tsumigeya__/easyrpg/games/default/') < 0) return;
+      var name = url.split('?')[0].split('/').pop().toLowerCase();
+      if (name === 'index.json') seen.index = true;
+      if (name === 'rpg_rt.ldb') seen.database = true;
+      if (name === 'rpg_rt.lmt') seen.tree = true;
+    }
+    var resourceTiming = !!(window.performance && performance.getEntriesByType);
+    function pollBoot() {
+      timer = null;
+      if (failed || settled) return;
+      if (resourceTiming) {
+        try { performance.getEntriesByType('resource').forEach(function (entry) { resource(entry.name); }); }
+        catch (_) { resourceTiming = false; }
       }
-      if (statusEl) statusEl.style.display = 'none';
-      if (canvas) canvas.focus();
-    }).catch(function (err) {
-      if (statusEl) statusEl.textContent = 'Lỗi EasyRPG: ' + (err && err.message ? err.message : err);
+      if (initialized && seen.index && seen.database && seen.tree) {
+        settled = true;
+        if (!lost) status('');
+        return;
+      }
+      var elapsed = Date.now() - started;
+      if (elapsed > 20000) {
+        settled = true;
+        status(initialized ? 'EasyRPG còn chờ tài nguyên. Nếu màn hình đen, kiểm tra RTP hoặc dữ liệu trò chơi.' : 'EasyRPG chưa khởi động xong. Kiểm tra runtime.');
+        return;
+      }
+      if (initialized && !resourceTiming) { settled = true; status(''); return; }
+      timer = setTimeout(pollBoot, 500);
+    }
+    // A working engine in an older WebView may not expose resource timings.
+    // Dismiss the nonblocking startup hint on actual input; never hide a
+    // known abort/error and never reset the game automatically.
+    canvas.addEventListener('pointerdown', function () { if (settled && initialized && !failed && !lost) status(''); });
+    window.addEventListener('error', function (event) {
+      if (event.error && event.error.name === 'ExitStatus' && event.error.status === 0) return;
+      if (event.error && !failed) failure('Lỗi EasyRPG: ' + String(event.error.message || event.message || 'runtime').slice(0, 180));
     });
-  });
+    window.addEventListener('unhandledrejection', function (event) {
+      if (event.reason && event.reason.name === 'ExitStatus' && event.reason.status === 0) return;
+      if (!failed) failure('Lỗi EasyRPG: ' + String(event.reason && (event.reason.message || event.reason) || 'runtime').slice(0, 180));
+    });
+    var alertOriginal = window.alert;
+    if (typeof alertOriginal === 'function') window.alert = function (message) {
+      // Official Player calls an alert before exiting on a fatal error.
+      // Preserve that alert, but also leave a useful message on the canvas.
+      if (/EasyRPG Player will close now|^Error:\s*\n/i.test(String(message))) failure('EasyRPG đã báo lỗi');
+      return alertOriginal.apply(window, arguments);
+    };
+    canvas.addEventListener('webglcontextlost', function (event) {
+      event.preventDefault();
+      lost = true; if (!failed) status('Đang khôi phục hình ảnh EasyRPG…');
+    });
+    canvas.addEventListener('webglcontextrestored', function () {
+      lost = false; if (settled && initialized && !failed) status('');
+    });
+    window.addEventListener('load', function () {
+      if (typeof createEasyRpgPlayer !== 'function') { failure('Không tải được engine EasyRPG'); return; }
+      // The official WASM loader interprets all location query parameters
+      // as CLI arguments. Pass only game and our locally generated language;
+      // the authenticated session is already provided by the loopback cookie.
+      var lang = String(window.__YURI_EASY_LANGUAGE__ || '');
+      try {
+        history.replaceState(null, '', location.pathname + '?game=default' + (/^[A-Za-z0-9-]{1,64}$/.test(lang) ? '&language=' + encodeURIComponent(lang) : ''));
+      } catch (_) {}
+      started = Date.now();
+      timer = setTimeout(pollBoot, 500);
+      createEasyRpgPlayer({
+        canvas: canvas, game: 'default', saveFs: undefined,
+        onAbort: function (reason) { failure('EasyRPG đã dừng: ' + String(reason || 'runtime').slice(0, 180)); },
+        onExit: function (code) { if (code) failure('EasyRPG đã thoát với lỗi ' + code); }
+      }).then(function (Module) {
+        window.easyrpgPlayer = Module;
+        if (typeof Module.initApi === 'function') Module.initApi();
+        initialized = true;
+        if (!failed) status('Đang tải dữ liệu trò chơi…');
+        canvas.focus();
+      }).catch(function (err) {
+        failure('Lỗi EasyRPG: ' + String(err && err.message ? err.message : err).slice(0, 180));
+      });
+    });
+    window.addEventListener('pagehide', function () { if (timer) clearTimeout(timer); });
+  }());
 </script>
 </body>
 </html>

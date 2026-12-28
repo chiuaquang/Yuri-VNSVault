@@ -26,7 +26,7 @@ final class EasyRpgTranslation {
  static List<File> files(Game g){return files(g.root());}
  static List<File> files(File root){
   ArrayList<File> out=new ArrayList<>();File[] a=root.listFiles();if(a==null)return out;
-  Arrays.sort(a,Comparator.comparing(File::getName,String.CASE_INSENSITIVE_ORDER));
+  Arrays.sort(a,Comparator.comparing(File::getName,String.CASE_INSENSITIVE_ORDER).thenComparing(File::getName));
   for(File f:a){TranslationCore.checkInterrupted();String n=f.getName();if((n.equalsIgnoreCase("RPG_RT.ldb")||MAP.matcher(n).matches())&&f.isFile()&&!java.nio.file.Files.isSymbolicLink(f.toPath()))out.add(f);}
   return out;
  }
@@ -62,8 +62,7 @@ final class EasyRpgTranslation {
    0xD3,"easyrpg_battle2k3_double_attack",0xD4,"easyrpg_battle2k3_defend",0xD5,"easyrpg_battle2k3_observe",0xD6,"easyrpg_battle2k3_charge",0xD7,"easyrpg_battle2k3_selfdestruct",0xD8,"easyrpg_battle2k3_escape",0xD9,"easyrpg_battle2k3_special_combat_back",0xDA,"easyrpg_battle2k3_skill",
    0xDB,"easyrpg_battle2k3_item",
   };for(int i=0;i<entries.length;i+=2)out.put((Integer)entries[i],(String)entries[i+1]);return out;}
- static void dbRows(byte[] data,List<Raw> rows)throws Exception{
-  OfflineSave.Seq root=OfflineSave.top(data,"LcfDataBase");
+ static void dbRows(OfflineSave.Seq root,List<Raw> rows)throws Exception{
   String[] tables={"actors","skills","items","enemies","","","","states"};
   for(int i=0;i<tables.length;i++){String t=tables[i];if(t.isEmpty())continue;final int field=11+i;
    records(root.field(field),(id,row)->{String loc="RPG_RT.ldb/"+t+"/"+id+"/";
@@ -82,7 +81,7 @@ final class EasyRpgTranslation {
  }
  static void mapRows(File file,List<Raw> rows)throws Exception{
   String po=mapPo(file.getName());if(po==null)return;
-  OfflineSave.Seq map=OfflineSave.top(TranslationCore.bytes(file),"LcfMapUnit");
+  OfflineSave.Seq map=selectedChunks(file,"LcfMapUnit",Collections.singleton(0x51));
   records(map.field(0x51),(id,event)->records(event.field(5),(page,p)->eventRows(p.field(0x34),po,file.getName()+"/dialogue/"+id+"/"+page,rows)));
  }
  static final class Cmd {int code,indent,option;byte[] text;Cmd(int code,int indent,byte[] text,int option){this.code=code;this.indent=indent;this.text=text;this.option=option;}}
@@ -127,11 +126,44 @@ final class EasyRpgTranslation {
   if(jpBad==0&&(kana>=2||kanji>=4))return JAPANESE;
   return LATIN;
  }
- static Charset charset(File root){File db=db(root);if(db!=null)try{ArrayList<Raw> rows=new ArrayList<>();dbRows(TranslationCore.bytes(db),rows);return guess(root,rows);}catch(java.util.concurrent.CancellationException e){throw e;}catch(Exception ignored){}Charset init=iniCharset(root);return init==null?LATIN:init;}
- static List<Raw> read(File f)throws Exception{ArrayList<Raw> rows=new ArrayList<>();if(f.getName().equalsIgnoreCase("RPG_RT.ldb"))dbRows(TranslationCore.bytes(f),rows);else mapRows(f,rows);return rows;}
+ private static final Set<Integer> DB_TEXT=new HashSet<>(Arrays.asList(11,12,13,14,15,17,18,21,25,30));
+ private static final long MAX_LCF=256L*1024*1024, MAX_TEXT=32L*1024*1024;
+ private static int number(DataInputStream in)throws IOException{int v=0;for(int i=0;i<5;i++){int b=in.readUnsignedByte();v=(v<<7)|(b&127);if((b&128)==0)return v;}throw new IOException("LCF integer lỗi");}
+ // Skip non-text layers/animation/chipset chunks directly from the file;
+ // avoid allocating the complete Map/Database only to discard media data.
+ static OfflineSave.Seq selectedChunks(File f,String header,Set<Integer> wanted)throws IOException{
+  if(f.length()>MAX_LCF)throw new IOException("LCF quá lớn (>256 MB): "+f.getName());
+  OfflineSave.Seq out=new OfflineSave.Seq();long kept=0;
+  try(DataInputStream in=new DataInputStream(new BufferedInputStream(new FileInputStream(f),65536))){
+   int size=number(in);if(size!=header.getBytes(StandardCharsets.UTF_8).length)throw new IOException("Không đúng định dạng "+header);
+   byte[] magic=new byte[size];in.readFully(magic);if(!header.equals(new String(magic,StandardCharsets.UTF_8)))throw new IOException("Không đúng định dạng "+header);
+   for(int i=0;i<LIMIT;i++){
+    TranslationCore.checkInterrupted();in.mark(5);if(in.read()<0)break;in.reset();int id=number(in);if(id==0){out.terminator=true;break;}
+    if(i==LIMIT-1)throw new IOException("LCF quá nhiều chunk");int len=number(in);if(id<0||len<0||len>f.length())throw new IOException("Kích thước chunk LCF không hợp lệ");
+    if(wanted.contains(id)){
+     kept+=len;if(kept>MAX_TEXT)throw new IOException("Chunk thoại LCF vượt giới hạn 32 MB");
+     byte[] data=new byte[len];in.readFully(data);out.fields.add(new OfflineSave.Chunk(id,data));
+    }else{
+     int remaining=len;while(remaining>0){TranslationCore.checkInterrupted();int n=in.skipBytes(remaining);if(n<=0){in.readUnsignedByte();n=1;}remaining-=n;}
+    }
+   }
+  }return out;
+ }
+ static Charset charset(File root){File db=db(root);if(db!=null)try{return guess(root,read(db));}catch(java.util.concurrent.CancellationException e){throw e;}catch(Exception ignored){}Charset init=iniCharset(root);return init==null?LATIN:init;}
+ static List<Raw> read(File f)throws Exception{ArrayList<Raw> rows=new ArrayList<>();if(f.getName().equalsIgnoreCase("RPG_RT.ldb"))dbRows(selectedChunks(f,"LcfDataBase",DB_TEXT),rows);else mapRows(f,rows);return rows;}
+ // One directory listing and one database parse per workshop extraction.
+ static void extractGame(Game game,TranslationCore.Mapper add,List<String> errors){
+  List<File> sources=files(game);File db=null;for(File f:sources)if(f.getName().equalsIgnoreCase("RPG_RT.ldb")){db=f;break;}
+  Charset cs=iniCharset(game.root());if(cs==null)cs=LATIN;
+  if(db==null)errors.add("EasyRPG: thiếu RPG_RT.ldb. Chọn đúng thư mục gốc của game.");
+  else try{List<Raw> rows=read(db);cs=guess(game.root(),rows);extractRows(rows,cs,add);}catch(java.util.concurrent.CancellationException e){throw e;}catch(Exception e){errors.add(db.getName()+": "+e.getMessage());}
+  boolean map=false;for(File f:sources)if(f!=db&&mapPo(f.getName())!=null){map=true;try{extract(f,cs,add);}catch(java.util.concurrent.CancellationException e){throw e;}catch(Exception e){errors.add(f.getName()+": "+e.getMessage());}}
+  if(!map)errors.add("EasyRPG: không tìm thấy Map*.lmu chứa hội thoại bản đồ.");
+ }
  static boolean clean(String s){if(s==null||s.length()>16384||s.indexOf('\r')>=0||s.indexOf('\n')>=0)return false;for(int i=0;i<s.length();i++){char ch=s.charAt(i);if(ch<32||ch==127||ch=='\ufffd')return false;}return !RAW_CONTROL.contains(s);}
- static void extract(File f,Charset cs,TranslationCore.Mapper add)throws Exception{
-  for(Raw row:read(f)){ArrayList<String> lines=decode(row,cs);if(lines==null)continue;for(int i=0;i<lines.size();i++){String s=lines.get(i);if(TranslationCore.useful(s))add.map(s,row.location+"/"+(i+1));}}
+ static void extract(File f,Charset cs,TranslationCore.Mapper add)throws Exception{extractRows(read(f),cs,add);}
+ static void extractRows(List<Raw> rows,Charset cs,TranslationCore.Mapper add){
+  for(Raw row:rows){TranslationCore.checkInterrupted();ArrayList<String> lines=decode(row,cs);if(lines==null)continue;for(int i=0;i<lines.size();i++){String s=lines.get(i);if(TranslationCore.useful(s))add.map(s,row.location+"/"+(i+1));}}
  }
  static ArrayList<String> decode(Raw row,Charset cs){ArrayList<String> out=new ArrayList<>();for(byte[] raw:row.lines){String s=decoded(raw,cs);if(!clean(s))return null;out.add(s);}return out;}
  static String quoted(String s){return "\""+s.replace("\\","\\\\").replace("\"","\\\"").replace("\n","\\n")+"\"";}
@@ -150,12 +182,12 @@ final class EasyRpgTranslation {
   byte[] bytes(){return body.toString().getBytes(StandardCharsets.UTF_8);}
  }
  static final class Plan {
-  final File root,db;final Map<String,File> maps=new LinkedHashMap<>();final Map<String,String> dict;final Charset cs;final String lang;final File font;final String target;
+  final File root,db;final Map<String,File> maps=new LinkedHashMap<>();final Map<String,String> dict;Charset cs;final String lang;final File font;final String target;
   Map<String,byte[]> dbPo; // one database parse, all native catalogs
   final Map<String,byte[]> cache=new LinkedHashMap<String,byte[]>(4,.75f,true){protected boolean removeEldestEntry(Map.Entry<String,byte[]> e){return size()>3;}};
   Plan(File root,Map<String,String> dict,String target,File font){this.root=root;this.dict=new HashMap<>(dict);this.target=target;this.font=font;
    File d=null;for(File f:files(root)){if(f.getName().equalsIgnoreCase("RPG_RT.ldb")){if(d==null)d=f;}else{String name=mapPo(f.getName());if(name!=null)maps.putIfAbsent(name.toLowerCase(Locale.ROOT),f);}}
-   db=d;cs=charset(root);String id=LANGUAGE;File language=null;File[] f=root.listFiles();if(f!=null)for(File dir:f)if(dir.getName().equalsIgnoreCase("Language")&&dir.isDirectory()&&!java.nio.file.Files.isSymbolicLink(dir.toPath())){language=dir;break;}
+   db=d;String id=LANGUAGE;File language=null;File[] f=root.listFiles();if(f!=null)for(File dir:f)if(dir.getName().equalsIgnoreCase("Language")&&dir.isDirectory()&&!java.nio.file.Files.isSymbolicLink(dir.toPath())){language=dir;break;}
    if(language!=null){Set<String> occupied=new HashSet<>();File[] dirs=language.listFiles();if(dirs!=null)for(File dir:dirs)occupied.add(dir.getName().toLowerCase(Locale.ROOT));for(int i=2;occupied.contains(id.toLowerCase(Locale.ROOT));i++)id=LANGUAGE+"-"+i;}
    lang=id;
   }
@@ -176,14 +208,17 @@ final class EasyRpgTranslation {
   File font(String path){String r=relative(path);return r!=null&&(r.equals("font/"+fontName(false).toLowerCase(Locale.ROOT))||r.equals("font/"+fontName(true).toLowerCase(Locale.ROOT)))?font:null;}
   synchronized byte[] resource(String path){String r=relative(path);if(r==null)return null;
    if(r.equals("meta.ini"))return meta();if(r.equals(LMT.toLowerCase(Locale.ROOT)))return new Po().bytes();
-   if(Arrays.asList(LDB.toLowerCase(Locale.ROOT),COMMON.toLowerCase(Locale.ROOT),BATTLE.toLowerCase(Locale.ROOT)).contains(r)){
-    if(dbPo==null){Map<String,Po> builders=new HashMap<>();for(String f:Arrays.asList(LDB,COMMON,BATTLE))builders.put(f,new Po());if(db!=null)try{for(Raw row:read(db)){Po po=builders.get(row.file);if(po!=null)po.row(row,cs,dict);}}catch(java.util.concurrent.CancellationException e){throw e;}catch(Exception ignored){}
-     dbPo=new HashMap<>();for(Map.Entry<String,Po> e:builders.entrySet())dbPo.put(e.getKey().toLowerCase(Locale.ROOT),e.getValue().bytes());
-    }return dbPo.get(r);
-   }
+   if(Arrays.asList(LDB.toLowerCase(Locale.ROOT),COMMON.toLowerCase(Locale.ROOT),BATTLE.toLowerCase(Locale.ROOT)).contains(r)){prepareDatabase();return dbPo.get(r);}
    File map=maps.get(r);if(map==null)return null;byte[] previous=cache.get(r);if(previous!=null)return previous;
-   Po po=new Po();try{for(Raw row:read(map))po.row(row,cs,dict);}catch(java.util.concurrent.CancellationException e){throw e;}catch(Exception ignored){}
+   prepareDatabase();Po po=new Po();try{for(Raw row:read(map))po.row(row,cs,dict);}catch(java.util.concurrent.CancellationException e){throw e;}catch(Exception ignored){}
    byte[] b=po.bytes();cache.put(r,b);return b;
+  }
+  // Called only when the runtime requests a native PO file: parse the LDB
+  // once, use the same rows for encoding inference and for all three PO files.
+  private void prepareDatabase(){if(dbPo!=null)return;Map<String,Po> builders=new HashMap<>();for(String f:Arrays.asList(LDB,COMMON,BATTLE))builders.put(f,new Po());
+   cs=iniCharset(root);if(cs==null)cs=LATIN;
+   if(db!=null)try{List<Raw> rows=read(db);cs=guess(root,rows);for(Raw row:rows){Po po=builders.get(row.file);if(po!=null)po.row(row,cs,dict);}}catch(java.util.concurrent.CancellationException e){throw e;}catch(Exception e){android.util.Log.w("YuriEasyRPG","Cannot read database translation",e);}
+   dbPo=new HashMap<>();for(Map.Entry<String,Po> e:builders.entrySet())dbPo.put(e.getKey().toLowerCase(Locale.ROOT),e.getValue().bytes());
   }
   void writeZip(File dest)throws IOException{try(ZipOutputStream z=new ZipOutputStream(new FileOutputStream(dest))){ArrayList<String> entries=new ArrayList<>(Arrays.asList("Meta.ini",LDB,COMMON,BATTLE,LMT));for(File f:maps.values())entries.add(mapPo(f.getName()));
     for(String file:entries){TranslationCore.checkInterrupted();String path=prefix()+file;byte[] b=resource(path);if(b==null)continue;z.putNextEntry(new ZipEntry(path));z.write(b);z.closeEntry();}

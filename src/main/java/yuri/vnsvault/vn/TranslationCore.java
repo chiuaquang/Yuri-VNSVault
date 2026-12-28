@@ -129,7 +129,7 @@ final class TranslationCore {
    }catch(java.util.concurrent.CancellationException e){throw e;}catch(Exception e){c.errors.add(f.name+": "+e.getMessage());}}
    catch(java.util.concurrent.CancellationException e){throw e;}catch(Exception e){c.errors.add("RGSS Data: "+e.getMessage());}
   }else if(g.engine.equals("RPG Maker 2000/2003")){
-   java.nio.charset.Charset encoding=EasyRpgTranslation.charset(g.root());for(File f:files(g))try{checkInterrupted();EasyRpgTranslation.extract(f,encoding,(t,p)->{if(safeSource(t,p))c.context.putIfAbsent(t,p);return t;});}catch(java.util.concurrent.CancellationException e){throw e;}catch(Exception e){c.errors.add(f.getName()+": "+e.getMessage());}
+   EasyRpgTranslation.extractGame(g,(t,p)->{if(safeSource(t,p))c.context.putIfAbsent(t,p);return t;},c.errors);
   }else{
    for(File f:files(g))try{checkInterrupted();Mapper add=(t,p)->{checkInterrupted();if(safeSource(t,p))c.context.putIfAbsent(t,p);return t;};
     if(f.getName().endsWith(".json"))visit(json(f),f.getName(),add,false);else if(f.getName().endsWith(".rpy"))ren(f,add);else if(f.getName().endsWith(".ks"))tyrano(f,add);else if(g.engine.equals("NScripter"))ns(f,add);

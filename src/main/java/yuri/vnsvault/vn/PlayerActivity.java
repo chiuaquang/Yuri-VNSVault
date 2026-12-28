@@ -16,8 +16,8 @@ public class PlayerActivity extends Activity {
    if("GET".equals(r.getMethod())||"HEAD".equals(r.getMethod()))return localResponse(u,r.getMethod(),r.getRequestHeaders());
    return null; // POST/PUT/DELETE retain native WebView handling, with session cookie.
   }
-  @Override public void onReceivedError(WebView w,WebResourceRequest req,WebResourceError error){if(req.isForMainFrame())showLoadError(error.getDescription().toString());}
-  @Override public void onReceivedHttpError(WebView w,WebResourceRequest req,WebResourceResponse response){if(req.isForMainFrame())showLoadError("HTTP "+response.getStatusCode()+" — "+response.getReasonPhrase());}
+  @Override public void onReceivedError(WebView w,WebResourceRequest req,WebResourceError error){if(req.isForMainFrame()||easyCriticalResource(req.getUrl().toString()))showLoadError(error.getDescription().toString());}
+  @Override public void onReceivedHttpError(WebView w,WebResourceRequest req,WebResourceResponse response){if(req.isForMainFrame()||easyCriticalResource(req.getUrl().toString()))showLoadError("HTTP "+response.getStatusCode()+" — "+response.getReasonPhrase());}
   @Override public void onPageFinished(WebView view,String url){if(!loadErrorShown)resumeAudio();}
   @Override public boolean onRenderProcessGone(WebView view,RenderProcessGoneDetail detail){
    // A dead renderer cannot be reused. Leave saved data intact and let
@@ -55,8 +55,9 @@ public class PlayerActivity extends Activity {
    return new WebResourceResponse(mime,encoding,code,reason,headers,streamed);
   }catch(Exception e){if(conn!=null)conn.disconnect();android.util.Log.w("LXGameEngine","local resource failed",e);return errorResponse(503,"Unavailable","Không đọc được dữ liệu game. Kiểm tra quyền đọc hoặc thẻ SD.");}
  }
+ boolean easyCriticalResource(String url){if(g==null||!g.engine.equals("RPG Maker 2000/2003")||server==null)return false;String base=server.host()+"/__tsumigeya__/easyrpg/";if(!url.startsWith(base))return false;String rel=url.substring(base.length()).split("\\?",2)[0].toLowerCase(Locale.ROOT);return Arrays.asList("index.js","index.wasm","index.json","games/default/index.json","games/default/rpg_rt.ldb","games/default/rpg_rt.lmt").contains(rel);}
  void showLoadError(String error){
-  runOnUiThread(()->{if(closing||loadErrorShown||isFinishing())return;loadErrorShown=true;new AlertDialog.Builder(this).setTitle("Không tải được game").setMessage(error+"\n\nKiểm tra thư mục game, quyền quản lý tệp hoặc thẻ SD. Có thể thử lại mà không cần sao chép game.").setNegativeButton("Về thư viện",(d,w)->finish()).setPositiveButton("Thử lại",(d,w)->{loadErrorShown=false;if(web!=null&&server!=null)web.loadUrl(server.url());}).setCancelable(false).show();});
+  runOnUiThread(()->{if(closing||loadErrorShown||isFinishing())return;loadErrorShown=true;new AlertDialog.Builder(this).setTitle("Không tải được game").setMessage(error+"\n\nKiểm tra thư mục game, quyền quản lý tệp hoặc thẻ SD. Có thể thử lại mà không cần sao chép game."+(g!=null&&g.engine.equals("RPG Maker 2000/2003")?"\nEasyRPG cần RPG_RT.ldb/.lmt và tài nguyên 2000/2003; RTP có thể đặt trong thư mục RTP cạnh game hoặc Download/Yuri VNSVault/RTP/EasyRPG.":"")).setNegativeButton("Về thư viện",(d,w)->finish()).setPositiveButton("Thử lại",(d,w)->{loadErrorShown=false;if(web!=null&&server!=null)web.loadUrl(server.url());}).setCancelable(false).show();});
  }
  boolean rpgWeb(){return g!=null&&g.engine.startsWith("RPG Maker M");}
  void createControls(){
