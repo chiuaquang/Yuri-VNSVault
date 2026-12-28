@@ -118,3 +118,45 @@ Bridge.translations["Line two."]="Dòng hai."
 Bridge.version+=1;step()
 assert paragraph.text==["Dòng một.\r\nDòng hai.\nDòng ba."]
 print("PASS previously translated lines appear immediately; only missing line translated")
+
+# User turns both assistance features off: fresh UI strings must never cross
+# JNI for translation or capture when disabled.
+Bridge.enabled=False;Bridge.version+=1;Bridge.review+=1;drain()
+Bridge.lookups.clear();Bridge.requests.clear()
+for i in range(1000):
+    obj=Text();obj.set_text(["New unassisted node %d"%i]);obj.update()
+assert not Bridge.lookups and not Bridge.requests
+print("PASS 1000 unassisted Text nodes perform no translation JNI lookups")
+
+# Explicit display and speed controls never force game preferences in default mode.
+class Perf:
+    selected=0
+    cps=-1
+    result=[]
+    @classmethod
+    def mode(cls):return cls.selected
+    @classmethod
+    def speed(cls):return cls.cps
+    @classmethod
+    def publishSample(cls,fps,renderer):cls.result.append((fps,renderer))
+import time
+hook._performance=Perf
+prefs=renpy.game.preferences
+prefs.gl_powersave=True;prefs.gl_framerate=None;prefs.text_cps=25
+renpy.display.interface=types.SimpleNamespace(frame_times=[time.time()-.1,time.time()-.05,time.time()])
+renpy.get_renderer_info=lambda:{"renderer":"gles2"}
+def perf_tick():
+    hook._perf_last_poll=0
+    hook._performance_tick()
+perf_tick()
+assert prefs.gl_powersave and prefs.gl_framerate is None and prefs.text_cps==25
+assert 19<Perf.result[-1][0]<21 and Perf.result[-1][1]=="gles2"
+Perf.selected=1;Perf.cps=0;perf_tick()
+assert not prefs.gl_powersave and prefs.gl_framerate==60 and prefs.text_cps==0
+Perf.selected=2;Perf.cps=90;perf_tick()
+assert prefs.gl_powersave and prefs.gl_framerate==30 and prefs.text_cps==90
+Perf.selected=0;Perf.cps=-1;perf_tick()
+assert prefs.gl_powersave and prefs.gl_framerate is None and prefs.text_cps==25
+renpy.display.interface.frame_times=[];perf_tick()
+assert Perf.result[-1][0]==0
+print("PASS measured engine FPS, optional live speed/powersave controls and original preference restoration")

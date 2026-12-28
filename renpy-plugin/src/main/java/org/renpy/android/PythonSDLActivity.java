@@ -372,6 +372,7 @@ public class PythonSDLActivity extends SDLActivity {
         SDLActivity.mSplitLegacy=yuri.vnsvault.renpy.EnginePack.splitLegacy(mEngineVersion);
         yuri.vnsvault.renpy.RenpyDiagnostics.begin(this,getIntent().getStringExtra("GAME_ID"),mGamePath,mEngineVersion,SDLActivity.mSplitLegacy);
         super.onCreate(savedInstanceState);
+        yuri.vnsvault.renpy.NativePerformance.configure(this,getIntent().getStringExtra("GAME_ID"));
         yuri.vnsvault.renpy.RenpyDiagnostics.checkpoint(mLayout==null?"SDL layout unavailable":"SDL activity initialized");
 
         if (mLayout == null) {
@@ -433,6 +434,7 @@ public class PythonSDLActivity extends SDLActivity {
         RenpyOverlay.menu(this,"Yuri VNSVault","Ren’Py "+mEngineVersion+" • Trợ giúp trò chơi",
             new RenpyOverlay.Action("translate","Việt hóa trò chơi",live?(NativeTranslationBridge.isDictionaryOnly()?"Bản dịch đã lưu (ngoại tuyến)":"Đang dịch trực tiếp • "+NativeTranslationBridge.choiceLabel()):"Việt hóa đang tắt",this::translationMenu),
             new RenpyOverlay.Action("edit","Font / cỡ chữ",yuri.vnsvault.renpy.NativeFontSelection.label(),()->yuri.vnsvault.renpy.NativeFontSelection.open(this)),
+            new RenpyOverlay.Action("status","Hiệu năng / FPS",yuri.vnsvault.renpy.NativePerformance.status(),()->yuri.vnsvault.renpy.NativePerformance.open(this)),
             new RenpyOverlay.Action("trainer","Cheat Mod • Trainer","Tiền, vật phẩm, thiện cảm và chỉ số",()->{
                 if(!NativeTrainerBridge.isEnabled())RenpyOverlay.confirm(this,"Bật Cheat Mod?","Dành cho game một người chơi. Hãy sao lưu save trước khi thay đổi dữ liệu.", "Bật Cheat Mod",()->{NativeTrainerBridge.setEnabled(true);NativeTrainerUi.show(this);});
                 else NativeTrainerUi.show(this);

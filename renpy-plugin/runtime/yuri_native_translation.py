@@ -34,6 +34,12 @@ _review_revision = None
 _pending_text = weakref.WeakKeyDictionary()
 _refresh_queue = deque()
 _last_tick = 0.0
+_translation_enabled = True
+_translation_poll = 0.0
+_performance = None
+_perf_last_poll = 0.0
+_perf_applied = None
+_perf_original = None
 _source_attempt = None
 _source_cache = (None, None, 0.0)
 _font_hook_installed = False
@@ -500,8 +506,22 @@ def _partial_lines(line, complete, dialogue):
     return u"".join(parts)
 
 
+def _translation_on(force=False):
+    global _translation_enabled, _translation_poll
+    now = time.time()
+    if force or now - _translation_poll >= .10:
+        _translation_poll = now
+        try:
+            _translation_enabled = bool(_bridge.isEnabled())
+        except AttributeError:
+            _translation_enabled = True
+        except Exception:
+            pass
+    return _translation_enabled
+
+
 def _mapped(values, raw=None, complete=None, dialogue=False):
-    if _bridge is None:
+    if _bridge is None or not _translation_on():
         return list(values)
     selected, current = _english_selection()
     if selected is not False and current != selected:
@@ -569,6 +589,10 @@ def _observe(obj, values, raw=None, redraw=True):
         _raw_observed[obj] = list(raw)
     else:
         _raw_observed.pop(obj, None)
+    # Disabled translation must not cross JNI for each glyph or string.
+    if not _translation_on():
+        _refresh(obj, values, redraw)
+        return
     selected, current = _english_selection()
     if _bridge is not None and (selected is False or current == selected):
         for i, item in enumerate(values):
@@ -655,11 +679,56 @@ def _patched_update(self, *args, **kwargs):
         self.start, self.end = start, end
         self.text = visible
 
+def _performance_tick():
+    global _perf_last_poll, _perf_applied, _perf_original
+    if _performance is None:
+        return
+    now = time.time()
+    if now - _perf_last_poll < .5:
+        return
+    _perf_last_poll = now
+    try:
+        if renpy.game.context().init_phase:
+            return
+        prefs = renpy.game.preferences
+        mode, speed = int(_performance.mode()), int(_performance.speed())
+        if _perf_original is None:
+            _perf_original = (getattr(prefs,"gl_powersave",None),
+                              getattr(prefs,"gl_framerate",None),
+                              getattr(prefs,"text_cps",None))
+        old_mode, old_speed = _perf_applied if _perf_applied is not None else (0,-1)
+        if mode != old_mode:
+            if hasattr(prefs,"gl_powersave"):
+                prefs.gl_powersave = (_perf_original[0] if mode==0 else mode==2)
+            if hasattr(prefs,"gl_framerate"):
+                prefs.gl_framerate = (_perf_original[1] if mode==0 else (60 if mode==1 else 30))
+        if speed != old_speed and hasattr(prefs,"text_cps"):
+            prefs.text_cps = _perf_original[2] if speed<0 else speed
+        _perf_applied = (mode,speed)
+        # Official Ren'Py interface tracks actual draw-loop timestamps.
+        # Never infer measured FPS from display mode or target framerate.
+        interface = getattr(renpy.display,"interface",None)
+        times = getattr(interface,"frame_times",())
+        fps = 0.0
+        if len(times)>1 and now-times[-1]<2.0 and times[-1]>times[0]:
+            fps = (len(times)-1)/float(times[-1]-times[0])
+        renderer = ""
+        try:
+            info = renpy.get_renderer_info()
+            renderer = _string(info.get("renderer",""))
+        except Exception:
+            pass
+        _performance.publishSample(fps,renderer)
+    except Exception:
+        pass
+
+
 def _tick():
     global _generation, _last_retry, _review_revision, _last_tick
     if _bridge is None:
         return
     try:
+        _performance_tick()
         _poll_selected_font()
         now = time.time()
         # Ren'Py periodic callbacks may run every frame. Poll JNI/config at
@@ -672,6 +741,7 @@ def _tick():
             revision = _review_revision
         else:
             _last_tick = now
+            _translation_on(True)
             if not _select_english_source():
                 _observed.clear()
                 _raw_observed.clear()
@@ -992,13 +1062,17 @@ def _install_live2d_core():
 
 
 def init():
-    global _bridge, _original, _original_update, _trainer
+    global _bridge, _original, _original_update, _trainer, _performance
     _install_live2d_core()  # independent of translation/trainer enablement
     if _original is not None:
         return
     try:
         from jnius import autoclass
         _bridge = autoclass("yuri.vnsvault.renpy.NativeTranslationBridge")
+        try:
+            _performance = autoclass("yuri.vnsvault.renpy.NativePerformance")
+        except Exception:
+            _performance = None
         try:
             _trainer = autoclass("yuri.vnsvault.renpy.NativeTrainerBridge")
         except Exception:
