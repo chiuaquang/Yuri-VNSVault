@@ -9,6 +9,7 @@ public final class NativeTrainerBridgeTest {
  }
  public static void main(String[] args)throws Exception{
   NativeTrainerBridge.configure(true);long e=NativeTrainerBridge.epoch();
+  ok(!NativeTrainerBridge.snapshotRequested(),"Idle trainer has no scan demand");NativeTrainerBridge.requestSnapshot();ok(NativeTrainerBridge.snapshotRequested(),"Open trainer requests snapshot");
   JSONObject initial=snapshot("game-1","",e);NativeTrainerBridge.publish(initial.toString());
   ok(NativeTrainerBridge.snapshot().getString("session").equals("game-1"),"Trainer publishes game snapshot");
   NativeTrainerBridge.publish(snapshot("stale","",e-1).toString());
@@ -24,7 +25,7 @@ public final class NativeTrainerBridgeTest {
   boolean stale=false;try{NativeTrainerBridge.submit("reset","",null,initial);}catch(IllegalStateException expected){stale=true;}
   ok(stale,"Trainer rejects stale displayed session");
   NativeTrainerBridge.setEnabled(false);
-  ok(!NativeTrainerBridge.isEnabled()&&NativeTrainerBridge.takeCommand().isEmpty()&&NativeTrainerBridge.epoch()!=e,"Trainer disabled clears pending command");
+  ok(!NativeTrainerBridge.isEnabled()&&!NativeTrainerBridge.snapshotRequested()&&NativeTrainerBridge.takeCommand().isEmpty()&&NativeTrainerBridge.epoch()!=e,"Trainer disabled clears pending command");
   System.out.println("TOTAL NATIVE TRAINER BRIDGE PASS: "+count);
  }
 }

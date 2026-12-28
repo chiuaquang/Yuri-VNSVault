@@ -2,6 +2,14 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
+## 0.2.59 — Tối ưu Ren’Py và sửa font, trích xuất văn bản
+- Thay font và cỡ chữ 50–150% trực tiếp trong game, kể cả màn hình tùy chỉnh, chữ tiêu đề và font trong tag; giữ font biểu tượng, ảnh chữ và tùy chọn font gốc.
+- Sửa bộ đọc RPYC với cấu trúc pickle dạng OrderedDict/defaultdict và container tùy chỉnh hợp lệ của Ren’Py; đọc thêm văn bản screen, làm mới danh mục trích xuất cũ nhưng giữ các bản dịch đã lưu.
+- Ưu tiên thoại đang hiển thị; dùng ngay từng dòng đã có bản dịch, chỉ yêu cầu phần còn thiếu. Giới hạn công việc làm mới Text mỗi lượt, không rà lại toàn bộ những câu đã dịch mỗi lần model trả kết quả.
+- Giảm quét Trainer lúc không mở bảng, giữ khóa giá trị đã đặt; lưu từ điển và xuất RPY theo lô nền, vẫn hỗ trợ xuất ngay bằng tay. Tắt dịch thì không gọi bộ dịch trên mỗi Text.
+- Áp dụng cách dùng texture GPU đã lưu của Ren’Py 7.7.1 cho Live2D trong runtime 7.6.3; giữ nguyên 17 runtime, dữ liệu game và Core đã nhập, không tải thêm SDK. Thêm mục Hiệu năng / FPS: chế độ mặc định, mượt, nhẹ, chỉnh tốc độ thoại và số đo khung hình từ engine.
+- Kiểm tra FPS và gameplay trên điện thoại thực tế vẫn cần thiết.
+
 ## 0.2.58 — Hỗ trợ nhập Live2D Core cho Ren’Py
 - Sửa đường tải thư viện Live2D Core Android ARM64 trong những engine Ren’Py có hỗ trợ Live2D; game WitchHunter 7.6.3 báo thiếu `libLive2DCubismCore.so` vì gói game PC chỉ có thư viện Windows/Linux x86.
 - Thêm mục Plugin Renpy → Live2D Core để tự tìm ZIP SDK Native chính thức trong Download, gợi ý đúng nhóm API và hỏi xác nhận một lần; không cần giải nén thủ công. Phân biệt API cũ và mới, kiểm tra ELF ARM64, thư viện phụ thuộc, ký hiệu API và kích thước trang nhớ; lưu Core trong bộ nhớ riêng của plugin. Không chạy DLL Windows/Linux và không lấy thư viện native từ thư mục game.

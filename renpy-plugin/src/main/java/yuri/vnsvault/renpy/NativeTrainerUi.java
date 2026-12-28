@@ -38,7 +38,11 @@ public final class NativeTrainerUi {
    int width=Math.min(a.getResources().getDisplayMetrics().widthPixels-dp(a,24),dp(a,edit?460:560));
    int height=edit?WindowManager.LayoutParams.WRAP_CONTENT:Math.min(a.getResources().getDisplayMetrics().heightPixels-dp(a,22),dp(a,425));
    w.setLayout(width,height);w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
-  }return d;
+  }
+  Handler demand=new Handler(Looper.getMainLooper());
+  Runnable refresh=new Runnable(){public void run(){if(!d.isShowing()||a.isFinishing())return;NativeTrainerBridge.requestSnapshot();demand.postDelayed(this,1000);}};
+  refresh.run();
+  return d;
  }
  private static EditText editText(Activity a,String value,String hint){
   EditText e=new EditText(a);e.setText(value);e.setHint(hint);e.setTextColor(TEXT);e.setHintTextColor(MUTED);e.setTextSize(14);e.setSingleLine(true);e.setPadding(dp(a,12),dp(a,7),dp(a,12),dp(a,7));e.setBackground(round(a,FILL,11,EDGE));return e;

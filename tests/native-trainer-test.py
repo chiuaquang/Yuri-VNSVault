@@ -6,6 +6,9 @@ class Trainer:
     enabled = True
     cmd = ""
     state = {}
+    requested = True
+    @classmethod
+    def snapshotRequested(cls): return cls.requested
     @classmethod
     def epoch(cls): return cls.current_epoch
     @classmethod
@@ -104,3 +107,20 @@ renpy.store.main_menu=True;tick();assert not Trainer.state["ready"] and not Trai
 renpy.store.main_menu=False;tick();command("lock","gold",77);Trainer.enabled=False;Trainer.current_epoch+=1
 renpy.store.gold=14;tick();assert renpy.store.gold==14 and not hook._trainer_locks
 print("PASS load, main menu and disabled trainer release locks")
+
+# Closed panel should not traverse the game's potentially enormous store.
+Trainer.enabled=True;Trainer.current_epoch+=1;Trainer.requested=False
+calls=[]
+saved_rows=hook._trainer_rows
+def count_rows(*args,**kwargs):
+    calls.append(True)
+    return saved_rows(*args,**kwargs)
+hook._trainer_rows=count_rows
+tick();tick();assert not calls
+Trainer.requested=True;tick();assert calls
+command("lock","gold",111)
+Trainer.requested=False;renpy.store.gold=3;tick()
+assert renpy.store.gold==111
+Trainer.requested=True;command("unlock","gold")
+Trainer.requested=False;calls[:]=[];tick();assert not calls
+print("PASS idle trainer does not traverse store; locked values still maintained")

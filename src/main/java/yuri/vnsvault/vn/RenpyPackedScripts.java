@@ -30,9 +30,13 @@ final class RenpyPackedScripts {
   if(first<0)throw new IOException("Không có AST RPYC");return inflate(b,first,firstLen);
  }
  static final class Global {final String name;Global(String n){name=n;}}
- static final class Node {final String kind;final Object args;Object state;Node(String k,Object a){kind=k;args=a;}}
+ static final class Node {
+  final String kind;final Object args;Object state;List<Object> items;Map<Object,Object> entries;
+  Node(String k,Object a){kind=k;args=a;}
+ }
+
  static final class Reader {
-  static final Object MARK=new Object();final byte[] b;int p;final ArrayList<Object> s=new ArrayList<>();final Map<Integer,Object> memo=new HashMap<>();
+  static final Object MARK=new Object();final byte[] b;int p,containerEntries;final ArrayList<Object> s=new ArrayList<>();final Map<Integer,Object> memo=new HashMap<>();
   Reader(byte[] b){this.b=b;}
   IOException bad(){return new IOException("Dữ liệu pickle không hợp lệ tại "+p);}
   int u()throws IOException{if(p==b.length)throw bad();return b[p++]&255;}
@@ -42,14 +46,31 @@ final class RenpyPackedScripts {
   void push(Object a)throws IOException{if(s.size()>200000)throw bad();s.add(a);}
   Object pop()throws IOException{if(s.isEmpty())throw bad();return s.remove(s.size()-1);}
   Object top()throws IOException{if(s.isEmpty())throw bad();return s.get(s.size()-1);}
-  List<Object> marked()throws IOException{int i=s.lastIndexOf(MARK);if(i<0)throw bad();List<Object> m=new ArrayList<>(s.subList(i+1,s.size()));s.subList(i,s.size()).clear();return m;}
+  // REDUCE may copy a memoized collection many times. Bound expanded item
+  // count too, rather than just compressed bytes/opcode count.
+  void charge(int count)throws IOException{if(count<0||count>2000000-containerEntries)throw bad();int old=containerEntries;containerEntries+=count;if((old>>>12)!=(containerEntries>>>12))TranslationCore.checkInterrupted();}
+  List<Object> marked()throws IOException{int i=s.lastIndexOf(MARK);if(i<0)throw bad();charge(s.size()-i-1);List<Object> m=new ArrayList<>(s.subList(i+1,s.size()));s.subList(i,s.size()).clear();return m;}
   void put(int i)throws IOException{if(i<0||i>1000000||memo.size()>1000000)throw bad();memo.put(i,top());}
   void get(int i)throws IOException{if(!memo.containsKey(i))throw bad();push(memo.get(i));}
-  @SuppressWarnings("unchecked") void add(Object a,Object v)throws IOException{if(a instanceof List)((List<Object>)a).add(v);else throw bad();}
+  @SuppressWarnings("unchecked") void add(Object a,Object v)throws IOException{
+   charge(1);if(a instanceof List)((List<Object>)a).add(v);
+   else if(a instanceof Node){Node n=(Node)a;if(n.items==null)n.items=new ArrayList<>();n.items.add(v);}
+   else throw bad();
+  }
   @SuppressWarnings("unchecked") void set(Object a,Object k,Object v)throws IOException{
-   if(!(a instanceof Map))throw bad();
+   charge(1);Map<Object,Object> m;
+   if(a instanceof Map)m=(Map<Object,Object>)a;
+   else if(a instanceof Node){Node n=(Node)a;if(n.entries==null)n.entries=new LinkedHashMap<>();m=n.entries;}
+   else throw bad();
    // Object keys are not evaluated, nor are recursive structures hashed.
-   if(k instanceof String||k instanceof Number||k instanceof byte[]||k instanceof Global||k instanceof Node||k instanceof Object[]||k==null)((Map<Object,Object>)a).put(k,v);
+   if(k instanceof String||k instanceof Number||k instanceof Boolean||k instanceof byte[]||k instanceof Global||k instanceof Node||k instanceof Object[]||k==null)m.put(k,v);
+  }
+  boolean listKind(String k){return k.equals("builtins.list")||k.equals("__builtin__.list")||k.equals("builtins.set")||k.equals("__builtin__.set")||k.equals("builtins.frozenset")||k.equals("__builtin__.frozenset")||k.endsWith(".RevertableList")||k.endsWith(".RevertableSet");}
+  boolean mapKind(String k){return k.equals("builtins.dict")||k.equals("__builtin__.dict")||k.equals("collections.OrderedDict")||k.equals("collections.defaultdict")||k.equals("collections.Counter")||k.endsWith(".RevertableDict");}
+  void listData(Object target,Object value)throws IOException{for(Object v:array(value))add(target,v);}
+  void mapData(Object target,Object value)throws IOException{
+   if(value instanceof Map){for(Map.Entry<?,?> e:((Map<?,?>)value).entrySet())set(target,e.getKey(),e.getValue());}
+   else for(Object v:array(value)){charge(1);List<?> pair=array(v);if(pair.size()==2)set(target,pair.get(0),pair.get(1));}
   }
   Object[] tuple(Object x)throws IOException{if(!(x instanceof Object[]))throw bad();return (Object[])x;}
   String global(Object a){return a instanceof Global?((Global)a).name:"";}
@@ -57,9 +78,16 @@ final class RenpyPackedScripts {
    String kind=global(cls);Object[] a=tuple(args);
    if(kind.equals("_codecs.encode")&&a.length==2&&a[0] instanceof String&&"latin1".equals(str(a[1])))return ((String)a[0]).getBytes(StandardCharsets.ISO_8859_1);
    if((kind.equals("builtins.bytes")||kind.equals("__builtin__.bytes"))&&a.length==0)return new byte[0];
-   if((kind.equals("copy_reg._reconstructor")||kind.equals("copyreg._reconstructor"))&&a.length>0)return new Node(global(a[0]),args);
-   if(kind.endsWith(".RevertableList")||kind.equals("builtins.list")||kind.equals("__builtin__.list"))return new ArrayList<Object>();
-   if(kind.endsWith(".RevertableDict")||kind.equals("builtins.dict")||kind.equals("__builtin__.dict"))return new LinkedHashMap<Object,Object>();
+   // Python 2 and 3 use REDUCE/NEWOBJ followed by APPENDS/SETITEMS for
+   // containers, including OrderedDict and custom screen objects. Keep their
+   // contents as inert records; never call constructors, factories or setters.
+   if((kind.equals("copy_reg._reconstructor")||kind.equals("copyreg._reconstructor"))&&a.length>0){
+    Node n=new Node(global(a[0]),args);
+    if(a.length>2){String base=global(a[1]);if(listKind(base))listData(n,a[2]);else if(mapKind(base))mapData(n,a[2]);}
+    return n;
+   }
+   if(listKind(kind)){List<Object> result=new ArrayList<>();if(a.length>0)listData(result,a[0]);return result;}
+   if(mapKind(kind)){Map<Object,Object> result=new LinkedHashMap<>();int data=kind.equals("collections.defaultdict")?1:0;if(a.length>data)mapData(result,a[data]);return result;}
    return new Node(kind,args);
   }
   Object read()throws IOException{
@@ -96,13 +124,13 @@ final class RenpyPackedScripts {
  static String str(Object o){return o instanceof String?(String)o:o instanceof byte[]?new String((byte[])o,StandardCharsets.UTF_8):"";}
  static byte[] prefix(Object o)throws IOException{if(o==null)return new byte[0];if(o instanceof byte[])return (byte[])o;if(o instanceof String)return ((String)o).getBytes(StandardCharsets.ISO_8859_1);throw new IOException("Prefix RPA sai");}
  static Object field(Node n,String k){return lookup(n.state,k);}
- static Object lookup(Object state,String k){if(state instanceof Map){Map<?,?> m=(Map<?,?>)state;Object x=m.get(k);if(x!=null)return x;for(Map.Entry<?,?> e:m.entrySet())if(k.equals(str(e.getKey())))return e.getValue();}else if(state instanceof Object[]){for(Object x:(Object[])state){if(x instanceof Map){Object f=lookup(x,k);if(f!=null)return f;}}}return null;}
- static List<?> array(Object o){return o instanceof List?(List<?>)o:o instanceof Object[]?Arrays.asList((Object[])o):Collections.emptyList();}
+ static Object lookup(Object state,String k){if(state instanceof Map){Map<?,?> m=(Map<?,?>)state;Object x=m.get(k);if(x!=null)return x;for(Map.Entry<?,?> e:m.entrySet())if(k.equals(str(e.getKey())))return e.getValue();}else if(state instanceof Object[]){for(Object x:(Object[])state){if(x instanceof Map||x instanceof Node){Object f=lookup(x,k);if(f!=null)return f;}}}else if(state instanceof Node){Node n=(Node)state;if(n.entries!=null)return lookup(n.entries,k);}return null;}
+ static List<?> array(Object o){return o instanceof List?(List<?>)o:o instanceof Object[]?Arrays.asList((Object[])o):o instanceof Node&&((Node)o).items!=null?((Node)o).items:Collections.emptyList();}
  static String expr(Object o){
   if(o instanceof Node){Node n=(Node)o;if(n.kind.endsWith(".PyExpr")){List<?> a=array(n.args);return a.isEmpty()?"":str(a.get(0));}}
   return str(o);
  }
- static String quoted(String s){s=s.trim();if(s.startsWith("_(")&&s.endsWith(")"))s=s.substring(2,s.length()-1).trim();if(s.length()<2||!(s.charAt(0)=='"'||s.charAt(0)=='\'')||s.charAt(s.length()-1)!=s.charAt(0))return "";
+ static String quoted(String s){s=s.trim();if(s.startsWith("_(")&&s.endsWith(")"))s=s.substring(2,s.length()-1).trim();if(s.length()>1&&(s.charAt(0)=='u'||s.charAt(0)=='U'))s=s.substring(1);if(s.length()<2||!(s.charAt(0)=='"'||s.charAt(0)=='\'')||s.charAt(s.length()-1)!=s.charAt(0))return "";
   MatcherHelper check=new MatcherHelper(s);return check.valid?RenpyLocalization.decode(s.substring(1,s.length()-1)):"";}
  static final class MatcherHelper {final boolean valid;MatcherHelper(String s){valid=RenpyLocalization.QUOTE.matcher(s).matches();}}
  static void row(TranslationCore.Catalog c,String t,String context){if(c.context.size()<200000&&TranslationCore.safeSource(t,context))c.context.putIfAbsent(t,context);}
@@ -112,7 +140,7 @@ final class RenpyPackedScripts {
   List<?> root=array(pickle);if(root.size()<2)throw new IOException("Không nhận diện AST");
   ArrayDeque<Work> q=new ArrayDeque<>();q.add(new Work(root.get(1)));Set<Object> seen=Collections.newSetFromMap(new IdentityHashMap<>());
   int n=0;while(!q.isEmpty()){if(++n%2048==0)TranslationCore.checkInterrupted();if(n>1000000)throw new IOException("AST quá lớn");Object x=q.removeLast().o;if(x==null||x instanceof String||x instanceof byte[]||x instanceof Number||x instanceof Global||!seen.add(x))continue;
-   if(x instanceof Node){Node a=(Node)x;String kind=a.kind;String lang=str(field(a,"language")).toLowerCase(Locale.ROOT);String context=path+":"+Math.max(1,field(a,"linenumber") instanceof Number?((Number)field(a,"linenumber")).intValue():1);
+   if(x instanceof Node){Node a=(Node)x;String kind=a.kind;String lang=str(field(a,"language")).toLowerCase(Locale.ROOT);Object line=field(a,"linenumber");if(!(line instanceof Number)){List<?> loc=array(field(a,"location"));if(loc.size()>1)line=loc.get(1);}String context=path+":"+Math.max(1,line instanceof Number?((Number)line).intValue():1);
     if((kind.equals("renpy.ast.Translate")||kind.equals("renpy.ast.TranslateSay")||kind.equals("renpy.ast.TranslateString"))&&(!lang.isEmpty()&&!languages.contains(lang)||localized&&lang.isEmpty()))continue;
     if(kind.equals("renpy.ast.Say")||kind.equals("renpy.ast.TranslateSay"))row(c,str(field(a,"what")),context);
     else if(kind.equals("renpy.ast.Menu"))for(Object it:array(field(a,"items"))){List<?> parts=array(it);if(!parts.isEmpty())row(c,str(parts.get(0)),context);}
@@ -125,6 +153,9 @@ final class RenpyPackedScripts {
      if(name.equals("text")||name.equals("textbutton")||name.equals("label")||function.endsWith(".Text")||function.endsWith(".TextButton")){List<?> args=array(field(a,"positional"));if(!args.isEmpty())row(c,quoted(expr(args.get(0))),context);}
     }
     if(kind.startsWith("renpy.ast.")||kind.startsWith("renpy.sl2."))q.add(new Work(a.state));
+    // Custom collection subclasses may contain real AST child nodes. Walk
+    // serialized container data, not arbitrary class constructor/state/code.
+    if(a.items!=null)q.add(new Work(a.items));if(a.entries!=null)q.add(new Work(a.entries));
    }else if(x instanceof Map){for(Map.Entry<?,?> e:((Map<?,?>)x).entrySet())if(!AST_SKIP.contains(str(e.getKey())))q.add(new Work(e.getValue()));}
    else if(x instanceof List||x instanceof Object[])for(Object o:array(x))q.add(new Work(o));
   }

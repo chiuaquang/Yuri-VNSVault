@@ -19,15 +19,76 @@ BOOT='''    # Yuri translation: install only after Ren'Py has imported its own m
     except Exception:
         pass
 '''
-def patch_private(data,legacy):
+# Ren'Py 7.7.1/8.2.1 use an untrimmed cached GPU texture for Live2D
+# instead of building an image Render on every animation frame. Backport
+# that narrow path to the official 7.6.3/8.1.3 engine whose Cache.get already
+# supports texture=True. Upstream: renpy/renpy 1a30d4dd8eb5d0f21ac8550703439db05fde0cc8
+# (MIT, Tom Rothamel; existing license header stays intact).
+LIVE2D_ATLAS_SOURCE = """
+# Yuri Live2D atlas cache (7.6.3)
+_yuri_atlas_class = None
+
+def _yuri_atlas(displayable):
+    global _yuri_atlas_class
+    im = renpy.display.im
+    if not isinstance(displayable, im.ImageBase):
+        return displayable
+    if _yuri_atlas_class is None:
+        class YuriAtlas(im.ImageBase):
+            def __init__(self, source):
+                super(YuriAtlas, self).__init__(source, optimize_bounds=False)
+                self.source = source
+            def get_hash(self):
+                return self.source.get_hash()
+            def load(self):
+                return self.source.load()
+            def predict_files(self):
+                return self.source.predict_files()
+        _yuri_atlas_class = YuriAtlas
+    return _yuri_atlas_class(displayable)
+
+def _yuri_atlas_render(d, width, height, st, at):
+    if _yuri_atlas_class is not None and isinstance(d, _yuri_atlas_class):
+        # The renderer's own cache tracks GPU context loss and eviction.
+        # Never keep a texture object across frames outside its cache.
+        try:
+            texture = renpy.display.im.cache.get(d, texture=True)
+            if texture is not None:
+                return texture
+        except Exception:
+            pass
+    return renpy.display.render.render(d, width, height, st, at)
+
+
+"""
+
+def patch_live2d_atlas(raw):
+    s=raw.decode("utf-8")
+    if "# Yuri Live2D atlas cache (7.6.3)" in s:
+        return raw
+    class_anchor="class Live2DCommon(object):"
+    texture_anchor="self.textures.append(renpy.easy.displayable(self.base + i))"
+    render_anchor="textures = [ renpy.display.render.render(d, width, height, st, at) for d in common.textures ]"
+    if any(s.count(anchor)!=1 for anchor in (class_anchor,texture_anchor,render_anchor)):
+        raise RuntimeError("Expected 7.6.3 Live2D source does not match")
+    s=s.replace(class_anchor,LIVE2D_ATLAS_SOURCE+class_anchor)
+    s=s.replace(texture_anchor,"self.textures.append(_yuri_atlas(renpy.easy.displayable(self.base + i)))")
+    s=s.replace(render_anchor,"textures = [ _yuri_atlas_render(d, width, height, st, at) for d in common.textures ]")
+    return s.encode("utf-8")
+
+def patch_private(data,legacy,version=""):
+ atlas=version=="7.6.3";atlas_patched=False
  out=io.BytesIO()
  with tarfile.open(fileobj=io.BytesIO(data),mode="r:gz") as src,tarfile.open(fileobj=out,mode="w:gz") as dst:
   for item in src:
    path=item.name.lstrip("./")
    if path == "renpy/common/99_yuri_native_translation.rpy":continue
+   if atlas and path in ("renpy/gl2/live2d.pyc","renpy/gl2/live2d.pyo"):continue
    if path in ("renpy/renplay_translator.py","renpy/renplay_translator.pyc","renpy/renplay_translator.pyo","renpy/yuri_native_translation.py","renpy/yuri_native_translation.pyc","renpy/yuri_native_translation.pyo"):continue
    if item.isfile():
     raw=src.extractfile(item).read()
+    if atlas and path=="renpy/gl2/live2d.py":
+     raw=patch_live2d_atlas(raw);atlas_patched=True
     if legacy and path=="main.py":
      s=raw.decode("utf-8");anchor="    renpy.bootstrap.bootstrap(renpy_base)"
      if "Yuri translation: install" not in s:
@@ -37,6 +98,7 @@ def patch_private(data,legacy):
     item.size=len(raw);dst.addfile(item,io.BytesIO(raw))
    elif item.isdir():dst.addfile(item)
    else:raise RuntimeError("Unexpected entry "+item.name)
+  if atlas and not atlas_patched:raise RuntimeError("Live2D source unavailable for "+version)
   name="renpy/yuri_native_translation.py" if legacy else "renpy/renplay_translator.py"
   item=tarfile.TarInfo(name);item.mode=0o644;item.size=len(HOOK);dst.addfile(item,io.BytesIO(HOOK))
   if legacy:
@@ -50,7 +112,7 @@ def patch(root):
    for i in src.infolist():
     if i.filename=="yuri-live-v1":continue
     data=src.read(i)
-    if i.filename=="private.mp3":data=patch_private(data,legacy)
+    if i.filename=="private.mp3":data=patch_private(data,legacy,path.stem)
     dst.writestr(i.filename,data)
    dst.writestr("yuri-live-v1","native offline translation")
   tmp.replace(path)
