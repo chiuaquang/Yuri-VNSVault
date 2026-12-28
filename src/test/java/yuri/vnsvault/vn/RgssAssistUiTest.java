@@ -37,9 +37,10 @@ public class RgssAssistUiTest {
   AlertDialog dialog=RgssTranslationUi.showLayout(a,current,extras->{applied.set(extras);try{AssistConfig.saveRgssLayout(a,g,extras.getString("fontId"),extras.getInt("fontPercent"),extras.getBoolean("wordWrap"),extras.getInt("wrapPercent"));}catch(Exception e){throw new AssertionError(e);}});
   View root=dialog.getWindow().getDecorView();Spinner font=(Spinner)described(root,"Font bản dịch");SeekBar size=(SeekBar)described(root,"Cỡ chữ bản dịch"),width=(SeekBar)described(root,"Độ rộng xuống dòng");CheckBox wrap=(CheckBox)find(root,"Tự xuống dòng");
   assertNotNull(font);assertNotNull(size);assertNotNull(width);assertNotNull(wrap);
-  font.setSelection(2);size.setProgress(28);wrap.setChecked(false);assertFalse(width.isEnabled());wrap.setChecked(true);assertTrue(width.isEnabled());width.setProgress(20);
+  font.setSelection(2);org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();size.setProgress(28);wrap.setChecked(false);assertFalse(width.isEnabled());wrap.setChecked(true);assertTrue(width.isEnabled());width.setProgress(20);
   dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
-  assertNotNull(applied.get());assertEquals(YuriFonts.SERIF,applied.get().getString("fontId"));
+  org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+  assertNotNull("Apply button did not invoke the callback",applied.get());assertEquals(YuriFonts.SERIF,applied.get().getString("fontId"));
   org.json.JSONObject config=new org.json.JSONObject(TranslationCore.read(new File(AssistConfig.directory(a,g),"config.json")));
   assertEquals("Noto Serif",config.getString("fontFamily"));assertEquals(.78,config.getDouble("fontScale"),.0001);assertEquals(.7,config.getDouble("wrapWidth"),.0001);assertTrue(config.getBoolean("wordWrap"));
  }
