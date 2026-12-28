@@ -368,12 +368,26 @@ public class MainActivity extends SDLActivity
                 java.util.ArrayList<String> candidates=intent.getStringArrayListExtra("yuri.font_mounts");
                 if(candidates==null)candidates=new java.util.ArrayList<>();
                 // Accept the old launch extras too. Do not mount unbounded paths.
-                candidates=new java.util.ArrayList<>(candidates.subList(0,Math.min(3,candidates.size())));
+                final int maxYuriFontMounts=8;
+                final long maxImportedFontBytes=32L*1024*1024;long importedFontBytes=0;
+                candidates=new java.util.ArrayList<>(candidates.subList(0,Math.min(maxYuriFontMounts,candidates.size())));
                 for(String extra:new String[]{"yuri.font_mount","yuri.font_fallback_mount"})candidates.add(intent.getStringExtra(extra));
                 for(String mount:candidates){
-                    if(mount!=null&&mountedFonts.size()<3)try{
+                    if(mount!=null&&mountedFonts.size()<maxYuriFontMounts)try{
                         File root=new File(getFilesDir(),"yuri-fonts").getCanonicalFile(),fontRoot=new File(mount).getCanonicalFile();
-                        if(root.equals(fontRoot.getParentFile())&&fontRoot.getName().matches("noto-sans|noto-serif|[a-f0-9]{64}")&&new File(fontRoot,"Fonts").isDirectory()&&mountedFonts.add(fontRoot.getPath()))rtp.put(fontRoot.getPath());
+                        if(!root.equals(fontRoot.getParentFile())||!fontRoot.getName().matches("noto-sans|noto-serif|[a-f0-9]{64}")||!new File(fontRoot,"Fonts").isDirectory()||mountedFonts.contains(fontRoot.getPath()))continue;
+                        boolean imported=fontRoot.getName().matches("[a-f0-9]{64}");
+                        if(imported){
+                            File fontsDir=new File(fontRoot,"Fonts").getCanonicalFile();long count=0;
+                            if(!fontRoot.equals(fontsDir.getParentFile()))continue;
+                            for(String ext:new String[]{".ttf",".otf"}){
+                                File face=new File(fontsDir,"Yuri-"+fontRoot.getName()+ext);
+                                if(face.isFile()&&fontsDir.equals(face.getCanonicalFile().getParentFile()))count+=face.length();
+                            }
+                            if(count<=0||count>12L*1024*1024||count>maxImportedFontBytes-importedFontBytes)continue;
+                            importedFontBytes+=count;
+                        }
+                        mountedFonts.add(fontRoot.getPath());rtp.put(fontRoot.getPath());
                     }catch(java.io.IOException ignored){}
                 }
             }

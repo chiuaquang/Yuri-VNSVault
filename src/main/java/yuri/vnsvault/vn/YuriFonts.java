@@ -11,6 +11,8 @@ import yuri.vnsvault.shared.FontFile;
 /** One private, deduplicated font library, with a separate selection for every game. */
 final class YuriFonts {
  static final String KEY="-font-id",SANS="noto-sans",SERIF="noto-serif";
+ static final int RGSS_MAX_MOUNTS=8;
+ static final long RGSS_MAX_IMPORTED_BYTES=32L*1024*1024;
  static final class Entry {
   final String id,family,asset,extension;final boolean vietnamese;
   Entry(String id,String family,String asset,String ext,boolean vi){this.id=id;this.family=family;this.asset=asset;extension=ext;vietnamese=vi;}
@@ -32,13 +34,22 @@ final class YuriFonts {
   out.subList(2,out.size()).sort(Comparator.comparing(e->e.family.toLowerCase(Locale.ROOT)));
   return out;
  }
- /** A game can switch among these fonts during this launch. Mount only its
-  * selected imported face and the two small built-in faces, never the entire
-  * user library. The caller records successful mounts in the active config. */
+ /** Mount the chosen face first, both built-ins, then a bounded set of
+  * already registered faces. Native mkxp enumerates these before game Ruby,
+  * so a new imported font still requires reopening. Never mount an entire
+  * unbounded font library or an arbitrary path. */
  static List<Entry> rgssLaunchEntries(Context c,Game g){
   LinkedHashMap<String,Entry> fonts=new LinkedHashMap<>();
-  Entry selected=selected(c,g);if(selected!=null)fonts.put(selected.id,selected);
-  for(Entry e:BUILTIN)fonts.putIfAbsent(e.id,e);
+  Set<String> families=new HashSet<>();long imported=0;
+  Entry selected=selected(c,g);if(selected!=null){fonts.put(selected.id,selected);families.add(selected.family.toLowerCase(Locale.ROOT));if(selected.asset==null)imported=file(c,selected).length();}
+  for(Entry e:BUILTIN){fonts.putIfAbsent(e.id,e);families.add(e.family.toLowerCase(Locale.ROOT));}
+  for(Entry e:entries(c)){
+   if(fonts.size()>=RGSS_MAX_MOUNTS)break;
+   if(e.asset!=null||fonts.containsKey(e.id)||families.contains(e.family.toLowerCase(Locale.ROOT)))continue;
+   long bytes=file(c,e).length();
+   if(bytes<=0||bytes>FontFile.MAX_BYTES||bytes>RGSS_MAX_IMPORTED_BYTES-imported)continue;
+   fonts.put(e.id,e);families.add(e.family.toLowerCase(Locale.ROOT));imported+=bytes;
+  }
   return new ArrayList<>(fonts.values());
  }
  static Entry byId(Context c,String id){if(id==null||id.isEmpty())return null;for(Entry e:entries(c))if(e.id.equals(id))return e;return null;}

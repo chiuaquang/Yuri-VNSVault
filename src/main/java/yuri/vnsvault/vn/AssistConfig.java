@@ -122,7 +122,7 @@ final class AssistConfig {
   * dictionary/config sync must not silently select an unmounted face. */
  static java.util.List<String> rgssMountedFontIds(JSONObject active){
   java.util.List<String> result=new java.util.ArrayList<>();JSONArray mounted=active.optJSONArray("mountedFontIds");if(mounted==null)return result;
-  for(int i=0;i<mounted.length()&&result.size()<3;i++){String id=mounted.optString(i);if(id.matches("noto-sans|noto-serif|[a-f0-9]{64}")&&!result.contains(id))result.add(id);}
+  for(int i=0;i<mounted.length()&&result.size()<YuriFonts.RGSS_MAX_MOUNTS;i++){String id=mounted.optString(i);if(id.matches("noto-sans|noto-serif|[a-f0-9]{64}")&&!result.contains(id))result.add(id);}
   return result;
  }
  static JSONObject retainRgssMounts(JSONObject conf,JSONObject active)throws JSONException{
