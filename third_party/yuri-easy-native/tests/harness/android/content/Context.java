@@ -1,0 +1,1 @@
+package android.content;public class Context {final ContentResolver resolver;public Context(ContentResolver r){resolver=r;}public Context getApplicationContext(){return this;}public ContentResolver getContentResolver(){return resolver;}}

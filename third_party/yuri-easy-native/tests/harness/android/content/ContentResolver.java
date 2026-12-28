@@ -1,0 +1,1 @@
+package android.content;import android.net.Uri;import android.os.Bundle;import java.io.*; public abstract class ContentResolver {public abstract InputStream openInputStream(Uri u);public abstract Bundle call(Uri u,String method,String id,Bundle args);}
