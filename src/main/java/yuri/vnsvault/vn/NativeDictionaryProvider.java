@@ -30,7 +30,7 @@ public final class NativeDictionaryProvider extends ContentProvider {
   throw new FileNotFoundException("Không tìm thấy game Ren’Py");
  }
  @Override public Bundle call(String method,String arg,Bundle extras){
-  if(!"settings".equals(method)&&!"translate".equals(method)&&!"exportRpy".equals(method)&&!"manualEdit".equals(method)&&!"dictionaryState".equals(method)&&!"modelReady".equals(method)&&!"capture".equals(method)&&!"fontOptions".equals(method)&&!"fontSelect".equals(method))return super.call(method,arg,extras);
+  if(!"settings".equals(method)&&!"translate".equals(method)&&!"exportRpy".equals(method)&&!"manualEdit".equals(method)&&!"dictionaryState".equals(method)&&!"modelReady".equals(method)&&!"capture".equals(method)&&!"fontOptions".equals(method)&&!"fontSelect".equals(method)&&!"fontScale".equals(method))return super.call(method,arg,extras);
   Bundle out=new Bundle();try{
    Game g=authorizedGame(arg);
    if("fontOptions".equals(method)){
@@ -51,6 +51,12 @@ public final class NativeDictionaryProvider extends ContentProvider {
     SharedPreferences.Editor edit=c.getSharedPreferences("translation",0).edit();
     if(selected==null)edit.remove(g.id+YuriFonts.KEY).remove(g.id+"-family");else edit.putString(g.id+YuriFonts.KEY,selected.id);
     if(!edit.commit())throw new IOException("Không lưu được font");
+    out.putBoolean("ok",true);return out;
+   }
+   if("fontScale".equals(method)){
+    int value=extras==null?0:extras.getInt("fontScale",0);
+    if(value<50||value>150)throw new IOException("Cỡ chữ phải từ 50 đến 150%");
+    if(!getContext().getSharedPreferences("translation",0).edit().putInt(g.id+"-renpy-font-scale",value).commit())throw new IOException("Không lưu được cỡ chữ");
     out.putBoolean("ok",true);return out;
    }
    if(extras==null)throw new IOException("Thiếu cấu hình");
@@ -110,7 +116,7 @@ public final class NativeDictionaryProvider extends ContentProvider {
     Map<String,String> saved=ManualDictionary.mergeMissing(dictionary,Collections.singletonMap(original,translated));
     out.putBoolean("ok",true);out.putString("text",saved.getOrDefault(original,translated));
    }}finally{TranslationReservation.release(dictionary,keys,claim);}
-  }catch(SecurityException e){throw e;}catch(Exception e){out.putString("error",("exportRpy".equals(method)||"manualEdit".equals(method)||"fontOptions".equals(method)||"fontSelect".equals(method))&&e instanceof IOException?e.getMessage():ProviderFailure.reason(e));out.putBoolean("stop",e instanceof ProviderFailure&&((ProviderFailure)e).stop);}
+  }catch(SecurityException e){throw e;}catch(Exception e){out.putString("error",("exportRpy".equals(method)||"manualEdit".equals(method)||"fontOptions".equals(method)||"fontSelect".equals(method)||"fontScale".equals(method))&&e instanceof IOException?e.getMessage():ProviderFailure.reason(e));out.putBoolean("stop",e instanceof ProviderFailure&&((ProviderFailure)e).stop);}
   return out;
  }
  @Override public String getType(Uri u){return "application/json";}

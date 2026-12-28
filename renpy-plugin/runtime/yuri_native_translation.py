@@ -5,6 +5,7 @@
 from __future__ import print_function
 import weakref
 import itertools
+from collections import deque
 import json
 import time
 import math
@@ -29,13 +30,20 @@ _raw_observed = weakref.WeakKeyDictionary()
 _applied = weakref.WeakKeyDictionary()
 _in_set_text = set()
 _generation = -1
+_review_revision = None
+_pending_text = weakref.WeakKeyDictionary()
+_refresh_queue = deque()
+_last_tick = 0.0
 _source_attempt = None
+_source_cache = (None, None, 0.0)
 _font_hook_installed = False
 _font_last_poll = 0.0
 _font_path = None
 _font_name = None
+_font_size_percent = 100
 _font_assets = {}
 _font_observed = weakref.WeakKeyDictionary()
+_font_families = {}
 
 # Trainer state is ephemeral and confined to the game process.
 _trainer = None
@@ -247,6 +255,14 @@ def _trainer_each_tick():
             ready = not renpy.game.context().init_phase and not getattr(renpy.store, "main_menu", False)
         except Exception:
             ready = False
+        # A closed trainer panel has no consumer for a full store snapshot.
+        # Existing locks still run and commands are never deferred.
+        try:
+            requested = _trainer.snapshotRequested()
+        except AttributeError:
+            requested = True  # older test/runtime bridge
+        if not requested and not _trainer_locks:
+            return
         rows = _trainer_rows(renpy.store) if ready else {}
         changed = False
         for ident, (typ, value) in list(_trainer_locks.items()):
@@ -357,15 +373,23 @@ _source_languages = {
 }
 def _english_selection():
     """Select explicit localization if available, otherwise game base scripts."""
+    global _source_cache
     if _bridge is None:
         return False, None
     try:
         if not _bridge.isEnabled():
             return False, None
         source = _bridge.source()
+        now = time.time()
+        current = renpy.game.preferences.language
+        if source == _source_cache[0] and now < _source_cache[2]:
+            return _source_cache[1], current
+        # known_languages can rebuild a set from game translation tables.
+        # No need to do this repeatedly for every custom-screen Text.
         available = {name.lower():name for name in renpy.known_languages() if isinstance(name, string_types)}
         selected = next((available[name] for name in _source_languages.get(source, ()) if name in available), None)
-        return selected, renpy.game.preferences.language
+        _source_cache = (source, selected, now + 1.0)
+        return selected, current
     except Exception:
         return False, None
 
@@ -444,11 +468,45 @@ def _saved(value):
         return None
 
 
-def _mapped(values, raw=None):
+def _request_line(line, complete, dialogue):
+    if (dialogue or len(line) >= 32 or u"\n" in line) and hasattr(_bridge, "translateTextPriority"):
+        value = _bridge.translateTextPriority(line)
+    else:
+        value = _bridge.translateText(line)
+    if complete is not None and (value is None or _string(value) == line):
+        try:
+            if _bridge.shouldRetryText(line):
+                complete[0] = False
+        except AttributeError:
+            complete[0] = False
+    return _string(value) if value is not None else line
+
+
+def _partial_lines(line, complete, dialogue):
+    # When a paragraph already has some saved individual lines, apply those
+    # immediately. Keep original line breaks and request only its missing rows.
+    # For entirely new paragraphs retain context by requesting the whole text.
+    if not (u"\n" in line or u"\r" in line):
+        return None
+    parts = re.split(u"(\r\n|\r|\n)", line)
+    if len(parts) > 129:
+        return None
+    known = [_saved(part) if part.strip() else part for part in parts[::2]]
+    if not any(part.strip() and value not in (None, part) for part, value in zip(parts[::2], known)):
+        return None
+    for index, value in enumerate(known):
+        pos = index * 2
+        parts[pos] = value if value is not None else _request_line(parts[pos], complete, dialogue)
+    return u"".join(parts)
+
+
+def _mapped(values, raw=None, complete=None, dialogue=False):
     if _bridge is None:
         return list(values)
     selected, current = _english_selection()
     if selected is not False and current != selected:
+        if complete is not None:
+            complete[0] = False
         return list(values)
     # Some screens (including history) split a single paragraph into multiple
     # Text strings. Only apply a joined dictionary row if each boundary is
@@ -470,9 +528,14 @@ def _mapped(values, raw=None):
                     # asking the async bridge to translate a genuinely new row.
                     value = _saved(item)
                 if value is None:
-                    value = _bridge.translateText(_string(item))
+                    line = _string(item)
+                    value = _partial_lines(line, complete, dialogue)
+                    if value is None:
+                        value = _request_line(line, complete, dialogue)
                 output.append(_string(value) if value is not None else item)
             except Exception:
+                if complete is not None:
+                    complete[0] = False
                 output.append(item)
         else:
             output.append(item)
@@ -480,7 +543,12 @@ def _mapped(values, raw=None):
 
 
 def _refresh(obj, values, redraw=True):
-    updated = _mapped(values, _raw_observed.get(obj))
+    complete = [True]
+    updated = _mapped(values, _raw_observed.get(obj), complete, getattr(obj, "start", None) is not None)
+    if complete[0]:
+        _pending_text.pop(obj, None)
+    else:
+        _pending_text[obj] = True
     _applied[obj] = updated
     if list(obj.text) != updated:
         obj.text = updated
@@ -530,8 +598,8 @@ def _layout_offset(original, translated, offset):
         return offset
     # Ren'Py pause boundaries are attached to preserved tags. Never guess a
     # mid-word split: fall back to source for this layout if not identifiable.
-    before = list(re.finditer(r"\{[^{}\r\n]*\}", original))
-    after = list(re.finditer(r"\{[^{}\r\n]*\}", translated))
+    before = list(re.finditer(r"\{[^{}\r\n]*\}|\r\n|\r|\n", original))
+    after = list(re.finditer(r"\{[^{}\r\n]*\}|\r\n|\r|\n", translated))
     if [m.group() for m in before] == [m.group() for m in after]:
         for a, b in zip(before, after):
             if offset == a.start():
@@ -588,29 +656,60 @@ def _patched_update(self, *args, **kwargs):
         self.text = visible
 
 def _tick():
-    global _generation, _last_retry
+    global _generation, _last_retry, _review_revision, _last_tick
     if _bridge is None:
         return
     try:
         _poll_selected_font()
-        if not _select_english_source():
-            _observed.clear()
-            _raw_observed.clear()
-            _applied.clear()
-            return
-        generation = _bridge.generation()
         now = time.time()
-        # A provider/queue retry may become eligible with no new generation.
-        # Recheck source once per second, not on every render frame.
-        if generation == _generation and now - _last_retry < 1.0:
-            return
-        _generation = generation
-        _last_retry = now
-        for obj, values in list(_observed.items()):
+        # Ren'Py periodic callbacks may run every frame. Poll JNI/config at
+        # most 10Hz, but never delay a saved lookup in Text.set_text.
+        if now - _last_tick < .10 and _last_retry != 0 and hasattr(_bridge, "reviewRevision"):
+            # Continue a bounded backlog without repeating the JNI poll.
+            if not _refresh_queue:
+                return
+            generation = _generation
+            revision = _review_revision
+        else:
+            _last_tick = now
+            if not _select_english_source():
+                _observed.clear()
+                _raw_observed.clear()
+                _applied.clear()
+                _pending_text.clear()
+                _refresh_queue.clear()
+                return
+            generation = _bridge.generation()
             try:
-                _refresh(obj, values)
-            except Exception:
-                pass
+                revision = _bridge.reviewRevision()
+            except AttributeError:
+                revision = generation
+        changed = revision != _review_revision
+        due = generation != _generation or now - _last_retry >= 1.0
+        if changed or (due and not _refresh_queue):
+            _generation = generation
+            _review_revision = revision
+            _last_retry = now
+            if changed:
+                _refresh_queue.clear()
+            # Ordinary provider completion affects unresolved rows only.
+            # Explicit changes/manual edits still re-evaluate saved rows.
+            candidates = _observed if changed else _pending_text
+            _refresh_queue.extend(weakref.ref(obj) for obj in list(candidates.keys()))
+        deadline = time.time() + .004
+        count = 0
+        # Bound work on SDL's game thread, even for large retained histories.
+        while _refresh_queue and count < 24 and (count == 0 or time.time() < deadline):
+            obj = _refresh_queue.popleft()()
+            count += 1
+            if obj is None:
+                continue
+            values = _observed.get(obj)
+            if values is not None:
+                try:
+                    _refresh(obj, values)
+                except Exception:
+                    pass
     except Exception:
         pass
 
@@ -668,7 +767,7 @@ def _patched(self, *args, **kwargs):
 def _poll_selected_font(force=False):
     # The Java getter is a volatile in-memory value, not an IPC or read.
     # Poll on the engine thread independently of the translation/model.
-    global _font_last_poll, _font_path, _font_name
+    global _font_last_poll, _font_path, _font_name, _font_size_percent
     if not _font_hook_installed or _bridge is None:
         return
     now = time.time()
@@ -678,11 +777,18 @@ def _poll_selected_font(force=False):
     try:
         import os
         path = _string(_bridge.selectedFontPath())
+        try:
+            size_percent = max(50, min(150, int(_bridge.selectedFontScale())))
+        except Exception:
+            size_percent = 100 # compatibility with older companions
         if path == _font_path:
-            return
-        name = os.path.basename(path) if path else None
-        if name and (not re.match(r"^YuriSelected-[a-f0-9]{64}\.(ttf|otf)$", name)
-                     or not os.path.isfile(path)):
+            name = _font_name
+        else:
+            name = os.path.basename(path) if path else None
+            if name and (not re.match(r"^YuriSelected-[a-f0-9]{64}\.(ttf|otf)$", name)
+                         or not os.path.isfile(path)):
+                path, name = _font_path, _font_name
+        if path == _font_path and size_percent == _font_size_percent:
             return
         if name:
             # Keep previously registered names readable for native cached faces.
@@ -690,7 +796,7 @@ def _poll_selected_font(force=False):
             if name not in _font_assets and len(_font_assets) >= 256:
                 return
             _font_assets[name] = path
-        _font_path, _font_name = path, name
+        _font_path, _font_name, _font_size_percent = path, name, size_percent
         # Drop existing Text layout caches without restarting interaction,
         # touching style objects, changing dialogue offsets, or replaying code.
         for obj in list(_font_observed):
@@ -706,11 +812,42 @@ def _poll_selected_font(force=False):
         pass
 
 
+def _is_text_font(value):
+    # The renderer already resolves {font=...}, custom styles, font aliases,
+    # and FontGroup runs to the actual family here. Keep dedicated icon and
+    # emoji faces, while ordinary custom/decorative TrueType/OpenType fonts
+    # are replaced just like the game's default dialogue font.
+    if not isinstance(value, string_types):
+        return False
+    result = _font_families.get(value)
+    if result is not None:
+        return result
+    filename = value.replace("\\", "/").rsplit("/", 1)[-1].lower()
+    stem, _, extension = filename.rpartition(".")
+    words = set(re.split(r"[^a-z0-9]+", stem))
+    compact = re.sub(r"[^a-z0-9]+", "", stem)
+    result = (extension in ("ttf", "otf", "ttc", "otc")
+              and not words.intersection(("icon", "icons", "emoji", "dingbat", "dingbats", "symbols"))
+              and not any(token in compact for token in
+                          ("fontawesome", "materialicons", "materialsymbols",
+                           "notoemoji", "notocoloremoji", "applecoloremoji",
+                           "segoeuiemoji", "gameicons", "wingdings", "webdings",
+                           "ionicons", "symbolfont", "iconfont", "fontello",
+                           "glyphicons", "notosanssymbols", "segoeuisymbol",
+                           "seguisym")))
+    # Game names are finite; keep this cache explicitly bounded.
+    if len(_font_families) >= 512:
+        _font_families.clear()
+    _font_families[value] = result
+    return result
+
+
 def _install_selected_font():
-    """Replace only the game's conventional dialogue/interface TrueType/
-    OpenType family. Keep image fonts, icons, explicit other families, custom
-    FontGroups and all original assets. Install even when 'original' is selected
-    so the setting can be changed during play."""
+    """Override typography at Ren'Py's common font resolution boundary.
+    All custom styles, inline font tags and resolved FontGroup text runs use
+    the selected family; registered image fonts and symbol faces stay native.
+    This never changes game styles/assets, and sizes remain relative to their
+    original value. Original-font mode leaves the game's family untouched."""
     global _font_hook_installed
     if _font_hook_installed:
         return
@@ -729,22 +866,8 @@ def _install_selected_font():
 
         def selected_get_font(fn, *args, **kwargs):
             name = _font_name
-            if name and isinstance(fn, string_types):
-                candidates = set()
-                store = getattr(renpy, "store", None)
-                gui = getattr(store, "gui", None)
-                for field in ("text_font", "name_text_font", "interface_text_font"):
-                    value = getattr(gui, field, None)
-                    if isinstance(value, string_types):
-                        candidates.add(value)
-                style = getattr(store, "style", None)
-                for field in ("default", "say_dialogue", "say_label"):
-                    try:
-                        value = getattr(style, field).font
-                        if isinstance(value, string_types):
-                            candidates.add(value)
-                    except Exception:
-                        pass
+            scale = _font_size_percent
+            if (name or scale != 100) and isinstance(fn, string_types):
                 # Image-font registrations take precedence (even if their
                 # logical name happens to match the conventional family).
                 try:
@@ -752,15 +875,38 @@ def _install_selected_font():
                     bold = args[1] if len(args)>1 else kwargs.get("bold", False)
                     italics = args[2] if len(args)>2 else kwargs.get("italics", False)
                     mapped = getattr(renpy.config, "font_replacement_map", {}).get((fn, bold, italics), (fn, bold, italics))
-                    if (mapped[0], size, mapped[1], mapped[2]) in getattr(font_module, "image_fonts", {}):
+                    if ((mapped[0], size, mapped[1], mapped[2]) in getattr(font_module, "image_fonts", {})
+                            or mapped[0] in getattr(font_module, "image_font_names", ())):
                         return native_get_font(fn, *args, **kwargs)
+                    if _is_text_font(mapped[0]):
+                        if scale == 100 and (not name or (len(args) <= 9 and "instance" not in kwargs and "axis" not in kwargs)):
+                            return native_get_font(name or fn, *args, **kwargs)
+                        # Retain every alignment/color/outline/shaper option.
+                        # A game's variable instance/axis belongs to its
+                        # original face; clearing these avoids invalid axes
+                        # when the selected replacement is a static font.
+                        adjusted = list(args)
+                        options = dict(kwargs)
+                        if scale != 100 and isinstance(size, int_types + (float,)):
+                            value = max(1, int(round(size * scale / 100.0)))
+                            if adjusted:
+                                adjusted[0] = value
+                            else:
+                                options["size"] = value
+                        if name:
+                            if len(adjusted) > 9:
+                                adjusted[9] = None
+                            elif "instance" in options:
+                                options["instance"] = None
+                            if len(adjusted) > 10:
+                                adjusted[10] = None
+                            elif "axis" in options:
+                                options["axis"] = None
+                        return native_get_font(name or fn, *adjusted, **options)
                 except Exception:
+                    # Leave a problematic face/layout operational, even if
+                    # a custom user font cannot satisfy that renderer call.
                     pass
-                if fn in candidates and fn.lower().endswith((".ttf", ".otf")):
-                    try:
-                        return native_get_font(name, *args, **kwargs)
-                    except Exception:
-                        pass
             return native_get_font(fn, *args, **kwargs)
 
         renpy.loader.load = selected_load

@@ -46,7 +46,7 @@ final class RenpyNative {
  }
  static Intent prepareLaunch(Context c,Game g){
   LaunchState state=prepareLaunchState(c,g);SharedPreferences p=c.getSharedPreferences("translation",0);
-  Intent i=new Intent().setClassName(PACKAGE,PACKAGE+".LaunchActivity").putExtra("GAME_PATH",g.path).putExtra("GAME_NAME",g.title).putExtra("GAME_ID",g.id).putExtra("RUNTIME_OVERRIDE",runtimeOverride(c,g)).putExtra("SOURCE_LANG",state.source).putExtra("TARGET_LANG",state.target).putExtra("LIVE_CHOICE",liveChoice(c,g)).putExtra("USE_TRANSLATION",state.enabled).putExtra("DICTIONARY_ONLY",state.only).putExtra("HAS_TRANSLATION_PREF",state.hasPref).putExtra("USE_TRAINER",p.getBoolean(g.id+"-trainer",false));
+  Intent i=new Intent().setClassName(PACKAGE,PACKAGE+".LaunchActivity").putExtra("GAME_PATH",g.path).putExtra("GAME_NAME",g.title).putExtra("GAME_ID",g.id).putExtra("RUNTIME_OVERRIDE",runtimeOverride(c,g)).putExtra("SOURCE_LANG",state.source).putExtra("TARGET_LANG",state.target).putExtra("LIVE_CHOICE",liveChoice(c,g)).putExtra("USE_TRANSLATION",state.enabled).putExtra("DICTIONARY_ONLY",state.only).putExtra("HAS_TRANSLATION_PREF",state.hasPref).putExtra("USE_TRAINER",p.getBoolean(g.id+"-trainer",false)).putExtra("FONT_SCALE",Math.max(50,Math.min(150,p.getInt(g.id+"-renpy-font-scale",100))));
   if(state.uri!=null)i.putExtra("DICTIONARY_URI",state.uri);YuriFonts.Entry font=YuriFonts.selected(c,g);if(font!=null)i.putExtra("FONT_URI","content://yuri.vnsvault.renpy.dictionary/"+g.id+"/font").putExtra("FONT_ID",font.id).putExtra("FONT_LABEL",font.family);
   return i;
  }

@@ -19,8 +19,8 @@ public final class NativeFontSelection {
  private static final String ORIGINAL="Font gốc của game";
  private static final ExecutorService WORKER=Executors.newSingleThreadExecutor(r->{Thread t=new Thread(r,"native-font");t.setDaemon(true);return t;});
  private static final class Session {
-  final Context context;final String gameId;volatile String id,path,label;
-  Session(Context c,String g,String i,String p,String l){context=c;gameId=g;id=i;path=p;label=l;}
+  final Context context;final String gameId;volatile String id,path,label;volatile int scale;
+  Session(Context c,String g,String i,String p,String l,int size){context=c;gameId=g;id=i;path=p;label=l;scale=size;}
  }
  private static volatile Session session;
  private NativeFontSelection(){}
@@ -56,10 +56,11 @@ public final class NativeFontSelection {
     }
    }
   }catch(Exception ignored){}
-  session=new Session(c.getApplicationContext(),id,fontId,fontPath,fontLabel);
+  session=new Session(c.getApplicationContext(),id,fontId,fontPath,fontLabel,Math.max(50,Math.min(150,i.getIntExtra("FONT_SCALE",100))));
  }
  static String path(){Session s=session;return s==null?"":s.path;}
- public static String label(){Session s=session;return s==null?ORIGINAL:s.label;}
+ static int scale(){Session s=session;return s==null?100:s.scale;}
+ public static String label(){Session s=session;return s==null?ORIGINAL:s.label+" • "+s.scale+"%";}
  private static void error(Activity a,Session s,String message){
   a.runOnUiThread(()->{if(session==s&&!a.isFinishing()&&!a.isDestroyed())Toast.makeText(a,message,Toast.LENGTH_LONG).show();});
  }
@@ -74,7 +75,9 @@ public final class NativeFontSelection {
     for(String id:ids)if(!validFont(id))throw new IOException("Danh sách font không hợp lệ");
     int selected=ids.indexOf(s.id);
     a.runOnUiThread(()->{if(session!=s||a.isFinishing()||a.isDestroyed())return;
-     RenpyOverlay.select(a,"Font chữ Ren’Py",labels.toArray(new String[0]),selected,index->{if(index>=0&&index<ids.size())choose(a,s,ids.get(index),labels.get(index));});
+     RenpyOverlay.menu(a,"Font / cỡ chữ Ren’Py","Áp dụng ngay trong game",
+      new RenpyOverlay.Action("edit","Chọn font",s.label,()->RenpyOverlay.select(a,"Font chữ Ren’Py",labels.toArray(new String[0]),selected,index->{if(index>=0&&index<ids.size())choose(a,s,ids.get(index),labels.get(index));})),
+      new RenpyOverlay.Action("edit","Cỡ chữ",s.scale+"%",()->chooseScale(a,s)));
     });
    }catch(Exception e){error(a,s,e instanceof IOException?e.getMessage():"Không đọc được thư viện font. Cần cập nhật Yuri VNSVault chính.");}
   });
@@ -91,8 +94,21 @@ public final class NativeFontSelection {
     if(reply==null||!reply.getBoolean("ok"))throw new IOException(reply==null?"Không lưu được font":reply.getString("error","Không lưu được font"));
     if(session!=s)return;
     s.id=fontId;s.label=fontId.isEmpty()?ORIGINAL:fontLabel;s.path=path;
-    a.runOnUiThread(()->{if(session==s&&!a.isFinishing()&&!a.isDestroyed())Toast.makeText(a,"Đã đổi font. Font đặc biệt của game vẫn giữ nguyên.",Toast.LENGTH_LONG).show();});
+    a.runOnUiThread(()->{if(session==s&&!a.isFinishing()&&!a.isDestroyed())Toast.makeText(a,"Đã đổi font cho toàn bộ chữ; biểu tượng và chữ dạng ảnh giữ nguyên.",Toast.LENGTH_LONG).show();});
    }catch(Exception e){error(a,s,e instanceof IOException?e.getMessage():"Không áp dụng được font");}
+  });
+ }
+ private static void chooseScale(Activity a,Session s){
+  String[] labels=new String[21];for(int i=0;i<labels.length;i++)labels[i]=(50+i*5)+"%";
+  RenpyOverlay.select(a,"Cỡ chữ Ren’Py",labels,(s.scale-50)/5,index->{
+   if(index<0||index>=labels.length)return;int value=50+index*5;
+   WORKER.execute(()->{try{
+    if(session!=s)return;Bundle args=new Bundle();args.putInt("fontScale",value);
+    Bundle reply=s.context.getContentResolver().call(BROKER,"fontScale",s.gameId,args);
+    if(reply==null||!reply.getBoolean("ok"))throw new IOException(reply==null?"Không lưu được cỡ chữ":reply.getString("error","Không lưu được cỡ chữ"));
+    if(session!=s)return;s.scale=value;
+    a.runOnUiThread(()->{if(session==s&&!a.isFinishing()&&!a.isDestroyed())Toast.makeText(a,"Cỡ chữ • "+value+"%",Toast.LENGTH_SHORT).show();});
+   }catch(Exception e){error(a,s,e instanceof IOException?e.getMessage():"Không áp dụng được cỡ chữ");}});
   });
  }
 }

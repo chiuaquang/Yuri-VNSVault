@@ -75,6 +75,8 @@ public final class NativeEngineTest {
   new File(legacy,"native-arm64-yuri-10-live-font").createNewFile();
   check(!EnginePack.ready(legacy),"Previous live-font pack marker forces Live2D hook re-extraction");
   new File(legacy,"native-arm64-yuri-11-live2d-core").createNewFile();
+  check(!EnginePack.ready(legacy),"Previous Live2D pack marker forces global font and performance hook re-extraction");
+  new File(legacy,"native-arm64-yuri-12-global-font-performance").createNewFile();
   check(EnginePack.ready(legacy),"Split 7.3.5 runtime verifies all nine libraries");
   Files.delete(new File(legacy,"lib/libmain.so").toPath());
   check(!EnginePack.ready(legacy),"Split runtime cannot start with missing native library");

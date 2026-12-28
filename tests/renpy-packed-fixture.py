@@ -1,12 +1,35 @@
 """Generate harmless Ren'Py-shaped AST and RPA data, never execute game Python."""
-import pathlib, pickle, struct, sys, types, zlib, os
+import pathlib, pickle, struct, sys, types, zlib, os, collections
 root=pathlib.Path(sys.argv[1]);root.mkdir(parents=True,exist_ok=True)
 renpy=types.ModuleType("renpy"); ast=types.ModuleType("renpy.ast");renpy.ast=ast
 sys.modules["renpy"]=renpy;sys.modules["renpy.ast"]=ast
-for name in ("Say","Translate","TranslateString","TranslateSay","Menu","Python","Label"):
+for name in ("Say","Translate","TranslateString","TranslateSay","Menu","Python","Label","Screen"):
  cls=type(name,(),{"__module__":"renpy.ast"});setattr(ast,name,cls)
 def node(name,**kw):
  n=getattr(ast,name)();n.__dict__.update(kw);return n
+# Ren'Py 7.6.3's screen-language nodes contain Python expression subclasses
+# and dictionary/sequence properties. Exercise actual pickle NEWOBJ/REDUCE +
+# SETITEM(S)/APPEND(S), rather than hand-written opcode strings.
+sl2=types.ModuleType("renpy.sl2");slast=types.ModuleType("renpy.sl2.slast")
+renpy.sl2=sl2;sl2.slast=slast
+sys.modules["renpy.sl2"]=sl2;sys.modules["renpy.sl2.slast"]=slast
+class PyExpr(str):
+ __slots__=("filename","linenumber","py")
+ def __new__(cls,s,filename,linenumber,py=2):
+  self=str.__new__(cls,s);self.filename=filename;self.linenumber=linenumber;self.py=py;return self
+ def __getnewargs__(self):return (str(self),self.filename,self.linenumber,self.py)
+PyExpr.__module__="renpy.ast";ast.PyExpr=PyExpr
+for name,base in (("SLScreen",object),("SLDisplayable",object),("CustomKeywords",dict),("CustomChildren",list)):
+ setattr(slast,name,type(name,(base,),{"__module__":slast.__name__}))
+def screen(filename,line,text):
+ label=slast.SLDisplayable()
+ label.location=(filename,line);label.name="textbutton"
+ label.default_keywords=collections.OrderedDict([("style","button"),("unused","Never translate metadata.")])
+ label.extra_keywords=slast.CustomKeywords({"color":"#ffffff","padding":(2,3)})
+ label.other=collections.defaultdict(list, unused=["Never translate Python data."])
+ label.positional=[PyExpr("_(u%r)"%text,filename,line)]
+ body=slast.SLScreen();body.location=(filename,line-1);body.children=slast.CustomChildren([label]);body.keyword=[]
+ return node("Screen",screen=body,linenumber=line-1)
 def rpyc(nodes,protocol=2,legacy=False):
  packed=zlib.compress(pickle.dumps(({"version":5003000},nodes),protocol=protocol))
  if legacy:return packed
@@ -32,8 +55,10 @@ base.append(NeverExecute())
 archive(game/"archive.rpa",{
  "chapters/script.rpyc":rpyc(base,2),
  "chapters/second.rpyc":rpyc([node("Say",what="Another compiled chapter.")],4,True),
+ "screens/inventory.rpyc":rpyc([screen("screens/inventory.rpy",39,"Open inventory now."),node("Say",what="Dialogue after a custom screen.")],2),
+ "screens/menu.rpyc":rpyc([screen("screens/menu.rpy",51,"Change the settings.")],4),
  "chapters/source.rpy":b'label scene:\n    "Archived source dialogue."\n',
- "tl/french/scene.rpyc":rpyc([node("Translate",language="french",block=[node("Say",what="Bonjour tout le monde.")]),node("TranslateString",language="french",old="The garden is open.",new="Le jardin est ouvert.")],4),
+ "tl/french/scene.rpyc":rpyc([node("Translate",language="french",block=[node("Say",what="Bonjour tout le monde.")]),node("TranslateString",language="french",old="The garden is open.",new="Le jardin est ouvert."),screen("tl/french/scene.rpy",63,"Afficher le menu.")],4),
  "tl/japanese/scene.rpyc":rpyc([node("TranslateSay",language="japanese",what="こんにちは世界！")],2),
  "tl/vietnamese/scene.rpyc":rpyc([node("TranslateSay",language="vietnamese",what="Bản dịch không được trộn.")],2),
  "images/cover.png":b"synthetic image", "../outside.rpy":b'"Outside path must be ignored."'
