@@ -42,7 +42,7 @@ public class RgssAssistUiTest {
    p.edit().putString(g.id+"-source-lang","en").putString(g.id+"-target-lang","vi").putBoolean(g.id,true).commit();
    ModelSettings.setGameChoice(a,g,"mlkit");
    File old=AssistConfig.dictionaryFile(a,g);old.getParentFile().mkdirs();
-   java.nio.file.Files.writeString(old.toPath(),"{\"Hello world\":\"Xin chào\"}");
+   java.nio.file.Files.write(old.toPath(),"{\"Hello world\":\"Xin chào\"}".getBytes(java.nio.charset.StandardCharsets.UTF_8));
    // Actual button in Chi tiết tác phẩm, not a synthetic form.
    a.detail(g);View help=described(a.findViewById(android.R.id.content),"Trainer và trợ giúp");assertNotNull(engines[i],help);
    help.performClick();AlertDialog panel=ShadowAlertDialog.getLatestAlertDialog();
@@ -64,7 +64,7 @@ public class RgssAssistUiTest {
    CheckBox live=(CheckBox)find(panel.getWindow().getDecorView(),"Tự dịch văn bản chưa có bản dịch");assertNotNull(live);live.setChecked(false);
    panel.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
    assertFalse(panel.isShowing());assertEquals("auto",AssistConfig.source(a,g));assertEquals("ja",AssistConfig.target(a,g));
-   assertNotEquals(old,AssistConfig.dictionaryFile(a,g));assertEquals("{\"Hello world\":\"Xin chào\"}",java.nio.file.Files.readString(old.toPath()));
+   assertNotEquals(old,AssistConfig.dictionaryFile(a,g));assertEquals("{\"Hello world\":\"Xin chào\"}",new String(java.nio.file.Files.readAllBytes(old.toPath()),java.nio.charset.StandardCharsets.UTF_8));
    help.performClick();panel=ShadowAlertDialog.getLatestAlertDialog();
    assertEquals("Tự nhận diện ▾",((TextView)described(panel.getWindow().getDecorView(),"Ngôn ngữ nguồn")).getText().toString());
    assertEquals("Tiếng Nhật ▾",((TextView)described(panel.getWindow().getDecorView(),"Ngôn ngữ đích")).getText().toString());

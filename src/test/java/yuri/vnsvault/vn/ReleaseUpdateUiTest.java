@@ -41,6 +41,33 @@ public class ReleaseUpdateUiTest{
   root.layout(0,0,root.getMeasuredWidth(),root.getMeasuredHeight());assertTrue(root.getWidth()>0&&root.getHeight()>0);
   Bitmap b=Bitmap.createBitmap(root.getWidth(),root.getHeight(),Bitmap.Config.ARGB_8888);Canvas c=new Canvas(b);c.drawColor(0xff181818);root.draw(c);
   File out=new File("build/update-demo");out.mkdirs();try(FileOutputStream stream=new FileOutputStream(new File(out,"update-dialog-demo.png"))){assertTrue(b.compress(Bitmap.CompressFormat.PNG,100,stream));}
-  d.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();Shadows.shadowOf(Looper.getMainLooper()).idle();assertFalse(d.isShowing());a.finish();
+  assertEquals("", a.getSharedPreferences("release_update",0).getString("snoozed",""));
+  d.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();Shadows.shadowOf(Looper.getMainLooper()).idle();assertFalse(d.isShowing());
+  assertEquals(future,a.getSharedPreferences("release_update",0).getString("snoozed",""));a.finish();
+ }
+ @Test public void coldOpenShowsUpdateOnLibraryEvenAfterRecentFailure()throws Exception{
+  org.robolectric.android.controller.ActivityController<MainActivity> controller=Robolectric.buildActivity(MainActivity.class);
+  MainActivity a=controller.get();
+  a.getPreferences(0).edit().putBoolean("intro-seen",true).commit();
+  android.content.SharedPreferences p=a.getSharedPreferences("release_update",0);
+  p.edit().putBoolean("automatic",true).putBoolean("background",false).putBoolean("last_success",false)
+   .putString("last_attempt_version",a.versionName()).putLong("last_attempt",System.currentTimeMillis()).commit();
+  String version="9.99.99",tag="v"+version;
+  ReleaseUpdate.Info result=new ReleaseUpdate.Info(version,tag,"Kiểm thử cập nhật ngay",ReleaseUpdate.REPO+"/releases/tag/"+tag,ReleaseUpdate.REPO+"/releases/download/"+tag+"/Yuri-VNSVault-"+tag+"-arm64.apk",null,123456);
+  java.util.concurrent.atomic.AtomicInteger calls=new java.util.concurrent.atomic.AtomicInteger();
+  java.lang.reflect.Field notice=MainActivity.class.getDeclaredField("releaseNotice");notice.setAccessible(true);
+  notice.set(a,new UpdateNotice(a,()->{calls.incrementAndGet();return result;},Runnable::run));
+  try{
+   controller.create().start().resume().visible().windowFocusChanged(true);
+   Shadows.shadowOf(Looper.getMainLooper()).idle();
+   assertEquals("Thư viện",a.tab);
+   assertEquals("Check immediately after a recent non-rate-limit failure",1,calls.get());
+   AlertDialog d=org.robolectric.shadows.ShadowAlertDialog.getLatestAlertDialog();
+   assertNotNull(d);assertTrue(d.isShowing());assertTrue(contains(d.getWindow().getDecorView(),"Có bản cập nhật mới"));
+   assertTrue(contains(d.getWindow().getDecorView(),tag));
+   assertEquals("Showing the dialog must not snooze the new version","",p.getString("snoozed",""));
+   d.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();Shadows.shadowOf(Looper.getMainLooper()).idle();
+   assertEquals(version,p.getString("snoozed",""));
+  }finally{controller.pause().stop().destroy();}
  }
 }

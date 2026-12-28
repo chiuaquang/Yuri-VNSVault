@@ -13,12 +13,16 @@ import java.util.Locale;
 final class UpdateNotice {
  private final MainActivity activity;
  private final SharedPreferences prefs;
+ private final java.util.concurrent.Callable<ReleaseUpdate.Info> fetchRelease;
+ private final java.util.concurrent.Executor worker;
  private boolean running,manualRequested,showing,pendingManual,notificationPermissionPending,notificationPermissionManual;
  private ReleaseUpdate.Info pending;
- private boolean resumed,freshResume;
+ private boolean resumed,freshResume,coldOpen=true;
+ private String offeredThisResume="";
+ private ReleaseUpdate.Info lastAvailable;private long lastAvailableAt;
  private final Handler foregroundHandler=new Handler(Looper.getMainLooper());
  private final Runnable foregroundTick=()->{if(resumed&&automatic())onFocus();};
- void onResume(){resumed=true;freshResume=true;onFocus();}
+ void onResume(){resumed=true;freshResume=true;offeredThisResume="";onFocus();}
  void onPause(){resumed=false;foregroundHandler.removeCallbacks(foregroundTick);}
  private void arm(long delay){
   foregroundHandler.removeCallbacks(foregroundTick);
@@ -27,7 +31,10 @@ final class UpdateNotice {
  }
  private void armDefault(){arm(prefs.getBoolean("last_success",false)?ReleaseUpdate.SUCCESS_INTERVAL:ReleaseUpdate.RETRY_INTERVAL);}
 
- UpdateNotice(MainActivity a){activity=a;prefs=a.getSharedPreferences("release_update",0);}
+ UpdateNotice(MainActivity a){this(a,ReleaseUpdate::check,action->new Thread(action,"yuri-release-check").start());}
+ UpdateNotice(MainActivity a,java.util.concurrent.Callable<ReleaseUpdate.Info> fetcher,java.util.concurrent.Executor executor){
+  activity=a;prefs=a.getSharedPreferences("release_update",0);fetchRelease=fetcher;worker=executor;
+ }
  boolean automatic(){return prefs.getBoolean("automatic",true);}
  void setAutomatic(boolean enabled){prefs.edit().putBoolean("automatic",enabled).apply();if(enabled){freshResume=true;onFocus();}else foregroundHandler.removeCallbacks(foregroundTick);}
  boolean background(){return UpdateNotificationJob.backgroundEnabled(activity);}
@@ -53,23 +60,29 @@ final class UpdateNotice {
  private boolean ready(){return resumed&&!activity.isFinishing()&&!activity.isDestroyed()&&activity.hasWindowFocus()&&!activity.introShowing&&!activity.busy&&!activity.returningFromGame;}
  void onFocus(){
   if(!resumed)return;
-  if(!ready()||showing||notificationPermissionPending){arm(ReleaseUpdate.SUCCESS_INTERVAL);return;}
+  if(!ready()||notificationPermissionPending){arm(ReleaseUpdate.READY_RETRY_INTERVAL);return;}
+  if(showing){arm(ReleaseUpdate.SUCCESS_INTERVAL);return;}
   // Ask after the existing onboarding/storage permission flow, not during a game.
   if(background()&&activity.importAccess()&&!UpdateNotificationJob.permission(activity)&&!prefs.getBoolean("notification_permission_asked",false)){
    prefs.edit().putBoolean("notification_permission_asked",true).apply();
-   requestNotificationPermission();return;
+   requestNotificationPermission();arm(ReleaseUpdate.READY_RETRY_INTERVAL);return;
   }
   UpdateNotificationJob.sync(activity);
   if(activity.consumeUpdateNotification()){check(true);return;}
   if(pending!=null&&(automatic()||pendingManual)){ReleaseUpdate.Info info=pending;boolean manual=pendingManual;pending=null;pendingManual=false;freshResume=false;offer(info,manual);armDefault();return;}
   if(!automatic())return;
   if(running)return;
+  if(freshResume&&!coldOpen&&lastAvailable!=null&&
+     !ReleaseUpdate.due(System.currentTimeMillis(),lastAvailableAt,ReleaseUpdate.SUCCESS_INTERVAL)&&
+     ReleaseUpdate.shouldOffer(false,true,lastAvailable.version,offeredThisResume,prefs.getString("snoozed",""),System.currentTimeMillis(),prefs.getLong("snoozed_at",0))){
+   freshResume=false;offer(lastAvailable,false);armDefault();return;
+  }
   long now=System.currentTimeMillis(),last=prefs.getLong("last_attempt",0),blockedUntil=prefs.getLong("rate_limit_until",0);
   if(ReleaseUpdate.blocked(now,blockedUntil)){arm(blockedUntil-now);return;}
   // Updating the APK must not inherit a stale 12-hour throttle from older versions.
   if(!activity.versionName().equals(prefs.getString("last_attempt_version","")))last=0;
   long interval=ReleaseUpdate.foregroundInterval(freshResume,prefs.getBoolean("last_success",false));
-  if(ReleaseUpdate.due(now,last,interval)){freshResume=false;check(false);}else arm(interval-(now-last));
+  if(ReleaseUpdate.foregroundDue(now,last,coldOpen,freshResume,prefs.getBoolean("last_success",false))){freshResume=false;check(false);}else arm(interval-(now-last));
  }
  void check(boolean manual){
   if(activity.isFinishing()||activity.isDestroyed())return;
@@ -77,12 +90,12 @@ final class UpdateNotice {
   if(ReleaseUpdate.blocked(now,until)){if(manual)activity.toast("GitHub đang giới hạn truy cập. Vui lòng thử lại sau.");arm(until-now);return;}
   if(manual){manualRequested=true;if(running){activity.toast("Đang kiểm tra phiên bản…");return;}}
   if(running)return;
-  running=true;freshResume=false;foregroundHandler.removeCallbacks(foregroundTick);
+  running=true;freshResume=false;coldOpen=false;foregroundHandler.removeCallbacks(foregroundTick);
   prefs.edit().putLong("last_attempt",now).putString("last_attempt_version",activity.versionName()).putBoolean("last_success",false).apply();
   if(manual)activity.toast("Đang kiểm tra phiên bản…");
-  new Thread(()->{
+  worker.execute(()->{
    ReleaseUpdate.Info result=null;boolean success=false;long backoff=0;
-   try{result=ReleaseUpdate.check();success=true;}catch(ReleaseUpdate.RateLimited limited){backoff=limited.until;}catch(Exception ignored){}
+   try{result=fetchRelease.call();success=true;}catch(ReleaseUpdate.RateLimited limited){backoff=limited.until;}catch(Exception ignored){}
    final ReleaseUpdate.Info info=result;final boolean ok=success;final long limitedUntil=backoff;
    activity.runOnUiThread(()->{
     running=false;boolean explicit=manualRequested;manualRequested=false;
@@ -91,20 +104,21 @@ final class UpdateNotice {
     if(limitedUntil>0)edit.putLong("rate_limit_until",Math.max(limitedUntil,prefs.getLong("rate_limit_until",0)));
     edit.apply();
     if(limitedUntil>0)arm(limitedUntil-System.currentTimeMillis());else armDefault();
-    if(!ok){if(explicit)activity.toast(limitedUntil>0?"GitHub đang giới hạn truy cập. Vui lòng thử lại sau.":"Chưa kiểm tra được GitHub. Hãy thử lại khi có mạng.");return;}
-    if(!ReleaseUpdate.newer(activity.versionName(),info.version)){if(explicit)activity.toast("Bạn đang dùng phiên bản mới nhất.");return;}
-    if(!ready()||showing){pending=info;pendingManual=explicit;return;}
+    if(!ok){lastAvailable=null;if(explicit)activity.toast(limitedUntil>0?"GitHub đang giới hạn truy cập. Vui lòng thử lại sau.":"Chưa kiểm tra được GitHub. Hãy thử lại khi có mạng.");return;}
+    if(!ReleaseUpdate.newer(activity.versionName(),info.version)){lastAvailable=null;if(explicit)activity.toast("Bạn đang dùng phiên bản mới nhất.");return;}
+    lastAvailable=info;lastAvailableAt=System.currentTimeMillis();
+    if(!ready()||showing){pending=info;pendingManual=explicit;arm(ReleaseUpdate.READY_RETRY_INTERVAL);return;}
     if(automatic()||explicit)offer(info,explicit);
    });
-  },"yuri-release-check").start();
+  });
  }
  private void offer(ReleaseUpdate.Info info,boolean manual){
   if(!ReleaseUpdate.newer(activity.versionName(),info.version)||showing)return;
-  if(!manual&&ReleaseUpdate.snoozed(info.version,prefs.getString("snoozed",""),System.currentTimeMillis(),prefs.getLong("snoozed_at",0)))return;
-  showing=true;
+  if(!ReleaseUpdate.shouldOffer(manual,automatic(),info.version,offeredThisResume,prefs.getString("snoozed",""),System.currentTimeMillis(),prefs.getLong("snoozed_at",0)))return;
+  showing=true;offeredThisResume=info.version;
   AlertDialog dialog=createDialog(info);
-  // Avoid repeatedly interrupting the library if dismissed or tapped.
-  prefs.edit().putString("snoozed",info.version).putLong("snoozed_at",System.currentTimeMillis()).apply();
+  // Deduplicate within this foreground session. Only an explicit "Để sau"
+  // snoozes across app opens; manual checking no longer hides later prompts.
   dialog.setOnDismissListener(d->showing=false);
   dialog.show();UpdateNotificationJob.markSeen(activity,info.version);
  }
@@ -125,7 +139,7 @@ final class UpdateNotice {
   return new AlertDialog.Builder(activity).setTitle("Có bản cập nhật mới").setView(scroll)
     .setPositiveButton("Tải cập nhật",(d,w)->activity.openSupportLink(info.apk))
     .setNeutralButton("Chi tiết",(d,w)->activity.openSupportLink(info.page))
-    .setNegativeButton("Để sau",null).create();
+    .setNegativeButton("Để sau",(d,w)->prefs.edit().putString("snoozed",info.version).putLong("snoozed_at",System.currentTimeMillis()).apply()).create();
  }
 
 }

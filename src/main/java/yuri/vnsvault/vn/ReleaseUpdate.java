@@ -12,7 +12,7 @@ final class ReleaseUpdate {
  // Foreground: fresh launch/resume can recheck promptly, but repeated
  // focus changes must not flood the unauthenticated GitHub API.
  static final long SUCCESS_INTERVAL=10L*60*1000, RETRY_INTERVAL=2L*60*1000, OPEN_INTERVAL=60L*1000,
-  RATE_LIMIT_INTERVAL=60L*60*1000, SNOOZE_INTERVAL=24L*60*60*1000;
+  RATE_LIMIT_INTERVAL=60L*60*1000, SNOOZE_INTERVAL=24L*60*60*1000, READY_RETRY_INTERVAL=2000L;
  static final class RateLimited extends IOException {
   final long until;
   RateLimited(long until){super("GitHub giới hạn truy cập");this.until=until;}
@@ -39,6 +39,14 @@ final class ReleaseUpdate {
  static long foregroundInterval(boolean freshResume,boolean priorSuccess){
   return priorSuccess?(freshResume?OPEN_INTERVAL:SUCCESS_INTERVAL):RETRY_INTERVAL;
  }
+ // A newly created activity checks once immediately, even after a prior ordinary
+ // network/metadata error. A GitHub rate limit is still authoritative.
+ static boolean foregroundDue(long now,long prior,boolean coldOpen,boolean freshResume,boolean priorSuccess){
+  return coldOpen||due(now,prior,foregroundInterval(freshResume,priorSuccess));
+ }
+ static boolean shouldOffer(boolean manual,boolean automatic,String version,String offeredThisResume,String ignored,long now,long snoozeAt){
+  return manual||(automatic&&!version.equals(offeredThisResume)&&!snoozed(version,ignored,now,snoozeAt));
+ }
  static boolean blocked(long now,long until){return until>now&&until-now<=24L*60*60*1000;}
  static long rateLimitUntil(long now,String retryAfter,String resetEpoch){
   long delay=RATE_LIMIT_INTERVAL;
@@ -52,7 +60,8 @@ final class ReleaseUpdate {
   String tag=obj.optString("tag_name",""),version=version(tag);
   if(version==null||!tag.equals("v"+version)||obj.optBoolean("draft",true)||obj.optBoolean("prerelease",true))throw new IOException("Không tìm thấy bản phát hành ổn định");
   String page=REPO+"/releases/tag/"+tag;
-  String mainName="Yuri-VNSVault-"+tag+"-arm64.apk",pluginName="Yuri-RenPy-Plugin-"+tag+"-arm64.apk";
+  String mainStem="Yuri-VNSVault-"+tag,pluginStem="Yuri-RenPy-Plugin-"+tag;
+  String mainName=mainStem+"-arm64.apk",pluginName=pluginStem+"-arm64.apk";
   String apk=null,plugin=null;long bytes=0;
   JSONArray assets=obj.optJSONArray("assets");if(assets!=null)for(int i=0;i<Math.min(assets.length(),100);i++){
    JSONObject asset=assets.optJSONObject(i);if(asset==null||!"uploaded".equals(asset.optString("state")))continue;
@@ -61,7 +70,8 @@ final class ReleaseUpdate {
    // Construct/verify exact URLs for this repository. Never open arbitrary
    // links supplied in a changelog or third-party release metadata.
    if(size<=0||!url.equals(REPO+"/releases/download/"+tag+"/"+name))continue;
-   if(name.equals(mainName)){apk=url;bytes=size;}else if(name.equals(pluginName)){plugin=url;}
+   if(name.equals(mainName)||(apk==null&&name.equals(mainStem+".apk"))){apk=url;bytes=size;}
+   else if(name.equals(pluginName)||(plugin==null&&name.equals(pluginStem+".apk"))){plugin=url;}
   }
   if(apk==null)throw new IOException("Bản phát hành chưa có APK Yuri VNSVault");
   String notes=obj.optString("body","").replace("\r","").replaceAll("(?m)^#{1,6}\\s+","").replace("**","").trim();
