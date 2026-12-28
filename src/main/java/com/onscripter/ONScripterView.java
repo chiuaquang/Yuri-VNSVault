@@ -249,14 +249,12 @@ public class ONScripterView extends DemoGLSurfaceView {
     @Keep
     protected void receiveException(final String message, final String currentLineBuffer,
                                     final String backtrace) {
+        if(mRenderer!=null&&mRenderer.mBuilder.diagnostics!=null)try{mRenderer.mBuilder.diagnostics.error(message);}catch(Exception ignored){}
         mMainHandler.post(new Runnable() {
             @Override
             public void run() {
-                if (currentLineBuffer != null) {
-                    Log.e(TAG, message + "\nCurrent line: " + currentLineBuffer + "\n" + backtrace);
-                } else {
-                    Log.e(TAG, message + "\n" + backtrace);
-                }
+                // Keep paths, game dialogue and raw backtrace out of platform logs.
+                Log.e(TAG, "Native ONScripter error received");
                 if (mListener != null) {
                     NativeONSException exception = new NativeONSException(message);
                     mListener.onNativeError(exception, currentLineBuffer, backtrace);
@@ -268,6 +266,7 @@ public class ONScripterView extends DemoGLSurfaceView {
     /* Called from ONScripter.h */
     @Keep
     protected void receiveReady() {
+        if(mRenderer!=null&&mRenderer.mBuilder.diagnostics!=null)try{mRenderer.mBuilder.diagnostics.checkpoint("ready");}catch(Exception ignored){}
         mRenderer.readGameDimensions();
         mGameReady = true;
         post(new Runnable() {
@@ -290,6 +289,7 @@ public class ONScripterView extends DemoGLSurfaceView {
     @Keep
     @Override
     protected void onFinish() {
+        if(mRenderer!=null&&mRenderer.mBuilder.diagnostics!=null)try{mRenderer.mBuilder.diagnostics.finished();}catch(Exception ignored){}
         mAudioThread.requestStop();
         super.onFinish();
         mMainHandler.post(new Runnable() {
@@ -484,6 +484,13 @@ public class ONScripterView extends DemoGLSurfaceView {
         }
     }
 
+    /** Synchronous, bounded diagnostic callback: no rendering or provider calls. */
+    public interface Diagnostics {
+        void checkpoint(String stage);
+        void error(String message);
+        void finished();
+    }
+
     public static class Builder {
         @NonNull
         final Context context;
@@ -495,6 +502,7 @@ public class ONScripterView extends DemoGLSurfaceView {
         String screenshotPath;
         @Nullable String yuriSavedTranslations;
         @Nullable YuriLiveLookup yuriLiveLookup;
+        @Nullable Diagnostics diagnostics;
         boolean useHQAudio;
         boolean renderOutline;
         boolean readParentAssets;
@@ -513,6 +521,8 @@ public class ONScripterView extends DemoGLSurfaceView {
             this.fontPath = fontPath;
             return this;
         }
+
+        public Builder setDiagnostics(@Nullable Diagnostics value){diagnostics=value;return this;}
 
         public Builder setYuriLiveLookup(@NonNull YuriLiveLookup lookup){yuriLiveLookup=lookup;return this;}
 

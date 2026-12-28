@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Verify the official native packs against the exact pinned release payloads."""
-import argparse, hashlib, io, json, pathlib, struct, tarfile, zipfile
+import argparse, hashlib, io, json, pathlib, runpy, struct, tarfile, zipfile
 
 root=pathlib.Path(__file__).resolve().parents[1]
 p=argparse.ArgumentParser()
@@ -9,6 +9,7 @@ p.add_argument("--assets",type=pathlib.Path,default=root/"build/renpy-native-ass
 p.add_argument("--version",action="append")
 a=p.parse_args()
 pins=json.loads((root/"tools/official-renpy-pins.json").read_text())
+selected_digest=runpy.run_path(str(root/"tools/renpy-engine-sdk.py"))["selected_digest"]
 def digest(path):
  with path.open("rb") as f:
   h=hashlib.sha256()
@@ -17,9 +18,11 @@ def digest(path):
 for v in a.version or pins:
  entry=pins[v]
  prefix=f"renpy-{v}-sdk/"
- sdk_path=a.cache/f"renpy-{v}-sdk.zip";rapt_path=a.cache/f"renpy-{v}-rapt.zip"
- assert digest(sdk_path)==entry["sdk"] and digest(rapt_path)==entry["rapt"]
+ sdk_path=a.cache/(f"renpy-{v}-sdk-engine-only.zip" if entry.get("engine_only") else f"renpy-{v}-sdk.zip");rapt_path=a.cache/f"renpy-{v}-rapt.zip"
+ assert digest(rapt_path)==entry["rapt"]
+ if not entry.get("engine_only"):assert digest(sdk_path)==entry["sdk"]
  with zipfile.ZipFile(sdk_path) as sdk,zipfile.ZipFile(rapt_path) as rapt,zipfile.ZipFile(a.assets/f"{v}.zip") as pack:
+  if entry.get("engine_only"):assert selected_digest(sdk)==entry["sdk_engine"]
   assert pack.testzip() is None
   libs=["lib/lib"+n+".so" for n in ("png16","SDL2","SDL2_image","SDL2_ttf","SDL2_gfx","SDL2_mixer","python2.7","pymodules","main")] if v=="7.3.5" else ["lib/librenpython.so"]
   assert set(pack.namelist())=={"private.mp3","plugin.zip","version.txt","yuri-live-v1",*libs}

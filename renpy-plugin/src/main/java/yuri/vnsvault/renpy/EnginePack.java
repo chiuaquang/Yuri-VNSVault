@@ -13,7 +13,7 @@ public final class EnginePack {
  static String engineVersion(File root){return yuri.vnsvault.shared.RenpyRuntimeVersion.engineVersion(root);}
  static String scriptVersion(File root){return yuri.vnsvault.shared.RenpyRuntimeVersion.scriptVersion(root);}
  static String detect(File root){return yuri.vnsvault.shared.RenpyRuntimeVersion.detect(root);}
- public static boolean official(String version){return Arrays.asList("7.5.3","7.7.1","8.3.3","8.3.4","8.5.0").contains(version);}
+ public static boolean official(String version){return Arrays.asList("7.5.3","7.6.3","7.7.1","7.7.3","7.8.7","8.3.3","8.3.4","8.5.0").contains(version);}
  public static boolean splitLegacy(String version){return yuri.vnsvault.shared.RenpyRuntimeVersion.splitLegacy(version);}
  public static final String[] SPLIT_LIBRARIES={"png16","SDL2","SDL2_image","SDL2_ttf","SDL2_gfx","SDL2_mixer","python2.7","pymodules","main"};
  public static boolean legacy(String version){return splitLegacy(version)||"7.4.11".equals(version)||"7.8.4".equals(version)||"8.0.3".equals(version);}

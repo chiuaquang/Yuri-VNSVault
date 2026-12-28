@@ -9,6 +9,7 @@ import argparse, hashlib, io, json, pathlib, re, runpy, shutil, struct, tarfile,
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 PINS = json.loads((ROOT / "tools/official-renpy-pins.json").read_text())
 PATCH = runpy.run_path(str(ROOT / "tools/patch-renpy-translation.py"))
+SELECT_SDK = runpy.run_path(str(ROOT / "tools/renpy-engine-sdk.py"))["select_sdk"]
 LIB = "rapt/prototype/renpyandroid/src/main/jniLibs/arm64-v8a/librenpython.so"
 
 def sha(path):
@@ -134,7 +135,7 @@ def pack(version, cache, out):
     pins = PINS[version]
     py = pins["python"]
     root = f"renpy-{version}-sdk/"
-    sdk_path = fetch(version, "sdk", cache)
+    sdk_path = SELECT_SDK(version, py, pins, cache) if pins.get("engine_only") else fetch(version, "sdk", cache)
     rapt_path = fetch(version, "rapt", cache)
     with zipfile.ZipFile(sdk_path) as sdk, zipfile.ZipFile(rapt_path) as rapt:
         lib = rapt.read(LIB)

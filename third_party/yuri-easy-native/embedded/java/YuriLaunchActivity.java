@@ -20,6 +20,7 @@ public final class YuriLaunchActivity extends Activity {
         try {
             Intent i=getIntent();id=UUID.fromString(i.getStringExtra("GAME_ID")).toString();
             token=UUID.fromString(i.getStringExtra("SESSION_TOKEN")).toString();
+            diagnostic("launcher-created");
             from=i.getStringExtra("SOURCE_LANG");to=i.getStringExtra("TARGET_LANG");language=i.getStringExtra("LANGUAGE_ID");
             live=i.getBooleanExtra("LIVE",false);wrap=i.getBooleanExtra("WORD_WRAP",false);display=i.getBooleanExtra("DISPLAY",!language.isEmpty()||live);fontPath=i.getStringExtra("FONT_PATH");fontSize=i.getIntExtra("FONT_SIZE",12);fontApply=i.getBooleanExtra("FONT_APPLY",display);fontExt=i.getStringExtra("FONT_EXT");if(!"otf".equals(fontExt))fontExt="ttf";
             String path=i.getStringExtra("GAME_PATH");
@@ -27,7 +28,7 @@ public final class YuriLaunchActivity extends Activity {
             File project=new File(path).getCanonicalFile();
             if(!path.equals(project.getPath())||!project.isDirectory()||!project.canRead())throw new IOException("Không đọc được thư mục game.");
             prepare(project);
-        }catch(Exception e){error("Không mở được EasyRPG: "+e.getMessage());}
+        }catch(Exception e){diagnostic("launcher-error");error("Không mở được EasyRPG: "+e.getMessage());}
     }
     void prepare(File project){
         new Thread(()->{
@@ -41,12 +42,14 @@ public final class YuriLaunchActivity extends Activity {
                     if("RPG_RT.lmt".equalsIgnoreCase(name))lmt=true;
                 }
                 if(!db||!lmt)throw new IOException("Thiếu RPG_RT.ldb hoặc RPG_RT.lmt");
+                diagnostic("project-validated");
                 File base=new File(getFilesDir(),"easy_runtime/games/"+id);if(!base.mkdirs()&&!base.isDirectory())throw new IOException("Không tạo được thư mục runtime");
                 File saves=new File(base,"Save");if(!saves.mkdirs()&&!saves.isDirectory())throw new IOException("Không tạo được thư mục lưu");
                 // Initial save import is non-destructive. Save slots remain game-ID private.
                 if(!new File(base,"saves-imported").isFile()){
                     extract("saves",saves,false);new File(base,"saves-imported").createNewFile();
                 }
+                diagnostic("saves-ready");
                 ArrayList<String> args=new ArrayList<>(Arrays.asList("--project-path",project.getAbsolutePath(),"--save-path",saves.getAbsolutePath(),"--config-path",base.getAbsolutePath(),"--log-file",new File(base,"player.log").getAbsolutePath()));
                 if(!language.isEmpty()){
                     File languages=new File(base,"translations/"+token+"/Language");
@@ -60,8 +63,9 @@ public final class YuriLaunchActivity extends Activity {
                     args.add("--language-path");args.add(languages.getAbsolutePath());
                     args.add("--language");args.add(language);
                 }
+                diagnostic("translation-ready");
                 runOnUiThread(()->{
-                    if(isFinishing())return;
+                    if(isFinishing()){diagnostic("launch-cancelled");return;}
                     SettingsManager.init(getApplicationContext());
                     YuriLiveBridge.start(this,id,from,to,token,live,wrap,display,0);if(fontPath!=null&&fontApply)YuriLiveBridge.requestFont(fontPath,Math.max(10,Math.min(14,fontSize)));
                     Intent player=new Intent(this,EasyRpgPlayerActivity.class);
@@ -70,11 +74,12 @@ public final class YuriLaunchActivity extends Activity {
                     player.putExtra(EasyRpgPlayerActivity.TAG_LOG_FILE,new File(base,"player.log").getAbsolutePath());
                     player.putExtra(EasyRpgPlayerActivity.TAG_STANDALONE,true);
                     player.putExtra("YURI_GAME_ID",id);player.putExtra("YURI_TOKEN",token);
-                    boolean marked=false;try{YuriSaveProvider.begin(this,id,token);marked=true;startActivity(player);finish();}catch(Exception e){if(marked)YuriSaveProvider.end(id);YuriLiveBridge.stop();error("Không mở được EasyRPG: "+e.getMessage());}
+                    boolean marked=false;try{YuriSaveProvider.begin(this,id,token);marked=true;diagnostic("start-player");startActivity(player);finish();}catch(Exception e){diagnostic("player-launch-error");if(marked)YuriSaveProvider.end(id);YuriLiveBridge.stop();error("Không mở được EasyRPG: "+e.getMessage());}
                 });
-            }catch(Exception e){runOnUiThread(()->error("Không mở được EasyRPG: "+e.getMessage()));}
+            }catch(Exception e){diagnostic("runtime-prepare-error");runOnUiThread(()->error("Không mở được EasyRPG: "+e.getMessage()));}
         },"yuri-native-prepare").start();
     }
+    private void diagnostic(String event){YuriEasyDiagnostics.note(this,id,token,event,0);}
     Uri uri(String kind){return BROKER.buildUpon().appendPath(kind).appendPath(id).appendPath(token).appendPath(from).appendPath(to).build();}
     void extract(String kind,File base,boolean po)throws IOException{
         try(InputStream in=getContentResolver().openInputStream(uri(kind))){

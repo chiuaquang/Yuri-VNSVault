@@ -140,6 +140,61 @@ s=replace_once(s,'''alertDialogBuilder.setMessage(R.string.do_want_reset).setCan
 s=replace_once(s,'''alertDialogBuilder.setMessage(R.string.do_want_quit).setCancelable(false)
                 .setPositiveButton(R.string.yes, (dialog, id) -> endGame()).setNegativeButton(R.string.no, (dialog, id) -> dialog.cancel());''','''alertDialogBuilder.setMessage("Thoát trò chơi? Hãy lưu tiến độ trước khi thoát.").setCancelable(false)
                 .setPositiveButton("Thoát game", (dialog, id) -> endGame()).setNegativeButton("Hủy", (dialog, id) -> dialog.cancel());''')
+# Native diagnostics: preserve the exact SDL default main() implementation,
+# but capture the actual nativeRunMain return value. No native library rebuild.
+s=replace_once(s,'''    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        if (mBrokenLibraries) {
+            return;
+        }''','''    protected void onCreate(Bundle savedInstanceState) {
+        YuriEasyDiagnostics.note(this,"player-created",0);
+        super.onCreate(savedInstanceState);
+        if (mBrokenLibraries) {
+            YuriEasyDiagnostics.note(this,"libraries-error",0);
+            return;
+        }
+        YuriEasyDiagnostics.note(this,"libraries-ready",0);''')
+s=replace_once(s,'''        }
+    }
+
+    @Override
+    protected void onPause() {''','''        }
+        YuriEasyDiagnostics.note(this,"player-ready",0);
+    }
+
+    @Override
+    protected void onPause() {''')
+# save-exit.patch in the verified artifact already owns onDestroy; retain it.
+s=replace_once(s,'''            // Upstream SDL closes/joins its native execution first.
+            super.onDestroy();
+        } finally {
+            if (yuriId != null) {''','''            // Upstream SDL closes/joins its native execution first.
+            YuriEasyDiagnostics.note(this,"activity-closing",isChangingConfigurations()?1:0);
+            super.onDestroy();
+        } finally {
+            YuriEasyDiagnostics.note(this,"activity-destroyed",isChangingConfigurations()?1:0);
+            if (yuriId != null) {''')
+s=replace_once(s,'''    public static native void openSettings();''','''    @Override
+    protected void main() {
+        // The SDL3 default implementation invokes this exact function.
+        // Capture the genuine return status, not a guessed exit code.
+        if (!getIntent().hasExtra("YURI_GAME_ID")) { super.main(); return; }
+        YuriEasyDiagnostics.note(this,"native-enter",0);
+        try {
+            int status = SDLActivity.nativeRunMain(getMainSharedObject(),getMainFunction(),getArguments());
+            YuriEasyDiagnostics.note(this,"native-return",status);
+        } catch (RuntimeException | LinkageError failure) {
+            YuriEasyDiagnostics.note(this,"native-java-error",0);
+            throw failure;
+        }
+    }
+
+    public static native void openSettings();''')
+s=replace_once(s,''' .setPositiveButton("Thoát game", (dialog, id) -> endGame()).setNegativeButton("Hủy", (dialog, id) -> dialog.cancel());''',''' .setPositiveButton("Thoát game", (dialog, id) -> {
+                    YuriEasyDiagnostics.note(this,"user-quit",0);
+                    endGame();
+                }).setNegativeButton("Hủy", (dialog, id) -> dialog.cancel());''')
+
 activity.write_text(s)
 # The upstream movable menu button retains its location, size, editor placement and touch semantics.
 s=menu.read_text()

@@ -239,6 +239,7 @@ public class PythonSDLActivity extends SDLActivity {
 
     public void preparePython() {
         Log.v("python", "Starting preparePython.");
+        yuri.vnsvault.renpy.RenpyDiagnostics.checkpoint("Preparing Python environment");
 
         mActivity = this;
 
@@ -246,6 +247,7 @@ public class PythonSDLActivity extends SDLActivity {
         prefs.edit().putBoolean("enable_translation",false).commit();
         yuri.vnsvault.renpy.NativeTranslationBridge.configure(this,getIntent());
         yuri.vnsvault.renpy.NativeTrainerBridge.configure(getIntent().getBooleanExtra("USE_TRAINER",false));
+        yuri.vnsvault.renpy.RenpyDiagnostics.checkpoint("Translation and trainer bridges configured");
         if (prefs.getBoolean("hw_video", true)) {
             nativeSetEnv("RENPY_HW_VIDEO", "1");
         } else {
@@ -280,6 +282,7 @@ public class PythonSDLActivity extends SDLActivity {
 
         File privateDir = new File(mEnginePath, "private");
         unpackData(mEnginePath + "/private.mp3", privateDir);
+        yuri.vnsvault.renpy.RenpyDiagnostics.checkpoint("Engine private extracted: renpy="+new File(privateDir,"renpy").isDirectory()+", lib="+new File(privateDir,"lib").isDirectory());
 
         nativeSetEnv("ANDROID_PRIVATE", privateDir.getAbsolutePath());
         if(yuri.vnsvault.renpy.EnginePack.legacy(mEngineVersion)){
@@ -327,6 +330,7 @@ public class PythonSDLActivity extends SDLActivity {
         }
 
         Log.v("python", "Finished preparePython.");
+        yuri.vnsvault.renpy.RenpyDiagnostics.checkpoint("Python environment ready");
 
     };
 
@@ -362,7 +366,9 @@ public class PythonSDLActivity extends SDLActivity {
             if (getIntent().hasExtra("ENGINE_LIB")) SDLActivity.mEngineLibPath = getIntent().getStringExtra("ENGINE_LIB");
         }
         SDLActivity.mSplitLegacy=yuri.vnsvault.renpy.EnginePack.splitLegacy(mEngineVersion);
+        yuri.vnsvault.renpy.RenpyDiagnostics.begin(this,getIntent().getStringExtra("GAME_ID"),mGamePath,mEngineVersion,SDLActivity.mSplitLegacy);
         super.onCreate(savedInstanceState);
+        yuri.vnsvault.renpy.RenpyDiagnostics.checkpoint(mLayout==null?"SDL layout unavailable":"SDL activity initialized");
 
         if (mLayout == null) {
             return;
@@ -430,7 +436,7 @@ public class PythonSDLActivity extends SDLActivity {
             new RenpyOverlay.Action("switch",trainer?"Tắt Cheat Mod":"Bật Cheat Mod",trainer?"Đang bật • bỏ khóa khi tắt":"Đang tắt",trainer?RenpyOverlay.GREEN:RenpyOverlay.TEXT,()->{
                 NativeTrainerBridge.setEnabled(!trainer);Toast.makeText(this,trainer?"Đã tắt Trainer và xóa khóa":"Đã bật Trainer",Toast.LENGTH_SHORT).show();gameMenu();
             }),
-            new RenpyOverlay.Action("exit","Thoát về thư viện","Lưu tiến trình trước khi thoát",RenpyOverlay.RED,()->RenpyOverlay.confirm(this,"Thoát game?","Hãy lưu tiến trình trong game trước khi thoát.","Thoát game",this::finish)));
+            new RenpyOverlay.Action("exit","Thoát về thư viện","Lưu tiến trình trước khi thoát",RenpyOverlay.RED,()->RenpyOverlay.confirm(this,"Thoát game?","Hãy lưu tiến trình trong game trước khi thoát.","Thoát game",()->{yuri.vnsvault.renpy.RenpyDiagnostics.requestedExit();finish();})));
     }
 
     private void translationMenu(){
@@ -511,6 +517,7 @@ public class PythonSDLActivity extends SDLActivity {
         if (mStore != null) {
             mStore.destroy();
         }
+        yuri.vnsvault.renpy.RenpyDiagnostics.activityClosed();
         // Python may be initialized only once in a process. Next game starts clean.
         android.os.Process.killProcess(android.os.Process.myPid());
     }

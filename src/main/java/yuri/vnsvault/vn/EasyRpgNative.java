@@ -101,6 +101,11 @@ final class EasyRpgNative {
    for(File file:files){bytes+=file.length();if(bytes>64L*1024*1024)throw new IOException("Gói lưu game quá lớn");zip.putNextEntry(new ZipEntry(file.getName()));try(InputStream in=new FileInputStream(file)){FilesUtil.copy(in,zip);}zip.closeEntry();}}
  }
  static Intent prepare(Context c,Game g,boolean skipLive)throws Exception{
+  String token=UUID.randomUUID().toString();
+  EasyRpgDiagnostics.begin(c,g.id,token);
+  try{return prepare(c,g,skipLive,token);}catch(Exception e){EasyRpgDiagnostics.main(c,g.id,token,"prepare-error");throw e;}
+ }
+ private static Intent prepare(Context c,Game g,boolean skipLive,String token)throws Exception{
   if(!installed(c)||!g.engine.equals("RPG Maker 2000/2003"))throw new IOException("Runtime EasyRPG tích hợp chưa được xác minh");
   android.os.Bundle state=c.getContentResolver().call(android.net.Uri.parse(SAVES),"status",null,null);
   if(state==null||!state.containsKey("active")||state.getBoolean("active"))throw new IOException("Yuri EasyRPG đang chơi. Quay lại runtime và thoát game trước khi mở phiên mới.");
@@ -109,7 +114,7 @@ final class EasyRpgNative {
    if(oldState!=null&&oldState.getBoolean("active",false))throw new IOException("Hãy thoát game đang chơi bằng Yuri EasyRPG cũ trước.");
   }
   EasyRpgFileIndex.checkProject(g.root());
-  String project=g.root().getCanonicalPath(),token=UUID.randomUUID().toString();
+  String project=g.root().getCanonicalPath();EasyRpgDiagnostics.main(c,g.id,token,"project-checked");
   String from=AssistConfig.source(c,g),to=AssistConfig.target(c,g);AssistConfig.restoreForLaunch(c,g,from,to);
   SharedPreferences p=c.getSharedPreferences("translation",0);
   boolean translated=AssistConfig.translationEnabled(c,g,from,to);
@@ -132,6 +137,7 @@ final class EasyRpgNative {
   File originalSave=new File(g.root(),"Save");if(originalSave.isDirectory()&&!java.nio.file.Files.isSymbolicLink(originalSave.toPath())&&originalSave.getCanonicalPath().startsWith(g.root().getCanonicalPath()+File.separator))saveFiles(originalSave).forEach(seed::putIfAbsent);
   zipSaves(new File(dir,"saves.zip"),seed.values());
   EasyNativeBridge.reset(g.id);if(!EasyNativeBridge.config(c).edit().putString(EasyNativeBridge.pref(g.id),token).putString(g.id+"-choice",choice).putBoolean(g.id+"-embedded",true).putString(g.id+"-font",fontId).putString(g.id+"-source",from).putString(g.id+"-target",to).putString(g.id+"-next-source",from).putString(g.id+"-next-target",to).putLong(g.id+"-revision",0).putBoolean(g.id+"-po",!lang.isEmpty()).putBoolean(g.id+"-display",translated).putBoolean(g.id+"-live",live).putLong(g.id+"-started",System.currentTimeMillis()).commit())throw new IOException("Không lưu được phiên runtime");
+  EasyRpgDiagnostics.main(c,g.id,token,"stage-ready");
   return new Intent().setClassName(c.getPackageName(),ACTIVITY).putExtra("GAME_ID",g.id).putExtra("GAME_PATH",project).putExtra("SESSION_TOKEN",token).putExtra("SOURCE_LANG",from).putExtra("TARGET_LANG",to).putExtra("LANGUAGE_ID",lang).putExtra("LIVE",live).putExtra("WORD_WRAP",translated&&p.getBoolean(g.id+"-wrap",true)).putExtra("FONT_EXT",font.extension).putExtra("FONT_PATH",fontPath).putExtra("FONT_SIZE",fontSize).putExtra("FONT_APPLY",translated||originalFont||p.contains(g.id+YuriFonts.KEY)||p.contains(g.id+"-easy-font-size")).putExtra("DISPLAY",translated);
  }
 }

@@ -183,6 +183,7 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
     public void loadLibraries() {
        for (String lib : getLibraries()) {
            if (mEngineLibPath != null) {
+               yuri.vnsvault.renpy.RenpyDiagnostics.checkpoint("Loading native library: "+lib);
                System.load(mEngineLibPath + "/lib" + lib + ".so");
            } else {
                SDL.loadLibrary(lib);
@@ -236,14 +237,17 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
         try {
             loadLibraries();
             mBrokenLibraries = false; /* success */
+            yuri.vnsvault.renpy.RenpyDiagnostics.checkpoint("Native libraries loaded");
         } catch(UnsatisfiedLinkError e) {
             System.err.println(e.getMessage());
             mBrokenLibraries = true;
             errorMsgBrokenLib = e.getMessage();
+            yuri.vnsvault.renpy.RenpyDiagnostics.checkpoint("Native library load failed");
         } catch(Exception e) {
             System.err.println(e.getMessage());
             mBrokenLibraries = true;
             errorMsgBrokenLib = e.getMessage();
+            yuri.vnsvault.renpy.RenpyDiagnostics.checkpoint("Native library load failed");
         }
 
         if (mBrokenLibraries)
@@ -1709,8 +1713,9 @@ class SDLMain implements Runnable {
 
         Log.v("SDL", "Running main function " + function + " from library " + library);
 
-        if(SDLActivity.mSplitLegacy) SDLActivity.nativeInit(arguments);
-        else SDLActivity.nativeRunMain(library, function, arguments);
+        yuri.vnsvault.renpy.RenpyDiagnostics.checkpoint("Entering SDL native main");
+        int result=SDLActivity.mSplitLegacy?SDLActivity.nativeInit(arguments):SDLActivity.nativeRunMain(library, function, arguments);
+        yuri.vnsvault.renpy.RenpyDiagnostics.nativeReturned(result);
 
         Log.v("SDL", "Finished main function");
 
