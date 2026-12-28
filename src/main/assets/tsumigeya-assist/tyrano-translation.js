@@ -1,17 +1,16 @@
 (function () {
     'use strict';
     var assist = window.TsumigeyaAssist, dictionary = assist.read('translations.json') || {}, targets = Object.create(null), missing = [], missingSet = new Set(), missingDirty = false, fs = null, directory = null, hooked = false;
-    var dictionaryStat = null, opts = assist.options || {};
+    var dictionaryStat = null, opts = assist.options || {}, trimmed = Object.create(null), newlineAliases=Object.create(null);
     function rebuildTargets() {
-        targets = Object.create(null);
+        targets = Object.create(null);trimmed=Object.create(null);newlineAliases=Object.create(null);
         if (!dictionary || typeof dictionary !== 'object') return;
         var keys = Object.keys(dictionary);
         for (var i = 0; i < keys.length; i++) {
             var val = dictionary[keys[i]];
-            if (typeof val === 'string' && val.length) targets[val] = true;
+            if(pair(keys[i],val))indexPair(keys[i],val);
         }
     }
-    rebuildTargets();
     var displayMode = opts.displayMode === 'original' ? 'original' : 'translated';
     try {
         fs = require('fs');
@@ -47,12 +46,58 @@
         var controls = /\[[^\]]*\]|\{[^}]*\}|\\(?:[A-Za-z]+(?:\[[^\]]*\])?|.)|\$[\w.]+|%(?:\d+\$)?[sdif%]|\r\n|\r|\n/g;
         return JSON.stringify(original.match(controls) || []) === JSON.stringify(value.match(controls) || []);
     }
-    function exact(text) {
-        return has(dictionary, text) && pair(text, dictionary[text]) ? dictionary[text] : null;
+    // Workshop extracts trimmed physical lines; Tyrano can retain indentation
+    // or combine physical lines into one text tag. Alias only horizontal edge
+    // whitespace and reject conflicts. Never strip punctuation or code.
+    function edges(text){return /^([ \t\u00a0\u3000]*)([\s\S]*?)([ \t\u00a0\u3000]*)$/.exec(text);}
+    function indexPair(key,value){
+        targets[value]=true;
+        if(!/[\r\n]/.test(value)){var v=edges(value);if(v&&v[2])targets[v[2]]=true;}
+        if(/[\r\n]/.test(key)||/[\r\n]/.test(value)){
+            var nk=key.replace(/\r\n|\r/g,'\n'),nv=value.replace(/\r\n|\r/g,'\n');
+            if(has(newlineAliases,nk)&&newlineAliases[nk]!==nv)newlineAliases[nk]=null;
+            else if(!has(newlineAliases,nk))newlineAliases[nk]=nv;
+            return;
+        }
+        var k=edges(key),v=edges(value);if(!k||!v||!k[2]||!v[2])return;
+        if(has(trimmed,k[2])&&trimmed[k[2]]!==v[2])trimmed[k[2]]=null;
+        else if(!has(trimmed,k[2]))trimmed[k[2]]=v[2];
     }
-    function known(text) {
-        var value = exact(text);
-        return value !== null ? value : has(targets, text) ? text : null;
+    rebuildTargets();
+    function exact(text) {
+        if(has(dictionary,text)&&pair(text,dictionary[text]))return dictionary[text];
+        if(typeof text!=='string')return null;
+        if(/[\r\n]/.test(text)){
+            var nk=text.replace(/\r\n|\r/g,'\n'),nv=newlineAliases[nk];
+            if(typeof nv!=='string')return null;
+            var breaks=text.match(/\r\n|\r|\n/g)||[],i=0;
+            var mapped=nv.replace(/\n/g,function(){return breaks[i++]||'\n';});
+            return i===breaks.length&&pair(text,mapped)?mapped:null;
+        }
+        var m=edges(text);if(!m||!m[2]||!has(trimmed,m[2])||typeof trimmed[m[2]]!=='string')return null;
+        var value=m[1]+trimmed[m[2]]+m[3];
+        return pair(text,value)?value:null;
+    }
+    function knownLine(text){
+        var value=exact(text);
+        if(value!==null)return value;
+        var m=edges(text);
+        return has(targets,text)||(m&&has(targets,m[2]))?text:null;
+    }
+    function plan(text){
+        var full=knownLine(text);
+        if(full!==null)return {value:full,missing:[],saved:1};
+        var parts=text.split(/(\r\n|\r|\n)/),missing=[],saved=0;
+        for(var i=0;i<parts.length;i+=2){
+            var line=parts[i],value=knownLine(line);
+            if(value!==null){parts[i]=value;saved++;continue;}
+            if(useful(line))missing.push(line);
+        }
+        return {value:parts.join(''),missing:missing,saved:saved};
+    }
+    function known(text){
+        if(typeof text!=='string')return null;
+        var out=plan(text);return !out.missing.length&&out.saved?out.value:null;
     }
     function remember(text) {
         if (!useful(text)) return;
@@ -68,10 +113,7 @@
     }
     function translate(text) {
         if (typeof text !== 'string' || displayMode === 'original') return text;
-        var v = known(text);
-        if (v !== null) return v;
-        capture(text);
-        return text;
+        var out=plan(text);out.missing.forEach(capture);return out.value;
     }
     assist.translate = translate;
     assist.replaceDictionary = function(next){
@@ -100,7 +142,7 @@
         if(!enabled||running||timer||!pending.size)return;
         timer=setTimeout(function(){timer=0;pump();},delay||45);
     }
-    function enqueue(text, urgent) {
+    function enqueueLine(text, urgent) {
         var value=known(text);
         if(value!==null||!enabled||displayMode==='original'||!useful(text))return Promise.resolve(value===null?text:value);
         if(cooldown.has(text)&&Date.now()-cooldown.get(text)<30000)return Promise.resolve(text);
@@ -113,6 +155,11 @@
         var resolve,promise=new Promise(function(r){resolve=r;});
         pending.set(text,{text:text,urgent:urgent,promise:promise,resolve:resolve,created:Date.now(),inflight:false});
         schedule();return promise;
+    }
+    function enqueue(text,urgent){
+        if(typeof text!=='string'||!useful(text))return Promise.resolve(text);
+        var out=plan(text);
+        return Promise.all(out.missing.map(function(row){return enqueueLine(row,urgent);})).then(function(){return plan(text).value;});
     }
     function pump() {
         if(!enabled||running)return;
@@ -131,8 +178,8 @@
                 // Ignore unrequested response keys. Only accept safe text pairs.
                 if(has(found,q.text)&&pair(q.text,found[q.text])&&exact(q.text)===null){
                     Object.defineProperty(dictionary,q.text,{value:found[q.text],enumerable:true,writable:true,configurable:true});
-                    targets[found[q.text]]=true;
-                    if(activeDisplay&&activeDisplay.source===q.text)tryLateDisplay(activeDisplay);
+                    indexPair(q.text,found[q.text]);
+                    if(activeDisplay)tryLateDisplay(activeDisplay);
                 }
                 var value=known(q.text);
                 if(value!==null){pending.delete(q.text);q.resolve(value);return;}
@@ -166,7 +213,7 @@
         }
     }
     function isOn(value){return value===true||value==="true";}
-    function plain(text){return typeof text==='string'&&!/[<>\[\]{}\\$%\r\n]/.test(text);}
+    function plain(text){return typeof text==='string'&&!/[<>\[\]{}\\$%]/.test(text);}
     function currentSpan(kag){
         try{
             var jq=kag.getMessageInnerLayer(),inner=jq&&jq[0];
@@ -176,9 +223,9 @@
         }catch(_){return null;}
     }
     function tryLateDisplay(record){
-        if(!record||record!==activeDisplay||displayMode==='original'||record.rendered!==record.source||!plain(record.source))return;
-        var value=exact(record.source);
-        if(value===null||value===record.source||!plain(value))return;
+        if(!record||record!==activeDisplay||displayMode==='original'||!plain(record.source)||!plain(record.rendered))return;
+        var value=plan(record.source).value;
+        if(value===record.rendered||!plain(value)||!pair(record.source,value))return;
         var kag=record.kag,stat=kag&&kag.stat,ftag=kag&&kag.ftag;
         if(!stat||!ftag||!record.ctx||ftag.array_tag!==record.ctx.list||stat.current_scenario!==record.ctx.storage)return;
         var index=ftag.current_order_index;
@@ -192,7 +239,7 @@
         }
         if(isOn(stat.is_script)||isOn(stat.is_html)||isOn(stat.is_skip)||isOn(stat.is_auto))return;
         var span=record.span||currentSpan(kag);
-        if(!span||span!==currentSpan(kag)||span.isConnected===false||span.textContent!==record.source)return;
+        if(!span||span!==currentSpan(kag)||span.isConnected===false||span.textContent!==record.rendered)return;
         if(typeof span.getClientRects==='function'&&!span.getClientRects().length)return;
         if(span.querySelectorAll){
             var children=span.querySelectorAll('*');
@@ -217,7 +264,7 @@
                 var text=parameters[field];
                 if(!useful(text)||displayMode==='original')return start.call(self,parameters);
                 remember(text);
-                var cached=known(text), ctx=scenario(kag,name,parameters);
+                var initial=plan(text),ctx=scenario(kag,name,parameters);
                 function render(){
                     var copy=Object.assign({},parameters);
                     copy[field]=translate(text);
@@ -227,10 +274,12 @@
                     if(record&&record===activeDisplay){record.span=currentSpan(kag);tryLateDisplay(record);}
                     return result;
                 }
-                if(cached!==null){prefetch(ctx);return render();}
-                capture(text);
+                if(!initial.missing.length){prefetch(ctx);return render();}
+                initial.missing.forEach(capture);
                 if(!enabled)return render();
                 var work=enqueue(text,true);prefetch(ctx);
+                // Never delay already translated rows because another row is missing.
+                if(initial.saved)return render();
                 // Custom plugin invocations and fast skip stay synchronous.
                 // For an actual serial scenario tag, hold only this one tag
                 // for a short bounded interval; never replay it after render.
@@ -251,8 +300,8 @@
     window.__YuriLive={
         setEnabled:setEnabled,isEnabled:function(){return enabled;},
         editingEntries:function(){return Array.from(recent.keys()).reverse().map(function(t){return {source:t,translation:exact(t)||''};});},
-        applyManual:function(t,v){if(!pair(t,v))return false;Object.defineProperty(dictionary,t,{value:v,enumerable:true,writable:true,configurable:true});rebuildTargets();remember(t);if(activeDisplay&&activeDisplay.source===t)tryLateDisplay(activeDisplay);return true;},
-        status:function(){var saved=activeText&&exact(activeText)!==null?1:0;return {live:enabled,mode:displayMode,pending:pending.size,lines:activeText?1:0,saved:saved,applied:saved&&activeValue===exact(activeText)?1:0,error:lastError};}
+        applyManual:function(t,v){if(!pair(t,v))return false;Object.defineProperty(dictionary,t,{value:v,enumerable:true,writable:true,configurable:true});rebuildTargets();remember(t);if(activeDisplay)tryLateDisplay(activeDisplay);return true;},
+        status:function(){var out=activeText?plan(activeText):{saved:0,missing:[],value:''};return {live:enabled,mode:displayMode,pending:pending.size,lines:activeText?out.saved+out.missing.length:0,saved:out.saved,applied:activeValue===out.value?out.saved:0,error:lastError};}
     };
     if(opts.liveTranslation)setEnabled(true);
     if (window.tyrano && window.tyrano.plugin && window.tyrano.plugin.kag) wrap(window.tyrano.plugin.kag.tag);
@@ -260,7 +309,7 @@
         if (!window.TYRANO || !window.TYRANO.kag || !window.TYRANO.kag.ftag) return;
         var tags = window.TYRANO.kag.ftag.master_tag;
         if (!tags || !tags.text) return;
-        wrap(tags); hooked = true; assist.translationReady=true; clearInterval(poll);
+        wrap(tags); if(!hooked){hooked=true;clearInterval(poll);setInterval(hook,1000);} assist.translationReady=true;
     }
     var poll = setInterval(hook, 100);
     hook();

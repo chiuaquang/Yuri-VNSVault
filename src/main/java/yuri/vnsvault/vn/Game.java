@@ -1,7 +1,7 @@
 package yuri.vnsvault.vn;
 import java.io.*;import java.util.*;import org.json.*;
 final class Game {
- String id,title,engine,path,entry,cover="",category="",notes="",creator="",workId="",releaseDate="",description="",source="",remoteCover="",tags="",previewUrls="[]"; boolean favorite,linked; long last,minutes; int port; 
+ String id,title,engine,path,entry,cover="",category="",notes="",creator="",workId="",releaseDate="",description="",source="",remoteCover="",tags="",previewUrls="[]"; boolean favorite,linked,pendingAsar; long last,minutes; int port;
  Game(String t,String e,File p,String ent){id=UUID.randomUUID().toString();title=t;engine=e;path=p.getAbsolutePath();entry=ent;port=20000+new Random().nextInt(35000);}
  Game(JSONObject j){id=j.optString("id");title=j.optString("title");engine=j.optString("engine");path=j.optString("path");entry=j.optString("entry");cover=j.optString("cover");category=j.optString("category");notes=j.optString("notes");creator=j.optString("creator");workId=j.optString("workId");releaseDate=j.optString("releaseDate");description=j.optString("description");source=j.optString("source");remoteCover=j.optString("remoteCover");tags=j.optString("tags");previewUrls=j.optString("previewUrls","[]");favorite=j.optBoolean("favorite");linked=j.optBoolean("linked",false);last=j.optLong("last");minutes=j.optLong("minutes");port=j.optInt("port",24567);}
  JSONObject json() throws JSONException {return new JSONObject().put("id",id).put("title",title).put("engine",engine).put("path",path).put("entry",entry).put("cover",cover).put("category",category).put("notes",notes).put("creator",creator).put("workId",workId).put("releaseDate",releaseDate).put("description",description).put("source",source).put("remoteCover",remoteCover).put("tags",tags).put("previewUrls",previewUrls).put("favorite",favorite).put("linked",linked).put("last",last).put("minutes",minutes).put("port",port);}
@@ -71,18 +71,26 @@ final class Game {
  static final int MAX_DEPTH=10,MAX_GAMES=1000,MAX_DIRS=10000;
  static void scanFast(File root,List<Game> out)throws IOException{
   File canonical=root.getCanonicalFile();if(!canonical.isDirectory()||!canonical.canRead())throw new IOException("Không đọc được thư mục game");
-  scanFast(canonical,canonical,out,0,new HashSet<>());
+  scanFast(canonical,canonical,out,0,new HashSet<>(),null,new ArrayList<>());
  }
- private static void scanFast(File allowed,File dir,List<Game> out,int depth,Set<String> visited)throws IOException{
+ static void scanFast(File root,List<Game> out,File managed)throws IOException{
+  File canonical=root.getCanonicalFile();if(!canonical.isDirectory()||!canonical.canRead())throw new IOException("Không đọc được thư mục game");
+  List<IOException> errors=new ArrayList<>();scanFast(canonical,canonical,out,0,new HashSet<>(),managed,errors);if(out.isEmpty()&&!errors.isEmpty())throw errors.get(0);
+ }
+ private static void scanFast(File allowed,File dir,List<Game> out,int depth,Set<String> visited,File managed,List<IOException> errors)throws IOException{
   ImportProgress.check();if(depth>MAX_DEPTH||out.size()>=MAX_GAMES||visited.size()>=MAX_DIRS)return;
   File f;try{f=dir.getCanonicalFile();}catch(IOException|SecurityException e){return;}
   String base=allowed.getPath(),path=f.getPath();if(!(path.equals(base)||path.startsWith(base+File.separator))||!visited.add(GameFolders.key(f))||GameFolders.skip(f)||new File(f,".yuri-import-incomplete").exists())return;
   Game g=detect(f);
+  if(g!=null&&!"HTML5".equals(g.engine)){g.linked=true;out.add(g);return;}
+  if(managed!=null&&Asar.locate(f)!=null)try{
+   Game packed=Asar.discover(f,managed);if(packed!=null){out.add(packed);return;}
+  }catch(InterruptedIOException e){throw e;}catch(Exception e){errors.add(new IOException("Không thể nhập ASAR "+f.getName()+": "+e.getMessage(),e));return;}
   if(g!=null){g.linked=true;out.add(g);return;}
   if(depth==MAX_DEPTH)return;
   File[] dirs;try{dirs=f.listFiles(File::isDirectory);}catch(SecurityException e){return;}if(dirs==null)return;
   Arrays.sort(dirs,Comparator.comparing(File::getName,String.CASE_INSENSITIVE_ORDER));
-  for(File child:dirs){ImportProgress.check();if(child.isHidden()||GameFolders.skip(child))continue;String childPath;try{childPath=child.getCanonicalPath();}catch(IOException|SecurityException e){continue;}if(!childPath.startsWith(base+File.separator))continue;if(SKIP_SCAN.contains(child.getName().toLowerCase(Locale.ROOT))&&detect(child)==null)continue;scanFast(allowed,child,out,depth+1,visited);}
+  for(File child:dirs){ImportProgress.check();if(child.isHidden()||GameFolders.skip(child)||child.getName().toLowerCase(Locale.ROOT).endsWith(".asar.unpacked"))continue;String childPath;try{childPath=child.getCanonicalPath();}catch(IOException|SecurityException e){continue;}if(!childPath.startsWith(base+File.separator))continue;if(SKIP_SCAN.contains(child.getName().toLowerCase(Locale.ROOT))&&detect(child)==null)continue;scanFast(allowed,child,out,depth+1,visited,managed,errors);}
  }
- static void scan(File f,List<Game> out,int depth)throws IOException{ImportProgress.check();if(depth>4||out.size()>=500||new File(f,".yuri-import-incomplete").exists())return;Game g=detect(f);if(g!=null){out.add(g);return;}try{File unpacked=Asar.extractTyrano(f);if(unpacked!=null){g=detect(unpacked);if(g!=null){g.title=f.getName();out.add(g);return;}}}catch(InterruptedIOException e){throw e;}catch(Exception e){android.util.Log.w("LX-ASAR","ASAR extraction failed",e);}ImportProgress.check();File[] files=f.listFiles();if(files!=null)for(File d:files)if(d.isDirectory()&&!d.isHidden())scan(d,out,depth+1);}
+ static void scan(File f,List<Game> out,int depth)throws IOException{ImportProgress.check();if(depth>4||out.size()>=500||new File(f,".yuri-import-incomplete").exists())return;Game g=detect(f);if(g!=null&&!"HTML5".equals(g.engine)){out.add(g);return;}try{File unpacked=Asar.extractTyrano(f);if(unpacked!=null){g=detect(unpacked);if(g!=null){g.title=f.getName();out.add(g);return;}}}catch(InterruptedIOException e){throw e;}catch(Exception e){throw new IOException("Không thể nhập ASAR "+f.getName()+": "+e.getMessage(),e);}if(g!=null){out.add(g);return;}ImportProgress.check();File[] files=f.listFiles();if(files!=null)for(File d:files)if(d.isDirectory()&&!d.isHidden()&&!d.getName().toLowerCase(Locale.ROOT).endsWith(".asar.unpacked"))scan(d,out,depth+1);}
 }

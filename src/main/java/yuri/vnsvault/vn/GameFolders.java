@@ -73,21 +73,26 @@ final class GameFolders {
 
     /** One shared physical-identity set per scan, including overlapping roots. */
     static int scan(Collection<File> roots, List<Game> found, ImportProgress progress) throws IOException {
+        return scan(roots,found,progress,null);
+    }
+    static int scan(Collection<File> roots, List<Game> found, ImportProgress progress, File managed) throws IOException {
         Set<String> visited = new HashSet<>();
         Set<String> games = new HashSet<>();
         int readable = 0;
+        IOException firstError=null;
         for (File root : roots) {
             ImportProgress.check();
             if (!DirectFolder.readable(root) || !visited.add(key(root))) continue;
             readable++;
             if (progress != null) progress.phase("Đang quét: " + root.getAbsolutePath());
             ArrayList<Game> local = new ArrayList<>();
-            Game.scanFast(root, local);
+            try{Game.scanFast(root, local, managed);}catch(InterruptedIOException e){throw e;}catch(IOException e){if(firstError==null)firstError=e;}
             for (Game game : local) {
                 ImportProgress.check();
                 if (games.add(key(game.root()))) found.add(game);
             }
         }
+        if(found.isEmpty()&&firstError!=null)throw firstError;
         return readable;
     }
 }

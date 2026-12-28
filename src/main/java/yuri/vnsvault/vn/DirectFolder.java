@@ -21,7 +21,7 @@ final class DirectFolder {
     static File resolve(Context context, Uri uri) {
         if (!localTree(uri)) return null;  // Cloud providers are not filesystem paths.
         try {
-            String id = DocumentsContract.getTreeDocumentId(uri);
+            String id = DocumentsContract.isDocumentUri(context,uri)?DocumentsContract.getDocumentId(uri):DocumentsContract.getTreeDocumentId(uri);
             int split = id.indexOf(':');
             if (split <= 0 || split == id.length() - 1) return null;
             String volume = id.substring(0, split);

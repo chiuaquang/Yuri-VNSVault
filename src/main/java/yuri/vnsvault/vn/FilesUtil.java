@@ -11,13 +11,17 @@ final class FilesUtil {
  static String archiveSuffix(String filename)throws IOException{
   String n=filename.toLowerCase(Locale.ROOT);
   if(n.endsWith(".zip")||n.endsWith(".cbz"))return ".zip";
-  if(n.endsWith(".7z"))return ".7z";if(n.endsWith(".rar"))return ".rar";if(n.endsWith(".apk"))return ".apk";
-  throw new IOException("Chỉ hỗ trợ ZIP, 7z, RAR hoặc APK game");
+  if(n.endsWith(".7z"))return ".7z";if(n.endsWith(".rar"))return ".rar";if(n.endsWith(".apk"))return ".apk";if(n.endsWith(".asar"))return ".asar";
+  throw new IOException("Chỉ hỗ trợ ZIP, 7z, RAR, APK hoặc ASAR game");
  }
  // A user-selected SAF descriptor often represents a regular, seekable file.
  // Read it directly rather than copying multi-gigabyte archives into cache.
- static void extractArchive(Context c,Uri uri,File dest,char[] password)throws Exception {
+ static File extractArchive(Context c,Uri uri,File dest,char[] password)throws Exception {
   String suffix=archiveSuffix(name(c,uri));android.os.ParcelFileDescriptor descriptor=null;
+  if(suffix.equals(".asar")){
+   File source=DirectFolder.resolve(c,uri);
+   if(source!=null&&source.isFile()&&source.canRead()){return Asar.extract(source,Asar.companion(source),dest);}
+  }
   try{
    try{descriptor=c.getContentResolver().openFileDescriptor(uri,"r");}catch(Exception unavailable){}
    if(descriptor!=null){
@@ -28,19 +32,19 @@ final class FilesUtil {
      if(size>ArchivePath.MAX_BYTES)throw new IOException("Tệp nhập quá lớn");
      try(FileInputStream probe=new FileInputStream(fd)){seekable=probe.getChannel().size()==size;}catch(Exception unavailable){}
     }
-    if(seekable){decodeFile(fd,suffix,dest,password);return;}
+    if(seekable){return decodeFile(fd,suffix,dest,password);}
    }
   }finally{if(descriptor!=null)try{descriptor.close();}catch(IOException ignored){}}
   try(InputStream in=c.getContentResolver().openInputStream(uri)){
-   if(in==null)throw new IOException("Không đọc được ZIP/7z/RAR/APK");
+   if(in==null)throw new IOException("Không đọc được ZIP/7z/RAR/APK/ASAR");
    // Stream ordinary ZIPs from cloud providers; only seek-only formats or
    // password-protected ZIP require a temporary copy.
-   if(suffix.equals(".zip")&&password==null){phase("Đang giải nén ZIP trực tiếp");unzip(in,dest);return;}
+   if(suffix.equals(".zip")&&password==null){phase("Đang giải nén ZIP trực tiếp");unzip(in,dest);return null;}
    File archive=File.createTempFile("game-",suffix,c.getCacheDir());
    try{
     phase("Đang đọc tệp nén từ nguồn không hỗ trợ truy cập trực tiếp");
     try(OutputStream out=new FileOutputStream(archive)){byte[] b=new byte[FastZipGameImport.BUFFER];long total=0;int count;while((count=in.read(b))!=-1){ImportProgress.bytes(count);total+=count;if(total>ArchivePath.MAX_BYTES)throw new IOException("Tệp nhập quá lớn");out.write(b,0,count);}}
-    phase("Đang giải nén");decodeFile(archive,suffix,dest,password);
+    phase("Đang giải nén");return decodeFile(archive,suffix,dest,password);
    }finally{archive.delete();}
   }
  }
@@ -52,15 +56,17 @@ final class FilesUtil {
   }catch(java.lang.reflect.InvocationTargetException e){Throwable cause=e.getCause();if(cause instanceof Exception)throw (Exception)cause;throw new IOException("Không thể giải nén",cause);}
  }
  static boolean protectedZip(File file){try{return Boolean.TRUE.equals(Class.forName("yuri.vnsvault.vn.EncryptedZipGameImport").getDeclaredMethod("protectedArchive",File.class).invoke(null,file));}catch(Exception ignored){return false;}}
- static void decodeFile(File archive,String suffix,File dest,char[] password)throws Exception{
+ static File decodeFile(File archive,String suffix,File dest,char[] password)throws Exception{
   phase("Đang giải nén tệp");
   if(suffix.equals(".zip")){
-   if(password!=null){decoder("EncryptedZipGameImport",archive,dest,password,true);return;}
+   if(password!=null){decoder("EncryptedZipGameImport",archive,dest,password,true);return null;}
    try{FastZipGameImport.extract(archive,dest);}catch(ArchivePasswordRequired e){throw e;}catch(ZipException e){if(protectedZip(archive))throw new ArchivePasswordRequired(false);throw e;}
   }else if(suffix.equals(".apk"))ApkGameImport.extract(archive,dest);
   else if(suffix.equals(".7z"))decoder("SevenZip",archive,dest,password,true);
+  else if(suffix.equals(".asar"))return Asar.extract(archive,null,dest);
   else if(suffix.equals(".rar"))decoder("RarGameImport",archive,dest,password,true);
   else throw new IOException("Định dạng tệp nén chưa hỗ trợ");
+  return null;
  }
  static void unzip(InputStream raw,File dest)throws IOException{
   dest.mkdirs();

@@ -20,7 +20,7 @@
         '#toggle[hidden]{display:none!important}',
         '#toggle:hover{background:rgba(34,34,40,.95);border-color:rgba(255,255,255,.28)}',
 
-        '#panel{position:relative;display:flex;flex-direction:column;width:min(580px,calc(100vw - 24px));height:min(560px,calc(100vh - 24px));min-width:0;min-height:0;max-width:calc(100vw - 24px);max-height:calc(100vh - 24px);background:rgba(22,22,26,.96);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border:1px solid rgba(255,255,255,.12);border-radius:14px;box-shadow:0 20px 60px rgba(0,0,0,.65),inset 0 1px 0 rgba(255,255,255,.08);overflow:hidden;transition:opacity .15s}',
+        '#panel{position:relative;display:flex;flex-direction:column;width:min(880px,calc(100vw - 24px));height:min(640px,calc(100vh - 24px));min-width:0;min-height:0;max-width:calc(100vw - 24px);max-height:calc(100vh - 24px);background:rgba(22,22,26,.96);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border:1px solid rgba(255,255,255,.12);border-radius:14px;box-shadow:0 20px 60px rgba(0,0,0,.65),inset 0 1px 0 rgba(255,255,255,.08);overflow:hidden;transition:opacity .15s}',
         '.resizer{position:absolute;z-index:20;touch-action:none}',
         '.resizer-e{top:0;right:0;width:6px;height:100%;cursor:ew-resize}',
         '.resizer-s{left:0;bottom:0;width:100%;height:6px;cursor:ns-resize}',
@@ -39,16 +39,19 @@
         '.conn-pill.on .conn-dot{background:#22c55e}',
         '.topbar-right{display:flex;align-items:center;gap:6px}',
 
-        '.tabs{display:flex;gap:4px;padding:8px 14px;background:#141418;border-bottom:1px solid rgba(255,255,255,.07);flex-shrink:0}',
-        '.tabs button{padding:5px 12px;border-radius:8px;border:1px solid transparent;background:transparent;color:#a1a1aa;font-size:12.5px;font-weight:500}',
-        '.tabs button:hover{color:#f4f4f6;background:rgba(255,255,255,.06)}',
-        '.tabs button.active{background:#24242b;color:#fff;border-color:rgba(255,255,255,.11);font-weight:600}',
+        // Match RPG Maker's existing sidebar + main content layout.
+        '.shell{display:flex;flex:1;min-width:0;min-height:0;overflow:hidden}',
+        'nav.sidebar{width:148px;flex-shrink:0;background:#111114;border-right:1px solid rgba(255,255,255,.08);padding:10px 8px;overflow-y:auto;display:flex;flex-direction:column;gap:2px;touch-action:manipulation}',
+        '.nav-group{font-size:10.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:#71717a;padding:2px 9px 4px}',
+        'nav.sidebar button{text-align:left;padding:7px 10px;border-radius:8px;border:1px solid transparent;background:transparent;color:#a1a1aa;font-size:12.5px;font-weight:500;white-space:normal}',
+        'nav.sidebar button:hover{color:#f4f4f6;background:rgba(255,255,255,.06)}',
+        'nav.sidebar button.active{background:#24242b;color:#fff;border-color:rgba(255,255,255,.11);font-weight:600}',
 
-        '.body{flex:1;min-height:0;overflow-y:auto;padding:13px 14px;background:#17171b}',
+        '.body{flex:1;min-width:0;min-height:0;overflow-y:auto;overflow-x:hidden;padding:14px 16px;background:#17171b;overscroll-behavior:contain;touch-action:none}',
         'section[hidden]{display:none!important}',
         '.stack{display:flex;flex-direction:column;gap:11px}',
 
-        '.card{background:#1d1d22;border:1px solid rgba(255,255,255,.085);border-radius:11px;padding:12px 13px;display:flex;flex-direction:column;gap:9px}',
+        '.card{background:#1d1d22;border:1px solid rgba(255,255,255,.085);border-radius:11px;padding:13px 14px;box-shadow:inset 0 1px 0 rgba(255,255,255,.04);display:flex;flex-direction:column;gap:10px}',
         '.card-head{display:flex;align-items:center;justify-content:space-between;gap:8px}',
         '.card-title{font-size:12.5px;font-weight:650;color:#e4e4e7;margin:0}',
         '.card-sub{font-size:11.5px;color:#71717a}',
@@ -75,7 +78,7 @@
         '.pills button{padding:3px 9px;font-size:11.5px;border-radius:999px;background:#1c1c22;border-color:rgba(255,255,255,.09);color:#a1a1aa}',
         '.pills button.active{background:#2d2d37;color:#fff;border-color:rgba(255,255,255,.24)}',
 
-        '.list{max-height:270px;overflow:auto;border:1px solid rgba(255,255,255,.08);border-radius:9px;background:#141418}',
+        '.list{max-height:270px;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;touch-action:none;border:1px solid rgba(255,255,255,.08);border-radius:9px;background:#141418}',
         '.var-row{display:flex;align-items:center;gap:8px;padding:7px 10px;border-bottom:1px solid rgba(255,255,255,.045)}',
         '.var-row:last-child{border-bottom:0}',
         '.var-row:hover{background:#1f1f26}',
@@ -91,7 +94,7 @@
         '.status.err{color:#fca5a5}',
         '.status.warn{color:#fcd34d}',
         '.footer-tip{font-size:11px;color:#71717a;white-space:nowrap}',
-        '@media(max-width:500px){.topbar,.footer{flex-wrap:wrap;padding:7px 9px}.topbar-left{flex-wrap:wrap}.kbd{display:none}.body{padding:8px}.tabs{flex-wrap:wrap;padding:6px 9px}.footer-tip{white-space:normal}.var-row{flex-wrap:wrap}.var-key{flex-basis:100%}.var-input{width:min(110px,32vw)}}'
+        '@media(max-width:640px){.shell{flex-direction:column}nav.sidebar{width:auto;flex-direction:row;border-right:0;border-bottom:1px solid rgba(255,255,255,.08);padding:5px 8px;gap:4px}nav.sidebar .nav-group{display:none}nav.sidebar button{flex:1;text-align:center;padding:5px 7px}.topbar,.footer{flex-wrap:wrap;padding:7px 9px}.topbar-left{flex-wrap:wrap}.kbd{display:none}.body{padding:8px}.footer-tip{white-space:normal}.var-row{flex-wrap:wrap}.var-key{flex-basis:100%}.var-input{width:min(110px,32vw)}}'
     ].join('');
     root.appendChild(style);
 
@@ -210,8 +213,10 @@
     }(panel, host, 400, 320));
 
     // Tab 栏
-    var tabBar = el('div', undefined, panel); tabBar.className = 'tabs';
-    var body = el('div', undefined, panel); body.className = 'body';
+    var shell = el('div', undefined, panel); shell.className = 'shell';
+    var tabBar = el('nav', undefined, shell); tabBar.className = 'sidebar';
+    el('div', 'Công cụ', tabBar).className = 'nav-group';
+    var body = el('div', undefined, shell); body.className = 'body';
     var footer = el('div', undefined, panel); footer.className = 'footer';
     var status = el('div', '', footer); status.className = 'status';
     el('span', 'sf là biến hệ thống dùng chung giữa các save', footer).className = 'footer-tip';
@@ -429,7 +434,110 @@
     closeBtn.onclick = open;
 
     setInterval(function () { if (!panel.hidden && generation !== api.generation && activeTab === 'vars') run(renderVars); }, 500);
-    ['keydown', 'keyup', 'keypress', 'mousedown', 'mouseup', 'click', 'wheel', 'touchstart', 'touchend'].forEach(function (n) {
+    // Tyrano games can disable default touch scrolling on their document.
+    // Explicitly consume a swipe inside this panel rather than depend on
+    // browser-default scrolling. Scroll the variable list first; pass any
+    // remaining distance to the surrounding content so neither traps touch.
+    (function enablePanelScroll() {
+        if (typeof window.addEventListener !== 'function') return;
+        var touch = null, mouse = null, suppress = null, slop = 6;
+        function path(e) {
+            if (typeof e.composedPath === 'function') return e.composedPath();
+            var out = [], n = e.target;
+            while (n) { out.push(n); n = n.parentNode || n.host; }
+            return out;
+        }
+        function targets(e) {
+            var nodes = path(e);
+            if (panel.hidden || nodes.indexOf(body) < 0) return null;
+            return nodes.indexOf(listBox) >= 0 ? [listBox, body] : [body];
+        }
+        function begin(chain, x, y, id) {
+            return { chain: chain, x: x, y: y, lastY: y, id: id, dragging: false };
+        }
+        function consume(gesture, x, y) {
+            if (!gesture.dragging) {
+                if (Math.abs(x - gesture.x) < slop && Math.abs(y - gesture.y) < slop) return false;
+                gesture.dragging = true;
+            }
+            var delta = gesture.lastY - y;
+            gesture.lastY = y;
+            gesture.chain.forEach(function (node) {
+                if (!delta) return;
+                var before = node.scrollTop || 0, max = Math.max(0, node.scrollHeight - node.clientHeight);
+                node.scrollTop = Math.max(0, Math.min(max, before + delta));
+                delta -= (node.scrollTop || 0) - before;
+            });
+            return true;
+        }
+        function cancel(e) {
+            if (e.cancelable !== false) e.preventDefault();
+            e.stopPropagation();
+            if (typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation();
+        }
+        function finish(gesture, e, x, y) {
+            if (!gesture || !gesture.dragging) return;
+            // Avoid a compatibility click activating a variable edit, or
+            // reaching the game, when the finger ends outside the panel.
+            suppress = { x: x, y: y, until: Date.now() + 500 };
+            cancel(e);
+        }
+        function findTouch(list, id) {
+            for (var i = 0; list && i < list.length; i++) if (list[i].identifier === id) return list[i];
+            return null;
+        }
+        var capture = { capture: true, passive: false };
+        window.addEventListener('touchstart', function (e) {
+            if (touch && touch.dragging && e.touches && e.touches.length > 1) { cancel(e); return; }
+            suppress = null; touch = null;
+            var chain = targets(e), t = e.touches && e.touches.length === 1 && e.touches[0];
+            if (chain && t) touch = begin(chain, t.clientX, t.clientY, t.identifier);
+        }, capture);
+        window.addEventListener('touchmove', function (e) {
+            if (!touch) return;
+            if (e.touches && e.touches.length > 1) { if (touch.dragging) cancel(e); else touch = null; return; }
+            var t = findTouch(e.touches, touch.id);
+            if (t && consume(touch, t.clientX, t.clientY)) cancel(e);
+        }, capture);
+        function touchEnd(e) {
+            if (!touch) return;
+            var t = findTouch(e.changedTouches, touch.id);
+            if (t || e.type === 'touchcancel') {
+                finish(touch, e, t ? t.clientX : touch.x, t ? t.clientY : touch.lastY);
+                touch = null;
+            } else if (touch.dragging) cancel(e);
+        }
+        window.addEventListener('touchend', touchEnd, capture);
+        window.addEventListener('touchcancel', touchEnd, capture);
+        // Yuri's enabled virtual cursor emits synthetic mouse events, not
+        // native touches. Left-button drag is also a scroll gesture there;
+        // ordinary trusted desktop clicks and selection are untouched.
+        window.addEventListener('mousedown', function (e) {
+            if (e.isTrusted || e.button !== 0 || touch) return;
+            var chain = targets(e);
+            if (path(e).indexOf(panel) >= 0) suppress = null;
+            if (chain) { mouse = begin(chain, e.clientX, e.clientY, 0); }
+        }, capture);
+        window.addEventListener('mousemove', function (e) {
+            if (!mouse || e.isTrusted) return;
+            if (typeof e.buttons === 'number' && !(e.buttons & 1)) { mouse = null; return; }
+            if (consume(mouse, e.clientX, e.clientY)) cancel(e);
+        }, capture);
+        window.addEventListener('mouseup', function (e) {
+            if (!mouse || e.isTrusted) return;
+            finish(mouse, e, e.clientX, e.clientY); mouse = null;
+        }, capture);
+        window.addEventListener('click', function (e) {
+            if (!suppress) return;
+            var close = Math.abs(e.clientX - suppress.x) < 24 && Math.abs(e.clientY - suppress.y) < 24;
+            if (Date.now() <= suppress.until && (close || path(e).indexOf(panel) >= 0)) {
+                suppress = null; cancel(e);
+                if (typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation();
+            }
+        }, capture);
+        window.addEventListener('blur', function () { touch = mouse = suppress = null; });
+    }());
+    ['keydown', 'keyup', 'keypress', 'mousedown', 'mousemove', 'mouseup', 'click', 'wheel', 'touchstart', 'touchmove', 'touchend', 'touchcancel', 'pointerdown', 'pointermove', 'pointerup', 'pointercancel'].forEach(function (n) {
         host.addEventListener(n, function (e) { e.stopPropagation(); });
     });
     function handleHotkey(e) {

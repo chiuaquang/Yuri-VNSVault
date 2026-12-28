@@ -48,6 +48,7 @@ java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.renpy.Trai
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.ManualTranslationTest
 
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.GameFoldersTest
+java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.AsarImportTest
 
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.PortableTranslationTest
 
@@ -113,3 +114,5 @@ java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.OnsLive
 bash tests/run-ons-saved.sh "$PWD/build/test/ons-fixture.bin"
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" com.onscripter.OnsRuntimeLifecycleTest
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.OnsStartupTest
+
+bash tests/run-easy-live-settings.sh "$ECJ_JAR" "$JSON_JAR"
