@@ -63,7 +63,7 @@ final class LocalServer implements Closeable {
     File catalog=WorkshopCache.catalogFile(c.getFilesDir(),g.id,g.engine,launchSource);
     if(catalog.isFile())new Thread(()->{try{TranslationCore.Catalog rows=WorkshopCache.readCatalog(catalog);if(rows!=null&&next.enabled)next.offerCatalogSource(rows.context.keySet());}catch(Exception ignored){}},"live-language-context").start();
    }
-   try{next.backupFile=AssistConfig.backupFile(c,g);if(g.engine.startsWith("RPG Maker M")){next.patchDirectory=AssistConfig.mvPatchDirectory(c,g);next.patchGame=g;if(next.file.isFile())MvPatchWriter.request(g,next.patchDirectory,next.cache);}}catch(Exception ignored){}
+   try{if(AssistConfig.nativeScenario(g))next.configureNativePatch(g,AssistConfig.downloads());else {next.backupFile=AssistConfig.backupFile(c,g);if(g.engine.startsWith("RPG Maker M")){next.patchDirectory=AssistConfig.mvPatchDirectory(c,g);next.patchGame=g;if(next.file.isFile())MvPatchWriter.request(g,next.patchDirectory,next.cache);}}}catch(Exception ignored){}
    synchronized(liveLock){if(!running||liveGeneration!=ticket||!pairCurrent())return false;live=next;liveStartupError="";installed=true;}
    return true;
   }finally{if(!installed)next.close();}

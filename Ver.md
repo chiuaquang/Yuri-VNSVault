@@ -2,10 +2,12 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
-## 0.2.56 — Đọc trực tiếp ASAR của TyranoScript (bản đang kiểm tra)
-- Nhận diện và liên kết app.asar nguyên vẹn, đọc HTML/JS/kịch bản và từng phần tài nguyên trực tiếp qua offset, không cần bung toàn bộ gói; hỗ trợ thư mục .asar.unpacked, nếu có.
-- Xưởng Việt hóa quét kịch bản trong ASAR và xuất bản dịch riêng; runtime vẫn nạp bản dịch đã lưu và dịch trực tiếp. Save lưu riêng theo ID game. Game đã nhập ở bản cũ có thể đổi thư mục về game gốc để giữ save và bản dịch.
-- Khi nguồn SAF không hỗ trợ truy cập trực tiếp, Yuri chỉ sao chép nguyên tệp ASAR; ZIP/7z/RAR chứa ASAR vẫn cần mở lớp nén ngoài. Không thực thi Electron/EXE Windows.
+## 0.2.56 — Cải thiện đọc ASAR và định dạng bản dịch gốc (bản đang kiểm tra)
+- TyranoScript: nhận diện và liên kết app.asar nguyên vẹn, đọc HTML/JS/kịch bản và từng phần tài nguyên trực tiếp qua offset, không cần bung toàn bộ gói; hỗ trợ thư mục .asar.unpacked, nếu có.
+- Dịch tên nhân vật và lựa chọn TyranoScript, kể cả tên tiếng Trung ngắn. Ưu tiên bản dịch lưu sẵn, chỉ cập nhật đối tượng đang hiển thị nếu kết quả trả về muộn; không sửa ID, đích lựa chọn, biểu cảm, mã game hoặc nội dung nằm trong ảnh. Tên đăng ký jname là khóa tra cứu nhân vật nên được giữ nguyên trong script và dịch phần hiển thị khi chơi.
+- TyranoScript: tự lưu kịch bản .ks đã dịch đúng cây data/scenario vào Translations/patch-nguồn-đích của game, bao gồm game ASAR. Không ghi đè script gốc hoặc bản dịch chỉnh sửa bên ngoài. Nếu thư mục game chỉ đọc, dùng thư mục Translations trong Download/Yuri VNSVault.
+- EasyRPG: tự xuất dữ liệu nhị phân LCF (.lmu, .ldb, .lmt) đã dịch riêng theo cặp ngôn ngữ. Từ điển riêng vẫn được dùng khi chơi; giữ nguyên dữ liệu gốc, đồng thời giữ JSON cũ để khôi phục tiến độ. Bản LCF UTF-8 kèm INI dành cho EasyRPG tương thích; không khẳng định dùng được trong RPG Maker Windows nguyên bản.
+- Game Tyrano đã nhập ở bản cũ có thể đổi thư mục về game gốc để giữ save và bản dịch. ZIP/7z/RAR chứa ASAR chỉ cần mở lớp nén ngoài. Khi nguồn SAF không truy cập trực tiếp được, chỉ sao chép nguyên tệp ASAR, không giải nén nội dung.
 - Chưa xác nhận gameplay trên thiết bị Android thực tế.
 
 ## 0.2.55 — Cải thiện TyranoScript và EasyRPG (bản đang kiểm tra)

@@ -21,7 +21,7 @@ public class AsarImportTest {
   JSONObject files=new JSONObject();ByteArrayOutputStream payload=new ByteArrayOutputStream();
   Map<String,String> entries=new LinkedHashMap<>();entries.put(prefix+"index.html","<html>Tyrano test</html>");
   if(marker)entries.put(prefix+"tyrano/plugins/kag/kag.js","// fixture");
-  entries.put(prefix+"data/scenario/scene.ks","Hello from the archive.[p]");if(marker){entries.put(prefix+"tyrano/libs.js","// bundled script");entries.put(prefix+"data/system/Config.tjs",";projectID = fixture");}entries.put(prefix+"data/image/generated.png","fixture image");
+  entries.put(prefix+"data/scenario/scene.ks","Hello from the archive.[p]\n[chara_new name=aunt_id jname=\"大妈\" storage=aunt.png]\n#aunt_id\n#叔叔:smile\n[chara_ptext name=老师 face=smile]\n[glink text=继续 target=*next storage=next.ks]\n[link target=*exit]离开[endlink]\n[button text=\"&f.dynamic\" target=*safe]\n[glink exp=\"f.x + ' text=bogus'\" text=\"回家\" target=*home]");if(marker){entries.put(prefix+"tyrano/libs.js","// bundled script");entries.put(prefix+"data/system/Config.tjs",";projectID = fixture");}entries.put(prefix+"data/image/generated.png","fixture image");
   for(Map.Entry<String,String> e:entries.entrySet()){
    byte[] b=e.getValue().getBytes(StandardCharsets.UTF_8);JSONObject info=new JSONObject().put("size",b.length);
    if(unpacked&&e.getKey().endsWith(".png")){info.put("unpacked",true);put(new File(file.getPath()+".unpacked",e.getKey()),e.getValue());}
@@ -84,8 +84,17 @@ public class AsarImportTest {
    check(candidates.size()==2&&candidates.stream().allMatch(Game::packedAsar)&&!bulkDest.exists(),"Bulk scan recognizes packages without copying either");
    TranslationCore.Catalog catalog=TranslationCore.extract(g);
    check(catalog.errors.isEmpty()&&catalog.context.containsKey("Hello from the archive."),"Workshop reads dialogue directly from ASAR");
-   File patch=new File(tmp,"patch.zip");TranslationCore.exportPatch(g,Collections.singletonMap("Hello from the archive.","Xin chào từ gói game."),patch);
-   try(java.util.zip.ZipFile zip=new java.util.zip.ZipFile(patch)){check(zip.size()==1&&new String(zip.getInputStream(zip.getEntry("data/scenario/scene.ks")).readAllBytes(),StandardCharsets.UTF_8).contains("Xin chào"),"Workshop exports translated scripts separately");}
+   check(catalog.context.keySet().containsAll(Arrays.asList("大妈","叔叔","老师","继续","离开","回家")),"ASAR extracts visible speaker fallback names and native choice labels including short CJK");
+   check(!catalog.context.containsKey("aunt_id")&&!catalog.context.containsKey("*next")&&!catalog.context.containsKey("aunt.png")&&!catalog.context.containsKey("&f.dynamic")&&!catalog.context.containsKey("bogus"),"ASAR excludes identifiers, targets, file names and dynamic expressions");
+   Map<String,String> nameRows=new LinkedHashMap<>();nameRows.put("Hello from the archive.","Xin chào từ gói game.");nameRows.put("大妈","Bà bác");nameRows.put("叔叔","Chú");nameRows.put("老师","Thầy");nameRows.put("继续","Tiếp tục");nameRows.put("离开","Rời đi");nameRows.put("回家","Về nhà");
+   File patch=new File(tmp,"patch.zip");TranslationCore.exportPatch(g,nameRows,patch);
+   try(java.util.zip.ZipFile zip=new java.util.zip.ZipFile(patch)){
+    String ks=new String(zip.getInputStream(zip.getEntry("data/scenario/scene.ks")).readAllBytes(),StandardCharsets.UTF_8);
+    check(zip.size()==1&&ks.contains("Xin chào"),"Workshop exports translated scripts separately");
+    check(ks.contains("[chara_new name=aunt_id jname=\"大妈\" storage=aunt.png]")&&ks.contains("#叔叔:smile")&&ks.contains("[chara_ptext name=老师 face=smile]"),"Export preserves stable speaker IDs and original registry aliases");
+    check(ks.contains("[glink text=\"Tiếp tục\" target=*next storage=next.ks]")&&ks.contains("[link target=*exit]Rời đi[endlink]")&&ks.contains("text=\"Về nhà\" target=*home"),"Native KS export replaces actual choice text while preserving target and storage");
+    check(ks.contains("exp=\"f.x + ' text=bogus'\"")&&ks.contains("text=\"&f.dynamic\" target=*safe"),"Native KS export leaves expressions untouched");
+   }
    android.content.Context ctx=new android.content.Context(new File(tmp,"app"),new File("src/main/assets"));
    try(LocalServer server=new LocalServer(ctx,g,true)){
     java.net.HttpURLConnection h=(java.net.HttpURLConnection)new java.net.URL(server.url()).openConnection();

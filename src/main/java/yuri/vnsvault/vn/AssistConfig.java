@@ -8,7 +8,7 @@ final class AssistConfig {
  static boolean translationEnabled(Context c,Game g,String source,String target){
   SharedPreferences p=c.getSharedPreferences("translation",0);
   if(p.contains(g.id))return p.getBoolean(g.id,false); // respect intentional disable
-  if(!(Game.rgss(g.engine)||g.engine.startsWith("RPG Maker M")||g.engine.equals("Ren'Py")||g.engine.equals("NScripter")||g.engine.equals("TyranoScript")))return false;
+  if(!(Game.rgss(g.engine)||g.engine.startsWith("RPG Maker M")||g.engine.equals("Ren'Py")||g.engine.equals("NScripter")||nativeScenario(g)))return false;
   File file=TranslationLanguage.dictionary(c.getFilesDir(),g.id,source,target);return file.isFile()&&file.length()>2; // lightweight default even in UI; runtime filters unsafe rows
  }
  static String source(Context c,Game g){
@@ -42,14 +42,14 @@ final class AssistConfig {
   return yuri.vnsvault.shared.TranslationStorage.downloadExisting(downloads,g.title,g.id,source,target);
  }
  static void relocateOldExport(Game g,String source,String target,File downloads){
-  if(downloads==null||!adjacentGame(g))return;
+  if(downloads==null||nativeScenario(g)||!adjacentGame(g))return;
   try{File local=adjacentFile(g,source,target);if(local.isFile())return;
    if(g.engine.equals("Ren'Py"))yuri.vnsvault.shared.TranslationStorage.relocateRenpyPair(downloads,g.root(),g.title,g.id,source,target);
    else yuri.vnsvault.shared.TranslationStorage.relocateRpgPublic(downloads,g.root(),g.title,g.id);
   }catch(Exception ignored){}
  }
  static void ensureAdjacent(Game g,String source,String target,File dictionary){
-  if(Game.rgss(g.engine)||!adjacentGame(g)||!dictionary.isFile())return;
+  if(Game.rgss(g.engine)||nativeScenario(g)||!adjacentGame(g)||!dictionary.isFile())return;
   try{
    File local=adjacentFile(g,source,target);
    if(local.exists()||!g.root().canWrite())return;
@@ -70,7 +70,21 @@ final class AssistConfig {
    return stamp==legacy.lastModified()&&length==legacy.length()&&old.equals(TranslationCore.read(legacy))&&legacy.delete();
   }catch(Exception ignored){return false;}}
  }
- static void scheduleMv(Context c,Game g,java.util.Map<String,String> dict){if(Game.rgss(g.engine)){scheduleRgss(c,g,dict);return;}if(!g.engine.startsWith("RPG Maker M"))return;try{MvPatchWriter.request(g,mvPatchDirectory(c,g),dict);}catch(Exception ignored){}}
+ static boolean nativeScenario(Game g){return "TyranoScript".equals(g.engine)||"RPG Maker 2000/2003".equals(g.engine);}
+ static File downloads(){try{return android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS);}catch(RuntimeException e){return null;}}
+ static void requestNativePatch(Game g,File dictionary,String from,String to,File downloads){
+  if("TyranoScript".equals(g.engine))TyranoPatchWriter.request(g,dictionary,from,to,downloads);
+  else if("RPG Maker 2000/2003".equals(g.engine))EasyRpgPatchWriter.request(g,dictionary,from,to,downloads);
+ }
+ static File writeNativePatch(Game g,File dictionary,String from,String to,File downloads)throws Exception{
+  if("TyranoScript".equals(g.engine))return TyranoPatchWriter.writeNow(g,dictionary,from,to,downloads);
+  if("RPG Maker 2000/2003".equals(g.engine))return EasyRpgPatchWriter.writeNow(g,dictionary,from,to,downloads);
+  throw new IOException("Engine không hỗ trợ xuất file bản dịch này");
+ }
+ static void scheduleMv(Context c,Game g,java.util.Map<String,String> dict){
+  if(nativeScenario(g)){String from=source(c,g),to=target(c,g);requestNativePatch(g,TranslationLanguage.dictionary(c.getFilesDir(),g.id,from,to),from,to,downloads());return;}
+  if(Game.rgss(g.engine)){scheduleRgss(c,g,dict);return;}if(!g.engine.startsWith("RPG Maker M"))return;try{MvPatchWriter.request(g,mvPatchDirectory(c,g),dict);}catch(Exception ignored){}
+ }
  static void restoreVisible(Context c,Game g){restoreForLaunch(c,g,source(c,g),target(c,g));}
  static void restoreForLaunch(Context c,Game g,String source,String target){
   File downloads=null;
@@ -101,13 +115,13 @@ final class AssistConfig {
      if(catalog!=null)WorkshopCache.migrateEnglishProgress(files,g.id,catalog,dest);
     }catch(Exception ignored){}
    }
-   }finally{ensureAdjacent(g,source,target,dest);}
+   }finally{ensureAdjacent(g,source,target,dest);if(nativeScenario(g)&&dest.isFile()&&dest.length()>2)requestNativePatch(g,dest,source,target,downloads);}
   }
  }
  static File mirrorDictionary(Context c,Game g)throws IOException{
   if(Game.rgss(g.engine))try{syncRgss(c,g);}catch(Exception ignored){}
   File f=dictionaryFile(c,g);if(!f.isFile())throw new IOException("Chưa có bản dịch");
-  if(Game.rgss(g.engine))return f; // Native Data export is separate; no new public JSON.
+  if(Game.rgss(g.engine)||nativeScenario(g))return f; // Native files export separately; no new public JSON.
   String json;try{json=dictionary(c,g).toString();}catch(Exception e){throw new IOException("Không đọc được bản dịch an toàn",e);}
   // The authoritative private working dictionary is retained, but do not
   // create another public backup directory for RPG Maker or Ren'Py.

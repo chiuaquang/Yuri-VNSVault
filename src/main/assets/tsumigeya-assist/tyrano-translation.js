@@ -122,12 +122,12 @@
             // A workshop save may finish while a live request is queued.
             pending.forEach(function(q,t){if(known(t)!==null){q.resolve(known(t));pending.delete(t);}});
             missing=missing.filter(function(t){return known(t)===null;});missingSet=new Set(missing);
-            if(activeDisplay)tryLateDisplay(activeDisplay);
+            if(activeDisplay)tryLateDisplay(activeDisplay);refreshLabels();
         }
     };
     assist.dictionaryCount=function(){return Object.keys(dictionary).length;};
     assist.getDisplayMode=function(){return displayMode;};
-    assist.setDisplayMode=function(mode){displayMode=mode==="original"?"original":"translated";if(window.__YuriTyranoAppearance)window.__YuriTyranoAppearance.setTranslationActive(displayMode!=="original");};
+    assist.setDisplayMode=function(mode){displayMode=mode==="original"?"original":"translated";if(displayMode==='original')restoreLabels();else refreshLabels();if(window.__YuriTyranoAppearance)window.__YuriTyranoAppearance.setTranslationActive(displayMode!=="original");};
     assist.flushMissing=function(){if(window.TsumigeyaIOSBridge) window.TsumigeyaIOSBridge.syncMissing(missing.slice());};
 
     // Android live translation: reuse the token-protected LocalServer provider.
@@ -179,7 +179,7 @@
                 if(has(found,q.text)&&pair(q.text,found[q.text])&&exact(q.text)===null){
                     Object.defineProperty(dictionary,q.text,{value:found[q.text],enumerable:true,writable:true,configurable:true});
                     indexPair(q.text,found[q.text]);
-                    if(activeDisplay)tryLateDisplay(activeDisplay);
+                    if(activeDisplay)tryLateDisplay(activeDisplay);refreshLabels();
                 }
                 var value=known(q.text);
                 if(value!==null){pending.delete(q.text);q.resolve(value);return;}
@@ -194,7 +194,7 @@
             items.forEach(function(q){pending.delete(q.text);q.resolve(q.text);cooldown.set(q.text,Date.now());});
           }).finally(function(){if(ticket===generation){running=false;schedule(delay);}});
     }
-    function fields(name){return name==='text'?'val':name==='glink'||name==='ptext'||name==='button'?'text':null;}
+    function fields(name){return name==='text'?'val':name==='glink'||name==='ptext'||name==='button'||name==='link'?'text':null;}
     function scenario(kag, name, parameters) {
         var f=kag&&kag.ftag, idx=f&&f.current_order_index, list=f&&f.array_tag;
         if(!Number.isInteger(idx)||!Array.isArray(list)||!list[idx]||list[idx].name!==name)return null;
@@ -252,14 +252,112 @@
         // Never replay a native scenario tag; only update the same plain span.
         span.textContent=value;record.rendered=value;activeValue=value;
     }
+    // Speaker IDs and label destinations are program state. Translate only the
+    // text actually rendered in the name box or a concrete newly drawn choice.
+    var speaker=null, choiceRecords=[];
+    function visibleNode(node){
+        if(!node||node.isConnected===false||typeof node.textContent!=='string')return false;
+        if(typeof node.getClientRects==='function'&&!node.getClientRects().length)return false;
+        if(typeof window.getComputedStyle==='function'){var css=window.getComputedStyle(node);if(css&&(css.visibility==='hidden'||css.display==='none'))return false;}
+        return true;
+    }
+    function plainLabel(node){
+        // Don't replace nested markup, child event handlers, images or icons.
+        return visibleNode(node)&&(!node.children||node.children.length===0)&&plain(node.textContent);
+    }
+    function labelLeaf(node){
+        if(!visibleNode(node))return null;
+        if(plainLabel(node))return node;
+        // A single styling span is safe to edit without removing markup.
+        var child=node.children&&node.children.length===1&&node.children[0];
+        if(child&&/^(?:SPAN|P)$/.test(String(child.tagName).toUpperCase())&&child.textContent===node.textContent&&plainLabel(child))return child;
+        return null;
+    }
+    function labelNodes(className){
+        if(typeof document==='undefined'||typeof document.getElementsByClassName!=='function'||typeof className!=='string'||!className.trim()||className.length>128)return [];
+        return Array.from(document.getElementsByClassName(className)).map(labelLeaf).filter(Boolean);
+    }
+    function speakerNode(kag){
+        // Modern Tyrano exposes the exact same name-area selector used by
+        // chara_ptext itself. Older versions use the configured ptext class.
+        try{
+            var area=kag&&kag.chara&&typeof kag.chara.getCharaNameArea==='function'&&kag.chara.getCharaNameArea();
+            if(area){var nativeNodes=Array.from(area).map(labelLeaf).filter(Boolean);if(nativeNodes.length===1)return nativeNodes[0];}
+        }catch(_){}
+        var key=kag&&kag.stat&&kag.stat.chara_ptext,found=labelNodes(key);
+        return found.length===1?found[0]:null;
+    }
+    function applyLabel(r){
+        if(!r||displayMode==='original'||!plainLabel(r.node)||r.node.textContent!==r.rendered||
+          !r.kag||!r.kag.stat||r.kag.stat.current_scenario!==r.scene||isOn(r.kag.stat.is_script)||isOn(r.kag.stat.is_html))return false;
+        if(r.speaker&&speakerNode(r.kag)!==r.node)return false;
+        if(!r.speaker&&r.kag.ftag&&r.kag.ftag.array_tag!==r.list)return false;
+        var value=known(r.source);
+        if(value!==null&&value!==r.rendered&&plain(value)&&pair(r.source,value)){
+            // Keep DOM node/event handler/engine state intact; do not replay tag.
+            r.node.textContent=value;r.rendered=value;
+        }
+        return true;
+    }
+    function observeSpeaker(kag,force){
+        if(displayMode==='original'||!kag||!kag.stat||isOn(kag.stat.is_script)||isOn(kag.stat.is_html))return;
+        var node=speakerNode(kag);
+        if(!node){speaker=null;return;}
+        if(!force&&speaker&&speaker.node===node&&speaker.scene===kag.stat.current_scenario&&node.textContent===speaker.rendered){applyLabel(speaker);return;}
+        var source=node.textContent;
+        if(!useful(source)||!plain(source)){speaker=null;return;}
+        speaker={speaker:true,node:node,source:source,rendered:source,kag:kag,scene:kag.stat.current_scenario};
+        remember(source);applyLabel(speaker);
+        if(known(source)===null){capture(source);if(enabled)enqueue(source,true);}
+    }
+    function choiceNodes(name,pm){
+        if(name==='glink')return labelNodes('glink_button').concat(labelNodes('button_graphic'));
+        if(name==='ptext'&&pm&&typeof pm.name==='string')return labelNodes(pm.name);
+        return [];
+    }
+    function trackChoice(name,pm,text,value,before,kag){
+        if(!kag||!kag.stat||!plain(text)||!plain(value))return;
+        var nodes=choiceNodes(name,pm).filter(function(n){return (name==='ptext'||before.indexOf(n)<0)&&n.textContent===value;});
+        if(nodes.length!==1)return;
+        var r={node:nodes[0],source:text,rendered:value,kag:kag,scene:kag.stat.current_scenario,list:kag.ftag&&kag.ftag.array_tag};
+        choiceRecords.push(r);while(choiceRecords.length>48)choiceRecords.shift();applyLabel(r);
+    }
+    function restoreLabels(){
+        var rows=choiceRecords.slice();if(speaker)rows.push(speaker);
+        rows.forEach(function(r){if(r&&plainLabel(r.node)&&r.node.textContent===r.rendered&&r.kag&&r.kag.stat&&r.kag.stat.current_scenario===r.scene&&(r.speaker||!r.kag.ftag||r.kag.ftag.array_tag===r.list)&&(!r.speaker||speakerNode(r.kag)===r.node)){r.node.textContent=r.source;r.rendered=r.source;}});
+    }
+    function refreshLabels(){
+        if(speaker&&!applyLabel(speaker))speaker=null;
+        choiceRecords=choiceRecords.filter(applyLabel);
+    }
+    function wrapSpeakerTags(tags){
+        ['chara_new','chara_mod','chara_name','chara_ptext'].forEach(function(name){
+            var tag=tags[name];if(!tag||typeof tag.start!=='function'||tag.start.tsumigeyaSpeaker)return;
+            var start=tag.start;
+            tag.start=function(pm){
+                var kag=this.kag||(window.TYRANO&&window.TYRANO.kag);
+                // jname is the display field, but preserve the engine registry
+                // because some versions also resolve aliases by display name.
+                if(pm&&displayMode!=='original'&&!(kag&&kag.stat&&(isOn(kag.stat.is_script)||isOn(kag.stat.is_html)))&&useful(pm.jname)&&plain(pm.jname)){
+                    remember(pm.jname);
+                    if(known(pm.jname)===null){capture(pm.jname);if(enabled)enqueue(pm.jname,false);}
+                }
+                var result=start.call(this,pm);
+                if(name==='chara_ptext'||name==='chara_name'||name==='chara_mod')observeSpeaker(kag,false);
+                return result;
+            };
+            tag.start.tsumigeyaSpeaker=true;
+        });
+    }
     function wrap(tags) {
         if (!tags) return;
-        [['text', 'val'], ['glink', 'text'], ['ptext', 'text'], ['button', 'text']].forEach(function (entry) {
+        wrapSpeakerTags(tags);
+        [['text', 'val'], ['glink', 'text'], ['ptext', 'text'], ['button', 'text'], ['link','text']].forEach(function (entry) {
             var tag = tags[entry[0]]; if (!tag || typeof tag.start !== 'function' || tag.start.tsumigeyaTranslated) return;
             var start = tag.start;
             tag.start = function (parameters) {
                 var self=this, name=entry[0], field=entry[1], kag=self.kag || (window.TYRANO && window.TYRANO.kag);
-                if(name==='text')activeDisplay=null;
+                if(name==='text'){activeDisplay=null;observeSpeaker(kag,false);}
                 if(!parameters||kag&&kag.stat&&(isOn(kag.stat.is_script)||isOn(kag.stat.is_html)))return start.call(self,parameters);
                 var text=parameters[field];
                 if(!useful(text)||displayMode==='original')return start.call(self,parameters);
@@ -270,7 +368,10 @@
                     copy[field]=translate(text);
                     var record=null;
                     if(name==='text'){activeText=text;activeValue=copy[field];record={source:text,rendered:copy[field],kag:kag,ctx:ctx,span:null,retry:0,attempts:0};activeDisplay=record;}
+                    var before=choiceNodes(name,copy);
                     var result=start.call(self,copy);
+                    if(name!=='text')trackChoice(name,copy,text,copy[field],before,kag);
+                    if(name==='ptext')observeSpeaker(kag,false);
                     if(record&&record===activeDisplay){record.span=currentSpan(kag);tryLateDisplay(record);}
                     return result;
                 }
@@ -300,7 +401,7 @@
     window.__YuriLive={
         setEnabled:setEnabled,isEnabled:function(){return enabled;},
         editingEntries:function(){return Array.from(recent.keys()).reverse().map(function(t){return {source:t,translation:exact(t)||''};});},
-        applyManual:function(t,v){if(!pair(t,v))return false;Object.defineProperty(dictionary,t,{value:v,enumerable:true,writable:true,configurable:true});rebuildTargets();remember(t);if(activeDisplay)tryLateDisplay(activeDisplay);return true;},
+        applyManual:function(t,v){if(!pair(t,v))return false;Object.defineProperty(dictionary,t,{value:v,enumerable:true,writable:true,configurable:true});rebuildTargets();remember(t);if(activeDisplay)tryLateDisplay(activeDisplay);refreshLabels();return true;},
         status:function(){var out=activeText?plan(activeText):{saved:0,missing:[],value:''};return {live:enabled,mode:displayMode,pending:pending.size,lines:activeText?out.saved+out.missing.length:0,saved:out.saved,applied:activeValue===out.value?out.saved:0,error:lastError};}
     };
     if(opts.liveTranslation)setEnabled(true);
