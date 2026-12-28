@@ -56,6 +56,7 @@ public class RgssAssistUiTest {
    Game g=new Game("Demo",engines[i],new File(a.getCacheDir(),names[i]),"");
    p.edit().putString(g.id+"-source-lang","en").putString(g.id+"-target-lang","vi").putBoolean(g.id,true).commit();
    ModelSettings.setGameChoice(a,g,"mlkit");
+   if(i==1)p.edit().putString(g.id+"-display","original").commit();
    a.assistMenu(g);AlertDialog dialog=ShadowAlertDialog.getLatestAlertDialog();assertNotNull(dialog);
    View v=dialog.getWindow().getDecorView();
    assertNotNull(find(v,"Chức năng trong game"));assertNotNull(find(v,"Dịch trực tiếp"));assertNotNull(find(v,"Hiển thị bản dịch"));
@@ -76,7 +77,7 @@ public class RgssAssistUiTest {
    dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
    assertTrue(p.getBoolean(g.id,false));
    if(i==0){assertTrue(p.getBoolean(g.id+"-wrap",false));assertEquals(EasyRpgNative.installed(a),p.getBoolean(g.id+"-easy-live",false));}
-   if(i==1){assertTrue(p.getBoolean(g.id+"-live",false));assertTrue(p.getBoolean(g.id+"-trainer",false));assertTrue(p.getBoolean(g.id+"-tyrano-appearance",false));assertEquals(70,p.getInt(g.id+"-wrap-width",0));assertEquals(.80f,p.getFloat(g.id+"-font",0),.001f);}
+   if(i==1){assertTrue(p.getBoolean(g.id+"-live",false));assertTrue(p.getBoolean(g.id+"-trainer",false));assertTrue(p.getBoolean(g.id+"-tyrano-appearance",false));assertEquals("translated",p.getString(g.id+"-display",""));assertEquals(70,p.getInt(g.id+"-wrap-width",0));assertEquals(.80f,p.getFloat(g.id+"-font",0),.001f);}
    if(i==2)assertTrue(p.getBoolean(g.id+"-ons-live",false));
    dialog.dismiss();
   }

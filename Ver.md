@@ -7,6 +7,8 @@ Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 - MV/MZ/XP/VX/VX Ace: chỉnh font và tỷ lệ chữ khi đang chơi cho chữ do engine vẽ (thoại, lựa chọn, menu, HUD); chỉnh Word Wrap trong menu Việt hóa. Chữ vẽ sẵn trong hình không thay đổi; với cửa sổ đã vẽ có thể cần mở lại cửa sổ hoặc sang trang mới.
 - Làm mới menu trong game EasyRPG, TyranoScript và ONScripter theo phong cách Yuri/RPG Maker, nhóm điều khiển, Việt hóa, cài đặt, chức năng trò chơi; giữ các thao tác thực của engine và thông báo khi cần lưu/mở lại.
 - Đồng bộ giao diện Trợ giúp/Việt hóa trong chi tiết game EasyRPG, TyranoScript và ONScripter theo các thẻ giống RPG Maker, với chức năng/model/hiển thị và tùy chọn thực sự được engine hỗ trợ.
+- TyranoScript: ưu tiên dịch trực tiếp câu đang đọc trước các câu đón trước, dùng ngay bản dịch đã lưu và cập nhật câu văn bản thuần đang hiển thị khi kết quả về muộn; giữ nguyên mã điều khiển, lựa chọn và lệnh game. Cải thiện lọc nguồn tiếng Trung và thông báo lỗi model.
+- Căn giữa bảng Trợ giúp trò chơi TyranoScript khi mở, giới hạn kéo/đổi kích thước trong vùng màn hình và tự điều chỉnh theo độ phân giải. Giữ nguyên các lệnh Trainer và điều khiển ảo.
 - Kiểm tra trên thiết bị Android thực tế vẫn cần thiết.
 
 ## 0.2.53 — Dịch trực tiếp và cải thiện engine (bản đang kiểm tra)

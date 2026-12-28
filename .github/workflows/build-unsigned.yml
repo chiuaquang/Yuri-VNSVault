@@ -103,6 +103,7 @@ jobs:
           python3 tests/native-trainer-test.py
           node tests/runtime-translation-test.js
           node tests/tyrano-live-test.js
+          node tests/tyrano-panel-layout-test.js
           node tests/tyrano-save-test.js
           node tests/easyrpg-boot-test.js
           node tests/tyrano-appearance-test.js
@@ -135,7 +136,7 @@ jobs:
         run: |
           set -o pipefail
           for attempt in 1 2 3; do
-            if ./gradlew --no-daemon --console=plain :testReleaseUnitTest --tests 'yuri.vnsvault.vn.ControlPalettePreviewTest' --tests 'yuri.vnsvault.vn.PointerOverlayEventTest' --tests 'yuri.vnsvault.vn.ReleaseUpdateUiTest' --tests 'yuri.vnsvault.vn.UpdateNotificationJobTest' --tests 'yuri.vnsvault.vn.RgssAssistUiTest' --tests 'yuri.vnsvault.vn.GameImportServiceTest' 2>&1 | tee /tmp/yuri-unit.log; then
+            if ./gradlew --no-daemon --console=plain :testReleaseUnitTest --tests 'yuri.vnsvault.vn.ControlPalettePreviewTest' --tests 'yuri.vnsvault.vn.PointerOverlayEventTest' --tests 'yuri.vnsvault.vn.ReleaseUpdateUiTest' --tests 'yuri.vnsvault.vn.UpdateNotificationJobTest' --tests 'yuri.vnsvault.vn.RgssAssistUiTest' --tests 'yuri.vnsvault.vn.GameImportServiceTest' --tests 'yuri.vnsvault.vn.LiveProviderDispatchTest' 2>&1 | tee /tmp/yuri-unit.log; then
               exit 0
             fi
             if ! grep -Eq 'MavenArtifactFetcher|Received status code (429|50[0234]) from server|Could not download.*\.jar' /tmp/yuri-unit.log; then exit 1; fi
@@ -155,6 +156,7 @@ jobs:
             build/test-results/testReleaseUnitTest/TEST-yuri.vnsvault.vn.UpdateNotificationJobTest.xml
             build/test-results/testReleaseUnitTest/TEST-yuri.vnsvault.vn.RgssAssistUiTest.xml
             build/test-results/testReleaseUnitTest/TEST-yuri.vnsvault.vn.GameImportServiceTest.xml
+            build/test-results/testReleaseUnitTest/TEST-yuri.vnsvault.vn.LiveProviderDispatchTest.xml
             build/update-demo/*.png
           if-no-files-found: warn
           retention-days: 7

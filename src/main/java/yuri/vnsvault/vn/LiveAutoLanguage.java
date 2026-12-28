@@ -49,20 +49,21 @@ final class LiveAutoLanguage {
  }
  private static boolean han(String s){return s.codePoints().anyMatch(c->Character.UnicodeScript.of(c)==Character.UnicodeScript.HAN);}
  private static String normalize(String code){String v=TranslationLanguage.detectedCode(code);return v==null?"":v;}
- private String detect(String evidence,Detector detector,int minimum)throws Exception{
+ private String detectRaw(String evidence,Detector detector,int minimum)throws Exception{
   if(letters(evidence)<minimum)return "";
   String saved=detections.get(evidence);if(saved!=null)return saved;
-  String result=normalize(detector.identify(evidence));detections.put(evidence,result);
+  String raw=detector.identify(evidence);String result=raw==null?"":raw;detections.put(evidence,result);
   while(detections.size()>128)detections.remove(detections.keySet().iterator().next());
   return result;
  }
+ private String detect(String evidence,Detector detector,int minimum)throws Exception{return normalize(detectRaw(evidence,detector,minimum));}
  /** High-confidence classification for explicit source filtering. Short
   * ambiguous names are not assigned a foreign language by guessing. */
  synchronized String certain(String text,Detector detector)throws Exception{
   String clean=clean(text);if(clean.isEmpty())return "";
   String script=script(clean);if(!script.isEmpty())return script;
   if(menu(clean))return "en";
-  return detect(clean,detector,han(clean)?3:14);
+  String raw=detectRaw(clean,detector,han(clean)?3:14);if("zh".equalsIgnoreCase(raw))return "zh";return normalize(raw);
  }
  synchronized String choose(String text,Detector detector)throws Exception{
   String line=clean(text);if(line.isEmpty())return "";
