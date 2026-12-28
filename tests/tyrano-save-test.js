@@ -38,9 +38,9 @@ const c=launch('c');assert.equal(JSON.parse(c.getStorage('older_sf','webstorage'
 assert(local.has('older_sf'),'migration keeps original browser save');
 local.set('compressed_sf','CMP:'+escape(JSON.stringify({slot:7})));
 assert.equal(JSON.parse(c.getStorageCompress('compressed_sf')).slot,7,'compressed localStorage migrates');
-gameFiles.set('/pc_sf.sav',escape(JSON.stringify({slot:8})));
+gameFiles.set('/__yuri_assist__/tyrano-legacy-save/pc_sf.sav',escape(JSON.stringify({slot:8})));
 assert.equal(JSON.parse(c.getStorage('pc_sf','file')).slot,8,'Windows .sav copied through game server');
-assert(gameFiles.has('/pc_sf.sav'),'original .sav retained');
+assert(gameFiles.has('/__yuri_assist__/tyrano-legacy-save/pc_sf.sav'),'original .sav retained');
 local.set('corrupted_sf','broken bytes');
 assert.throws(()=>c.getStorage('corrupted_sf','webstorage'),/save/i);
 assert.throws(()=>c.setStorage('corrupted_sf',{empty:true},'webstorage'),/save/i);

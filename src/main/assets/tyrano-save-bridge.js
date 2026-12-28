@@ -60,10 +60,10 @@ function migrate(key,type){
   catch(_){fail(key,'Save WebView cũ không đọc được.');}
  }
  // A Windows file-mode game may ship a .sav next to index.html. Read only
- // this exact conventional filename via its existing local game server.
+ // this exact conventional filename via its token-guarded read-only route.
  // No original file is modified, renamed or removed.
  if(type==='file'&&/^[^/\\:\x00-\x1f][^/\\:\x00-\x1f]*$/.test(key)&&key!=='.'&&key!=='..'){
-  var x=request('GET','/'+encodeURIComponent(key+'.sav'));
+  var x=request('GET','/__yuri_assist__/tyrano-legacy-save/'+encodeURIComponent(key+'.sav'));
   if(x.status===200){try{return decodeOld(x.responseText,'file');}catch(_){fail(key,'Save PC cũ không đọc được.');}}
   if(x.status!==404)fail(key,'Không kiểm tra được save PC (HTTP '+x.status+').');
  }

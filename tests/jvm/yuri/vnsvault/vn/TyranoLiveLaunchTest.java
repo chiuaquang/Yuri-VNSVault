@@ -89,6 +89,31 @@ public final class TyranoLiveLaunchTest{
    HttpURLConnection missing=saveRequest(server,"GET",server.token);
    try{ok(missing.getResponseCode()==404,"Tyrano same save key is isolated by game id");}finally{missing.disconnect();}
   }
+  // Exact sample packaging shape: standalone PC saves beside the EXE,
+  // loose browser game in resources/app, project config selects file mode.
+  File desktop=new File(tmp,"desktop"),app=new File(desktop,"resources/app");
+  SavedTranslationLaunchTest.write(new File(app,"index.html"),"<html></html>");
+  SavedTranslationLaunchTest.write(new File(app,"tyrano/libs.js"),"// fixture");
+  SavedTranslationLaunchTest.write(new File(app,"data/system/Config.tjs"),";configSave=file\n;projectID=fixture\n");
+  File outerSave=new File(desktop,"fixture_sf.sav");
+  SavedTranslationLaunchTest.write(outerSave,"%7B%22slot%22%3A1%7D");
+  SavedTranslationLaunchTest.write(new File(desktop,"other_sf.sav"),"not this project");
+  Game electronGame=Game.detect(app);
+  try(LocalServer server=SavedTranslationLaunchTest.openTestServer(c,electronGame,true)){
+   String route=server.host()+"/__yuri_assist__/tyrano-legacy-save/";
+   HttpURLConnection permitted=server.openLocal(route+"fixture_sf.sav","GET",java.util.Collections.singletonMap("X-Tsumigeya-Token",server.token));
+   try{ok(CoreTest.body(permitted).equals("%7B%22slot%22%3A1%7D"),"Tyrano signed route reads declared project outer save");}finally{permitted.disconnect();}
+   HttpURLConnection otherSave=server.openLocal(route+"other_sf.sav","GET",java.util.Collections.singletonMap("X-Tsumigeya-Token",server.token));
+   try{ok(otherSave.getResponseCode()==404,"Tyrano outer route excludes other project");}finally{otherSave.disconnect();}
+   HttpURLConnection noToken=server.openLocal(route+"fixture_sf.sav","GET",java.util.Collections.emptyMap());
+   try{ok(noToken.getResponseCode()==403,"Tyrano legacy save requires token");}finally{noToken.disconnect();}
+  }
+  boolean traversalRejected=false;try{LocalServer.tyranoLegacySave(app,"../fixture_sf.sav");}catch(IOException e){traversalRejected=true;}
+  ok(traversalRejected,"Tyrano legacy save rejects traversal");
+  File symlink=new File(desktop,"fixture_tyrano_data.sav");Files.createSymbolicLink(symlink.toPath(),outerSave.toPath());
+  boolean linkRejected=false;try{LocalServer.tyranoLegacySave(app,symlink.getName());}catch(IOException e){linkRejected=true;}
+  ok(linkRejected,"Tyrano legacy save refuses symlinks");
+  ok(Files.readString(outerSave.toPath()).equals("%7B%22slot%22%3A1%7D"),"Tyrano outer PC save untouched");
   File assets=new File(tmp,"asset-case");assets.mkdirs();
   File bg=new File(assets,"BgImage");bg.mkdirs();
   for(int i=0;i<512;i++)SavedTranslationLaunchTest.write(new File(bg,"Image"+i+".PNG"),"fixture");
