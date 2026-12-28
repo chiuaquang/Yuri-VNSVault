@@ -1,0 +1,1 @@
+package android.net; public final class Uri { String uri; Uri(String x){uri=x;} public static Uri parse(String x){return new Uri(x);} public Builder buildUpon(){return new Builder(uri);} public static class Builder {String s;Builder(String x){s=x;} public Builder appendPath(String p){s+="/"+p;return this;} public Uri build(){return new Uri(s);}}}

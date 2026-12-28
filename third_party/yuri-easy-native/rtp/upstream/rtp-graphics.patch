@@ -1,0 +1,82 @@
+--- a/src/filefinder_rtp.cpp
++++ b/src/filefinder_rtp.cpp
+@@ -16,6 +16,7 @@
+  */
+ 
+ #include "filefinder_rtp.h"
++#include <algorithm>
+ #include "output.h"
+ #include "player.h"
+ #include "registry.h"
+@@ -89,7 +90,13 @@
+ 	env->ReleaseStringUTFChars(return_string, js);
+ 	env->DeleteLocalRef(sdl_activity);
+ 	env->DeleteLocalRef(cls);
+-	AddPath(cs + "/" + version_str);
++	// Preserve the user-selected original RTP before the licensed replacement.
++	if (!cs.empty()) AddPath(cs + "/" + version_str);
++	// The upstream Android branch skips generic --rtp-path processing.
++	// APK directory enumeration can omit subdirectories; use the native
++	// supported APK ZIP filesystem for this graphics-only fallback instead.
++	yuri_graphics = FileFinder::Root().Create("apk://yuri-rtp-graphics.zip");
++	if (yuri_graphics) Output::Debug("Yuri EasyRPG replacement graphics available");
+ #elif defined(USE_WINE_REGISTRY) || defined(_WIN32)
+ 	std::string const product = "RPG" + version_str;
+ 	if (Player::IsRPG2k()) {
+@@ -311,9 +318,41 @@
+ Filesystem_Stream::InputStream FileFinder_RTP::Lookup(std::string_view dir, std::string_view name, const Span<const std::string_view> exts) const {
+ 	if (!disable_rtp) {
+ 		bool is_rtp_asset;
+-		auto is = LookupInternal(lcf::ReaderUtil::Normalize(dir), lcf::ReaderUtil::Normalize(name), exts, is_rtp_asset);
+-
+ 		std::string lcase = lcf::ReaderUtil::Normalize(dir);
++		std::string normalized_name = lcf::ReaderUtil::Normalize(name);
++		auto is = LookupInternal(lcase, normalized_name, exts, is_rtp_asset);
++
++#ifdef __ANDROID__
++		// Original game and original/user RTP have been tried first. This
++		// separately mounted set contains public licensed replacement PNGs,
++		// never audio or executable resources, and never mutates the game.
++		if (!is && yuri_graphics) {
++			auto graphics_dirs = Utils::MakeSvArray("backdrop", "battle", "battle2",
++				"battlecharset", "battleweapon", "charset", "chipset", "faceset",
++				"frame", "gameover", "monster", "panorama", "picture", "system", "system2", "title");
++			if (std::find(graphics_dirs.begin(), graphics_dirs.end(), lcase) != graphics_dirs.end()) {
++				auto png = Utils::MakeSvArray(".png");
++				auto path = yuri_graphics.FindFile(lcase, normalized_name, png);
++				if (path.empty()) {
++					// EasyRPG's replacement assets use official English names.
++					// Reuse official Player's localized RTP aliases rather than
++					// guessing replacements for unrelated assets.
++					const int version = Player::EngineVersion();
++					const auto english = version == 2000 ? RTP::Type::RPG2000_OfficialEnglish :
++						RTP::Type::RPG2003_OfficialEnglish;
++					for (auto type : RTP::LookupAnyToRtp(lcase, normalized_name, version)) {
++						const auto alias = RTP::LookupRtpToRtp(lcase, normalized_name, type, english);
++						if (!alias.empty()) path = yuri_graphics.FindFile(lcase, alias, png);
++						if (!path.empty()) break;
++					}
++				}
++				if (!path.empty()) {
++					is = yuri_graphics.OpenInputStream(path);
++					if (is) is_rtp_asset = true;
++				}
++			}
++		}
++#endif
+ 		bool is_audio_asset = lcase == "music" || lcase == "sound";
+ 
+ 		if (is_rtp_asset) {
+--- a/src/filefinder_rtp.h
++++ b/src/filefinder_rtp.h
+@@ -52,6 +52,10 @@
+ 
+ 	/** all RTP search paths */
+ 	search_path_list search_paths;
++#ifdef __ANDROID__
++	/** Licensed, graphics-only fallback searched after all user RTP paths. */
++	FilesystemView yuri_graphics;
++#endif
+ 	/** RTP was disabled with --disable-rtp */
+ 	bool disable_rtp = true;
+ 	/** Game has FullPackageFlag=1, RTP will still be used as RPG_RT does */

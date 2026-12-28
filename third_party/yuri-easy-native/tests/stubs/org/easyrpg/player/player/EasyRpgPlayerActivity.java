@@ -1,0 +1,1 @@
+package org.easyrpg.player.player; public class EasyRpgPlayerActivity extends android.app.Activity {public static final String TAG_COMMAND_LINE="command_line",TAG_SAVE_PATH="save_path",TAG_LOG_FILE="log_file",TAG_STANDALONE="standalone_mode";}
