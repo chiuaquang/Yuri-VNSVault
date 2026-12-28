@@ -22,6 +22,11 @@ public final class OnsScriptTest{
   check(exported.contains("`Chào bạn@\n")&&exported.contains("select \"Có\",*yes,\"Không\",*no")&&exported.contains("mov $1,\"internal string\"")&&exported.startsWith("; comment\r\n*define\r\n"),"Optional exported patch preserves command text and CRLF");
   Map<String,String> invalid=new HashMap<>();invalid.put("Hello there","Đừng @goto *bad");check(!OnsScript.runtime(g,invalid).containsKey("DHello there@"),"Reject added executable controls");
   Files.write(next.toPath(),"`Ignored\n".getBytes(StandardCharsets.UTF_8));Files.write(duplicate.toPath(),"textgosub *handler\n".getBytes(StandardCharsets.UTF_8));boolean rejected=false;try{OnsScript.runtime(g,rows);}catch(IOException e){rejected=true;}check(rejected,"Reject custom text callback engine behavior");
+  for(String command:new String[]{"getcselstr $0,0","getlog $0,0","getlogtext $0,0","if %1=1 gettext $0","csel \"Yes\",*yes"}){
+   Files.write(duplicate.toPath(),command.getBytes(StandardCharsets.UTF_8));boolean blocked=false;
+   try{OnsScript.catalog(g);}catch(IOException e){blocked=true;}
+   check(blocked,"Reject logic-facing display/history command: "+command);
+  }
   File encrypted=Files.createTempDirectory("yuri-ons-encrypted").toFile(),ef=new File(encrypted,"nscr_sec.dat");byte[] data=raw.getBytes(StandardCharsets.UTF_8);OnsScript.cipher(data,ef.getName());Files.write(ef.toPath(),data);
   Game eg=Game.detect(encrypted);check(OnsScript.runtime(eg,rows).get("DHello there@").equals("Chào bạn@")&&Arrays.equals(data,Files.readAllBytes(ef.toPath())),"Built-in five-byte encoded script read without rewriting");
   File legacy=Files.createTempDirectory("yuri-ons-legacy").toFile();Files.write(new File(legacy,"0.txt").toPath(),"*start\nこんにちは@\n".getBytes(Charset.forName("windows-31j")));
