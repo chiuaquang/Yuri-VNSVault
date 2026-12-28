@@ -29,10 +29,11 @@ public class ReleaseUpdateUiTest{
   a.getSharedPreferences("release_update",0).edit().putBoolean("automatic",false).commit();
   a.getSharedPreferences("appearance",0).edit().putString("mode","Tối").commit();YuriUi.apply(a);a.theme();
   a.introShowing=false;a.introFirst=false;a.tab="Cài đặt";a.render();a.showUpdateInfo();
-  ReleaseUpdate.Info demo=new ReleaseUpdate.Info("0.2.50","v0.2.50","• Ví dụ: cải thiện tốc độ dịch.\n• Ví dụ: giảm giật khi chơi RPG Maker.\n• Ví dụ: sửa lỗi giao diện.\n\nDữ liệu minh họa, không phải bản phát hành thật.",ReleaseUpdate.REPO+"/releases/tag/v0.2.50",ReleaseUpdate.REPO+"/releases/download/v0.2.50/Yuri-VNSVault-v0.2.50-arm64.apk",null,48900000);
+  String future="0.2."+(Integer.parseInt(a.versionName().split("\\.")[2])+1),tag="v"+future;
+  ReleaseUpdate.Info demo=new ReleaseUpdate.Info(future,tag,"• Ví dụ: cải thiện tốc độ dịch.\n• Ví dụ: giảm giật khi chơi RPG Maker.\n• Ví dụ: sửa lỗi giao diện.\n\nDữ liệu minh họa, không phải bản phát hành thật.",ReleaseUpdate.REPO+"/releases/tag/"+tag,ReleaseUpdate.REPO+"/releases/download/"+tag+"/Yuri-VNSVault-"+tag+"-arm64.apk",null,48900000);
   AlertDialog d=a.releaseNotice().createDialog(demo);d.show();Shadows.shadowOf(Looper.getMainLooper()).idle();
   View root=d.getWindow().getDecorView();
-  assertTrue(contains(root,"Có bản cập nhật mới"));assertTrue(contains(root,"v0.2.49"));assertTrue(contains(root,"v0.2.50"));
+  assertTrue(contains(root,"Có bản cập nhật mới"));assertTrue(contains(root,"v"+a.versionName()));assertTrue(contains(root,tag));
   assertTrue(contains(root,"Nội dung cập nhật"));assertTrue(contains(root,"Ví dụ: cải thiện tốc độ dịch."));
   assertEquals("Tải cập nhật",d.getButton(AlertDialog.BUTTON_POSITIVE).getText().toString().trim());assertNotNull(d.getButton(AlertDialog.BUTTON_NEUTRAL));assertNotNull(d.getButton(AlertDialog.BUTTON_NEGATIVE));
   float density=a.getResources().getDisplayMetrics().density;int w=Math.round(393*density),h=Math.round(760*density);

@@ -14,7 +14,7 @@ import android.os.Looper;
 public final class UpdateNotificationJob extends JobService {
  static final int JOB_ID=0x59555249, NOTIFICATION_ID=0x59555150, PERMISSION_REQUEST=81;
  static final String CHANNEL="yuri_app_updates", OPEN_ACTION="yuri.vnsvault.vn.OPEN_UPDATE";
- static final long PERIOD_MS=60L*60*1000, FLEX_MS=15L*60*1000;
+ static final long PERIOD_MS=15L*60*1000, FLEX_MS=5L*60*1000;
  static SharedPreferences prefs(Context c){return c.getSharedPreferences("release_update",0);}
  static boolean backgroundEnabled(Context c){return prefs(c).getBoolean("background",true);}
  static boolean permission(Context c){return Build.VERSION.SDK_INT<33||c.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED;}
@@ -31,7 +31,11 @@ public final class UpdateNotificationJob extends JobService {
   try{
    if(!backgroundEnabled(c)||!notificationsAllowed(c)){scheduler.cancel(JOB_ID);cancelNotice(c);return;}
    channel(c);
-   if(scheduler.getPendingJob(JOB_ID)!=null)return;
+   JobInfo existing=scheduler.getPendingJob(JOB_ID);
+   if(existing!=null&&existing.isPeriodic()&&existing.isPersisted()
+      &&existing.getIntervalMillis()==PERIOD_MS&&existing.getFlexMillis()==FLEX_MS)return;
+   // Rescheduling with the same ID migrates the old hourly persisted job.
+   // Do not cancel/recreate an already-correct job every time the UI opens.
    JobInfo job=new JobInfo.Builder(JOB_ID,new ComponentName(c,UpdateNotificationJob.class)).setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
      .setPersisted(true).setPeriodic(PERIOD_MS,FLEX_MS).build();
    scheduler.schedule(job);
@@ -61,11 +65,11 @@ public final class UpdateNotificationJob extends JobService {
  }
  private Thread worker;
  @Override public boolean onStartJob(JobParameters params){
-  if(!backgroundEnabled(this)||!notificationsAllowed(this))return false;
+  if(!backgroundEnabled(this)||!notificationsAllowed(this)||ReleaseUpdate.blocked(System.currentTimeMillis(),prefs(this).getLong("rate_limit_until",0)))return false;
   final Handler main=new Handler(Looper.getMainLooper());
   Thread task=new Thread(()->{
    ReleaseUpdate.Info info=null;
-   try{info=ReleaseUpdate.check();}catch(Exception ignored){}
+   try{info=ReleaseUpdate.check();}catch(ReleaseUpdate.RateLimited limit){prefs(this).edit().putLong("rate_limit_until",Math.max(limit.until,prefs(this).getLong("rate_limit_until",0))).apply();}catch(Exception ignored){}
    final ReleaseUpdate.Info result=info;Thread current=Thread.currentThread();
    main.post(()->{
     if(worker!=current)return;worker=null;

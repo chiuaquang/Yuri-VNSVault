@@ -2,6 +2,12 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
+## 0.2.51 — Thông báo cập nhật nhanh hơn
+- Kiểm tra phiên bản GitHub ngay khi mở ứng dụng (giới hạn chống gửi trùng khi chuyển cửa sổ), lặp khoảng 10 phút khi Yuri đang mở; bỏ cache 12 giờ cũ.
+- Thông báo nổi khi thoát ứng dụng: kiểm tra nền theo chu kỳ tối thiểu 15 phút, Android có thể trì hoãn; thay thế lịch 1 giờ từ phiên bản cũ. Không dùng Firebase, không yêu cầu dịch vụ chạy thường trực và không tự cài APK.
+- Giữ kiểm tra thủ công, nội dung cập nhật chính thức, quyền thông báo và chống báo trùng. Nếu GitHub giới hạn truy cập sẽ tạm lùi theo thời gian máy chủ, không gửi yêu cầu liên tục.
+- Giữ nguyên engine ARM64 đã biên dịch ở v0.2.50, versionCode 1 và chữ ký cũ.
+
 ## 0.2.50 — Tối ưu native RGSS, save và hiển thị thoại đã dịch
 - Sửa crash native khi khởi chạy game có tên UTF-8/ANSI trong Game.ini: kiểm tra UTF-8 trước khi dò encoding, kiểm tra kết quả iconv_open trước khi chuyển mã và có phương án Windows-1252 chỉ cho tên hiển thị. Log Traumerei Chapter 1 chỉ ra SIGSEGV trong libiconv / Config::readGameINI; đã kiểm tra lại đúng byte tiêu đề trên máy phát triển, không sửa file Game.ini của game.
 - RPG Maker XP/VX/VX Ace: mở trực tiếp tệp save/ảnh save mới theo đường dẫn hiện tại, không quét lại toàn bộ cache tài nguyên khi đang chơi. Giữ cache tĩnh cho Graphics/Audio/RTP, không tạo save giả, không sửa dữ liệu game.

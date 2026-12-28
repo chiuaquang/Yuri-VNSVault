@@ -24,6 +24,14 @@ public class ReleaseUpdateTest {
   check(!ReleaseUpdate.snoozed("0.2.50","0.2.50",1000+ReleaseUpdate.SNOOZE_INTERVAL,1000),"Reminder allowed after snooze expires");
   check(!ReleaseUpdate.due(2000,1000,ReleaseUpdate.SUCCESS_INTERVAL)&&ReleaseUpdate.due(2000,3000,ReleaseUpdate.SUCCESS_INTERVAL),"Periodic backoff and clock rollback");
   check(ReleaseUpdate.due(1000+ReleaseUpdate.RETRY_INTERVAL,1000,ReleaseUpdate.RETRY_INTERVAL),"Offline/network failure can retry later");
-  if(args.length>0){ReleaseUpdate.Info actual=ReleaseUpdate.parse(java.nio.file.Files.readString(java.nio.file.Paths.get(args[0])));check(actual.tag.equals("v0.2.49"),"Current public v0.2.49 release metadata parses");}
+  check(ReleaseUpdate.SUCCESS_INTERVAL==600000L&&ReleaseUpdate.RETRY_INTERVAL==120000L,"Active-app checks every 10 minutes and retry after 2 minutes");
+  check(ReleaseUpdate.foregroundInterval(true,true)==60000L&&ReleaseUpdate.foregroundInterval(false,true)==600000L,"Open/resume refreshes promptly; focus changes do not send repeated requests");
+  check(ReleaseUpdate.due(100000L,0,ReleaseUpdate.foregroundInterval(true,false)),"Cold launch can start immediately");
+  check(!ReleaseUpdate.due(100002,100000,ReleaseUpdate.foregroundInterval(true,true)),"No repeated GitHub requests every two seconds");
+  long now=1_000_000_000L,backoff=ReleaseUpdate.rateLimitUntil(now,"7200",null);
+  check(backoff==now+7200000L&&ReleaseUpdate.blocked(now,backoff)&&!ReleaseUpdate.blocked(backoff,backoff),"HTTP rate-limit delay honored until expiration");
+  check(ReleaseUpdate.rateLimitUntil(now,"bad",null)==now+3600000L,"Malformed HTTP retry header uses safe one-hour cooldown");
+
+  if(args.length>0){ReleaseUpdate.Info actual=ReleaseUpdate.parse(java.nio.file.Files.readString(java.nio.file.Paths.get(args[0])));check(actual.tag.equals("v"+actual.version),"Current public release metadata parses");}
  }
 }

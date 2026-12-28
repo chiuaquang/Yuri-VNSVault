@@ -9,7 +9,14 @@ import org.json.*;
 final class ReleaseUpdate {
  static final String REPO="https://github.com/chiuaquang/Yuri-VNSVault";
  static final String ENDPOINT="https://api.github.com/repos/chiuaquang/Yuri-VNSVault/releases/latest";
- static final long SUCCESS_INTERVAL=12L*60*60*1000, RETRY_INTERVAL=30L*60*1000, SNOOZE_INTERVAL=24L*60*60*1000;
+ // Foreground: fresh launch/resume can recheck promptly, but repeated
+ // focus changes must not flood the unauthenticated GitHub API.
+ static final long SUCCESS_INTERVAL=10L*60*1000, RETRY_INTERVAL=2L*60*1000, OPEN_INTERVAL=60L*1000,
+  RATE_LIMIT_INTERVAL=60L*60*1000, SNOOZE_INTERVAL=24L*60*60*1000;
+ static final class RateLimited extends IOException {
+  final long until;
+  RateLimited(long until){super("GitHub giới hạn truy cập");this.until=until;}
+ }
  static final int MAX_RESPONSE=256*1024;
  static final class Info {
   final String version,tag,notes,page,apk,plugin;
@@ -29,6 +36,16 @@ final class ReleaseUpdate {
   return false;
  }
  static boolean due(long now,long prior,long interval){return prior<=0||now<prior||now-prior>=interval;}
+ static long foregroundInterval(boolean freshResume,boolean priorSuccess){
+  return priorSuccess?(freshResume?OPEN_INTERVAL:SUCCESS_INTERVAL):RETRY_INTERVAL;
+ }
+ static boolean blocked(long now,long until){return until>now&&until-now<=24L*60*60*1000;}
+ static long rateLimitUntil(long now,String retryAfter,String resetEpoch){
+  long delay=RATE_LIMIT_INTERVAL;
+  try{long sec=Long.parseLong(retryAfter);if(sec>0&&sec<=86400)delay=Math.max(delay,sec*1000);}catch(Exception ignored){}
+  try{long sec=Long.parseLong(resetEpoch);long nowSec=now/1000;if(sec>nowSec&&sec-nowSec<=86400)delay=Math.max(delay,(sec-nowSec)*1000);}catch(Exception ignored){}
+  return now+Math.min(delay,24L*60*60*1000);
+ }
  static boolean snoozed(String version,String ignored,long now,long snoozeAt){return version.equals(ignored)&&!due(now,snoozeAt,SNOOZE_INTERVAL);}
  static Info parse(String json)throws Exception{
   JSONObject obj=new JSONObject(json);
@@ -53,10 +70,12 @@ final class ReleaseUpdate {
  }
  static Info check()throws Exception{
   HttpURLConnection conn=(HttpURLConnection)new URL(ENDPOINT).openConnection();
-  conn.setInstanceFollowRedirects(false);conn.setConnectTimeout(6500);conn.setReadTimeout(6500);
+  conn.setInstanceFollowRedirects(false);conn.setUseCaches(false);conn.setConnectTimeout(6500);conn.setReadTimeout(6500);
   conn.setRequestProperty("Accept","application/vnd.github+json");conn.setRequestProperty("User-Agent","Yuri-VNSVault-Update");
   try{
-   int status=conn.getResponseCode();if(status!=200)throw new IOException("GitHub HTTP "+status);
+   int status=conn.getResponseCode();
+   if(status==403||status==429)throw new RateLimited(rateLimitUntil(System.currentTimeMillis(),conn.getHeaderField("Retry-After"),conn.getHeaderField("X-RateLimit-Reset")));
+   if(status!=200)throw new IOException("GitHub HTTP "+status);
    try(InputStream in=conn.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){
     byte[] data=new byte[4096];int n;
     while((n=in.read(data))!=-1){if(out.size()+n>MAX_RESPONSE)throw new IOException("Phản hồi cập nhật quá lớn");out.write(data,0,n);}
