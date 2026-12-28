@@ -2,7 +2,8 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
-## 0.2.55 — Cải thiện TyranoScript (bản đang kiểm tra)
+## 0.2.55 — Cải thiện TyranoScript và EasyRPG (bản đang kiểm tra)
+- EasyRPG: mở bảng Dịch / Font ngay trong game, chọn model, bản dịch lưu sẵn/dịch câu mới, xuống dòng hội thoại, font gốc hoặc font thư viện và cỡ 10–14 px cho hội thoại tiếp theo. Đổi cặp ngôn ngữ ngay khi chưa nạp PO; nếu PO đã nạp, cặp mới hoặc gỡ toàn bộ PO áp dụng khi mở lại game để không trộn ngôn ngữ. Font mới chỉ xác nhận khi engine nạp thành công; ảnh chữ và font riêng của game có thể giữ nguyên.
 - Nhận diện gói TyranoScript Electron `app.asar` trong thư mục game, nhập tệp ASAR trực tiếp, ZIP/7z/RAR và thư mục. Quét nhanh chỉ đọc header, giải nén game đã chọn vào thư mục của Yuri, hỗ trợ thư mục `.asar.unpacked`, giữ game gốc và save đã có.
 - Bản dịch TyranoScript đã lưu được dùng ngay khi hiện thoại/lựa chọn, cả đoạn có nhiều dòng; chỉ gửi những câu chưa có bản dịch cho model. Khi bản dịch mới về muộn, cập nhật văn bản thuần đang đọc nếu vẫn đúng cảnh, không chạy lại lệnh game.
 - Trainer TyranoScript: bố cục sidebar và thẻ nội dung giống RPG Maker, căn giữa, cuộn bằng ngón tay trong cả danh sách lẫn khung ngoài; giữ thao tác kéo/đổi kích thước và không kích hoạt lệnh game khi vuốt.
