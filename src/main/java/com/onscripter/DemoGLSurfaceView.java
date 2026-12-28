@@ -89,6 +89,10 @@ class DemoRenderer extends GLSurfaceView_SDL.Renderer {
             flags.add("-f");
             flags.add(mBuilder.fontPath);
         }
+        if (mBuilder.yuriSavedTranslations != null) {
+            flags.add("--yuri-saved-translations");
+            flags.add(mBuilder.yuriSavedTranslations);
+        }
         if (mBuilder.screenshotPath != null) {
             flags.add("--screenshot-path");
             flags.add(mBuilder.screenshotPath);

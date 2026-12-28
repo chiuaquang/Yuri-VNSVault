@@ -1,0 +1,152 @@
+--- a/src/main/cpp/onscripter/ScriptHandler.h
++++ b/src/main/cpp/onscripter/ScriptHandler.h
+@@ -29,6 +29,7 @@
+ #include <string.h>
+ #include "BaseReader.h"
+ #include "ScriptDecoder.h"
++#include "YuriSavedTranslation.h"
+ #include "ScriptException.h"
+ 
+ #ifdef ANDROID
+@@ -261,6 +262,11 @@
+     BaseReader *cBR;
+ 
+     ScriptDecoder* decoder;
++    YuriSavedTranslation yuriTranslations;
++    bool setYuriTranslations(const char* path) {
++        if (!yuriTranslations.load(path)) return false;
++        delete decoder; decoder=new YuriUTF8Decoder(); return true;
++    }
+ private:
+     enum { OP_INVALID = 0, // 000
+            OP_PLUS    = 2, // 010
+--- a/src/main/cpp/onscripter/ScriptHandler.cpp
++++ b/src/main/cpp/onscripter/ScriptHandler.cpp
+@@ -223,16 +223,15 @@
+         bool ignore_clickstr_flag = false;
+         while(1){
+             if ( !ScriptDecoder::isOneByte(ch) ){
+-                addStringBuffer( ch );
+-                ch = *++buf;
+-                if (ch == 0x0a || ch == '\0') break;
+-                addStringBuffer( ch );
+-                buf++;
++                int bytes=decoder->getNumBytes(ch);
++                const char* start=buf;
++                while(bytes-- > 0 && *buf && *buf != 0x0a) addStringBuffer(*buf++);
++                if(buf==start) break;
+ #ifdef ENABLE_KOREAN
+                 while(*buf == '\t') buf ++; // prevent to eliminate space character. : by shlee
+ #endif
+                 if (!wait_script && !ignore_clickstr_flag &&
+-                    checkClickstr(buf-2) > 0)
++                    checkClickstr(start) > 0)
+                     wait_script = buf;
+                 ignore_clickstr_flag = false;
+             }
+@@ -282,8 +281,10 @@
+         ch = *++buf;
+         while (ch != '`' && ch != 0x0a && ch !='\0'){
+             if ( !ScriptDecoder::isOneByte(ch) ){
+-                addStringBuffer( ch );
+-                ch = *++buf;
++                int bytes=decoder->getNumBytes(ch);
++                while(bytes-- > 0 && *buf && *buf != 0x0a && *buf != '`') addStringBuffer(*buf++);
++                ch=*buf;
++                continue;
+             }
+             addStringBuffer( ch );
+             ch = *++buf;
+@@ -335,6 +336,13 @@
+ 
+     next_script = checkComma(buf);
+ 
++    if (text_flag && !is_internal_script) {
++        const char* translated=yuriTranslations.lookup('D',string_buffer);
++        if (translated != string_buffer && strlen(translated)<STRING_BUFFER_LENGTH-1) {
++            strcpy(string_buffer,translated); string_counter=strlen(string_buffer);
++        }
++    }
++
+     //printf("readToken [%s] len=%d [%c(%x)] %p\n", string_buffer, strlen(string_buffer), ch, ch, next_script);
+ 
+     return string_buffer;
+--- a/src/main/cpp/onscripter/ScriptParser.h
++++ b/src/main/cpp/onscripter/ScriptParser.h
+@@ -63,6 +63,7 @@
+ class ScriptParser
+ {
+ public:
++    bool setYuriTranslations(const char* path) { return script_h.setYuriTranslations(path); }
+     ScriptParser();
+     ~ScriptParser();
+ 
+--- a/src/main/cpp/onscripter/ONScripter_command.cpp
++++ b/src/main/cpp/onscripter/ONScripter_command.cpp
+@@ -825,7 +825,7 @@
+ 
+             // Text part
+             SelectLink *slink = new SelectLink();
+-            setStr( &slink->text, buf );
++            setStr( &slink->text, script_h.yuriTranslations.lookup('C',buf) );
+             //printf("Select text %s\n", slink->text);
+ 
+             // Label part
+--- a/src/main/cpp/onscripter/ONScripter_text.cpp
++++ b/src/main/cpp/onscripter/ONScripter_text.cpp
+@@ -254,11 +254,13 @@
+     if ( lookback_flag ){
+         current_page->add( text[0] );
+         if (text[1]) current_page->add( text[1] );
++        if (decoder->getNumBytes(text[0]) == 3) current_page->add(text[2]);
+     }
+ }
+ 
+ void ONScripter::drawString( const char *str, uchar3 color, FontInfo *info, bool flush_flag, SDL_Surface *surface, SDL_Rect *rect, AnimationInfo *cache_info, bool pack_hankaku, bool single_line, ScriptDecoder* decoder)
+ {
++    if (!decoder && *str && script_h.yuriTranslations.active() && script_h.yuriTranslations.validUtf8(str)) decoder=script_h.decoder;
+     if (!decoder && *str) {
+         ScriptDecoder* decoders[2] = { script_h.getSystemLanguageText()->decoder, script_h.decoder };
+         decoder = ScriptDecoder::chooseDecoderForTextFromList(str, decoders, 2);
+@@ -454,7 +456,8 @@
+             if (script_h.decoder->getNumBytes(out_text[0]) > 1) {
+                 out_text[1] = current_page->text[i+1];
+                 if (script_h.decoder->getNumBytes(out_text[0]) == 3) {
+-                    out_text[2] = current_page->text[++i];
++                    out_text[2] = current_page->text[i+2];
++                    i++;
+                 }
+ 
+                 if ( checkLineBreak( current_page->text+i, &f_info ) )
+@@ -825,7 +828,7 @@
+ 
+ bool ONScripter::checkLineBreak(const char *buf, FontInfo *fi)
+ {
+-    if (!is_kinsoku) return false;
++    if (!is_kinsoku || script_h.yuriTranslations.active()) return false;
+     
+     // check start kinsoku
+     if (isStartKinsoku( buf+2 ) ||
+--- a/src/main/cpp/onscripter/onscripter_main.cpp
++++ b/src/main/cpp/onscripter/onscripter_main.cpp
+@@ -112,6 +112,8 @@
+ #ifdef ANDROID
+ extern "C"
+ {
++JNIEXPORT jint JNICALL JAVA_EXPORT_NAME(ONScripterView_nativeYuriSavedTranslationsVersion)(JNIEnv*, jclass) { return 1; }
++
+ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved)
+ {
+     ONScripter::JNI_VM = vm;
+@@ -400,6 +402,11 @@
+                 argv++;
+                 ons->setMenuLanguage(argv[0]);
+             }
++            else if ( !strcmp( argv[0]+1, "-yuri-saved-translations" ) ){
++                argc--; argv++;
++                if (!ons->setYuriTranslations(argv[0]))
++                    logw(stderr, "Yuri: saved dictionary unavailable, keeping original script\n");
++            }
+             else if ( !strcmp( argv[0]+1, "-audio-hq" )){
+                 ons->enableHQAudio();
+             }

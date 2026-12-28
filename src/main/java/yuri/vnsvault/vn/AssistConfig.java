@@ -8,7 +8,7 @@ final class AssistConfig {
  static boolean translationEnabled(Context c,Game g,String source,String target){
   SharedPreferences p=c.getSharedPreferences("translation",0);
   if(p.contains(g.id))return p.getBoolean(g.id,false); // respect intentional disable
-  if(!(Game.rgss(g.engine)||g.engine.startsWith("RPG Maker M")||g.engine.equals("Ren'Py")))return false;
+  if(!(Game.rgss(g.engine)||g.engine.startsWith("RPG Maker M")||g.engine.equals("Ren'Py")||g.engine.equals("NScripter")))return false;
   File file=TranslationLanguage.dictionary(c.getFilesDir(),g.id,source,target);return file.isFile()&&file.length()>2; // lightweight default even in UI; runtime filters unsafe rows
  }
  static String source(Context c,Game g){

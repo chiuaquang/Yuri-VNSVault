@@ -34,7 +34,7 @@ assist.enableTranslation=function(mode){try{
 };
 // Small revision poll; pull the full translation dictionary only when it changes.
 let revision=null,refreshing=false,lastEnabled=null,lastMode=null;
-setInterval(function(){if(refreshing||!String(assist.options.engine||'').startsWith('RPG Maker M'))return;refreshing=true;
+setInterval(function(){if(refreshing||(assist.options.engine!=='TyranoScript'&&!String(assist.options.engine||'').startsWith('RPG Maker M')))return;refreshing=true;
  fetch(base+'dictionary-state.json',{cache:'no-store'}).then(r=>{if(r.ok===false)throw Error('Trạng thái bản dịch lỗi');return r.json()}).then(st=>{
   if(assist.options.sourceLanguage&&st.sourceLanguage&&st.sourceLanguage!==assist.options.sourceLanguage||assist.options.targetLanguage&&st.targetLanguage&&st.targetLanguage!==assist.options.targetLanguage)return;
   const mode=st.displayMode||assist.options.displayMode||'translated';

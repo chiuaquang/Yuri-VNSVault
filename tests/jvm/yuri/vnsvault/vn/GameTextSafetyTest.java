@@ -28,6 +28,11 @@ public class GameTextSafetyTest {
         String extraTranslated="Màu #AABBCC {{actor}} %{value} \\#[font_id] kết thúc";
         ok(TranslationCore.valid(extra,extraTranslated),"Preserve hex color, double-brace, Ruby format and bracket escape");
         ok(!TranslationCore.valid(extra,extraTranslated.replace("{{actor}}","{actor}"))&&!TranslationCore.valid(extra,extraTranslated.replace("#AABBCC","#000000")),"Reject altered braces or RGB tokens");
+        String easyTerm="%S dealt %V %U to %O.";
+        ok(TranslationCore.valid(easyTerm,"%S gây %V %U lên %O."),"EasyRPG preserves native subject/value/unit/object format placeholders");
+        ok(!TranslationCore.valid(easyTerm,"%S gây %V sát thương lên %O."),"EasyRPG rejects a missing native format token");
+        String easyMasked=ProtectedTranslation.mask(Collections.singletonList(easyTerm)).inputs.get(0);
+        ok(!easyMasked.contains("%S")&&!easyMasked.contains("%V")&&!easyMasked.contains("%U")&&!easyMasked.contains("%O"),"No native EasyRPG format token sent to model");
         String source="Find 【T01】 B1F, [player_name].\\C[27]\r\nThen open img/pictures/door.png.";
         String translated="Tìm 【T01】 B1F, [player_name].\\C[27]\r\nSau đó mở img/pictures/door.png.";
         ok(TranslationCore.valid(source,translated),"Preserve map marker, floor, actor variable, control code, file path and exact newline");

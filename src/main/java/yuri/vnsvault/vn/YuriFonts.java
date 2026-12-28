@@ -19,7 +19,7 @@ final class YuriFonts {
  }
  static final Entry[] BUILTIN={new Entry(SANS,"Noto Sans","NotoSans-Regular.ttf","ttf",true),new Entry(SERIF,"Noto Serif","NotoSerif-Regular.ttf","ttf",true)};
  static final String SAMPLE="Tiếng Việt – Truyện, chữ ă â ê ô ơ ư đ. Ắ Ắ Ữ Ỷ";
- static boolean supported(Game g){return g.engine.startsWith("RPG Maker M")||Game.rgss(g.engine)||g.engine.equals("Ren'Py");}
+ static boolean supported(Game g){return g.engine.startsWith("RPG Maker M")||Game.rgss(g.engine)||g.engine.equals("Ren'Py")||g.engine.equals("NScripter")||g.engine.equals("TyranoScript");}
  static File base(Context c){return new File(c.getFilesDir(),"yuri-fonts");}
  static SharedPreferences prefs(Context c){return c.getSharedPreferences("yuri-font-library",0);}
  static List<Entry> entries(Context c){

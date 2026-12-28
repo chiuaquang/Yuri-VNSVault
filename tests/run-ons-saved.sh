@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Run after JVM OnsScriptTest writes its binary fixture.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+fixture="$(realpath "$1")"; work="$(mktemp -d)"; trap 'rm -rf "$work"' EXIT
+cp -a third_party/onscripter-engine "$work/source"
+patch -d "$work/source" -p1 --batch --forward < tools/ons-saved-translation.patch
+r="$work/source/src/main/cpp/onscripter"
+g++ -std=c++11 -w -I "$r" tests/ons-saved-dictionary-test.cpp "$r/ScriptDecoder.cpp" "$r/sjis2utf16.cpp" -o "$work/dictionary"
+"$work/dictionary" "$fixture"
+mkdir "$work/game"
+printf '%s\n' ';mode800' '*define' 'game' '*start' '`Hello there@' '`Second line`' '"Quoted text"' 'select "Yes",*yes,"No",*no' '*yes' 'end' > "$work/game/0.txt"
+g++ -std=c++11 -w -include cstdarg -DENABLE_ENGLISH -ffunction-sections -fdata-sections -Wl,--gc-sections -I "$r" tests/ons-script-token-test.cpp "$r/ScriptHandler.cpp" "$r/ScriptDecoder.cpp" "$r/sjis2utf16.cpp" -o "$work/tokens"
+"$work/tokens" "$work/game/" "$fixture"

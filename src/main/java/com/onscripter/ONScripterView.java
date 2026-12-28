@@ -96,6 +96,10 @@ public class ONScripterView extends DemoGLSurfaceView {
 
     // Native methods
     private native void nativeSetSentenceFontScale(double scale);
+    private static native int nativeYuriSavedTranslationsVersion();
+    public static boolean supportsYuriSavedTranslations() {
+        try {return nativeYuriSavedTranslationsVersion()==1;}catch(UnsatisfiedLinkError e){return false;}
+    }
     private native void nativeLoadSaveFile(int number);
     private native int nativeGetDialogFontSize();
 
@@ -475,6 +479,7 @@ public class ONScripterView extends DemoGLSurfaceView {
         String fontPath;
         @Nullable
         String screenshotPath;
+        @Nullable String yuriSavedTranslations;
         boolean useHQAudio;
         boolean renderOutline;
         boolean readParentAssets;
@@ -487,6 +492,10 @@ public class ONScripterView extends DemoGLSurfaceView {
         public Builder setFontPath(@NonNull String fontPath) {
             this.fontPath = fontPath;
             return this;
+        }
+
+        public Builder setYuriSavedTranslations(@NonNull String dictionaryPath) {
+            yuriSavedTranslations = dictionaryPath; return this;
         }
 
         public Builder setScreenshotPath(@NonNull String screenshotPath) {

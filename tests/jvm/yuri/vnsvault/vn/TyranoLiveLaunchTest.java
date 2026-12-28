@@ -1,0 +1,95 @@
+package yuri.vnsvault.vn;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.os.Environment;
+import java.io.*;
+import java.net.*;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import org.json.*;
+public final class TyranoLiveLaunchTest{
+ static void ok(boolean b,String msg){SavedTranslationLaunchTest.ok(b,msg);}
+ static JSONObject bridge(LocalServer server,String... texts)throws Exception{
+  HttpURLConnection live=(HttpURLConnection)new URL(server.host()+"/__yuri_assist__/live").openConnection();
+  live.setRequestProperty("Cookie",server.cookie());live.setRequestProperty("X-Tsumigeya-Token",server.token);live.setRequestMethod("POST");live.setDoOutput(true);
+  try(OutputStream out=live.getOutputStream()){out.write(new JSONObject().put("texts",new JSONArray(java.util.Arrays.asList(texts))).toString().getBytes(StandardCharsets.UTF_8));}
+  try{return new JSONObject(CoreTest.body(live)).getJSONObject("translations");}finally{live.disconnect();}
+ }
+ static HttpURLConnection saveRequest(LocalServer server,String method,String token)throws Exception{
+  HttpURLConnection h=(HttpURLConnection)new URL(server.host()+"/__tsumigeya__/save/tyrano/Z2FtZV9zZg.json").openConnection();
+  h.setRequestMethod(method);h.setRequestProperty("Cookie",server.cookie());h.setRequestProperty("X-Tsumigeya-Token",token);
+  return h;
+ }
+ static final class LanguageTransport implements LiveTranslationSession.Transport{
+  final java.util.List<String> from=new java.util.ArrayList<>();
+  public String detect(String sample){if(sample.contains("Bonjour"))return "fr";if(sample.contains("The door"))return "en";return "und";}
+  public String mlkit(String text,String source,String target){from.add(source);return "Dịch: "+text;}
+  public String http(String u,String b,String a){throw new AssertionError("Unexpected network");}
+  public String offline(String p,String t,String f,String to){throw new AssertionError("Unexpected provider");}
+ }
+
+ public static void main(String[] args)throws Exception{
+  File tmp=Files.createTempDirectory("tyrano-live").toFile();
+  Environment.downloads=new File(tmp,"Download");
+  Context c=new Context(new File(tmp,"app"),new File("src/main/assets"));
+  File root=new File(tmp,"Tyrano"),index=new File(root,"index.html"),scenario=new File(root,"data/scenario/scene.ks");
+  SavedTranslationLaunchTest.write(index,"<html><head></head><body></body></html>");
+  SavedTranslationLaunchTest.write(new File(root,"tyrano/libs.js"),"// original library fixture");
+  SavedTranslationLaunchTest.write(scenario,"Hello world[l]\n");
+  Game g=Game.detect(root);
+  ok(g!=null&&g.engine.equals("TyranoScript"),"Tyrano fixture recognized");
+  SharedPreferences p=c.getSharedPreferences("translation",0);
+  p.edit().putString(g.id+"-source-lang","en").putString(g.id+"-target-lang","vi").putBoolean(g.id,true).commit();
+  File dict=TranslationLanguage.dictionary(c.getFilesDir(),g.id,"en","vi");
+  SavedTranslationLaunchTest.write(dict,new JSONObject().put("Hello world","Xin chào thế giới").toString());
+  try(LocalServer server=SavedTranslationLaunchTest.openTestServer(c,g)){
+   ok(SavedTranslationLaunchTest.response(server,"translations.json").optString("Hello world").equals("Xin chào thế giới"),"Saved Tyrano dictionary served at launch");
+   HttpURLConnection page=server.openLocal(server.url(),"GET",java.util.Collections.emptyMap());
+   try{String html=CoreTest.body(page);ok(html.contains("android-loader.js")&&!html.contains("src=\"/__yuri_assist__/live.js"),"Tyrano uses own text/tag hook, never MV hook");}finally{page.disconnect();}
+   HttpURLConnection lib=server.openLocal(server.host()+"/tyrano/libs.js","GET",java.util.Collections.emptyMap());
+   try{String response=CoreTest.body(lib);ok(response.startsWith("// original library fixture")&&response.contains("__YuriTyranoSave"),"Tyrano save bootstrap appended before game init");}finally{lib.disconnect();}
+   HttpURLConnection save=saveRequest(server,"PUT",server.token);save.setDoOutput(true);
+   try(OutputStream out=save.getOutputStream()){out.write("{\"chapter\":3}".getBytes(StandardCharsets.UTF_8));}
+   try{ok(save.getResponseCode()==200,"Tyrano private save write over token bridge");}finally{save.disconnect();}
+   HttpURLConnection blocked=saveRequest(server,"GET","invalid-token");
+   try{ok(blocked.getResponseCode()==403,"Tyrano save private bridge blocks invalid session token");}finally{blocked.disconnect();}
+   ok(server.startLive("google","")&&server.live!=null,"Tyrano accepts existing Android live provider");
+   ok(SavedTranslationLaunchTest.response(server,"config.json").getBoolean("liveTranslation"),"Tyrano config exposes enabled live translation");
+   ok(bridge(server,"Hello world").optString("Hello world").equals("Xin chào thế giới"),"Tyrano live HTTP bridge returns cached translation with no provider network");
+   server.editTranslation("Hello world","Chào thế giới","en","vi");
+   ok(SavedTranslationLaunchTest.response(server,"translations.json").optString("Hello world").equals("Chào thế giới"),"Manual edit updates Tyrano runtime dictionary");
+   server.stopLive();
+   ok(!SavedTranslationLaunchTest.response(server,"config.json").getBoolean("liveTranslation"),"Tyrano live can stop");
+  }
+  // Same actual HTTP bridge and pair pinning used by the new Tyrano JS
+  // hook. An injected ML Kit transport makes the tests network-independent.
+  String english="The door is locked [name] and I cannot open it.",japanese="日本語の台詞です。",french="Bonjour, je parle français ici.";
+  for(String source:new String[]{"en","auto"}){
+   p.edit().putString(g.id+"-source-lang",source).commit();
+   LanguageTransport transport=new LanguageTransport();
+   try(LocalServer server=SavedTranslationLaunchTest.openTestServer(c,g,true)){
+    server.live=new LiveTranslationSession(server.dictionary,source,"vi","mlkit","","","",transport);
+    JSONObject rows=bridge(server,english,japanese,french,"&f.secret_code","voice_id123.ogg");
+    ok(rows.has(english)&&rows.optString(english).contains("[name]")&&TranslationCore.valid(english,rows.optString(english)),"Tyrano "+source+" bridge preserves protected parameters");
+    ok(!rows.has("&f.secret_code")&&!rows.has("voice_id123.ogg"),"Tyrano "+source+" bridge does not translate game identifiers");
+    if(source.equals("en"))ok(rows.length()==1&&!transport.from.isEmpty()&&transport.from.stream().allMatch("en"::equals),"Tyrano explicit English only");
+    else ok(rows.length()==3&&new java.util.ArrayList<>(new java.util.LinkedHashSet<>(transport.from)).equals(java.util.Arrays.asList("en","ja","fr")),"Tyrano auto mixed languages");
+   }
+  }
+  p.edit().putString(g.id+"-source-lang","en").putBoolean(g.id+"-live",true).commit();
+  try(LocalServer server=SavedTranslationLaunchTest.openTestServer(c,g,true)){
+   ok(!SavedTranslationLaunchTest.response(server,"config.json").getBoolean("liveTranslation"),"Tyrano skip-live opens without model");
+   HttpURLConnection saved=saveRequest(server,"GET",server.token);
+   try{ok(new JSONObject(CoreTest.body(saved)).getInt("chapter")==3,"Tyrano private save persists across new game session");}finally{saved.disconnect();}
+
+   ok(bridge(server,"Hello world").length()==0&&SavedTranslationLaunchTest.response(server,"translations.json").has("Hello world"),"Tyrano skip-live preserves saved dictionary");
+  }
+  Game other=Game.detect(root);
+  try(LocalServer server=SavedTranslationLaunchTest.openTestServer(c,other,true)){
+   HttpURLConnection missing=saveRequest(server,"GET",server.token);
+   try{ok(missing.getResponseCode()==404,"Tyrano same save key is isolated by game id");}finally{missing.disconnect();}
+  }
+  ok(Files.readString(new File(root,"tyrano/libs.js").toPath()).equals("// original library fixture"),"Tyrano original engine code preserved");
+  ok(Files.readString(scenario.toPath()).equals("Hello world[l]\n"),"Tyrano original script preserved");
+ }
+}
