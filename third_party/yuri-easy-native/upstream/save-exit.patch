@@ -1,0 +1,46 @@
+--- a/builds/android/app/src/main/java/org/easyrpg/player/player/EasyRpgPlayerActivity.java
++++ b/builds/android/app/src/main/java/org/easyrpg/player/player/EasyRpgPlayerActivity.java
+@@ -95,6 +95,20 @@
+     private int topInset = 0;
+ 
+     @Override
++    protected void onDestroy() {
++        final String yuriId = getIntent().getStringExtra("YURI_GAME_ID");
++        try {
++            // Upstream SDL closes/joins its native execution first.
++            super.onDestroy();
++        } finally {
++            if (yuriId != null) {
++                YuriLiveBridge.stop();
++                YuriSaveProvider.end(yuriId);
++            }
++        }
++    }
++
++    @Override
+     protected String[] getLibraries() {
+         return new String[] {
+             "SDL3",
+@@ -149,6 +163,22 @@
+ 
+         NavigationView navigationView = findViewById(R.id.nav_view);
+         navigationView.setNavigationItemSelectedListener(this);
++        if (getIntent().hasExtra("YURI_GAME_ID")) {
++            navigationView.getMenu().add("Yuri · Dịch / Font / Xuống dòng").setOnMenuItemClickListener(item -> {
++                new AlertDialog.Builder(this).setTitle("Yuri EasyRPG")
++                    .setMessage("Lưu game trước khi đổi font, model hoặc cặp ngôn ngữ. Thay đổi được áp dụng khi mở lại game từ Yuri.")
++                    .setNegativeButton("Quay lại game", null)
++                    .setPositiveButton("Mở Yuri", (dialog, which) -> {
++                        try {
++                            Intent main = new Intent().setClassName("yuri.vnsvault.vn", "yuri.vnsvault.vn.MainActivity");
++                            main.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
++                            main.putExtra("YURI_EASY_SETTINGS", getIntent().getStringExtra("YURI_GAME_ID"));
++                            startActivity(main);
++                        } catch (ActivityNotFoundException ignored) { }
++                    }).show();
++                return true;
++            });
++        }
+ 
+         // Screen orientation
+         if (SettingsManager.isForcedLandscape()) {

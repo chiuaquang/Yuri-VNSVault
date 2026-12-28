@@ -1,0 +1,123 @@
+--- a/src/game_interpreter.cpp
++++ b/src/game_interpreter.cpp
+@@ -26,6 +26,7 @@
+ #include <string>
+ #include <cassert>
+ #include "game_interpreter.h"
++#include "yuri_live_dialogue.h"
+ #include "async_handler.h"
+ #include "game_dynrpg.h"
+ #include "filefinder.h"
+@@ -914,10 +915,10 @@
+ 	return !is_base_frame;
+ }
+ 
+-std::vector<std::string> Game_Interpreter::GetChoices(int max_num_choices) {
++std::vector<std::string> Game_Interpreter::GetChoices(int max_num_choices, int at_index) {
+ 	const auto& frame = GetFrame();
+ 	const auto& list = frame.commands;
+-	auto& index = frame.current_command;
++	const int index = at_index < 0 ? frame.current_command : at_index;
+ 
+ 	// Let's find the choices
+ 	if (index + 1 >= static_cast<int>(list.size())) return {};
+@@ -964,27 +965,46 @@
+ 		return false;
+ 	}
+ 
++	// Resolve only show-message text, before mutating the event cursor.
++	// A pending request returns false so the interpreter retries next frame;
++	// rendering and SDL do not wait on network/model work.
++	std::vector<std::string> dialogue{ToString(com.string)};
++	int next = index + 1;
++	while (next < static_cast<int>(list.size())) {
++		const auto& next_cmd = ResolveEventCommand(list[next]);
++		if (static_cast<Cmd>(next_cmd.code) != Cmd::ShowMessage_2) break;
++		dialogue.push_back(ToString(next_cmd.string));
++		++next;
++	}
++	std::vector<std::string> choices;
++	if (next < static_cast<int>(list.size()) &&
++			static_cast<Cmd>(ResolveEventCommand(list[next]).code) == Cmd::ShowChoice) {
++		choices = GetChoices(4, next);
++	}
++	bool ready = YuriLive::Resolve(dialogue);
++	if (!YuriLive::Resolve(choices)) ready = false;
++	if (!ready) return false;
++
+ 	PendingMessage pm(Game_Message::CommandCodeInserter);
+ 	pm.SetIsEventMessage(true);
+ 	pm.SetFromForegroundInterpreter(main_flag);
+-
+-	// Set first line
+-	pm.PushLine(ToString(com.string));
+-
+-	++index;
+-
+-	// Check for continued lines via ShowMessage_2
+-	while (index < static_cast<int>(list.size())) {
+-		const auto& next_cmd = ResolveEventCommand(list[index]);
+-
+-		if (static_cast<Cmd>(next_cmd.code) == Cmd::ShowMessage_2) {
+-			pm.PushLine(ToString(next_cmd.string));
+-			++index;
+-		}
+-		else {
+-			break;
+-		}
++	// Player's native word-wrapping handles page length, but not embedded
++	// message commands or choices across pages. Limit wrapping to plain
++	// text without a face, choice or number input to preserve control flow.
++	bool plain = true;
++	for (const auto& row : dialogue) {
++		if (row.find('\\') != std::string::npos || row.find('\f') != std::string::npos || row.find('$') != std::string::npos) plain = false;
++	}
++	bool interactive = false;
++	if (next < static_cast<int>(list.size())) {
++		auto code = static_cast<Cmd>(ResolveEventCommand(list[next]).code);
++		interactive = code == Cmd::ShowChoice || code == Cmd::InputNumber;
++	}
++	if (plain && !interactive && Main_Data::game_system->GetMessageFaceName().empty() && YuriLive::WordWrap()) {
++		pm.SetWordWrapped(true);
+ 	}
++	for (auto& row : dialogue) pm.PushLine(std::move(row));
++	index = next;
+ 
+ 	// Handle Choices or number
+ 	if (index < static_cast<int>(list.size())) {
+@@ -992,7 +1012,7 @@
+ 		const auto& next_cmd = ResolveEventCommand(list[index]);
+ 
+ 		if (static_cast<Cmd>(next_cmd.code) == Cmd::ShowChoice) {
+-			std::vector<std::string> s_choices = GetChoices(4);
++			std::vector<std::string>& s_choices = choices;
+ 			// If choices fit on screen
+ 			if (static_cast<int>(s_choices.size()) <= (4 - pm.NumLines())) {
+ 				pm.SetChoiceCancelType(next_cmd.parameters[0]);
+@@ -1070,12 +1090,14 @@
+ 		return false;
+ 	}
+ 
++	std::vector<std::string> choices = GetChoices(4);
++	if (!YuriLive::Resolve(choices)) return false;
++
+ 	PendingMessage pm(Game_Message::CommandCodeInserter);
+ 	pm.SetIsEventMessage(true);
+ 	pm.SetFromForegroundInterpreter(main_flag);
+ 
+ 	// Choices setup
+-	std::vector<std::string> choices = GetChoices(4);
+ 	pm.SetChoiceCancelType(com.parameters[0]);
+ 	SetupChoices(choices, com.indent, pm);
+ 
+--- a/src/game_interpreter.h
++++ b/src/game_interpreter.h
+@@ -161,7 +161,7 @@
+ 	 *
+ 	 * @param max_num_choices The maximum number of choices to allow. Any choice with id >= this value (cancel handler) is ignored.
+ 	 */
+-	std::vector<std::string> GetChoices(int max_num_choices);
++	std::vector<std::string> GetChoices(int max_num_choices, int at_index = -1);
+ 
+ 	/**
+ 	 * Calculates operated value.
