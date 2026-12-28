@@ -91,6 +91,7 @@ class DemoRenderer extends GLSurfaceView_SDL.Renderer {
             flags.add("--yuri-saved-translations");
             flags.add(mBuilder.yuriSavedTranslations);
         }
+        if(mBuilder.yuriLiveLookup!=null){flags.add("--yuri-live-translations");}
         if (mBuilder.screenshotPath != null) {
             flags.add("--screenshot-path");
             flags.add(mBuilder.screenshotPath);

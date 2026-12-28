@@ -2,6 +2,13 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
+## 0.2.53 — Dịch trực tiếp và cải thiện engine (bản đang kiểm tra)
+- ONScripter: thêm dịch trực tiếp và đón trước trong phạm vi thoại/lựa chọn script UTF-8 Latin tương thích. Từ điển đã lưu luôn ưu tiên, dịch mới chạy nền không chặn render, giữ vị trí script/save. Có menu trạng thái, chọn model/cặp ngôn ngữ trong Xưởng và khởi chạy lại, cỡ chữ 85–120%; đo glyph tiếng Việt khi tự xuống dòng. Script/encoding chưa tương thích vẫn dùng bản gốc.
+- TyranoScript: chỉnh font đã nhập, cỡ chữ và độ rộng xuống dòng trong game, giữ nguyên khung tùy chỉnh/ảnh chữ; lựa chọn lưu riêng từng game. Dịch trực tiếp và bộ lưu game riêng được giữ.
+- EasyRPG WebAssembly: chỉ xác nhận khởi động khi có hình SDL hiển thị, hiển thị chẩn đoán màn đen và giảm lớp trung gian tải dữ liệu có cookie hợp lệ; không thay đổi engine khác.
+- Giải nén game: tính tiến độ theo tổng kích thước giải nén thật khi đọc được metadata; khi chưa biết tổng, hiển thị số byte/tốc độ và tiến độ không xác định, không hiển thị 0% giả. Giữ nút Nền và hàng đợi.
+- Giữ versionCode 1, chưa xác nhận gameplay/FPS trên thiết bị Android.
+
 ## 0.2.52 — Việt hóa thêm engine, chỉnh font và giải nén nền
 - RPG Maker XP/VX/VX Ace: giới hạn khung thoại tự đổi kích thước theo chiều rộng canvas game, không để đầu/cạnh khung bị cắt. Tự xuống dòng theo độ rộng thật, thử giảm cỡ chữ có giới hạn khi không đủ hàng; giữ nguyên câu và mã điều khiển. Trang thoại thuần chữ đủ điều kiện có thể vẽ lại an toàn sau khi chỉnh kích thước.
 - Menu Việt hóa RPG Maker: chọn font đã được nạp (gốc game, Noto Sans, Noto Serif, font nhập được chọn lúc mở game), chỉnh cỡ chữ 50–100%, bật/tắt tự xuống dòng và độ rộng Word Wrap 50–100% ngay khi chơi; lưu riêng từng game. Font nhập mới chưa nạp cần mở lại game.

@@ -32,6 +32,7 @@ final class EncryptedZipGameImport {
     }
     if(count!=h.getUncompressedSize())throw new IOException("ZIP dữ liệu không đầy đủ");
    }
+   ImportProgress.finish();
   }catch(ZipException e){
    if(e.getType()==ZipException.Type.WRONG_PASSWORD||e.getType()==ZipException.Type.CHECKSUM_MISMATCH)throw new ArchivePasswordRequired(true);
    if(e.getType()==ZipException.Type.UNSUPPORTED_ENCRYPTION)throw new IOException("Kiểu mã hóa ZIP này chưa được hỗ trợ");

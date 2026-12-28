@@ -44,7 +44,12 @@ public:
 };
 
 class YuriSavedTranslation {
+public:
+    typedef std::string (*LiveLookup)(char,const char*);
+private:
     std::unordered_map<std::string,std::string> rows;
+    LiveLookup liveLookup=nullptr;
+    std::string readyLive;
     static bool get32(FILE* f, uint32_t& out){
         unsigned char b[4]; if (::fread(b,1,4,f)!=4) return false;
         out=(uint32_t(b[0])<<24)|(uint32_t(b[1])<<16)|(uint32_t(b[2])<<8)|b[3];
@@ -73,12 +78,24 @@ public:
         if(!good||pending.empty())return false;
         rows.swap(pending);return true;
     }
-    bool active()const{return !rows.empty();}
+    bool live()const{return liveLookup!=nullptr;}
+    bool active()const{return !rows.empty()||live();}
+    void enableLive(LiveLookup lookup){liveLookup=lookup;}
     bool validUtf8(const char* text)const{ YuriUTF8Decoder d; for(char* p=const_cast<char*>(text);*p;){int n=0;if(!d.canConvertNextChar(p,&n))return false;p+=n;}return true;}
-    const char* lookup(char kind,const char* source)const{
-        if(rows.empty()||!source||!*source)return source;
+    const char* lookup(char kind,const char* source){
+        if(!active()||!source||!*source)return source;
         std::string key(1,kind);key+=source;auto found=rows.find(key);
-        return found==rows.end()?source:found->second.c_str();
+        if(found!=rows.end()){
+            // Saved exact translation wins. Observe its position for nonblocking
+            // prefetch only; never replace a saved row with a speculative result.
+            if(liveLookup)liveLookup(kind,source);
+            return found->second.c_str();
+        }
+        if(!liveLookup||key.size()>4008||!validUtf8(source))return source;
+        readyLive=liveLookup(kind,source);
+        if(readyLive.empty()||readyLive.size()>4008||readyLive.find('\0')!=std::string::npos||
+            readyLive.find('\r')!=std::string::npos||readyLive.find('\n')!=std::string::npos||!validUtf8(readyLive.c_str()))return source;
+        return readyLive.c_str();
     }
 };
 #endif

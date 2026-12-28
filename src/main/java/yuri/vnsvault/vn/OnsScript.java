@@ -89,7 +89,45 @@ final class OnsScript {
         if(token.startsWith(">"))return value+tail;
         return (token.startsWith("\"")?"\"":"")+value+tail;
     }
+    /** Approved source tokens and exact display-only replacement boundaries.
+        Native never asks the provider to translate arbitrary script strings. */
+    static final class Token {
+        final String key,body,before,after,context;
+        int index;
+        Token(char kind,String body,String before,String after,String context){
+            key=kind+(before+body+after);this.body=body;this.before=before;this.after=after;this.context=context;
+        }
+        String render(String value){
+            String text=checked(body,value);
+            if(text.equals(body))return null;
+            String result=before+text+after;
+            return result.getBytes(StandardCharsets.UTF_8).length<=MAX_TOKEN+8?result:null;
+        }
+    }
+    static final class Catalog {
+        final List<Token> ordered=new ArrayList<>();
+        final Map<String,Token> byKey=new LinkedHashMap<>();
+        final Map<String,List<Token>> byBody=new LinkedHashMap<>();
+        long units;
+        void add(Token t)throws IOException{
+            if(byKey.containsKey(t.key)||t.key.getBytes(StandardCharsets.UTF_8).length>MAX_TOKEN+8)return;
+            units+=t.key.length()+t.body.length()+t.before.length()+t.after.length()+t.context.length();
+            if(byKey.size()>=MAX_ROWS||units>16L*1024*1024)throw new IOException("Danh mục dịch trực tiếp NScripter quá lớn");
+            t.index=ordered.size();ordered.add(t);byKey.put(t.key,t);
+            byBody.computeIfAbsent(t.body,k->new ArrayList<>()).add(t);
+        }
+        LinkedHashMap<String,String> saved(Map<String,String> rows){
+            LinkedHashMap<String,String> out=new LinkedHashMap<>();
+            for(Token t:ordered){
+                String value=t.render(rows.get(t.body));if(value!=null)out.put(t.key,value);
+            }
+            return out;
+        }
+    }
     static Result transform(File f,Mapper mapper,Map<String,String> runtime)throws IOException{
+        return transform(f,mapper,runtime,null);
+    }
+    static Result transform(File f,Mapper mapper,Map<String,String> runtime,Catalog catalog)throws IOException{
         byte[] original=read(f);String raw;Charset cs=StandardCharsets.UTF_8;boolean utf8=true;
         try{raw=decode(original,cs);}catch(CharacterCodingException e){utf8=false;cs=Charset.forName("windows-31j");raw=decode(original,cs);}
         boolean safe=utf8&&!raw.startsWith("\ufeff")&&raw.codePoints().allMatch(c->c!=0&&(c<128||Character.UnicodeScript.of(c)==Character.UnicodeScript.LATIN||(c>=0x2000&&c<=0x206f)));
@@ -108,11 +146,16 @@ final class OnsScript {
                 Matcher m=CHOICE.matcher(line);StringBuffer b=new StringBuffer();
                 while(m.find()){
                     String src=m.group(1);String dst=valid(src)?checked(src,mapper.map(src,context)):src;
+                    if(catalog!=null&&valid(src))catalog.add(new Token('C',src,"","",context));
                     if(!src.equals(dst)){changed++;if(runtime!=null)runtime.put("C"+src,dst);}
                     m.appendReplacement(b,Matcher.quoteReplacement("\""+dst+"\""));
                 }m.appendTail(b);out.append(b);
             }else if(part!=null){
                 String dst=checked(part.body,mapper.map(part.body,context));
+                if(catalog!=null&&(!line.trim().startsWith(">")||englishMode)){
+                    String shape=runtimeToken(line,part,"\u0001");int at=shape.indexOf('\u0001');
+                    if(at>=0)catalog.add(new Token('D',part.body,shape.substring(0,at),shape.substring(at+1),context));
+                }
                 if(!dst.equals(part.body)){
                     changed++;
                     if(runtime!=null&&(!line.trim().startsWith(">")||englishMode))
@@ -131,7 +174,7 @@ final class OnsScript {
             out.append(ending);
         }
         byte[] result;
-        if(runtime!=null)result=original.clone(); // runtime never exports or rewrites a script
+        if(runtime!=null||catalog!=null)result=original.clone(); // runtime never exports or rewrites a script
         else try{
             ByteBuffer b=cs.newEncoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT).encode(CharBuffer.wrap(out));result=new byte[b.remaining()];b.get(result);
         }catch(CharacterCodingException e){throw new IOException("Bản dịch không biểu diễn được bằng encoding gốc NScripter",e);}
@@ -148,6 +191,16 @@ final class OnsScript {
             if(map.size()>MAX_ROWS)throw new IOException("Từ điển NScripter quá lớn");
         }
         return map;
+    }
+    static Catalog catalog(Game game)throws IOException{
+        Catalog catalog=new Catalog();
+        List<File> fs=files(game);if(fs.isEmpty())throw new IOException("Dạng script NScripter chưa hỗ trợ dịch trực tiếp");
+        long size=0;for(File f:fs){
+            if((size+=f.length())>4L*MAX_FILE)throw new IOException("Script NScripter quá lớn");
+            Result r=transform(f,(text,context)->text,null,catalog);
+            if(!r.utf8Safe)throw new IOException("Game dùng encoding hoặc script tùy chỉnh chưa tương thích dịch trực tiếp NScripter.");
+        }
+        return catalog;
     }
     /** Binary lengths, not executable code. Native reader rejects invalid records. */
     static void write(File f,Map<String,String> map)throws IOException{

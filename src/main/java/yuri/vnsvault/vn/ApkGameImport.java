@@ -32,7 +32,7 @@ final class ApkGameImport {
             Map<String, String> outputs = choose(assets.keySet());
             if (outputs.isEmpty()) throw new IOException(UNSUPPORTED);
             long expected=0;
-            for(String key:outputs.keySet()){long size=assets.get(key).getSize();if(size<0||size>ArchivePath.MAX_BYTES-expected)throw new IOException("Dữ liệu game trong APK quá lớn");expected+=size;}
+            for(String key:outputs.keySet()){ImportProgress.check();long size=assets.get(key).getSize();if(size<0||size>ArchivePath.MAX_BYTES-expected)throw new IOException("Dữ liệu game trong APK quá lớn");expected+=size;}
             ImportProgress.expect(expected);
             long total = 0;
             byte[] bytes = new byte[FastZipGameImport.BUFFER];
@@ -49,18 +49,20 @@ final class ApkGameImport {
                 try (InputStream in = zip.getInputStream(entry); OutputStream out = new FileOutputStream(target)) {
                     int n;
                     while ((n = in.read(bytes)) != -1) {
-                        ImportProgress.bytes(n);
+                        ImportProgress.check();
                         written += n;
                         if (written > size || n > ArchivePath.MAX_BYTES - total)
                             throw new IOException("Dữ liệu APK vượt kích thước đã khai báo");
                         total += n;
                         crc.update(bytes, 0, n);
                         out.write(bytes, 0, n);
+                        ImportProgress.bytes(n);
                     }
                 }
                 if (written != size || (entry.getCrc() != -1 && entry.getCrc() != crc.getValue()))
                     throw new IOException("Dữ liệu APK bị lỗi CRC hoặc thiếu");
             }
+            ImportProgress.finish();
         }
     }
 

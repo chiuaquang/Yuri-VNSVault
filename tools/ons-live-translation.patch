@@ -1,0 +1,174 @@
+--- a/src/main/cpp/onscripter/ScriptHandler.h
++++ b/src/main/cpp/onscripter/ScriptHandler.h
+@@ -263,6 +263,13 @@
+ 
+     ScriptDecoder* decoder;
+     YuriSavedTranslation yuriTranslations;
++    std::string yuriCurrentText;
++    void setYuriLiveTranslations(YuriSavedTranslation::LiveLookup lookup) {
++        bool hadDecoder=yuriTranslations.active();
++        yuriTranslations.enableLive(lookup);
++        if(!hadDecoder){delete decoder;decoder=new YuriUTF8Decoder();}
++    }
++    void refreshYuriDisplayedText();
+     bool setYuriTranslations(const char* path) {
+         if (!yuriTranslations.load(path)) return false;
+         delete decoder; decoder=new YuriUTF8Decoder(); return true;
+--- a/src/main/cpp/onscripter/ScriptHandler.cpp
++++ b/src/main/cpp/onscripter/ScriptHandler.cpp
+@@ -201,6 +201,7 @@
+     markAsKidoku( buf );
+ 
+   readTokenTop:
++    yuriCurrentText.clear();
+     string_counter = 0;
+     char ch = *buf;
+     if (ch == ';'){ // comment
+@@ -337,6 +338,7 @@
+     next_script = checkComma(buf);
+ 
+     if (text_flag && !is_internal_script) {
++        if(yuriTranslations.live())yuriCurrentText=string_buffer;
+         const char* translated=yuriTranslations.lookup('D',string_buffer);
+         if (translated != string_buffer && strlen(translated)<STRING_BUFFER_LENGTH-1) {
+             strcpy(string_buffer,translated); string_counter=strlen(string_buffer);
+@@ -348,6 +350,14 @@
+     return string_buffer;
+ }
+ 
++void ScriptHandler::refreshYuriDisplayedText(){
++    if(!yuriTranslations.live()||yuriCurrentText.empty()||!text_flag||is_internal_script)return;
++    const char* translated=yuriTranslations.lookup('D',yuriCurrentText.c_str());
++    if(translated!=yuriCurrentText.c_str()&&strlen(translated)<STRING_BUFFER_LENGTH-1){
++        strcpy(string_buffer,translated);string_counter=strlen(string_buffer);
++    }
++}
++
+ const char *ScriptHandler::readLabel()
+ {
+     end_status = END_NONE;
+--- a/src/main/cpp/onscripter/ScriptParser.h
++++ b/src/main/cpp/onscripter/ScriptParser.h
+@@ -64,6 +64,7 @@
+ {
+ public:
+     bool setYuriTranslations(const char* path) { return script_h.setYuriTranslations(path); }
++    void setYuriLiveTranslations(YuriSavedTranslation::LiveLookup lookup) {script_h.setYuriLiveTranslations(lookup);}
+     ScriptParser();
+     ~ScriptParser();
+ 
+--- a/src/main/cpp/onscripter/onscripter_main.cpp
++++ b/src/main/cpp/onscripter/onscripter_main.cpp
+@@ -110,9 +110,31 @@
+ }
+ 
+ #ifdef ANDROID
++static std::string yuriLiveLookupJava(char kind,const char* source){
++    if(!ONScripter::JNI_VM||!ONScripter::JavaONScripter||!ONScripter::JavaONScripterClass)return std::string();
++    JNIEnv* env=nullptr;
++    // This is the existing Java renderer thread. Never attach or block for a callback.
++    if(ONScripter::JNI_VM->GetEnv(reinterpret_cast<void**>(&env),JNI_VERSION_1_2)!=JNI_OK||!env)return std::string();
++    jmethodID method=env->GetMethodID(ONScripter::JavaONScripterClass,"yuriLiveTranslation","(ILjava/lang/String;)Ljava/lang/String;");
++    if(!method||env->ExceptionCheck()){env->ExceptionClear();return std::string();}
++    jstring text=env->NewStringUTF(source);
++    if(!text||env->ExceptionCheck()){env->ExceptionClear();return std::string();}
++    jstring result=(jstring)env->CallObjectMethod(ONScripter::JavaONScripter,method,(jint)kind,text);
++    env->DeleteLocalRef(text);
++    if(env->ExceptionCheck()){env->ExceptionClear();return std::string();}
++    if(!result)return std::string();
++    std::string value;
++    if(env->GetStringUTFLength(result)<=4008){
++        const char* chars=env->GetStringUTFChars(result,nullptr);
++        if(chars){value=chars;env->ReleaseStringUTFChars(result,chars);}
++    }
++    env->DeleteLocalRef(result);
++    if(env->ExceptionCheck()){env->ExceptionClear();return std::string();}
++    return value;
++}
+ extern "C"
+ {
+-JNIEXPORT jint JNICALL JAVA_EXPORT_NAME(ONScripterView_nativeYuriSavedTranslationsVersion)(JNIEnv*, jclass) { return 1; }
++JNIEXPORT jint JNICALL JAVA_EXPORT_NAME(ONScripterView_nativeYuriSavedTranslationsVersion)(JNIEnv*, jclass) { return 2; }
+ 
+ JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM *vm, void *reserved)
+ {
+@@ -407,6 +429,9 @@
+                 if (!ons->setYuriTranslations(argv[0]))
+                     logw(stderr, "Yuri: saved dictionary unavailable, keeping original script\n");
+             }
++            else if ( !strcmp( argv[0]+1, "-yuri-live-translations" ) ){
++                ons->setYuriLiveTranslations(yuriLiveLookupJava);
++            }
+             else if ( !strcmp( argv[0]+1, "-audio-hq" )){
+                 ons->enableHQAudio();
+             }
+--- a/src/main/cpp/onscripter/ONScripter_text.cpp
++++ b/src/main/cpp/onscripter/ONScripter_text.cpp
+@@ -23,6 +23,16 @@
+ 
+ #include "utf8_decode.h"
+ #include "ONScripter.h"
++#include "YuriTextMetrics.h"
++
++static int yuriGlyphAdvance(FontInfo* info,unsigned short code){
++    int advance=0;
++    if(info->ttf_font[0]) TTF_GlyphMetrics((TTF_Font*)info->ttf_font[0],code,NULL,NULL,NULL,NULL,&advance);
++    return advance>0?advance:0;
++}
++static int yuriWordWidth(FontInfo* info,const char* text,size_t length){
++    return yuriGlyphAdvance(info,' ')+yuriUtf8WordAdvance(text,length,[&](unsigned short code){return yuriGlyphAdvance(info,code);});
++}
+ 
+ #define IS_ROTATION_REQUIRED(x)	\
+     (decoder->getNumBytes(*x) == 1 ||                                    \
+@@ -346,7 +356,9 @@
+                     if (*str == ' ') {
+                         int advanced, accum_advance = 0;
+                         i = 1;
+-                        while(str[i]) {
++                        if(script_h.yuriTranslations.active() && decoder==script_h.decoder)
++                            accum_advance=yuriWordWidth(info,str+1,strlen(str+1));
++                        else while(str[i]) {
+                             advanced = 0;
+                             if (info->ttf_font[0])
+                                 TTF_GlyphMetrics( (TTF_Font*)info->ttf_font[0], str[i], NULL, NULL, NULL, NULL, &advanced );
+@@ -358,7 +370,7 @@
+                         if (info->willBeEndOfLine(accum_advance)) {
+                             if (single_line) break;
+                             info->newLine();
+-                            if (str[i] == ' ') str++;
++                            if ((script_h.yuriTranslations.active()&&decoder==script_h.decoder)||str[i] == ' ') str++;
+                         }
+                     }
+ #endif
+@@ -477,7 +489,9 @@
+                 int advanced, accum_advance = 0;
+ 
+                 // Scan the next characters till the next space and get the accumulated character advance (word width)
+-                while(index < current_page->text_count) {
++                if(script_h.yuriTranslations.active())
++                    accum_advance=yuriWordWidth(&f_info,script+index,current_page->text_count-index);
++                else while(index < current_page->text_count) {
+                     advanced = 0;
+                     if (f_info.ttf_font[0]) {
+                         TTF_GlyphMetrics( (TTF_Font*)f_info.ttf_font[0], script[index], NULL, NULL, NULL, NULL, &advanced );
+@@ -741,6 +755,8 @@
+ 
+ int ONScripter::textCommand()
+ {
++    if(string_buffer_offset==0 && line_enter_status<=1)
++        script_h.refreshYuriDisplayedText();
+     if (line_enter_status <= 1 && (!pretextgosub_label || saveon_flag) && internal_saveon_flag){
+         storeSaveFile();
+         internal_saveon_flag = false;
+@@ -1208,7 +1224,9 @@
+                 int advanced, accum_advance = 0;
+ 
+                 // Scan the next characters till the next space and get the accumulated character advance (word width)
+-                while(script[index] != '\0') {
++                if(script_h.yuriTranslations.active())
++                    accum_advance=yuriWordWidth(&sentence_font,script+index,strlen(script+index));
++                else while(script[index] != '\0') {
+                     // Skip scanning color changes from the script
+                     if (script[index] == '#') {
+                         for (int i = 1; i <= 6; i++) {

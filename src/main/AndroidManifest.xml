@@ -22,6 +22,7 @@
 <activity android:name=".TranslatorActivity" android:exported="false" android:configChanges="orientation|screenSize|keyboardHidden"/>
 <activity android:name=".ONSActivity" android:process=":ons" android:exported="false" android:screenOrientation="landscape" android:configChanges="orientation|screenSize|keyboardHidden"/>
 <activity android:name=".PlayerActivity" android:exported="false" android:configChanges="orientation|screenSize|keyboardHidden" android:screenOrientation="landscape"/>
+<provider android:name=".OnsLiveProvider" android:authorities="${applicationId}.onsTranslation" android:exported="false"/>
 <provider android:name=".RgssTranslationProvider" android:authorities="${applicationId}.rgssTranslation" android:exported="false"/>
 <provider android:name=".NativeDictionaryProvider" android:authorities="yuri.vnsvault.renpy.dictionary" android:exported="true" android:readPermission="yuri.vnsvault.permission.RENPY_BRIDGE" android:writePermission="yuri.vnsvault.permission.RENPY_BRIDGE"/>
 </application></manifest>

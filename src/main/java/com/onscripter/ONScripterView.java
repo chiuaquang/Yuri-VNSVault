@@ -97,8 +97,18 @@ public class ONScripterView extends DemoGLSurfaceView {
     // Native methods
     private native void nativeSetSentenceFontScale(double scale);
     private static native int nativeYuriSavedTranslationsVersion();
+    public interface YuriLiveLookup {String lookup(int kind,String source);}
+    public static boolean supportsYuriLiveTranslations() {
+        try{return nativeYuriSavedTranslationsVersion()>=2;}catch(UnsatisfiedLinkError e){return false;}
+    }
+    /** Invoked only at a native display/choice token boundary. Implementations
+        must return a cached value or null, never perform I/O or wait. */
+    @Keep protected String yuriLiveTranslation(int kind,String source) {
+        YuriLiveLookup lookup=mRenderer.mBuilder.yuriLiveLookup;
+        return lookup==null||mHasExit?null:lookup.lookup(kind,source);
+    }
     public static boolean supportsYuriSavedTranslations() {
-        try {return nativeYuriSavedTranslationsVersion()==1;}catch(UnsatisfiedLinkError e){return false;}
+        try {return nativeYuriSavedTranslationsVersion()>=1;}catch(UnsatisfiedLinkError e){return false;}
     }
     private native void nativeLoadSaveFile(int number);
     private native int nativeGetDialogFontSize();
@@ -484,6 +494,7 @@ public class ONScripterView extends DemoGLSurfaceView {
         @Nullable
         String screenshotPath;
         @Nullable String yuriSavedTranslations;
+        @Nullable YuriLiveLookup yuriLiveLookup;
         boolean useHQAudio;
         boolean renderOutline;
         boolean readParentAssets;
@@ -502,6 +513,8 @@ public class ONScripterView extends DemoGLSurfaceView {
             this.fontPath = fontPath;
             return this;
         }
+
+        public Builder setYuriLiveLookup(@NonNull YuriLiveLookup lookup){yuriLiveLookup=lookup;return this;}
 
         public Builder setYuriSavedTranslations(@NonNull String dictionaryPath) {
             yuriSavedTranslations = dictionaryPath; return this;

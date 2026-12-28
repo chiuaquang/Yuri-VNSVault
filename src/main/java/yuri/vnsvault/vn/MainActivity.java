@@ -288,7 +288,11 @@ public class MainActivity extends Activity {
   GameImportService.Snapshot running=GameImportService.snapshot();if(running==null||!running.token.equals(token))return;
   dismissImportProgress();
   ProgressDialog d=new ProgressDialog(this);d.setTitle(running.title);d.setMessage(running.message);
-  d.setProgressStyle(ProgressDialog.STYLE_HORIZONTAL);d.setMax(100);d.setIndeterminate(running.percent<0);d.setProgress(Math.max(0,running.percent));d.setCancelable(false);
+  d.setProgressStyle(ProgressDialog.STYLE_HORIZONTAL);d.setMax(100);
+  // ImportProgress reports the verified byte percentage in the message.
+  // Suppress Android's generic "0/100" and "0%" labels while total is unknown.
+  d.setProgressNumberFormat(null);d.setProgressPercentFormat(null);
+  d.setIndeterminate(running.percent<0);if(running.percent>=0)d.setProgress(running.percent);d.setCancelable(false);
   d.setButton(DialogInterface.BUTTON_NEGATIVE,"Hủy",(x,i)->{});d.setButton(DialogInterface.BUTTON_NEUTRAL,"Nền",(x,i)->{});d.show();
   importProgressDialog=d;importDialogToken=token;
   d.getButton(DialogInterface.BUTTON_NEGATIVE).setOnClickListener(v->{GameImportService.cancel(token);d.getButton(DialogInterface.BUTTON_NEGATIVE).setEnabled(false);d.setMessage("Đang hủy và dọn tệp tạm…");});
@@ -306,7 +310,7 @@ public class MainActivity extends Activity {
   GameImportService.Snapshot s=GameImportService.snapshot();updateImportBanner(s);
   if(importProgressDialog!=null){
    if(s==null||!s.token.equals(importDialogToken))dismissImportProgress();
-   else{importProgressDialog.setMessage(s.message+(s.waiting>0?"\n"+s.waiting+" game đang chờ":""));importProgressDialog.setIndeterminate(s.percent<0);if(s.percent>=0)importProgressDialog.setProgress(s.percent);importProgressDialog.getButton(DialogInterface.BUTTON_NEGATIVE).setEnabled(!s.cancelling&&!s.committing);}
+   else{importProgressDialog.setMessage(s.message+(s.waiting>0?"\n"+s.waiting+" game đang chờ":""));importProgressDialog.setIndeterminate(s.percent<0);if(s.percent>=0)importProgressDialog.setProgress(s.percent);else importProgressDialog.setProgress(0);importProgressDialog.getButton(DialogInterface.BUTTON_NEGATIVE).setEnabled(!s.cancelling&&!s.committing);}
   }
   if(importOpenRequested){importOpenRequested=false;if(s!=null&&importProgressDialog==null){showImportProgress(s.token);return;}}
   if(!busy&&!introShowing)consumeImportResults();
@@ -424,9 +428,30 @@ public class MainActivity extends Activity {
    save.run();
   });
  }
+ void onsAssistMenu(Game g){
+  chosen=g;android.content.SharedPreferences p=getSharedPreferences("translation",0);
+  LinearLayout box=ui.panel();CheckBox tr=new CheckBox(this);tr.setText("Bật Việt hóa khi chơi");tr.setChecked(AssistConfig.translationEnabled(this,g));ui.add(box,tr,0);
+  CheckBox live=new CheckBox(this);live.setText("Dịch trực tiếp và dịch đón trước");live.setChecked(tr.isChecked()&&OnsLiveTranslation.requested(p,g.id));ui.add(box,live,6);
+  tr.setOnCheckedChangeListener((button,on)->{if(!on)live.setChecked(false);});live.setOnCheckedChangeListener((button,on)->{if(on)tr.setChecked(true);});
+  String[] selected={ModelSettings.gameChoice(this,g)};
+  TextView svc=ui.button(yuri.vnsvault.shared.LiveChoices.label(selected[0])+" ▾","translate",null,false);
+  svc.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Model trực tiếp").setSingleChoiceItems(yuri.vnsvault.shared.LiveChoices.LABELS,yuri.vnsvault.shared.LiveChoices.index(selected[0]),(d,w)->{selected[0]=yuri.vnsvault.shared.LiveChoices.IDS[w];svc.setText(yuri.vnsvault.shared.LiveChoices.label(selected[0])+" ▾");d.dismiss();}).setNegativeButton("Hủy",null).show());ui.add(box,svc,10);
+  String from=AssistConfig.source(this,g),to=AssistConfig.target(this,g);
+  ui.add(box,ui.label(TranslationLanguage.label(from)+" → "+TranslationLanguage.label(to)+" · Chỉnh trong Xưởng Việt hóa",12,MUTED,false),7);
+  ui.add(box,ui.label("Lời thoại và lựa chọn ASCII/UTF-8 an toàn. Bản dịch đã có hiện ngay; câu mới được dịch nền, có thể hiện gốc lần đầu. Game và save giữ nguyên. Game vẫn vào nếu model offline chưa tải.",12,MUTED,false),7);
+  ui.add(box,ui.label("Trainer: sử dụng trình sửa save NScripter trong phần Lưu game",12,MUTED,false),7);
+  AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Trợ giúp ONScripter").setView(box).setNegativeButton("Hủy",null).setNeutralButton("Xưởng Việt hóa",(d,w)->openTranslator(g)).setPositiveButton("Lưu",null).create();dialog.show();
+  dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+   if(live.isChecked()&&yuri.vnsvault.shared.LiveChoices.localModel(selected[0])&&!OfflineModels.supported(OfflineModels.get(selected[0]),from,to)){toast("Cặp ngôn ngữ chưa hỗ trợ model GGUF");return;}
+   if(live.isChecked()&&"mlkit".equals(selected[0])&&!TranslationLanguage.mlKitCompatible(from,to)){toast("Cặp ngôn ngữ chưa hỗ trợ ML Kit");return;}
+   Runnable apply=()->{if(!dialog.isShowing()||isFinishing())return;ModelSettings.setGameChoice(this,g,selected[0]);android.content.SharedPreferences.Editor edit=p.edit().putBoolean(g.id,tr.isChecked()).putBoolean(g.id+"-ons-live",live.isChecked());if(live.isChecked()&&yuri.vnsvault.shared.LiveChoices.online(selected[0]))edit.putString(g.id+"-ons-approved",selected[0]);else edit.remove(g.id+"-ons-approved");edit.apply();dialog.dismiss();toast("Áp dụng khi mở game");};
+   if(live.isChecked()&&yuri.vnsvault.shared.LiveChoices.online(selected[0]))new AlertDialog.Builder(this).setTitle("Bật dịch online?").setMessage("Chỉ lời thoại an toàn cần dịch được gửi đến model đã chọn. Dịch có thể phát sinh phí.").setNegativeButton("Hủy",null).setPositiveButton("Đồng ý",(d,w)->apply.run()).show();else apply.run();
+  });
+ }
  void assistMenu(Game g){
   if(Game.rgss(g.engine)||g.engine.startsWith("RPG Maker M")){rpgAssistMenu(g);return;}
   if(g.engine.equals("Ren'Py")){renpyAssistMenu(g);return;}
+  if(g.engine.equals("NScripter")){onsAssistMenu(g);return;}
   chosen=g;android.content.SharedPreferences p=getSharedPreferences("translation",0);LinearLayout l=ui.panel();
   CheckBox tr=new CheckBox(this);tr.setText("Bật bản dịch đã chọn khi chơi");tr.setChecked(AssistConfig.translationEnabled(this,g));ui.add(l,tr,0);
   CheckBox cheat=new CheckBox(this);cheat.setText("Bật Trainer trong game");cheat.setChecked(p.getBoolean(g.id+"-trainer",false));ui.add(l,cheat,0);
@@ -436,7 +461,7 @@ public class MainActivity extends Activity {
  }
 
  void runtimePage(){
-  LinearLayout title=row();title.addView(ui.label("Quản lý engine",24,TXT,true),new LinearLayout.LayoutParams(0,-2,1));String[][] rows={{"RPG Maker MV / MZ","WebView Android · engine tích hợp","RPG Maker MV","Dịch trực tiếp / từ điển","Trainer MV/MZ"},{"mkxp-z","RPG Maker XP / VX / VX Ace","RPG Maker VX Ace","Dịch RGSS","Trainer RGSS"},{"EasyRPG","RPG Maker 2000 / 2003 · WebAssembly","RPG Maker 2000/2003","Bản dịch PO khi mở game","Sửa save LCF"},{"Ren’Py","Native ARM64 · plugin Ren’Py 7.4/7.5/7.7/7.8, 8.0–8.5","Ren'Py","Dịch trực tiếp + từ điển","Trainer biến Ren’Py"},{"TyranoScript","HTML5 / Electron ASAR tương thích","TyranoScript","Dịch trực tiếp / từ điển","Trainer biến số"},{"ONScripter","NScripter · native ARM64","NScripter","Từ điển lời thoại UTF-8","Sửa save NS"}};
+  LinearLayout title=row();title.addView(ui.label("Quản lý engine",24,TXT,true),new LinearLayout.LayoutParams(0,-2,1));String[][] rows={{"RPG Maker MV / MZ","WebView Android · engine tích hợp","RPG Maker MV","Dịch trực tiếp / từ điển","Trainer MV/MZ"},{"mkxp-z","RPG Maker XP / VX / VX Ace","RPG Maker VX Ace","Dịch RGSS","Trainer RGSS"},{"EasyRPG","RPG Maker 2000 / 2003 · WebAssembly","RPG Maker 2000/2003","Bản dịch PO khi mở game","Sửa save LCF"},{"Ren’Py","Native ARM64 · plugin Ren’Py 7.4/7.5/7.7/7.8, 8.0–8.5","Ren'Py","Dịch trực tiếp + từ điển","Trainer biến Ren’Py"},{"TyranoScript","HTML5 / Electron ASAR tương thích","TyranoScript","Dịch trực tiếp / từ điển","Trainer biến số"},{"ONScripter","NScripter · native ARM64","NScripter","Dịch trực tiếp / từ điển UTF-8","Sửa save NS"}};
   int ready=0;for(String[] r:rows)if(RuntimeManager.ready(this,r[2]))ready++;title.addView(ui.badge("Sẵn sàng "+ready+"/"+rows.length,MUTED));ui.add(body,title,0);ui.add(body,ui.label("Cài runtime phù hợp với trò chơi của anh.",13,MUTED,false),5);
   ui.add(body,ui.segments(new String[]{"Tất cả","Đang dùng","Sẵn sàng","Chưa cài"},runtimeFilter,n->{runtimeFilter=n;render();}),13);
   int shown=0;
