@@ -7,6 +7,7 @@ import java.util.*;
 import java.util.function.BooleanSupplier;
 import java.util.regex.*;
 import org.json.*;
+import yuri.vnsvault.shared.LiveRowFailure;
 
 /** Experimental public Bing web translation. Uses only an ordinary session
  * issued by Bing; never retries a rejection, rotates identities or keys, or
@@ -57,7 +58,7 @@ final class BingWeb implements Closeable {
   JSONObject first=array.getJSONObject(0);int status=first.optInt("statusCode",0);
   if(status!=0&&status!=200)throw failure(status);
   String out=first.getJSONArray("translations").getJSONObject(0).getString("text");
-  if(out.trim().isEmpty())throw new ProviderFailure("Bing Free: bản dịch rỗng.",false);
+  if(out.trim().isEmpty())throw LiveRowFailure.invalid();
   return out;
  }
  static ProviderFailure failure(int status){
@@ -96,7 +97,7 @@ final class BingWeb implements Closeable {
  }
  synchronized String translate(String text,String from,String to,BooleanSupplier cancelled)throws Exception{
   check(cancelled);
-  if(text.length()>2000)throw new ProviderFailure("Bing Free: tối đa 2.000 ký tự mỗi đoạn.",false);
+  if(text.length()>2000)throw new LiveRowFailure(LiveRowFailure.SKIP,"Bing Free: tối đa 2.000 ký tự mỗi đoạn.");
   try{
    // Refresh normally only before a request if a successfully issued session
    // is old. A server rejection is returned immediately, never bypassed.

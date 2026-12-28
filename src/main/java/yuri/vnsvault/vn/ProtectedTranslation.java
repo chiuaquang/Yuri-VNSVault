@@ -4,7 +4,7 @@ final class ProtectedTranslation {
  interface Translator{String translate(String text)throws Exception;}
  interface Request{List<String> translate(List<String> inputs)throws Exception;}
  static final class InvalidResponse extends java.io.IOException{InvalidResponse(String message){super(message);}}
- static boolean invalid(Throwable e){e=ProviderFailure.unwrap(e);return e instanceof InvalidResponse||e instanceof org.json.JSONException;}
+ static boolean invalid(Throwable e){e=ProviderFailure.unwrap(e);return e instanceof InvalidResponse||e instanceof org.json.JSONException||e instanceof yuri.vnsvault.shared.LiveRowFailure;}
  static boolean protectedText(String s){return s!=null&&(TranslationCore.PROTECTED.matcher(s).find()||s.indexOf('\r')>=0||s.indexOf('\n')>=0);}
  static final int MAX_SEGMENTS=12;
  /**

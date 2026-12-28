@@ -5,6 +5,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.locks.ReentrantLock;
 import org.json.*;
+import yuri.vnsvault.shared.LiveRowFailure;
 
 /** Explicitly enabled per game, one bounded provider request at a time. */
 final class LiveTranslationSession implements Closeable {
@@ -28,7 +29,7 @@ final class LiveTranslationSession implements Closeable {
  final LinkedHashMap<String,String> cache=new LinkedHashMap<>();
  final HashSet<String> translatedValues=new HashSet<>();
  // Bound isolated invalid-row retries without disabling unrelated live text.
- final LinkedHashMap<String,Integer> invalidRows=new LinkedHashMap<>();final HashSet<String> distinctPlainFailure=new HashSet<>();
+ final LinkedHashMap<String,Integer> invalidRows=new LinkedHashMap<>();
  void rememberInvalid(String text){invalidRows.put(text,invalidRows.getOrDefault(text,0)+1);while(invalidRows.size()>512)invalidRows.remove(invalidRows.keySet().iterator().next());}
 
  long diskStamp=-1,diskSize=-1;int consecutiveFailures=0;String configuredEndpoint="",configuredModel="";KeyPool keyPool=new KeyPool(Collections.emptyList());
@@ -109,7 +110,7 @@ final class LiveTranslationSession implements Closeable {
     try{
      for(String raw:missing){if(!enabled||(!attempted.isEmpty()&&foregroundChanged.getAsBoolean()))break;attempted.add(raw);String tr;try{tr=translateGameText(raw);}
       catch(ProviderFailure.RowDeferred e){deferred.add(raw);rowError=e.getMessage();defer(raw,e.retry?1000:15000);continue;}
-      catch(Exception malformed){if(!ProtectedTranslation.invalid(malformed))throw malformed;continue;}if(TranslationCore.valid(raw,tr)){accepted.put(raw,tr);if(current!=null&&enabled)current.ready(Collections.unmodifiableMap(new LinkedHashMap<>(accepted)));}}
+      catch(Exception malformed){if(!(ProviderFailure.unwrap(malformed) instanceof LiveRowFailure)&&!ProtectedTranslation.invalid(malformed))throw malformed;continue;}if(TranslationCore.valid(raw,tr)){accepted.put(raw,tr);if(current!=null&&enabled)current.ready(Collections.unmodifiableMap(new LinkedHashMap<>(accepted)));}}
     }catch(Exception e){if(enabled&&!accepted.isEmpty())commitAccepted(found,accepted);throw e;}
    }
    if(!enabled)return result(found,"",false);
@@ -119,8 +120,8 @@ final class LiveTranslationSession implements Closeable {
    else if(attempted.isEmpty())return result(found,"",true);
    else{
     error="Một số câu không giữ đúng mã game; câu khác vẫn được dịch";
-    for(String raw:attempted)if(!ProtectedTranslation.protectedText(raw))distinctPlainFailure.add(raw);
-    if(distinctPlainFailure.size()>=3)enabled=false;
+    // Invalid content is row-scoped, even for plain text. Explicit service
+    // rejection and transport failures still reach the outer network guard.
    }
    if(!deferred.isEmpty()&&error.isEmpty())error=rowError;
    return result(found,error,false);
@@ -138,7 +139,7 @@ final class LiveTranslationSession implements Closeable {
    if(file==null){cache.put(key,value);translatedValues.add(value);}
    if(cache.containsKey(key))found.put(key,cache.get(key));
   }
-  consecutiveFailures=0;distinctPlainFailure.clear();for(String key:accepted.keySet())invalidRows.remove(key);error="";
+  consecutiveFailures=0;for(String key:accepted.keySet())invalidRows.remove(key);error="";
  }
  /** Manual edits serialize with provider writes and overwrite one original key, even if live translation stopped. */
  LinkedHashMap<String,String> edit(String original,String translated)throws Exception{
@@ -182,6 +183,22 @@ final class LiveTranslationSession implements Closeable {
   String raw=keyPool.run(key->http(targetUrl,payload,key.isEmpty()?"":"Bearer "+key));String ans=new JSONObject(raw).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content").trim();if(ans.startsWith("```"))ans=ans.replaceFirst("^```(?:json)?\\s*","").replaceFirst("\\s*```$","");JSONArray a=new JSONArray(ans);if(a.length()!=inputs.size())throw new ProtectedTranslation.InvalidResponse("AI trả sai số dòng");ArrayList<String> out=new ArrayList<>();for(int i=0;i<a.length();i++){Object value=a.opt(i);out.add(value instanceof String?(String)value:"");}return out;
  }
  void configureOffline(android.content.Context c)throws Exception{if(yuri.vnsvault.shared.LiveChoices.localModel(provider)){offlineContext=c.getApplicationContext();OfflineModels.Spec spec=OfflineModels.get(provider);OfflineModels.checkPair(spec,source,target);if(android.os.Build.VERSION.SDK_INT<28)throw new ProviderFailure("Model GGUF cần Android 9 trở lên.",true);if(!OfflineModels.present(spec))throw new ProviderFailure("Tải model trong Cài đặt → Models trước khi dịch.",true);}}
+ /** Typed row outcome for the signed native broker. No game-code
+  * validation failure is counted as a transport failure in the companion. */
+ static String nativeRow(String original,java.util.concurrent.Callable<String> request)throws Exception{
+  if(!TranslationCore.useful(original))throw LiveRowFailure.skip();
+  try{
+   String translated=request.call();
+   if(!TranslationCore.valid(original,translated))throw LiveRowFailure.invalid();
+   return translated;
+  }catch(ProviderFailure.RowDeferred deferred){
+   throw new LiveRowFailure(LiveRowFailure.DEFERRED,deferred.getMessage());
+  }catch(Exception e){
+   if(e instanceof LiveRowFailure)throw e;
+   if(ProtectedTranslation.invalid(e))throw LiveRowFailure.invalid();
+   throw e;
+  }
+ }
  String translateGameText(String text)throws Exception{
   if(provider.equals("mlkit")&&TranslationLanguage.AUTO.equals(source)){
    resolveAutoSource(text);

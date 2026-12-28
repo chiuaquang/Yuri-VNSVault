@@ -9,6 +9,10 @@ import java.util.regex.*;
 final class NativeSavedText {
  private final Map<String,String> keys=new ConcurrentHashMap<>();
  private final Map<String,String> displayedPercents=new ConcurrentHashMap<>();
+ // Exact target values, as in a rendered-text cache, prevent a translation
+ // from being sent back to the provider when custom screens reuse it.
+ private final Map<String,Integer> targets=new ConcurrentHashMap<>();
+ private final Map<String,String> targetBySource=new HashMap<>();
  private static final Pattern COSMETIC=Pattern.compile("\\{/?(?:b|i|u|s|plain|color|font|size|outlinecolor)(?:=[^{}\\r\\n]*)?\\}");
  private static final Pattern SPACES=Pattern.compile("[\\s\\p{Z}]+");
  private static String layoutKey(String text){return SPACES.matcher(Normalizer.normalize(text,Normalizer.Form.NFC)).replaceAll(" ").trim();}
@@ -23,7 +27,19 @@ final class NativeSavedText {
   // displayable receives a single %. Never change the original dictionary.
   if(text.contains("%%"))index(displayedPercents,key(unescapePercents(text)),text);
  }
- void reset(Map<String,String> source){keys.clear();displayedPercents.clear();for(String text:source.keySet())add(text);}
+ synchronized void add(String text,String value){
+  add(text);
+  String old=targetBySource.remove(text);
+  if(old!=null)targets.computeIfPresent(old,(k,count)->count==1?null:count-1);
+  if(value!=null&&!text.equals(value)){
+   targetBySource.put(text,value);targets.merge(value,1,Integer::sum);
+  }
+ }
+ boolean isTarget(String text){return text!=null&&targets.containsKey(text);}
+ synchronized void reset(Map<String,String> source){
+  keys.clear();displayedPercents.clear();targets.clear();targetBySource.clear();
+  for(Map.Entry<String,String> e:source.entrySet())add(e.getKey(),e.getValue());
+ }
  private String lookupLine(Map<String,String> source,String text){
   String direct=source.get(text);if(direct!=null)return direct;
   String k=key(text),ordinary=keys.get(k),escaped=displayedPercents.get(k);

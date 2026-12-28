@@ -62,7 +62,7 @@ final class AutoTranslationQueue {
    }catch(InterruptedException e){throw e;}catch(Exception e){fault=unwrap(e);lastError=ProviderFailure.reason(fault);}
    control.await();
    if(!valid.isEmpty()){store.accept(valid);noProgress=0;}
-   else if(!retry&&!(fault instanceof ProviderFailure.RowDeferred)){
+   else if(!retry&&!(fault instanceof ProviderFailure.RowDeferred)&&!(fault instanceof yuri.vnsvault.shared.LiveRowFailure)){
     boolean unresolved=false;for(String s:batch)if(!store.has(s)&&!ProtectedTranslation.protectedText(s)){unresolved=true;break;}
     if(unresolved)noProgress++;
    }
@@ -77,7 +77,7 @@ final class AutoTranslationQueue {
     continue;
    }
    if(fault!=null||valid.size()<batch.size()){
-    if(fault instanceof ProviderFailure.RowDeferred&&!((ProviderFailure.RowDeferred)fault).retry)
+    if(fault instanceof ProviderFailure.RowDeferred&&!((ProviderFailure.RowDeferred)fault).retry||fault instanceof yuri.vnsvault.shared.LiveRowFailure&&yuri.vnsvault.shared.LiveRowFailure.SKIP.equals(((yuri.vnsvault.shared.LiveRowFailure)fault).kind))
      for(String s:batch)attempts.put(s,MAX_ATTEMPTS);
     if(fault==null){boolean unresolved=false;for(String s:batch)if(!store.has(s)){unresolved=true;break;}if(unresolved)lastError="Bản dịch không giữ mã game hoặc xuống dòng";}
     for(String s:batch)if(!store.has(s)){

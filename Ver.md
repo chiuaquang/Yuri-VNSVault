@@ -2,6 +2,12 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
+## 0.2.61 — Sửa dừng dịch trực tiếp và lọc mã game
+- Ren’Py: chỉ dịch tên chỉ số hiển thị như Mood (6/10), giữ nguyên số động và dùng chung từ điển tên thay vì dịch lại mỗi khi giá trị thay đổi.
+- Phân biệt văn bản không phù hợp, bản dịch không giữ mã hoặc câu tạm hoãn với lỗi kết nối, giới hạn tốc độ hay xác thực. Lỗi từng câu không dừng toàn bộ hàng chờ; giữ nguyên bản gốc của câu chưa an toàn và tiếp tục câu khác. Giới hạn số lần thử riêng.
+- Dùng chung bộ lọc mã, biến, tag, đường dẫn và lệnh script trước khi gửi văn bản cho các model. Nhận diện đích đã dịch để không gửi lại văn bản, cập nhật chỉ mục khi sửa tay. Không bỏ kiểm tra an toàn để ép dịch.
+- Kiểm thử cả đường dịch trực tiếp và Xưởng Việt hóa, giữ nguyên bản dịch đã lưu. Chưa xác nhận trên điện thoại Android thực tế.
+
 ## 0.2.60 — Bản dịch hiện ngay và chọn ngôn ngữ trong Trợ giúp
 - Ren’Py: tra bản dịch đã lưu cả khi dấu phần trăm trong script là `%%` nhưng văn bản đang chơi chỉ có `%`. Giữ nguyên mã, biến, bản sửa tay và định dạng RPY, không cần dịch lại những câu đã có.
 - Ưu tiên từ điển đúng cặp ngôn ngữ trước khi gọi model, dùng bản dịch ngay trong khung thoại; giữ dữ liệu gốc và không gửi lại câu đã dịch. Câu mới tiếp tục dùng model đã chọn.

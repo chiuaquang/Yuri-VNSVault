@@ -44,5 +44,48 @@ public class NativeTextTest{
   if(!"Bản sửa trực tiếp.".equals(index.lookup(saved,rendered))||index.lookup(saved,rendered.replace(" time ","  time "))!=null)throw new AssertionError("exact display edit wins; ambiguous alias rejected");
   System.out.println("PASS stored escaped percent lookup, exact edits, layout, control tokens and ambiguity");
   System.out.println("PASS saved runtime full paragraph, whitespace/formatting aliases, unique source safety, exact edited keys and English capture filter");
+  // The actual screen which stopped translation in 0.2.60 displays
+  // several dynamically changing stats; the general script guard treats
+  // one-word function-like text as code. Only translate the literal label.
+  java.util.Map<String,String> names=new java.util.HashMap<>();
+  names.put("Mood","Tâm trạng");names.put("Trust","Tin tưởng");names.put("Reputation","Danh tiếng");
+  for(String label:names.keySet()){
+   String shown=label+" (6/10)";
+   if(yuri.vnsvault.shared.GameTextSafety.useful(shown))throw new AssertionError("fixture must hit old guard "+label);
+   if(!NativeText.usefulSource(shown,"en")||!label.equals(NativeText.requestSource(shown)))throw new AssertionError("label extraction");
+   if(!(names.get(label)+" (6/10)").equals(NativeText.displayValue(shown,names::get)))throw new AssertionError("display correct suffix");
+   if(!(names.get(label)+" (10/10)").equals(NativeText.displayValue(label+" (10/10)",names::get)))throw new AssertionError("reuse same label without a provider");
+  }
+  for(String internal:new String[]{"jump label_first_meet","call do_something","label test_scene:","if(x)","$ money = 7","some_file.png","foo_bar","\\C[1]"})
+   if(NativeText.usefulSource(internal,"en"))throw new AssertionError("unsafe runtime code accepted: "+internal);
+  java.util.ArrayList<String> requested=new java.util.ArrayList<>();
+  String protectedLine="Read {b}[name]{/b} from images/book.png\nOpen the door.";
+  String protectedResult=NativeText.translate(protectedLine,chunk->{requested.add(chunk);return chunk.replace("Read","Đọc").replace("Open the door.","Mở cửa.");});
+  if(!NativeText.compatible(protectedLine,protectedResult)||requested.stream().anyMatch(x->x.contains("[name]")||x.contains("images/book.png")||x.contains("{b}")))throw new AssertionError("do not send code to provider");
+  NativeRowRetry rows=new NativeRowRetry();
+  for(String key:new String[]{"Bad row one","Bad row two","Bad row three","Bad row four"}){
+   rows.record(key,yuri.vnsvault.shared.LiveRowFailure.INVALID,1000);
+   if(rows.canTry(key,1001)||!rows.shouldRetry(key)||!rows.canTry("Next normal dialogue",1001))throw new AssertionError("isolated failure");
+   rows.record(key,yuri.vnsvault.shared.LiveRowFailure.INVALID,16000);
+   if(rows.shouldRetry(key)||rows.canTry(key,100000))throw new AssertionError("bound invalid retries");
+  }
+  rows.record("unsafe row",yuri.vnsvault.shared.LiveRowFailure.SKIP,0);
+  if(rows.shouldRetry("unsafe row")||!rows.canTry("Following dialogue",0))throw new AssertionError("skip only unsafe text");
+  rows.record("pending row",yuri.vnsvault.shared.LiveRowFailure.DEFERRED,0);
+  if(rows.canTry("pending row",1)||!rows.canTry("pending row",3500))throw new AssertionError("temporary row retry");
+  rows.clear();
+  if(!rows.canTry("Bad row one",0)||rows.size()!=0)throw new AssertionError("retry reset");
+  if(!"invalid".equals(yuri.vnsvault.shared.LiveRowFailure.legacyKind("IOException: Dịch vụ không giữ đúng mã game"))||!yuri.vnsvault.shared.LiveRowFailure.legacyKind("HTTP 429").isEmpty())throw new AssertionError("legacy classification");
+  // A custom screen reusing already translated text should not cause
+  // a new provider request; manual edits invalidate old target aliases.
+  java.util.Map<String,String> repeated=new java.util.HashMap<>();
+  repeated.put("A quick line","Một câu nhanh");repeated.put("Another line","Một câu nhanh");
+  NativeSavedText targets=new NativeSavedText();targets.reset(repeated);
+  if(!targets.isTarget("Một câu nhanh"))throw new AssertionError("saved target recognition");
+  repeated.put("A quick line","Câu đã sửa");targets.add("A quick line","Câu đã sửa");
+  if(!targets.isTarget("Một câu nhanh")||!targets.isTarget("Câu đã sửa"))throw new AssertionError("target shared by two keys");
+  repeated.put("Another line","Câu khác");targets.add("Another line","Câu khác");
+  if(targets.isTarget("Một câu nhanh")||!targets.isTarget("Câu khác"))throw new AssertionError("obsolete target removed");
+  System.out.println("PASS real-screen counter labels, no code in provider spans, isolated bounded row retries and legacy compatibility");
  }
 }

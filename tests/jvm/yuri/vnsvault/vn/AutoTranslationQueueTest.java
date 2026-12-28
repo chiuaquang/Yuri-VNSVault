@@ -102,6 +102,38 @@ public final class AutoTranslationQueueTest {
    JSONObject later=session.translate(new JSONArray().put("Later text"));
    ok(session.enabled&&session.invalidRows.get(protectedSource)==3&&"Dòng sau".equals(later.getJSONObject("translations").getString("Later text")),"Live caps one broken row and still translates unrelated later text");
   }
+  // Regression: 0.2.60 broker returned an IOException for each visible
+  // stat/counter and the bridge paused all translation at three failures.
+  int[] calls={0};
+  try(LiveTranslationSession session=new LiveTranslationSession(null,"en","vi","bing","","","",new LiveTranslationSession.Transport(){
+   public String http(String u,String b,String a){throw new AssertionError("wrong transport");}
+   public String mlkit(String text,String f,String t){throw new AssertionError("wrong transport");}
+   public String offline(String p,String text,String f,String t){throw new AssertionError("wrong transport");}
+   public String bing(String text,String f,String t)throws Exception{
+    calls[0]++;
+    if(text.equals("Mood"))return "Tâm trạng";
+    if(text.startsWith("Broken"))return "[foreign]";
+    if(text.equals("Service limit"))throw BingWeb.failure(429);
+    return "Câu tiếp theo";
+   }
+  })){
+   try{LiveTranslationSession.nativeRow("Mood (6/10)",()->session.translateGameText("Mood (6/10)"));throw new AssertionError("old unnormalized status");}
+   catch(yuri.vnsvault.shared.LiveRowFailure e){ok(e.kind.equals("skip")&&calls[0]==0,"Broker rejects non-display code before calling Bing");}
+   ok("Tâm trạng".equals(LiveTranslationSession.nativeRow("Mood",()->session.translateGameText("Mood")))&&calls[0]==1,"Bing translates normalized status label");
+   for(String bad:Arrays.asList("Broken first","Broken second","Broken third","Broken fourth")){
+    try{LiveTranslationSession.nativeRow(bad,()->session.translateGameText(bad));throw new AssertionError("bad output accepted");}
+    catch(yuri.vnsvault.shared.LiveRowFailure e){ok(e.kind.equals("invalid"),"Broker classifies code mismatch as row failure");}
+    JSONObject rejected=session.translate(new JSONArray().put(bad));ok(rejected.getBoolean("enabled")&&rejected.getJSONObject("translations").length()==0,"Live engine stays enabled after distinct malformed row");
+   }
+   JSONObject good=session.translate(new JSONArray().put("A normal line after the screen."));
+   ok(session.enabled&&"Câu tiếp theo".equals(good.getJSONObject("translations").getString("A normal line after the screen.")),"Bing continues later dialogue after four invalid rows");
+   try{LiveTranslationSession.nativeRow("Service limit",()->session.translateGameText("Service limit"));throw new AssertionError("service limit ignored");}
+   catch(ProviderFailure e){ok(e.stop,"Actual HTTP 429 retains provider-wide pause");}
+  }
+  s=new Store();c=new Control();
+  List<String> typedRows=new ArrayList<>();for(int i=0;i<10;i++)typedRows.add("Bad example "+i);typedRows.add("Later good dialogue");
+  r=AutoTranslationQueue.run(typedRows,1,b->{if(b.get(0).startsWith("Bad"))throw yuri.vnsvault.shared.LiveRowFailure.skip();return Collections.singletonList("Câu sau");},s,c);
+  ok(!r.stopped&&r.remaining==10&&"Câu sau".equals(s.values.get("Later good dialogue")),"Typed row skip never trips workshop provider circuit");
   File temp=File.createTempFile("auto-dict-test-",".json");temp.delete();
   try{
    ManualDictionary.mergeMissing(temp,Collections.singletonMap("A","Bản đã duyệt"));

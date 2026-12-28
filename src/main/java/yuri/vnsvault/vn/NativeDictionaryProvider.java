@@ -1,5 +1,5 @@
 package yuri.vnsvault.vn;
-import android.content.*;import android.database.Cursor;import android.net.Uri;import android.os.ParcelFileDescriptor;import android.os.Bundle;import android.content.pm.PackageManager;import java.io.*;import java.util.*;import org.json.*;
+import android.content.*;import android.database.Cursor;import android.net.Uri;import android.os.ParcelFileDescriptor;import android.os.Bundle;import android.content.pm.PackageManager;import java.io.*;import java.util.*;import org.json.*;import yuri.vnsvault.shared.LiveRowFailure;
 /** Dictionary and online live-translation broker, restricted to the signed companion. */
 public final class NativeDictionaryProvider extends ContentProvider {
  @Override public boolean onCreate(){return true;}
@@ -98,6 +98,7 @@ public final class NativeDictionaryProvider extends ContentProvider {
    }
    if(!yuri.vnsvault.shared.LiveChoices.online(choice)&&!yuri.vnsvault.shared.LiveChoices.localModel(choice))throw new IOException("Dịch vụ trực tuyến không hợp lệ");
    String original=extras.getString("text","");if(original.isEmpty()||original.length()>8192)throw new IOException("Văn bản quá dài hoặc rỗng");
+   if(!TranslationCore.useful(original))throw LiveRowFailure.skip();
    File dictionary=TranslationLanguage.dictionary(c.getFilesDir(),g.id,s,t);
    AssistConfig.restoreForLaunch(c,g,s,t);
    String existing=ManualDictionary.lookup(dictionary,original);if(existing==null)existing=TranslationReservation.value(dictionary,original);
@@ -111,12 +112,11 @@ public final class NativeDictionaryProvider extends ContentProvider {
    String provider=yuri.vnsvault.shared.LiveChoices.provider(choice),model=yuri.vnsvault.shared.LiveChoices.model(choice);
    // Same bounded, no-redirect HTTP route and Index request protocol as RPG Maker live translation.
    try(LiveTranslationSession x=new LiveTranslationSession(null,s,t,provider,model,TranslationPrompt.combine(c,prefs.getString(g.id+"-prompt","Xưng hô tự nhiên, giữ mã game.")),prefs.getString(g.id+"-glossary",""))){
-    x.configureOffline(c);if(yuri.vnsvault.shared.LiveChoices.configuredService(provider))x.configurePaid(ModelSettings.get(c,provider));String translated=provider.equals("index")?x.translateIndex(Collections.singletonList(original)).get(0):provider.equals("ai")?x.translateAi(Collections.singletonList(original)).get(0):x.translateGameText(original);
-    if(!TranslationCore.valid(original,translated))throw new IOException("Dịch vụ không giữ đúng mã game");
+    x.configureOffline(c);if(yuri.vnsvault.shared.LiveChoices.configuredService(provider))x.configurePaid(ModelSettings.get(c,provider));String translated=LiveTranslationSession.nativeRow(original,()->provider.equals("index")?x.translateIndex(Collections.singletonList(original)).get(0):provider.equals("ai")?x.translateAi(Collections.singletonList(original)).get(0):x.translateGameText(original));
     Map<String,String> saved=ManualDictionary.mergeMissing(dictionary,Collections.singletonMap(original,translated));
     out.putBoolean("ok",true);out.putString("text",saved.getOrDefault(original,translated));
    }}finally{TranslationReservation.release(dictionary,keys,claim);}
-  }catch(SecurityException e){throw e;}catch(Exception e){out.putString("error",("exportRpy".equals(method)||"manualEdit".equals(method)||"fontOptions".equals(method)||"fontSelect".equals(method)||"fontScale".equals(method))&&e instanceof IOException?e.getMessage():ProviderFailure.reason(e));out.putBoolean("stop",e instanceof ProviderFailure&&((ProviderFailure)e).stop);}
+  }catch(SecurityException e){throw e;}catch(LiveRowFailure e){out.putString("rowFailure",e.kind);out.putString("error",e.getMessage());}catch(Exception e){out.putString("error",("exportRpy".equals(method)||"manualEdit".equals(method)||"fontOptions".equals(method)||"fontSelect".equals(method)||"fontScale".equals(method))&&e instanceof IOException?e.getMessage():ProviderFailure.reason(e));Throwable cause=ProviderFailure.unwrap(e);if(cause instanceof ProviderFailure&&((ProviderFailure)cause).busy)out.putBoolean("pending",true);out.putBoolean("stop",cause instanceof ProviderFailure&&((ProviderFailure)cause).stop);}
   return out;
  }
  @Override public String getType(Uri u){return "application/json";}

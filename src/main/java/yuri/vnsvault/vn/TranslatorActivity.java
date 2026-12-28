@@ -189,7 +189,8 @@ final java.util.concurrent.ConcurrentHashMap<String,String> dict=new java.util.c
    String first=todo.get(0);
    try{List<String> probe=translate(Collections.singletonList(first));if(!cancel&&probe.size()==1&&TranslationCore.valid(first,probe.get(0))){dict.putIfAbsent(first,probe.get(0));saveProgress(1);refreshSoon();}else if(!cancel&&!batchExcluded.contains(first)){retryRows.add(first);errors.incrementAndGet();lastError="Câu cần thử lại: bản dịch không giữ mã game";}}
    catch(Exception e){
-    if(e instanceof ProviderFailure.RowDeferred){if(((ProviderFailure.RowDeferred)e).retry)retryRows.add(first);errors.incrementAndGet();lastError=ProviderFailure.reason(e);}
+    if(e instanceof yuri.vnsvault.shared.LiveRowFailure){if(!yuri.vnsvault.shared.LiveRowFailure.SKIP.equals(((yuri.vnsvault.shared.LiveRowFailure)e).kind))retryRows.add(first);errors.incrementAndGet();lastError=ProviderFailure.reason(e);}
+    else if(e instanceof ProviderFailure.RowDeferred){if(((ProviderFailure.RowDeferred)e).retry)retryRows.add(first);errors.incrementAndGet();lastError=ProviderFailure.reason(e);}
     else{if(!ProtectedTranslation.invalid(e))throw e;retryRows.add(first);errors.incrementAndGet();lastError=ProviderFailure.reason(e);}
    }
    next.set(1);
@@ -207,6 +208,7 @@ final java.util.concurrent.ConcurrentHashMap<String,String> dict=new java.util.c
       else if(batch.stream().anyMatch(t->!batchExcluded.contains(t)&&!ProtectedTranslation.protectedText(t))&&consecutive.incrementAndGet()>=8){serviceStopped.set(true);cancel=true;}
      }catch(Exception e){
       if(cancel)return;errors.addAndGet(batch.size());lastError=ProviderFailure.reason(e);
+      if(e instanceof yuri.vnsvault.shared.LiveRowFailure){if(!yuri.vnsvault.shared.LiveRowFailure.SKIP.equals(((yuri.vnsvault.shared.LiveRowFailure)e).kind))retryRows.addAll(batch);failed=errors.get();refreshSoon();continue;}
       if(e instanceof ProviderFailure.RowDeferred){if(((ProviderFailure.RowDeferred)e).retry)retryRows.addAll(batch);failed=errors.get();refreshSoon();continue;}
       retryRows.addAll(batch);
       // Network/auth/quota stay protected, while isolated malformed replies
