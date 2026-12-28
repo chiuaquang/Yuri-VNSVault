@@ -773,8 +773,81 @@ def _install_selected_font():
         pass
 
 
+
+# Live2D Core is proprietary and never embedded in an engine pack. The
+# Android launcher exposes one validated user-installed private file for this
+# runtime's API generation. Redirect only Ren'Py's Cubism native loader, not
+# ctypes globally, not arbitrary game .so files, and not other assets.
+_live2d_core_hook = False
+
+def _install_live2d_core():
+    global _live2d_core_hook
+    if _live2d_core_hook:
+        return
+    try:
+        import os
+        if not getattr(renpy, "android", False):
+            return
+        import renpy.gl2.live2d as live2d
+        import renpy.gl2.live2dmodel as model
+        original_load = getattr(model, "load", None)
+        original_init = getattr(live2d, "onetime_init", None)
+        if not callable(original_load) or not callable(original_init):
+            return
+        name = "libLive2DCubismCore.so"
+        state = [None]
+        def selected_path():
+            path = os.environ.get("YURI_CUBISM_CORE", "")
+            if (os.path.isabs(path) and os.path.basename(path) == name
+                    and os.path.basename(os.path.dirname(path)) in ("legacy", "modern")
+                    and os.path.basename(os.path.dirname(os.path.dirname(path))) == "live2d-core"
+                    and os.path.isfile(path)):
+                return path
+            raise RuntimeError(os.environ.get("YURI_CUBISM_ERROR",
+                "Yuri Live2D: import the official Android ARM64 Cubism SDK in Plugin Renpy > Live2D Core."))
+        def load_library(requested, *args, **kwargs):
+            # Native API receives bytes on Python 3 and str on Python 2.
+            try:
+                requested_name = os.path.basename(requested)
+                is_core = requested_name in (name, name.encode("utf-8"))
+            except Exception:
+                is_core = False
+            if not is_core:
+                return original_load(requested, *args, **kwargs)
+            try:
+                path = selected_path()
+                if isinstance(requested, bytes) and not isinstance(path, bytes):
+                    path = path.encode("utf-8")
+                result = original_load(path, *args, **kwargs)
+                if not result:
+                    raise RuntimeError("Yuri Live2D: Core Android ARM64 khong nap duoc. Kiem tra phien ban SDK va API.")
+                return result
+            except Exception as error:
+                state[0] = error
+                raise
+        def onetime_init(*args, **kwargs):
+            if getattr(live2d, "did_onetime_init", False):
+                return original_init(*args, **kwargs)
+            selected_path()  # fail lazily only if a game actually asks for Live2D.
+            state[0] = None
+            result = original_init(*args, **kwargs)
+            # Ren'Py 8.5 can catch and annotate the native load error internally.
+            # Never leave a false successful initialization behind.
+            if state[0] is not None:
+                live2d.did_onetime_init = False
+                raise state[0]
+            return result
+        model.load = load_library
+        live2d.onetime_init = onetime_init
+        _live2d_core_hook = True
+    except Exception:
+        # Engines without a built-in Live2D implementation remain untouched.
+        pass
+
+
 def init():
     global _bridge, _original, _original_update, _trainer
+    _install_live2d_core()  # independent of translation/trainer enablement
     if _original is not None:
         return
     try:

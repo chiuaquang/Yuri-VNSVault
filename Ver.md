@@ -2,6 +2,11 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
+## 0.2.58 — Hỗ trợ nhập Live2D Core cho Ren’Py
+- Sửa đường tải thư viện Live2D Core Android ARM64 trong những engine Ren’Py có hỗ trợ Live2D; game WitchHunter 7.6.3 báo thiếu `libLive2DCubismCore.so` vì gói game PC chỉ có thư viện Windows/Linux x86.
+- Thêm mục Plugin Renpy → Live2D Core để tự tìm ZIP SDK Native chính thức trong Download, gợi ý đúng nhóm API và hỏi xác nhận một lần; không cần giải nén thủ công. Phân biệt API cũ và mới, kiểm tra ELF ARM64, thư viện phụ thuộc, ký hiệu API và kích thước trang nhớ; lưu Core trong bộ nhớ riêng của plugin. Không chạy DLL Windows/Linux và không lấy thư viện native từ thư mục game.
+- Chỉ nạp Core khi game thực sự sử dụng Live2D. Giữ nguyên 17 runtime hiện có, game và save. Không phân phối Core độc quyền trong APK; người dùng tự tải và chấp nhận điều khoản Live2D. Chưa kiểm chứng gameplay trên điện thoại thật.
+
 ## 0.2.57 — Nhận diện Ren’Py, nhật ký lỗi và thư mục bản dịch
 - Ren’Py nhận diện ký tự Unicode trong thông tin engine, đọc thêm script_version.rpy và dấu hiệu họ Python. Bổ sung runtime ARM64 7.6.3, 7.7.3 và 7.8.7, nâng số runtime lên 17; ưu tiên đúng phiên bản hoặc bản vá tương thích cùng nhánh; giữ lựa chọn thủ công, không nhận nhầm họ Python.
 - Thêm Nhật ký lỗi lần trước trong Cấu hình Ren’Py, TyranoScript, EasyRPG và ONScripter; lưu theo game, ghi tiến độ khởi chạy và kết quả thoát khi xác định được.

@@ -40,6 +40,9 @@ The virtual-control icons under `mkxp-runtime/src/main/res/drawable/mdi_*.xml` a
 ### Additional official Ren’Py runtime packs
 Yuri bundles the arm64-v8a runtime and matching Python/engine assets from official SDK and RAPT releases [7.5.3](https://www.renpy.org/release/7.5.3), [7.6.3](https://www.renpy.org/release/7.6.3), [7.7.1](https://www.renpy.org/release/7.7.1), [7.7.3](https://www.renpy.org/release/7.7.3), [7.8.7](https://www.renpy.org/release/7.8.7), [8.3.3](https://www.renpy.org/release/8.3.3), [8.3.4](https://www.renpy.org/release/8.3.4), [8.5.0](https://www.renpy.org/release/8.5.0). Official archive hashes and selected engine-only SDK member fingerprints for 7.6.3, 7.7.3 and 7.8.7 are pinned in `tools/official-renpy-pins.json`; SDK packaging and licensing details are included in each runtime asset. No commercial JoiPlay plugin binary was used.
 
+## Live2D Cubism (optional user-supplied SDK)
+Yuri does not distribute Cubism Core, SDK sample models, or proprietary binaries. The optional importer accepts the Android ARM64 Core from a user-selected official [Cubism SDK for Native](https://www.live2d.com/en/sdk/download/native/) ZIP, after the user obtains it under Live2D's terms. Core is private to the installed plugin. See [Live2D licensing](https://www.live2d.com/en/sdk/license/) for publication terms, especially expandable applications.
+
 ## RPG Maker CAB self-extracting archives
 - [cabextract 1.12](https://www.cabextract.org.uk/) (GPL-3.0), upstream source archive and Termux ARM64 distribution hashes in `third_party/cabextract/NOTICE.md`; the original license is bundled. The reader operates only on validated cabinet containers; Yuri never runs a Windows installer.
 
