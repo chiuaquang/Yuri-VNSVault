@@ -12,9 +12,10 @@ import yuri.vnsvault.shared.GameTextSafety;
 /** Conservative ONScripter script reader. Never translate arbitrary quoted command arguments. */
 final class OnsScript {
     static final int MAX_FILE = 32 * 1024 * 1024, MAX_ROWS=100000, MAX_TOKEN=4000;
-    static final Pattern CHOICES=Pattern.compile("(?i)^(\\s*(?:select|selgosub|csel)\\s+)((?:\"[^\"\\r\\n]*\"[ \\t]*,[ \\t]*\\*[a-zA-Z_][a-zA-Z0-9_]*[ \\t]*)(?:,[ \\t]*\"[^\"\\r\\n]*\"[ \\t]*,[ \\t]*\\*[a-zA-Z_][a-zA-Z0-9_]*[ \\t]*)*)$");
+    static final Pattern CHOICES=Pattern.compile("(?i)^(\\s*(?:select|selgosub)\\s+)((?:\"[^\"\\r\\n]*\"[ \\t]*,[ \\t]*\\*[a-zA-Z_][a-zA-Z0-9_]*[ \\t]*)(?:,[ \\t]*\"[^\"\\r\\n]*\"[ \\t]*,[ \\t]*\\*[a-zA-Z_][a-zA-Z0-9_]*[ \\t]*)*)$");
     static final Pattern CHOICE=Pattern.compile("\"([^\"\\r\\n]*)\"");
     static final Pattern UNSAFE=Pattern.compile("[\\[\\]{}<>%$#_=!|:;\\\\/@`]|\\?\\d|[\\p{Cntrl}]");
+    static final Pattern LOGIC_TEXT=Pattern.compile("(?i)(?:^|[:\\s])(?:textgosub|pretextgosub|clickstr|luacall|luasub|ruby(?:on|off)?|zenkakko|tateyoko|gettext|getlogtext|getlog|getcselstr|csel)(?=\\s|$)");
     interface Mapper{String map(String source,String context);}
     static final class Result {
         final byte[] bytes; final boolean utf8Safe; final int changed;
@@ -170,7 +171,11 @@ final class OnsScript {
             }
             // A textgosub/clickstr/ruby/text callback can make display text part
             // of game logic. Refuse automatic runtime substitution in unknown scripts.
-            if(Pattern.compile("(?i)(?:^|:)\\s*(?:textgosub|pretextgosub|clickstr|luacall|luasub|ruby(?:on|off)?|zenkakko|tateyoko)(?:\\s|$)").matcher(trimmed).find())safe=false;
+            // Text/history exposed to script variables can affect branching,
+            // and custom choices may query the raw choice label. Conservatively
+            // decline runtime substitution when any such command is present,
+            // including conditional inline commands.
+            if(!trimmed.startsWith(";")&&part==null&&!choice.matches()&&LOGIC_TEXT.matcher(trimmed).find())safe=false;
             out.append(ending);
         }
         byte[] result;

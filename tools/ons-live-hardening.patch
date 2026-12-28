@@ -1,0 +1,27 @@
+--- a/src/main/cpp/onscripter/ScriptHandler.cpp
++++ b/src/main/cpp/onscripter/ScriptHandler.cpp
+@@ -57,6 +57,8 @@
+     screen_height = 480;
+     variable_range = 0;
+     global_variable_border = 0;
++    reset(); // initialize parser flags before the first token, not only after game reset
++    setKeyTable(NULL);
+ }
+ 
+ ScriptHandler::~ScriptHandler()
+@@ -342,6 +344,7 @@
+         const char* translated=yuriTranslations.lookup('D',string_buffer);
+         if (translated != string_buffer && strlen(translated)<STRING_BUFFER_LENGTH-1) {
+             strcpy(string_buffer,translated); string_counter=strlen(string_buffer);
++            end_status |= END_1BYTE_CHAR; // display-only: enable stock proportional wrapping
+         }
+     }
+ 
+@@ -355,6 +358,7 @@
+     const char* translated=yuriTranslations.lookup('D',yuriCurrentText.c_str());
+     if(translated!=yuriCurrentText.c_str()&&strlen(translated)<STRING_BUFFER_LENGTH-1){
+         strcpy(string_buffer,translated);string_counter=strlen(string_buffer);
++        end_status |= END_1BYTE_CHAR;
+     }
+ }
+ 
