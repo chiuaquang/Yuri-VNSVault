@@ -48,6 +48,10 @@ public final class UpdateNotificationJob extends JobService {
  }
  static void cancelNotice(Context c){NotificationManager m=manager(c);if(m!=null)m.cancel(NOTIFICATION_ID);}
  static String installed(Context c){try{return c.getPackageManager().getPackageInfo(c.getPackageName(),0).versionName;}catch(Exception ignored){return "";}}
+ static ReleaseUpdate.Info tappedRelease(Context c){
+  try{return ReleaseUpdate.cachedNotification(prefs(c).getString("notified_info",""),System.currentTimeMillis(),prefs(c).getLong("notified_info_at",0));}
+  catch(Exception ignored){return null;}
+ }
  static void markSeen(Context c,String version){
   prefs(c).edit().putString("notified_version",version).apply();cancelNotice(c);
  }
@@ -63,7 +67,12 @@ public final class UpdateNotificationJob extends JobService {
   Notification n=new Notification.Builder(c,CHANNEL).setSmallIcon(android.R.drawable.stat_sys_download_done)
    .setContentTitle("Yuri VNSVault • "+info.tag).setContentText(desc).setStyle(new Notification.BigTextStyle().bigText(detail))
    .setContentIntent(open).setAutoCancel(true).setOnlyAlertOnce(true).setCategory(Notification.CATEGORY_STATUS).setVisibility(Notification.VISIBILITY_PUBLIC).build();
-  try{m.notify(NOTIFICATION_ID,n);p.edit().putString("notified_version",info.version).apply();return true;}catch(RuntimeException denied){return false;}
+  try{
+   // Cache the just-verified response before posting: a tap can open the
+   // native update dialog even if the user temporarily loses connectivity.
+   p.edit().putString("notified_info",ReleaseUpdate.notificationCache(info)).putLong("notified_info_at",System.currentTimeMillis()).apply();
+   m.notify(NOTIFICATION_ID,n);p.edit().putString("notified_version",info.version).apply();return true;
+  }catch(Exception denied){return false;}
  }
  private Thread worker;
  @Override public boolean onStartJob(JobParameters params){

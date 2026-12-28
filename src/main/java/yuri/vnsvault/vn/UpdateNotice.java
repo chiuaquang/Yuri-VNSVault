@@ -74,7 +74,13 @@ final class UpdateNotice {
    requestNotificationPermission();arm(ReleaseUpdate.READY_RETRY_INTERVAL);return;
   }
   UpdateNotificationJob.sync(activity);
-  if(activity.consumeUpdateNotification()){check(true);return;}
+  if(activity.consumeUpdateNotification()){
+   ReleaseUpdate.Info tapped=UpdateNotificationJob.tappedRelease(activity);
+   if(tapped!=null&&ReleaseUpdate.newer(activity.versionName(),tapped.version)){
+    freshResume=false;offer(tapped,true);armDefault();return;
+   }
+   check(true);return;
+  }
   if(pending!=null&&(automatic()||pendingManual)){ReleaseUpdate.Info info=pending;boolean manual=pendingManual;pending=null;pendingManual=false;freshResume=false;offer(info,manual);armDefault();return;}
   if(!automatic())return;
   if(running)return;

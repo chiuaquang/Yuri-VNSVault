@@ -2,6 +2,12 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
+## 0.2.63 — Tự nhận cập nhật ngay khi mở Yuri
+- Kiểm tra GitHub ngay khi mở ứng dụng; nếu cửa sổ chưa sẵn sàng, thử lại khi có tiêu điểm hoặc sau khoảng 2 giây, không chờ 10 phút. Vẫn tôn trọng giới hạn truy cập GitHub và không gọi liên tục.
+- Bảng cập nhật hiện tại thư viện nếu có bản mới. Chỉ tạm hoãn khi người dùng chọn Để sau; vuốt thông báo nổi không làm mất bảng cập nhật khi mở Yuri.
+- Kiểm tra nền qua Android JobScheduler khoảng 15 phút (Android có thể trì hoãn), cần quyền thông báo. Bấm thông báo mở trực tiếp bảng cập nhật từ thông tin chính thức vừa kiểm tra; không tự cài APK.
+- Nhận cả tên APK ARM64 chuẩn và tên cũ của kho chính thức; ưu tiên đuôi -arm64.apk, xác minh URL và phiên bản an toàn.
+
 ## 0.2.62 — Ưu tiên bản dịch đã có ngay khi hiển thị
 - Ren’Py: lấy bản dịch đã hoàn thành tại lần vẽ tiếp theo, không chờ chu kỳ làm mới lịch sử; xóa cache bố cục cũ khi chữ đổi, ưu tiên thoại hiện tại thay cho các nhãn nền. Hỗ trợ Text đã tách token và ghi snapshot từ điển ngoài khóa nhận kết quả.
 - RPG Maker MV/MZ: hiển thị những câu đã lưu trong khung thoại ngay cả khi còn câu mới cần dịch, chỉ đưa câu thiếu vào hàng chờ. XP/VX/VX Ace: đọc cả bản sửa đã lưu từ snapshot mới trước khi chỉ mục nền xây xong.

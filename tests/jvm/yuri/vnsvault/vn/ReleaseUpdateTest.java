@@ -28,6 +28,10 @@ public class ReleaseUpdateTest {
   check(ReleaseUpdate.parse(plain.toString()).apk.endsWith("v0.2.62-arm64.apk"),"Prefer canonical ARM64 APK when both names exist");
   plainAsset.put("browser_download_url","https://example.org/Yuri-VNSVault-v0.2.62.apk");
   check(ReleaseUpdate.parse(plain.toString()).apk.endsWith("v0.2.62-arm64.apk"),"Do not use alternate-host aliases");
+  String cached=ReleaseUpdate.notificationCache(ReleaseUpdate.parse(fixture("v0.2.62").toString()));
+  check(ReleaseUpdate.cachedNotification(cached,1001,1000).tag.equals("v0.2.62"),"Tap uses freshly verified release metadata");
+  check(ReleaseUpdate.cachedNotification(cached,1000+ReleaseUpdate.RATE_LIMIT_INTERVAL+1,1000)==null,"Stale notification metadata requires a fresh check");
+  check(ReleaseUpdate.cachedNotification(new JSONObject(cached).put("apk","https://evil.example/apk").toString(),1001,1000)==null,"Cached notification never opens unverified APK");
   check(ReleaseUpdate.foregroundDue(2000,1999,true,true,false),"Cold open retries immediately after previous metadata/network failure");
   check(ReleaseUpdate.foregroundDue(2000,1999,true,true,true),"Cold open checks immediately even after recent successful check");
   check(!ReleaseUpdate.foregroundDue(2000,1999,false,true,true),"Resume throttle still prevents repeat network requests");

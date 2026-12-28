@@ -78,6 +78,24 @@ final class ReleaseUpdate {
   if(notes.length()>8000)notes=notes.substring(0,8000)+"… (Xem đầy đủ trong Chi tiết)";
   return new Info(version,tag,notes,page,apk,plugin,bytes);
  }
+ // Save only validated public release data for a notification tap. Re-validate
+ // exact repository URLs on read; keep short TTL to avoid stale offers.
+ static String notificationCache(Info info)throws Exception{
+  return new JSONObject().put("tag",info.tag).put("notes",info.notes).put("apk",info.apk).put("bytes",info.bytes).put("plugin",info.plugin==null?"":info.plugin).toString();
+ }
+ static Info cachedNotification(String raw,long now,long checkedAt)throws Exception{
+  if(raw==null||raw.length()>MAX_RESPONSE||checkedAt<=0||now<checkedAt||now-checkedAt>RATE_LIMIT_INTERVAL)return null;
+  JSONObject obj=new JSONObject(raw);
+  String tag=obj.optString("tag"),v=version(tag),apk=obj.optString("apk"),plugin=obj.optString("plugin");
+  if(v==null||!tag.equals("v"+v)||obj.optLong("bytes",0)<=0)return null;
+  String prefix=REPO+"/releases/download/"+tag+"/";
+  String stem=prefix+"Yuri-VNSVault-"+tag;
+  if(!apk.equals(stem+"-arm64.apk")&&!apk.equals(stem+".apk"))return null;
+  stem=prefix+"Yuri-RenPy-Plugin-"+tag;
+  if(!plugin.equals(stem+"-arm64.apk")&&!plugin.equals(stem+".apk"))plugin=null;
+  String notes=obj.optString("notes");if(notes.length()>8000)notes=notes.substring(0,8000);
+  return new Info(v,tag,notes,REPO+"/releases/tag/"+tag,apk,plugin,obj.optLong("bytes"));
+ }
  static Info check()throws Exception{
   HttpURLConnection conn=(HttpURLConnection)new URL(ENDPOINT).openConnection();
   conn.setInstanceFollowRedirects(false);conn.setUseCaches(false);conn.setConnectTimeout(6500);conn.setReadTimeout(6500);

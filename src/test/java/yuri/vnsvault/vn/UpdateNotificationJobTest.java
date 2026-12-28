@@ -37,7 +37,7 @@ public class UpdateNotificationJobTest{
   Notification n=Shadows.shadowOf(nm).getNotification(UpdateNotificationJob.NOTIFICATION_ID);
   assertNotNull(n);assertTrue(n.extras.getCharSequence(Notification.EXTRA_TITLE).toString().contains(tag));
   assertTrue(n.extras.getCharSequence(Notification.EXTRA_BIG_TEXT).toString().contains("Nội dung cập nhật ví dụ"));
-  assertNotNull(n.contentIntent);assertFalse("same version is not notified repeatedly",UpdateNotificationJob.notifyUpdate(c,newVersion));
+  assertNotNull(n.contentIntent);assertEquals(tag,UpdateNotificationJob.tappedRelease(c).tag);assertFalse("same version is not notified repeatedly",UpdateNotificationJob.notifyUpdate(c,newVersion));
   UpdateNotificationJob.setEnabled(c,false);
   assertNull(jobs.getPendingJob(UpdateNotificationJob.JOB_ID));
   assertNull(Shadows.shadowOf(nm).getNotification(UpdateNotificationJob.NOTIFICATION_ID));
