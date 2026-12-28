@@ -19,12 +19,17 @@ pin https://github.com/EasyRPG/liblcf.git "$LCF" "$WORK/Player/lib/liblcf"
 cd "$WORK/Player"
 git apply --check "$HERE/upstream/dialogue.patch"
 git apply "$HERE/upstream/dialogue.patch"
+git apply --check "$HERE/rtp/upstream/rtp-graphics.patch"
+git apply "$HERE/rtp/upstream/rtp-graphics.patch"
+mkdir -p builds/android/app/src/main/assets
+bash "$HERE/rtp/fetch-graphics.sh" "$WORK/rtp" "$WORK/Player/builds/android/app/src/main/assets/yuri-rtp-graphics.zip"
+python3 "$HERE/rtp/tests/verify.py" "$WORK/Player/builds/android/app/src/main/assets/yuri-rtp-graphics.zip" "$WORK/rtp"
 cp "$HERE/upstream/yuri_live_dialogue.h" src/
 cp "$HERE/upstream/"*.java builds/android/app/src/main/java/org/easyrpg/player/player/
 python3 - <<'PY'
 from pathlib import Path
 p=Path('builds/android/app/build.gradle')
-s=p.read_text().replace('applicationId "org.easyrpg.player"','applicationId "yuri.vnsvault.easyrpg"').replace('assetPacks = [":assets"]','// Standalone APK companion, no Play asset delivery')
+s=p.read_text().replace("compileSdkVersion 37","compileSdkVersion 36").replace("targetSdkVersion 37","targetSdkVersion 36").replace('applicationId "org.easyrpg.player"','applicationId "yuri.vnsvault.easyrpg"').replace('assetPacks = [":assets"]','// Standalone APK companion, no Play asset delivery')
 p.write_text(s)
 p=Path('builds/android/gradle.properties')
 s=p.read_text(); import re
@@ -45,14 +50,14 @@ p.write_text('\n'.join(line for line in s if not line.startswith('build "ARMeabi
 PY
 printf 'Player=%s\nbuildscripts=%s\nliblcf=%s\n' "$PLAYER" "$BUILDSCRIPTS" "$LCF" > "$WORK/source-pins.txt"
 # Preparation can be tested with no SDK. Building needs Linux, JDK 21,
-# autoconf/automake/libtool/pkg-config/meson/ninja/cmake and Android SDK37/NDK28.
+# autoconf/automake/libtool/pkg-config/meson/ninja/cmake and Android SDK36/NDK28.
 if [[ "${BUILD_APK:-0}" != 1 ]]; then echo "Sources prepared; set BUILD_APK=1 for build"; exit 0; fi
 export BUILD_LIBLCF=0
 export ANDROID_USER_HOME="$WORK/android-user-home"
 mkdir -p "$ANDROID_USER_HOME"
 cd "$WORK/buildscripts/android"
 ./1_download_library.sh
-yes | ./android-sdk/cmdline-tools/latest/bin/sdkmanager --sdk_root="$PWD/android-sdk" 'platforms;android-37' || test -f android-sdk/platforms/android-37/android.jar
+yes | ./android-sdk/cmdline-tools/latest/bin/sdkmanager --sdk_root="$PWD/android-sdk" 'platforms;android-36' || test -f android-sdk/platforms/android-36/android.jar
 ./2_build_toolchain.sh
 export ANDROID_HOME="$PWD/android-sdk" ANDROID_SDK_ROOT="$PWD/android-sdk"
 export EASYRPG_BUILDSCRIPTS="$WORK/buildscripts"
