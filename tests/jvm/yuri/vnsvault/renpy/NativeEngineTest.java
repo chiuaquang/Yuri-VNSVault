@@ -42,6 +42,8 @@ public final class NativeEngineTest {
   for(String name:new String[]{"private.mp3","plugin.zip"})Files.write(new File(legacy,name).toPath(),new byte[2048]);
   new File(legacy,"native-arm64-yuri-9-history-capture").createNewFile();
   for(String lib:EnginePack.SPLIT_LIBRARIES)Files.write(new File(legacy,"lib/lib"+lib+".so").toPath(),new byte[2048]);
+  check(!EnginePack.ready(legacy),"Previous runtime marker forces re-extraction for live font update");
+  new File(legacy,"native-arm64-yuri-10-live-font").createNewFile();
   check(EnginePack.ready(legacy),"Split 7.3.5 runtime verifies all nine libraries");
   Files.delete(new File(legacy,"lib/libmain.so").toPath());
   check(!EnginePack.ready(legacy),"Split runtime cannot start with missing native library");
