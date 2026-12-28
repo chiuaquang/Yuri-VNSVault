@@ -117,6 +117,16 @@ Bridge.translations["Welcome [name]!"]="Chào mừng [name]!"
 Bridge.generation_id+=1;module._tick()
 assert late.text==["Chào mừng Alice!"]
 assert module._saved_template("[a][b]", "AB") is None
+# Actual old-substitutions path: the raw dictionary contains %% but
+# the displayable only receives %. The stored value must appear immediately.
+raw_percent="People spend 80%% of their time for the other 20%%."
+Bridge.translations[raw_percent]="Mọi người dành 80%% thời gian cho 20%% còn lại."
+percent=SubstitutedText();percent.set_template(raw_percent, raw_percent.replace("%%","%"))
+assert percent.text==["Mọi người dành 80% thời gian cho 20% còn lại."]
+Bridge.translations["Hello [name], 80%% done."]="Xin chào [name], đã xong 80%%."
+percent.set_template("Hello [name], 80%% done.","Hello 50%% club, 80% done.")
+assert percent.text==["Xin chào 50%% club, đã xong 80%."], "do not unescape inserted values"
+assert module._saved_template(raw_percent, "People spend 81% of their time for the other 20%.") is None
 print("PASS reviewed interpolation template applied without evaluating game variables or invoking provider")
 
 # Actual screen/history-like paths: a deferred Text constructor, direct text

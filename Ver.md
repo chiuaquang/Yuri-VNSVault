@@ -2,6 +2,12 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
+## 0.2.60 — Bản dịch hiện ngay và chọn ngôn ngữ trong Trợ giúp
+- Ren’Py: tra bản dịch đã lưu cả khi dấu phần trăm trong script là `%%` nhưng văn bản đang chơi chỉ có `%`. Giữ nguyên mã, biến, bản sửa tay và định dạng RPY, không cần dịch lại những câu đã có.
+- Ưu tiên từ điển đúng cặp ngôn ngữ trước khi gọi model, dùng bản dịch ngay trong khung thoại; giữ dữ liệu gốc và không gửi lại câu đã dịch. Câu mới tiếp tục dùng model đã chọn.
+- Chi tiết tác phẩm → Trợ giúp: chọn ngôn ngữ nguồn (có tự nhận diện) và đích ngay tại bảng Dịch trực tiếp cho RPG Maker MV/MZ/XP/VX/VX Ace, Ren’Py, EasyRPG, TyranoScript và ONScripter. Đồng bộ Xưởng Việt hóa và lưu từ điển riêng theo cặp.
+- Kiểm thử hồi quy trên host; cần xác nhận lại trên thiết bị Android thực tế.
+
 ## 0.2.59 — Tối ưu Ren’Py và sửa font, trích xuất văn bản
 - Thay font và cỡ chữ 50–150% trực tiếp trong game, kể cả màn hình tùy chỉnh, chữ tiêu đề và font trong tag; giữ font biểu tượng, ảnh chữ và tùy chọn font gốc.
 - Sửa bộ đọc RPYC với cấu trúc pickle dạng OrderedDict/defaultdict và container tùy chỉnh hợp lệ của Ren’Py; đọc thêm văn bản screen, làm mới danh mục trích xuất cũ nhưng giữ các bản dịch đã lưu.

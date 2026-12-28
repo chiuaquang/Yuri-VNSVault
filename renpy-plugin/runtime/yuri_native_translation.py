@@ -423,7 +423,8 @@ def _saved_template(raw, shown):
         return None
     raw, shown = _string(raw), _string(shown)
     fields = list(_simple_field.finditer(raw))
-    if not fields or len(fields) > 16:
+    escaped_percent = u"%%" in raw
+    if (not fields and not escaped_percent) or len(fields) > 16:
         return None
     try:
         translated = _bridge.lookupSaved(_string(raw))
@@ -441,30 +442,45 @@ def _saved_template(raw, shown):
         literals.append(raw[pos:field.start()])
         pos = field.end()
     literals.append(raw[pos:])
-    if not shown.startswith(literals[0]) or not shown.endswith(literals[-1]):
-        return None
-    start = len(literals[0])
-    limit = len(shown) - len(literals[-1])
-    inserted = []
-    for literal in literals[1:-1]:
-        if not literal:
+
+    # Old Ren'Py substitutions unescape script-level %% before Text receives
+    # it. Recover only from the verified raw template and do not touch
+    # percent signs inside values inserted by the game's own evaluation.
+    def apply(parts, percent):
+        if not fields:
+            return translated.replace(u"%%", u"%") if percent and parts[0] == shown else None
+        if not shown.startswith(parts[0]) or not shown.endswith(parts[-1]):
             return None
-        where = shown.find(literal, start, limit)
-        if where < 0 or shown.find(literal, where + 1, limit) >= 0:
+        start = len(parts[0])
+        limit = len(shown) - len(parts[-1])
+        inserted = []
+        for literal in parts[1:-1]:
+            if not literal:
+                return None
+            where = shown.find(literal, start, limit)
+            if where < 0 or shown.find(literal, where + 1, limit) >= 0:
+                return None
+            inserted.append(shown[start:where])
+            start = where + len(literal)
+        if start > limit:
             return None
-        inserted.append(shown[start:where])
-        start = where + len(literal)
-    if start > limit:
-        return None
-    inserted.append(shown[start:limit])
-    out = []
-    pos = 0
-    for field, value in zip(targets, inserted):
-        out.append(translated[pos:field.start()])
-        out.append(value)
-        pos = field.end()
-    out.append(translated[pos:])
-    return u"".join(out)
+        inserted.append(shown[start:limit])
+        out = []
+        pos = 0
+        for field, value in zip(targets, inserted):
+            prefix = translated[pos:field.start()]
+            out.append(prefix.replace(u"%%", u"%") if percent else prefix)
+            out.append(value)
+            pos = field.end()
+        suffix = translated[pos:]
+        out.append(suffix.replace(u"%%", u"%") if percent else suffix)
+        return u"".join(out)
+
+    result = apply(literals, False)
+    if result is None and escaped_percent and translated.count(u"%%") == raw.count(u"%%"):
+        result = apply([part.replace(u"%%", u"%") for part in literals], True)
+    return result
+
 
 def _saved(value):
     try:
@@ -551,7 +567,16 @@ def _mapped(values, raw=None, complete=None, dialogue=False):
                     line = _string(item)
                     value = _partial_lines(line, complete, dialogue)
                     if value is None:
-                        value = _request_line(line, complete, dialogue)
+                        template = raw[index] if raw is not None and index < len(raw) else None
+                        # When the game supplied an exact escaped script row,
+                        # translate that row (not the display variant). This
+                        # keeps the workshop/native RPY key and %% tokens intact.
+                        if isinstance(template, string_types) and u"%%" in template and _string(template).replace(u"%%", u"%") == line:
+                            template = _string(template)
+                            result = _request_line(template, complete, dialogue)
+                            value = result.replace(u"%%", u"%") if result.count(u"%%") == template.count(u"%%") else line
+                        else:
+                            value = _request_line(line, complete, dialogue)
                 output.append(_string(value) if value is not None else item)
             except Exception:
                 if complete is not None:

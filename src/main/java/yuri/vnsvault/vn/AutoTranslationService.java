@@ -37,6 +37,9 @@ public final class AutoTranslationService extends Service {
  static void stop(Game game,String source,String target){Job j=active;if(j!=null&&j.key.equals(key(game,source,target)))j.stop();}
  static synchronized void launch(Context context,Game game,String source,String target,String provider,String indexModel,int batch,Map<String,String> catalog,int scanErrors,boolean privacy)throws Exception{
   if(active!=null)throw new IOException("Đang có tác vụ tự động; hãy dừng trước khi bắt đầu tác vụ khác.");
+  // A help-panel Save may occur while the workshop is still preparing
+  // its catalog in a background thread. Never start a now-stale language job.
+  if(!source.equals(AssistConfig.source(context,game))||!target.equals(AssistConfig.target(context,game)))throw new IOException("Cặp ngôn ngữ đã đổi; mở lại Xưởng Việt hóa trước khi dịch.");
   if(catalog==null||catalog.isEmpty())throw new IOException("Chưa trích xuất được văn bản");
   Context app=context.getApplicationContext();Job job=new Job(app,game,source,target,provider,indexModel,batch,catalog,scanErrors,privacy);
   active=job;AutoTranslationRegistry.gameId=game.id;AutoTranslationRegistry.source=source;AutoTranslationRegistry.target=target;AutoTranslationRegistry.paused=false;job.persist();

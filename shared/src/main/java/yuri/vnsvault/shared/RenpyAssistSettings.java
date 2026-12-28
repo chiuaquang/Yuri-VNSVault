@@ -8,7 +8,10 @@ public final class RenpyAssistSettings {
   return enabled&&!prefs.getBoolean(id+"-dictionary-only",!prefs.contains(id)&&enabled);
  }
  public static void save(SharedPreferences prefs,String id,boolean enabled,boolean trainer,boolean live,String choice){
-  prefs.edit().putBoolean(id,enabled||live).putBoolean(id+"-trainer",trainer)
-   .putBoolean(id+"-dictionary-only",!live).putString(id+"-renpy-live-choice",LiveChoices.normalize(choice)).apply();
+  stage(prefs.edit(),id,enabled,trainer,live,choice).apply();
+ }
+ public static SharedPreferences.Editor stage(SharedPreferences.Editor editor,String id,boolean enabled,boolean trainer,boolean live,String choice){
+  return editor.putBoolean(id,enabled||live).putBoolean(id+"-trainer",trainer)
+   .putBoolean(id+"-dictionary-only",!live).putString(id+"-renpy-live-choice",LiveChoices.normalize(choice));
  }
 }

@@ -8,24 +8,46 @@ import java.util.regex.*;
 /** Exact keys always win. Whitespace aliases never choose between two distinct sources. */
 final class NativeSavedText {
  private final Map<String,String> keys=new ConcurrentHashMap<>();
+ private final Map<String,String> displayedPercents=new ConcurrentHashMap<>();
  private static final Pattern COSMETIC=Pattern.compile("\\{/?(?:b|i|u|s|plain|color|font|size|outlinecolor)(?:=[^{}\\r\\n]*)?\\}");
  private static final Pattern SPACES=Pattern.compile("[\\s\\p{Z}]+");
- static String key(String text){return SPACES.matcher(Normalizer.normalize(strip(text),Normalizer.Form.NFC)).replaceAll(" ").trim();}
+ private static String layoutKey(String text){return SPACES.matcher(Normalizer.normalize(text,Normalizer.Form.NFC)).replaceAll(" ").trim();}
+ static String key(String text){return layoutKey(strip(text));}
+ private static String unescapePercents(String text){return text.replace("%%","%");}
  private static String strip(String text){return COSMETIC.matcher(text).replaceAll("");}
  private static String forDisplay(String original,String value){if(value==null)return null;if(NativeText.compatibleLayout(original,value))return value;String plain=strip(value);if(original.equals(strip(original))&&NativeText.compatibleLayout(original,plain))return plain;return null;}
- void add(String text){String k=key(text);if(!k.isEmpty())keys.merge(k,text,(a,b)->a.equals(b)?a:"");}
- void reset(Map<String,String> source){keys.clear();for(String text:source.keySet())add(text);}
- String lookup(Map<String,String> source,String text){
+ private static void index(Map<String,String> map,String k,String text){if(!k.isEmpty())map.merge(k,text,(a,b)->a.equals(b)?a:"");}
+ void add(String text){
+  index(keys,key(text),text);
+  // The parser stores Ren'Py's script-level literal %% escapes; the text
+  // displayable receives a single %. Never change the original dictionary.
+  if(text.contains("%%"))index(displayedPercents,key(unescapePercents(text)),text);
+ }
+ void reset(Map<String,String> source){keys.clear();displayedPercents.clear();for(String text:source.keySet())add(text);}
+ private String lookupLine(Map<String,String> source,String text){
   String direct=source.get(text);if(direct!=null)return direct;
-  String aliased=keys.get(key(text));if(aliased!=null&&!aliased.isEmpty()){
-   String value=source.get(aliased);
-   // The normalized comparison must not change tags/variables. Line endings
-   // are display whitespace, not game syntax, but all other tokens must match.
-   String displayed=forDisplay(text,value);if(displayed!=null)return displayed;
+  String k=key(text),ordinary=keys.get(k),escaped=displayedPercents.get(k);
+  // Only choose one unambiguous alias, including collisions between the
+  // script form and a distinct literal display-form entry.
+  if(ordinary!=null&&escaped!=null&&!ordinary.equals(escaped))return null;
+  if(ordinary!=null&&!ordinary.isEmpty()){
+   String value=forDisplay(text,source.get(ordinary));if(value!=null)return value;
   }
+  if(escaped==null||escaped.isEmpty())return null;
+  String value=source.get(escaped);
+  if(value==null||!NativeText.compatibleLayout(escaped,value))return null;
+  String decodedSource=unescapePercents(escaped),decodedTarget=unescapePercents(value);
+  // Validate control codes while still escaped: a lone percent followed
+  // by prose can look like printf "% d" even though it is literal text.
+  if(layoutKey(decodedSource).equals(layoutKey(text)))return decodedTarget;
+  if(text.equals(strip(text))&&key(decodedSource).equals(k))return strip(decodedTarget);
+  return null;
+ }
+ String lookup(Map<String,String> source,String text){
+  String result=lookupLine(source,text);if(result!=null)return result;
   // Legacy catalogs sometimes store each line of a paragraph individually.
   // Use the complete paragraph only when *every* nonblank line is translated.
-  if(text.indexOf('\n')>=0){String[] lines=text.split("\\n",-1);StringJoiner joined=new StringJoiner("\n");boolean changed=false;for(String line:lines){if(line.trim().isEmpty()){joined.add(line);continue;}String val=source.get(line);if(val==null){String k=keys.get(key(line));if(k!=null&&!k.isEmpty())val=source.get(k);}val=forDisplay(line,val);if(val==null)return null;joined.add(val);changed|=!line.equals(val);}if(changed)return joined.toString();}
+  if(text.indexOf('\n')>=0){String[] lines=text.split("\\n",-1);StringJoiner joined=new StringJoiner("\n");boolean changed=false;for(String line:lines){if(line.trim().isEmpty()){joined.add(line);continue;}String val=lookupLine(source,line);if(val==null)return null;joined.add(val);changed|=!line.equals(val);}if(changed)return joined.toString();}
   return null;
  }
 }

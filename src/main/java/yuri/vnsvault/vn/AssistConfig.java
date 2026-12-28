@@ -11,6 +11,24 @@ final class AssistConfig {
   if(!(Game.rgss(g.engine)||g.engine.startsWith("RPG Maker M")||g.engine.equals("Ren'Py")||g.engine.equals("NScripter")||nativeScenario(g)))return false;
   File file=TranslationLanguage.dictionary(c.getFilesDir(),g.id,source,target);return file.isFile()&&file.length()>2; // lightweight default even in UI; runtime filters unsafe rows
  }
+ /** Pair draft used by the game-detail help panel. Choosing a value is not a
+  * preference write; only the parent dialog's Save commits both keys together.
+  * Never touch dictionaries when switching pairs. */
+ static final class LanguagePair {
+  String from,to;
+  LanguagePair(Context c,Game g){from=source(c,g);to=target(c,g);}
+  boolean changed(Context c,Game g){return !from.equals(source(c,g))||!to.equals(target(c,g));}
+  String validationError(boolean changing,boolean running){
+   if(!TranslationLanguage.normalize(from,true).equals(from)||!TranslationLanguage.normalize(to,false).equals(to)||from.equals(to))
+    return "Ngôn ngữ nguồn và đích phải khác nhau";
+   if(changing&&running)return "Hãy dừng tác vụ đang chạy trước khi đổi ngôn ngữ";
+   return "";
+  }
+  SharedPreferences.Editor stage(SharedPreferences.Editor editor,Game g){
+   if(!validationError(false,false).isEmpty())throw new IllegalArgumentException("Cặp ngôn ngữ không hợp lệ");
+   return editor.putString(g.id+"-source-lang",from).putString(g.id+"-target-lang",to);
+  }
+ }
  static String source(Context c,Game g){
   String saved=c.getSharedPreferences("translation",0).getString(g.id+"-source-lang",null);
   if(saved!=null)return TranslationLanguage.normalize(saved,true);

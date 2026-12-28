@@ -38,6 +38,24 @@ public final class SavedTranslationLaunchTest {
   Context ctx=new Context(new File(tmp,"app"),new File("src/main/assets"));
   SharedPreferences p=ctx.getSharedPreferences("translation",0);
   try{
+   for(String engine:new String[]{"RPG Maker MV","RPG Maker MZ","RPG Maker XP","RPG Maker VX","RPG Maker VX Ace","Ren'Py","RPG Maker 2000/2003","TyranoScript","NScripter"}){
+    Game g=new Game("Pair test",engine,new File(tmp,"pair-"+engine),"");
+    p.edit().putString(g.id+"-source-lang","en").putString(g.id+"-target-lang","vi").commit();
+    File old=AssistConfig.dictionaryFile(ctx,g);write(old,"{\"Hello world\":\"Xin chào\"}");
+    AssistConfig.LanguagePair draft=new AssistConfig.LanguagePair(ctx,g);
+    draft.from="auto";draft.to="ja";
+    ok(draft.changed(ctx,g)&&AssistConfig.source(ctx,g).equals("en")&&AssistConfig.target(ctx,g).equals("vi"),engine+" help language picker remains a draft before Save");
+    ok(draft.validationError(true,true).contains("dừng tác vụ")&&draft.validationError(false,true).isEmpty(),engine+" pair changes blocked for active automatic jobs");
+    draft.from="ja";ok(!draft.validationError(true,false).isEmpty(),engine+" identical source and target rejected");draft.from="auto";
+    SharedPreferences.Editor editor=draft.stage(p.edit(),g);
+    if(Game.rgss(engine)||engine.startsWith("RPG Maker M"))RpgAssistSettings.stage(editor,g.id,Game.rgss(engine),true,true,false,"mlkit","translated",true,1f);
+    else if(engine.equals("Ren'Py"))RenpyAssistSettings.stage(editor,g.id,true,true,false,"mlkit");
+    else ModelSettings.stageGameChoice(editor,g,"mlkit").putBoolean(g.id,true);
+    editor.apply();
+    JSONObject config=AssistConfig.config(ctx,g);
+    ok("auto".equals(config.getString("sourceLanguage"))&&"ja".equals(config.getString("targetLanguage"))&&"mlkit".equals(ModelSettings.gameChoice(ctx,g)),engine+" saved help pair shares canonical runtime/workshop preferences");
+    ok(!old.equals(AssistConfig.dictionaryFile(ctx,g))&&"{\"Hello world\":\"Xin chào\"}".equals(TranslationCore.read(old)),engine+" previous dictionary preserved when switching languages");
+   }
    for(String engine:new String[]{"MV","MZ"}){
     File root=new File(tmp,engine);write(new File(root,"index.html"),"<html><head></head><body>game</body></html>");
     write(new File(root,engine.equals("MV")?"js/rpg_core.js":"js/rmmz_core.js"),"// fixture");

@@ -37,11 +37,14 @@ final class ModelSettings {
  /** This never changes translation enabled, live enabled, language pair, or display. */
  static void setGameChoice(Context c,Game g,String selected){
   if(!yuri.vnsvault.shared.LiveChoices.valid(selected))return;
-  SharedPreferences.Editor editor=c.getSharedPreferences("translation",0).edit();
+  stageGameChoice(c.getSharedPreferences("translation",0).edit(),g,selected).apply();
+ }
+ static SharedPreferences.Editor stageGameChoice(SharedPreferences.Editor editor,Game g,String selected){
+  if(!yuri.vnsvault.shared.LiveChoices.valid(selected))return editor;
   if(g.engine.equals("Ren'Py"))editor.putString(g.id+"-renpy-live-choice",selected);
   else if(Game.rgss(g.engine))editor.putString(g.id+"-rgss-live-choice",selected);
   else editor.putString(g.id+"-live-provider",yuri.vnsvault.shared.LiveChoices.provider(selected)).putString(g.id+"-live-model",yuri.vnsvault.shared.LiveChoices.model(selected));
-  editor.apply();
+  return editor;
  }
  static String workshopChoice(String label,String indexModel,String fallback){
   if(label.startsWith("Index"))return "Index-Translate-2B".equals(indexModel)?"index2":"Index-Translate-35B-A3B".equals(indexModel)?"index35":"index9";

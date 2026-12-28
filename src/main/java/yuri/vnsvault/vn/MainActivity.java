@@ -401,6 +401,43 @@ public class MainActivity extends Activity {
  }
 
  void translationPage(){ui.add(body,ui.label("Việt hóa",31,TXT,true),0);ui.add(body,ui.label("Chọn tác phẩm để chuẩn bị văn bản, dịch và áp dụng.",14,MUTED,false),7);int n=0;for(Game g:games)if(TranslationCore.supports(g)){n++;LinearLayout c=listCard(g);c.setOnClickListener(v->openTranslator(g));ui.add(body,c,10);}if(n==0){LinearLayout empty=col();empty.setGravity(Gravity.CENTER);empty.setPadding(dp(20),dp(65),dp(20),0);empty.addView(ui.icon("translate",ACC,52));TextView t=ui.label("Chưa có tác phẩm để dịch",19,TXT,true);t.setGravity(17);ui.add(empty,t,16);TextView d=ui.label("Nhập game RPG Maker, Ren’Py hoặc TyranoScript vào thư viện trước.",14,MUTED,false);d.setGravity(17);ui.add(empty,d,8);ui.add(empty,ui.button("Nhập game","folder",()->addMenu(),true),18);ui.add(body,empty,12);}}
+ // Shared by every supported engine in the game-detail help sheet. This is
+ // a draft, not a live setting: Hủy/back discards it, Lưu saves it with the
+ // other controls. Both runtime and workshop use AssistConfig's pair keys.
+ AssistConfig.LanguagePair assistLanguagePair(Game g,LinearLayout panel){
+  AssistConfig.LanguagePair pair=new AssistConfig.LanguagePair(this,g);
+  for(boolean source:new boolean[]{true,false}){
+   String title=source?"Ngôn ngữ nguồn":"Ngôn ngữ đích";
+   TextView button=ui.button(TranslationLanguage.label(source?pair.from:pair.to)+" ▾",null,()->{},false);
+   button.setContentDescription(title);
+   button.setOnClickListener(v->{
+    if(AutoTranslationService.runningGame(g)){toast("Hãy dừng tác vụ đang chạy trước khi đổi ngôn ngữ");return;}
+    new AlertDialog.Builder(this).setTitle(title)
+     .setSingleChoiceItems(TranslationLanguage.choices(source),TranslationLanguage.index(source?pair.from:pair.to,source),(d,w)->{
+      if(AutoTranslationService.runningGame(g)){d.dismiss();toast("Hãy dừng tác vụ đang chạy trước khi đổi ngôn ngữ");return;}
+      String code=TranslationLanguage.selected(w,source);
+      if(source)pair.from=code;else pair.to=code;
+      button.setText(TranslationLanguage.label(code)+" ▾");d.dismiss();
+     }).setNegativeButton("Hủy",null).show();
+   });
+   LinearLayout r=row();r.addView(ui.label(title,12,MUTED,true),new LinearLayout.LayoutParams(0,-2,.42f));r.addView(button,new LinearLayout.LayoutParams(0,-2,.58f));ui.add(panel,r,6);
+  }
+  ui.add(panel,ui.label("Từ điển lưu riêng từng cặp ngôn ngữ. Bấm Lưu để áp dụng; Xưởng Việt hóa dùng cùng cặp đã lưu.",12,MUTED,false),4);
+  return pair;
+ }
+ boolean validateAssistPair(Game g,AssistConfig.LanguagePair pair,boolean live,String model){
+  String error=pair.validationError(pair.changed(this,g),AutoTranslationService.runningGame(g));
+  if(!error.isEmpty()){toast(error);return false;}
+  if(live&&yuri.vnsvault.shared.LiveChoices.localModel(model)&&!OfflineModels.supported(OfflineModels.get(model),pair.from,pair.to)){toast("Model GGUF cần cặp ngôn ngữ được hỗ trợ (ví dụ Anh → Việt), không dùng Tự nhận diện.");return false;}
+  if(live&&"mlkit".equals(model)&&!TranslationLanguage.mlKitCompatible(pair.from,pair.to)){toast("Cặp ngôn ngữ chưa hỗ trợ ML Kit. Hãy chọn lại.");return false;}
+  return true;
+ }
+ void bindAssistWorkshop(AlertDialog dialog,Game g,AssistConfig.LanguagePair pair){
+  dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v->{
+   if(pair.changed(this,g)){toast("Bấm Lưu cặp ngôn ngữ trước khi mở Xưởng Việt hóa.");return;}
+   dialog.dismiss();openTranslator(g);
+  });
+ }
  void rpgAssistMenu(Game g){
   final boolean rgss=Game.rgss(g.engine);
   chosen=g;android.content.SharedPreferences p=getSharedPreferences("translation",0);LinearLayout box=col();box.setPadding(dp(16),dp(8),dp(16),dp(12));ScrollView viewport=new ScrollView(this);viewport.addView(box);
@@ -411,18 +448,22 @@ public class MainActivity extends Activity {
   CheckBox live=new CheckBox(this);live.setText("Tự dịch văn bản chưa có bản dịch");live.setChecked(yuri.vnsvault.shared.RpgAssistSettings.live(p,g.id,rgss));ui.add(translate,live,4);
   if(!rgss){if(live.isChecked())tr.setChecked(true);tr.setOnCheckedChangeListener((button,on)->{if(!on)live.setChecked(false);});live.setOnCheckedChangeListener((button,on)->{if(on)tr.setChecked(true);});}
   TextView svc=ui.button(yuri.vnsvault.shared.LiveChoices.label(selected[0])+" ▾","translate",null,false);svc.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Model trực tiếp").setSingleChoiceItems(yuri.vnsvault.shared.LiveChoices.LABELS,yuri.vnsvault.shared.LiveChoices.index(selected[0]),(d,w)->{selected[0]=yuri.vnsvault.shared.LiveChoices.IDS[w];svc.setText(yuri.vnsvault.shared.LiveChoices.label(selected[0])+" ▾");d.dismiss();}).setNegativeButton("Hủy",null).show());ui.add(translate,svc,4);
-  ui.add(translate,ui.label(TranslationLanguage.label(AssistConfig.source(this,g))+" → "+TranslationLanguage.label(AssistConfig.target(this,g))+" · Bản dịch lưu theo cặp ngôn ngữ",12,MUTED,false),4);
+  AssistConfig.LanguagePair pair=assistLanguagePair(g,translate);
   ui.add(translate,ui.label("Model online có thể gửi văn bản hội thoại tới dịch vụ đã chọn, có thể tính phí. Model offline được kiểm tra khi khởi chạy; nếu thiếu sẽ hỏi tải hay vẫn vào game.",12,MUTED,false),4);ui.add(box,translate,10);
   LinearLayout visual=ui.panel();visual.addView(ui.label("Hiển thị bản dịch",16,TXT,true));Spinner display=new Spinner(this);ArrayAdapter<String> options=new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"Chỉ bản dịch","Song ngữ","Chỉ bản gốc"});display.setAdapter(options);String mode=p.getString(g.id+"-display","translated");display.setSelection("bilingual".equals(mode)?1:"original".equals(mode)?2:0);ui.add(visual,display,6);
   CheckBox wrap=new CheckBox(this);wrap.setText("Tự xuống dòng");wrap.setChecked(p.getBoolean(g.id+"-wrap",true));ui.add(visual,wrap,4);int wrapValue=Math.max(50,Math.min(100,p.getInt(g.id+"-wrap-width",100)));TextView wrapLabel=ui.label("Độ rộng xuống dòng • "+wrapValue+"%",13,TXT,true);ui.add(visual,wrapLabel,5);SeekBar wrapWidth=new SeekBar(this);wrapWidth.setMax(50);wrapWidth.setProgress(wrapValue-50);wrapWidth.setEnabled(wrap.isChecked());wrap.setOnCheckedChangeListener((v,on)->wrapWidth.setEnabled(on));wrapWidth.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar b,int progress,boolean user){wrapLabel.setText("Độ rộng xuống dòng • "+(50+progress)+"%");}public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){}});ui.add(visual,wrapWidth,3);TextView scale=ui.label("Cỡ chữ "+Math.round(p.getFloat(g.id+"-font",.92f)*100)+"%",13,TXT,true);ui.add(visual,scale,5);SeekBar size=new SeekBar(this);size.setMax(50);size.setProgress(Math.max(0,Math.min(50,Math.round(p.getFloat(g.id+"-font",.92f)*100)-50)));size.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar b,int value,boolean user){scale.setText("Cỡ chữ "+(50+value)+"%");}public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){}});ui.add(visual,size,4);ui.add(box,visual,10);
   AlertDialog dlg=new AlertDialog.Builder(this).setTitle("Trợ giúp RPG Maker").setView(viewport).setNegativeButton("Hủy",null).setNeutralButton("Xưởng Việt hóa",(d,w)->openTranslator(g)).setPositiveButton("Lưu",null).create();dlg.show();
+  bindAssistWorkshop(dlg,g,pair);
   dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
-   if(!rgss&&live.isChecked()){
-    String from=AssistConfig.source(this,g),to=AssistConfig.target(this,g);
-    if(yuri.vnsvault.shared.LiveChoices.localModel(selected[0])&&!OfflineModels.supported(OfflineModels.get(selected[0]),from,to)){toast("Model GGUF cần cặp ngôn ngữ được hỗ trợ (ví dụ Anh → Việt), không dùng Tự nhận diện. Chỉnh trong Xưởng Việt hóa.");return;}
-    if("mlkit".equals(selected[0])&&!TranslationLanguage.mlKitCompatible(from,to)){toast("Cặp ngôn ngữ chưa hỗ trợ ML Kit. Hãy chọn lại trong Xưởng Việt hóa.");return;}
-   }
-   Runnable apply=()->{if(!dlg.isShowing()||isFinishing())return;yuri.vnsvault.shared.RpgAssistSettings.save(p,g.id,rgss,tr.isChecked(),trainer.isChecked(),live.isChecked(),selected[0],new String[]{"translated","bilingual","original"}[display.getSelectedItemPosition()],wrap.isChecked(),(50+size.getProgress())/100f);p.edit().putInt(g.id+"-wrap-width",50+wrapWidth.getProgress()).apply();dlg.dismiss();toast("Áp dụng khi mở game");};Runnable verified=apply;if(live.isChecked()&&yuri.vnsvault.shared.LiveChoices.online(selected[0]))new AlertDialog.Builder(this).setTitle("Bật dịch online?").setMessage("Chỉ văn bản cần dịch được gửi đến model đã chọn. Không gửi save, file game hoặc API key cho dịch vụ khác. Dịch có thể phát sinh phí.").setNegativeButton("Hủy",null).setPositiveButton("Đồng ý",(d,w)->verified.run()).show();else verified.run();});
+   if(!validateAssistPair(g,pair,live.isChecked(),selected[0]))return;
+   Runnable apply=()->{if(!dlg.isShowing()||isFinishing())return;
+    synchronized(AutoTranslationService.class){
+     if(!validateAssistPair(g,pair,live.isChecked(),selected[0]))return;
+     android.content.SharedPreferences.Editor editor=pair.stage(p.edit(),g);
+     yuri.vnsvault.shared.RpgAssistSettings.stage(editor,g.id,rgss,tr.isChecked(),trainer.isChecked(),live.isChecked(),selected[0],new String[]{"translated","bilingual","original"}[display.getSelectedItemPosition()],wrap.isChecked(),(50+size.getProgress())/100f);
+     editor.putInt(g.id+"-wrap-width",50+wrapWidth.getProgress()).apply();
+    }
+    dlg.dismiss();toast("Áp dụng khi mở game");};Runnable verified=apply;if(live.isChecked()&&yuri.vnsvault.shared.LiveChoices.online(selected[0]))new AlertDialog.Builder(this).setTitle("Bật dịch online?").setMessage("Chỉ văn bản cần dịch được gửi đến model đã chọn. Không gửi save, file game hoặc API key cho dịch vụ khác. Dịch có thể phát sinh phí.").setNegativeButton("Hủy",null).setPositiveButton("Đồng ý",(d,w)->verified.run()).show();else verified.run();});
  }
  void renpyAssistMenu(Game g){
   chosen=g;android.content.SharedPreferences p=getSharedPreferences("translation",0);
@@ -440,15 +481,19 @@ public class MainActivity extends Activity {
   String[] selected={ModelSettings.gameChoice(this,g)};
   TextView svc=ui.button(yuri.vnsvault.shared.LiveChoices.label(selected[0])+" ▾","translate",null,false);
   svc.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Model trực tiếp").setSingleChoiceItems(yuri.vnsvault.shared.LiveChoices.LABELS,yuri.vnsvault.shared.LiveChoices.index(selected[0]),(d,w)->{selected[0]=yuri.vnsvault.shared.LiveChoices.IDS[w];svc.setText(yuri.vnsvault.shared.LiveChoices.label(selected[0])+" ▾");d.dismiss();}).setNegativeButton("Hủy",null).show());ui.add(translate,svc,4);
-  String from=AssistConfig.source(this,g),to=AssistConfig.target(this,g);
-  ui.add(translate,ui.label(TranslationLanguage.label(from)+" → "+TranslationLanguage.label(to)+" · Chỉnh cặp ngôn ngữ trong Xưởng Việt hóa",12,MUTED,false),4);
+  AssistConfig.LanguagePair pair=assistLanguagePair(g,translate);
   ui.add(translate,ui.label("Model online có thể gửi văn bản hội thoại tới dịch vụ đã chọn, có thể tính phí. Model offline được kiểm tra khi khởi chạy. Có thể vào game bằng bản dịch đã lưu hoặc văn bản gốc nếu chưa tải. Plugin Ren’Py sử dụng kho ML Kit riêng.",12,MUTED,false),4);ui.add(box,translate,10);
   LinearLayout visual=ui.panel();visual.addView(ui.label("Hiển thị bản dịch",16,TXT,true));ui.add(visual,ui.label("Bản dịch trong khung thoại gốc",14,TXT,true),6);ui.add(visual,ui.label("Ren’Py giữ giao diện, kích thước chữ và bố cục của game. Tắt dịch trực tiếp để chỉ sử dụng bản dịch đã lưu.",12,MUTED,false),4);ui.add(box,visual,10);
   AlertDialog dlg=new AlertDialog.Builder(this).setTitle("Trợ giúp Ren’Py").setView(viewport).setNegativeButton("Hủy",null).setNeutralButton("Xưởng Việt hóa",(d,w)->openTranslator(g)).setPositiveButton("Lưu",null).create();dlg.show();
+  bindAssistWorkshop(dlg,g,pair);
   dlg.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
-   if(live.isChecked()&&yuri.vnsvault.shared.LiveChoices.localModel(selected[0])&&!OfflineModels.supported(OfflineModels.get(selected[0]),from,to)){toast("Model GGUF cần cặp ngôn ngữ được hỗ trợ (ví dụ Anh → Việt). Chỉnh trong Xưởng Việt hóa.");return;}
-   if(live.isChecked()&&"mlkit".equals(selected[0])&&!TranslationLanguage.mlKitCompatible(from,to)){toast("Cặp ngôn ngữ chưa hỗ trợ ML Kit. Hãy chọn lại trong Xưởng Việt hóa.");return;}
-   Runnable save=()->{if(!dlg.isShowing()||isFinishing())return;yuri.vnsvault.shared.RenpyAssistSettings.save(p,g.id,tr.isChecked(),trainer.isChecked(),live.isChecked(),selected[0]);dlg.dismiss();toast("Áp dụng khi mở game");};
+   if(!validateAssistPair(g,pair,live.isChecked(),selected[0]))return;
+   Runnable save=()->{if(!dlg.isShowing()||isFinishing())return;
+    synchronized(AutoTranslationService.class){
+     if(!validateAssistPair(g,pair,live.isChecked(),selected[0]))return;
+     yuri.vnsvault.shared.RenpyAssistSettings.stage(pair.stage(p.edit(),g),g.id,tr.isChecked(),trainer.isChecked(),live.isChecked(),selected[0]).apply();
+    }
+    dlg.dismiss();toast("Áp dụng khi mở game");};
    if(live.isChecked()&&yuri.vnsvault.shared.LiveChoices.online(selected[0])){new AlertDialog.Builder(this).setTitle("Bật dịch online?").setMessage("Chỉ văn bản cần dịch được gửi tới dịch vụ đã chọn. Không gửi save hay file game. Dịch có thể phát sinh phí.").setNegativeButton("Hủy",null).setPositiveButton("Đồng ý",(d,w)->save.run()).show();return;}
    save.run();
   });
@@ -481,8 +526,7 @@ public class MainActivity extends Activity {
   tr.setOnCheckedChangeListener((button,on)->{if(!on)live.setChecked(false);});live.setOnCheckedChangeListener((button,on)->{if(on)tr.setChecked(true);});
   TextView svc=ui.button(yuri.vnsvault.shared.LiveChoices.label(selected[0])+" ▾","translate",null,false);
   svc.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Model trực tiếp").setSingleChoiceItems(yuri.vnsvault.shared.LiveChoices.LABELS,yuri.vnsvault.shared.LiveChoices.index(selected[0]),(d,w)->{selected[0]=yuri.vnsvault.shared.LiveChoices.IDS[w];svc.setText(yuri.vnsvault.shared.LiveChoices.label(selected[0])+" ▾");d.dismiss();}).setNegativeButton("Hủy",null).show());ui.add(translate,svc,4);
-  String from=AssistConfig.source(this,g),to=AssistConfig.target(this,g);
-  ui.add(translate,ui.label(TranslationLanguage.label(from)+" → "+TranslationLanguage.label(to)+" · Chỉnh trong Xưởng Việt hóa",12,MUTED,false),4);
+  AssistConfig.LanguagePair pair=assistLanguagePair(g,translate);
   ui.add(translate,ui.label(easy?"Ưu tiên bản dịch đã lưu; câu mới chờ tối đa 1,8 giây.":ons?"Ưu tiên từ điển; dịch nền thoại/lựa chọn tương thích UTF-8 Latin.":"Ưu tiên từ điển; dịch trực tiếp thoại/lựa chọn tương thích.",12,MUTED,false),4);
   if(!nativeReady)ui.add(translate,ui.label("Chưa có runtime native; WebAssembly chỉ hỗ trợ bản dịch PO đã lưu.",12,MUTED,false),4);
   ui.add(translate,ui.label("Model online có thể tính phí; offline thiếu model vẫn có thể vào game.",12,MUTED,false),4);ui.add(box,translate,10);
@@ -509,19 +553,23 @@ public class MainActivity extends Activity {
   ui.add(visual,fontButton,6);
   ui.add(visual,ui.label(easy?"Font và xuống dòng áp dụng khi mở lại game.":ons?"Font áp dụng khi mở lại game; có thể chỉnh cỡ chữ trong menu ONScripter lúc chơi.":"Font, cỡ chữ và xuống dòng lưu riêng từng game; chữ dạng ảnh giữ nguyên.",12,MUTED,false),4);ui.add(box,visual,10);
   AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Trợ giúp "+engine).setView(viewport).setNegativeButton("Hủy",null).setNeutralButton("Xưởng Việt hóa",(d,w)->openTranslator(g)).setPositiveButton("Lưu",null).create();dialog.show();
+  bindAssistWorkshop(dialog,g,pair);
   dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
-   if(live.isChecked()&&yuri.vnsvault.shared.LiveChoices.localModel(selected[0])&&!OfflineModels.supported(OfflineModels.get(selected[0]),from,to)){toast("Cặp ngôn ngữ chưa hỗ trợ model GGUF");return;}
-   if(live.isChecked()&&"mlkit".equals(selected[0])&&!TranslationLanguage.mlKitCompatible(from,to)){toast("Cặp ngôn ngữ chưa hỗ trợ ML Kit");return;}
+   if(!validateAssistPair(g,pair,live.isChecked(),selected[0]))return;
    Runnable apply=()->{
     if(!dialog.isShowing()||isFinishing())return;
+    synchronized(AutoTranslationService.class){
+    if(!validateAssistPair(g,pair,live.isChecked(),selected[0]))return;
     if(!fontId[0].isEmpty()&&YuriFonts.byId(this,fontId[0])==null){toast("Font không còn trong thư viện");return;}
     boolean enabled=nativeReady&&live.isChecked(),online=enabled&&yuri.vnsvault.shared.LiveChoices.online(selected[0]);
-    ModelSettings.setGameChoice(this,g,selected[0]);android.content.SharedPreferences.Editor edit=p.edit().putBoolean(g.id,tr.isChecked()||enabled);
+    android.content.SharedPreferences.Editor edit=ModelSettings.stageGameChoice(pair.stage(p.edit(),g),g,selected[0]).putBoolean(g.id,tr.isChecked()||enabled);
     if(easy||ons){String prefix=g.id+(easy?"-easy":"-ons");edit.putBoolean(prefix+"-live",enabled);if(online)edit.putString(prefix+"-approved",selected[0]);else edit.remove(prefix+"-approved");}
     if(easy)edit.putBoolean(g.id+"-wrap",wrap.isChecked());
     if(tyrano){edit.putBoolean(g.id+"-trainer",trainer.isChecked()).putBoolean(g.id+"-live",enabled).putBoolean(g.id+"-dictionary-only",!enabled);if(enabled)edit.putString(g.id+"-display",yuri.vnsvault.shared.RpgAssistSettings.displayOnEnable(p.getString(g.id+"-display","translated")));if(visualChanged[0])edit.putBoolean(g.id+"-tyrano-appearance",true).putFloat(g.id+"-font",(50+size.getProgress())/100f).putBoolean(g.id+"-wrap",wrap.isChecked()).putInt(g.id+"-wrap-width",50+wrapWidth.getProgress());}
     if(fontId[0].isEmpty())edit.remove(g.id+YuriFonts.KEY).remove(g.id+"-family");else edit.putString(g.id+YuriFonts.KEY,fontId[0]);
-    edit.apply();dialog.dismiss();toast("Áp dụng khi mở game");
+    edit.apply();
+    }
+    dialog.dismiss();toast("Áp dụng khi mở game");
    };
    if(live.isChecked()&&yuri.vnsvault.shared.LiveChoices.online(selected[0]))new AlertDialog.Builder(this).setTitle("Bật dịch online?").setMessage("Chỉ lời thoại an toàn cần dịch được gửi đến model đã chọn. Dịch có thể phát sinh phí.").setNegativeButton("Hủy",null).setPositiveButton("Đồng ý",(d,w)->apply.run()).show();else apply.run();
   });

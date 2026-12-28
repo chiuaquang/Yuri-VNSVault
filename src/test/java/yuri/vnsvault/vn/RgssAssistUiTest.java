@@ -24,6 +24,54 @@ public class RgssAssistUiTest {
   assertNotNull(AssistConfig.prepareRgss(a,g));assertTrue(new File(AssistConfig.directory(a,g),"rgss.rb").isFile());
  }
 
+ private void selectLanguage(AlertDialog panel,String title,String code,boolean source){
+  View button=described(panel.getWindow().getDecorView(),title);assertNotNull(title,button);button.performClick();
+  AlertDialog picker=ShadowAlertDialog.getLatestAlertDialog();assertNotSame(panel,picker);
+  ListView list=picker.getListView();assertNotNull(list);assertEquals(TranslationLanguage.choices(source).length,list.getAdapter().getCount());
+  int index=TranslationLanguage.index(code,source);list.performItemClick(null,index,list.getAdapter().getItemId(index));
+  org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+  assertEquals(TranslationLanguage.label(code)+" ▾",((TextView)button).getText().toString());
+ }
+ @Test public void allGameDetailHelpPanelsEditLanguagePairsWithoutLosingTranslations()throws Exception{
+  MainActivity a=Robolectric.buildActivity(MainActivity.class).setup().get();
+  android.content.SharedPreferences p=a.getSharedPreferences("translation",0);
+  String[] engines={"RPG Maker MV","RPG Maker MZ","RPG Maker XP","RPG Maker VX","RPG Maker VX Ace","Ren'Py","RPG Maker 2000/2003","TyranoScript","NScripter"};
+  for(int i=0;i<engines.length;i++){
+   File path=new File(a.getCacheDir(),"language-pair-"+i);path.mkdirs();
+   Game g=new Game("Demo",engines[i],path,"");
+   p.edit().putString(g.id+"-source-lang","en").putString(g.id+"-target-lang","vi").putBoolean(g.id,true).commit();
+   ModelSettings.setGameChoice(a,g,"mlkit");
+   File old=AssistConfig.dictionaryFile(a,g);old.getParentFile().mkdirs();
+   java.nio.file.Files.writeString(old.toPath(),"{\"Hello world\":\"Xin chào\"}");
+   // Actual button in Chi tiết tác phẩm, not a synthetic form.
+   a.detail(g);View help=described(a.findViewById(android.R.id.content),"Trainer và trợ giúp");assertNotNull(engines[i],help);
+   help.performClick();AlertDialog panel=ShadowAlertDialog.getLatestAlertDialog();
+   assertEquals("Tiếng Anh ▾",((TextView)described(panel.getWindow().getDecorView(),"Ngôn ngữ nguồn")).getText().toString());
+   selectLanguage(panel,"Ngôn ngữ nguồn","auto",true);
+   selectLanguage(panel,"Ngôn ngữ đích","ja",false);
+   assertEquals("en",AssistConfig.source(a,g));assertEquals("vi",AssistConfig.target(a,g));
+   panel.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();
+   assertEquals("en",AssistConfig.source(a,g));assertEquals("vi",AssistConfig.target(a,g));
+   help.performClick();panel=ShadowAlertDialog.getLatestAlertDialog();
+   selectLanguage(panel,"Ngôn ngữ nguồn","vi",true);
+   panel.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+   assertTrue("Identical pair must stay in dialog",panel.isShowing());
+   assertEquals("en",AssistConfig.source(a,g));
+   selectLanguage(panel,"Ngôn ngữ nguồn","auto",true);
+   selectLanguage(panel,"Ngôn ngữ đích","ja",false);
+   // Opening workshop without saving cannot silently discard the new pair.
+   panel.getButton(AlertDialog.BUTTON_NEUTRAL).performClick();assertTrue(panel.isShowing());
+   CheckBox live=(CheckBox)find(panel.getWindow().getDecorView(),"Tự dịch văn bản chưa có bản dịch");assertNotNull(live);live.setChecked(false);
+   panel.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+   assertFalse(panel.isShowing());assertEquals("auto",AssistConfig.source(a,g));assertEquals("ja",AssistConfig.target(a,g));
+   assertNotEquals(old,AssistConfig.dictionaryFile(a,g));assertEquals("{\"Hello world\":\"Xin chào\"}",java.nio.file.Files.readString(old.toPath()));
+   help.performClick();panel=ShadowAlertDialog.getLatestAlertDialog();
+   assertEquals("Tự nhận diện ▾",((TextView)described(panel.getWindow().getDecorView(),"Ngôn ngữ nguồn")).getText().toString());
+   assertEquals("Tiếng Nhật ▾",((TextView)described(panel.getWindow().getDecorView(),"Ngôn ngữ đích")).getText().toString());
+   panel.dismiss();
+  }
+  a.finish();
+ }
  private View described(View v,String label){if(label.contentEquals(v.getContentDescription()==null?"":v.getContentDescription()))return v;if(v instanceof ViewGroup){ViewGroup group=(ViewGroup)v;for(int i=0;i<group.getChildCount();i++){View x=described(group.getChildAt(i),label);if(x!=null)return x;}}return null;}
  @Test public void inGameFontAndWordWrapControlsWriteRunningConfig()throws Exception{
   MainActivity a=Robolectric.buildActivity(MainActivity.class).setup().get();Game g=new Game("Live layout","RPG Maker VX Ace",new File(a.getCacheDir(),"vx-live"),"");

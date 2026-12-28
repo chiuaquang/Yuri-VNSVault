@@ -27,9 +27,13 @@ public final class RpgAssistSettings {
  public static String displayOnEnable(String saved){return "bilingual".equals(saved)?"bilingual":"translated";}
  public static void save(SharedPreferences p,String id,boolean rgss,boolean translate,boolean trainer,
                          boolean live,String selected,String display,boolean wrap,float font){
+  stage(p.edit(),id,rgss,translate,trainer,live,selected,display,wrap,font).apply();
+ }
+ public static SharedPreferences.Editor stage(SharedPreferences.Editor editor,String id,boolean rgss,boolean translate,boolean trainer,
+                         boolean live,String selected,String display,boolean wrap,float font){
   String choice=LiveChoices.normalize(selected);
   String mode="bilingual".equals(display)||"original".equals(display)?display:"translated";
-  SharedPreferences.Editor editor=p.edit()
+  editor
       .putBoolean(id,translate||live)
       .putBoolean(id+"-trainer",trainer)
       .putBoolean(id+"-dictionary-only",!live)
@@ -43,6 +47,6 @@ public final class RpgAssistSettings {
        .putString(id+"-live-provider",LiveChoices.provider(choice))
        .putString(id+"-live-model",LiveChoices.model(choice));
   }
-  editor.apply();
+  return editor;
  }
 }

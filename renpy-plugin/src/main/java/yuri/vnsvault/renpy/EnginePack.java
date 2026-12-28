@@ -9,7 +9,7 @@ import java.util.zip.*;
 /** Native ARM64 engines bundled with this plugin. Extract the selected engine only once. */
 public final class EnginePack {
  public static final String[] VERSIONS=yuri.vnsvault.shared.RenpyRuntimeVersion.VERSIONS.clone();
- private static final String FORMAT="native-arm64-yuri-13-live2d-atlas-performance";
+ private static final String FORMAT="native-arm64-yuri-14-percent-dialogue";
  static String engineVersion(File root){return yuri.vnsvault.shared.RenpyRuntimeVersion.engineVersion(root);}
  static String scriptVersion(File root){return yuri.vnsvault.shared.RenpyRuntimeVersion.scriptVersion(root);}
  static String detect(File root){return yuri.vnsvault.shared.RenpyRuntimeVersion.detect(root);}
