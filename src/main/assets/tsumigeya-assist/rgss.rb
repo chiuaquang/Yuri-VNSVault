@@ -523,11 +523,21 @@ module TsumigeyaRuntime
     rescue StandardError
       nil
     end
+    EARLY_UI_LABELS={
+      'Yes'=>'Có','No'=>'Không','YES'=>'CÓ','NO'=>'KHÔNG',
+      '[Disable/enable full-screen mode with F5]'=>'[Bật/tắt toàn màn hình bằng F5]',
+      'Disable/enable full-screen mode with F5'=>'Bật/tắt toàn màn hình bằng F5',
+      'Switch to full-screen mode?'=>'Chuyển sang chế độ toàn màn hình?'
+    }.freeze
     def menu_label_fallback(key,translated)
       # Small exact UI-label correction, never change a dictionary entry
       # or a reviewed value other than the unambiguous machine error.
       return translated unless @config['translation'] && @config['displayMode']!='original' &&
         %w[en auto].include?(@config['sourceLanguage']) && @config['targetLanguage']=='vi'
+      # Standard confirmation labels and explicit keyboard help are
+      # visual-only, including pre-title custom windows with no Scene yet.
+      # Never modify an existing reviewed dictionary entry.
+      return EARLY_UI_LABELS[key] if translated==key && EARLY_UI_LABELS.key?(key)
       scene=draw_scene
       return translated unless scene && scene.class.name.to_s.match?(/\AScene_(?:Menu|Save|Load|File|Title|End|Options?|Config|System)(?:\z|[_A-Z])/)
       if key=='Cancel' && translated==key
@@ -550,11 +560,15 @@ module TsumigeyaRuntime
         @draw_cache_revision=@dictionary_revision; @draw_cache_mode=@config['displayMode']
       end
       key=text(value)
-      note_visible_draw(key) if capture && !@seen_draw_keys[key]
+      # Built-in visual labels are already available immediately; avoid
+      # queueing a redundant provider request for them on startup.
+      local_label=%w[en auto].include?(@config['sourceLanguage']) && @config['targetLanguage']=='vi' && EARLY_UI_LABELS.key?(key)
+      note_visible_draw(key) if capture && !@seen_draw_keys[key] && !local_label
       cached=@draw_cache[key]
-      return cached unless cached.nil?
+      return cached unless cached.nil? || cached==value
       @draw_cache.clear if @draw_cache.size>=1024
-      result=menu_label_fallback(key,translate(value,false))
+      known=dictionary_value(key)
+      result=menu_label_fallback(key,known ? known.dup : value)
       @draw_cache[key]=result.is_a?(String) ? result.dup : value
     rescue StandardError
       value
@@ -888,7 +902,17 @@ module TsumigeyaRuntime
       begin
         if value.is_a?(String) && (@config['selectedFont'] || (@config['translation'] && text(value).match?(/[^\u0000-\u007f]/))) && bitmap.respond_to?(:font) && defined?(Font)
           preferred = @config['fontFamily'].is_a?(String) && !@config['fontFamily'].strip.empty? ? @config['fontFamily'].strip : nil
-          chosen = if preferred && available_font?(preferred)
+          fallback=@config['fontVietnameseFallback']
+          needs_vietnamese=@config['translation'] && @config['displayMode']!='original' &&
+            @config['targetLanguage']=='vi' && text(value).match?(/[À-ÖØ-öø-ÿĂăĐđĨĩŨũƠơƯư\u0300-\u036f\u1ea0-\u1ef9]/u)
+          # When the native game/default font lacks Vietnamese, the bundled
+          # verified Noto Sans is mounted privately. Explicit compatible
+          # user fonts keep priority; an incompatible one remains for the
+          # game's other characters/labels but not broken Vietnamese glyphs.
+          chosen = if needs_vietnamese && fallback.is_a?(String) && !fallback.empty? &&
+            (!@config['selectedFont'] || @config['selectedFontVietnamese']==false) && available_font?(fallback)
+            fallback
+          elsif preferred && available_font?(preferred)
             preferred
           elsif available_font?('Arial Unicode MS')
             'Arial Unicode MS'
@@ -1693,8 +1717,9 @@ module TsumigeyaRuntime
           begin
             @yuri_rich_drawing = true
             if args[2].is_a?(String)
-              TsumigeyaRuntime.note_visible_draw(TsumigeyaRuntime.text(args[2])) rescue nil
-              args[2] = TsumigeyaRuntime.translate(args[2])
+              # Translate before draw_text_ex explodes text into individual
+              # glyphs; preserve the dictionary's exact reviewed value.
+              args[2] = TsumigeyaRuntime.translate_drawn(args[2])
             end
             super(*args, &block)
           ensure

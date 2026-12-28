@@ -363,11 +363,14 @@ public class MainActivity extends SDLActivity
             // Selected font is mounted as a resource-only private RTP root.
             // mkxp enumerates Fonts/*.ttf and *.otf before loading game Ruby.
             if(!compatibility && intent!=null){
-                String mount=intent.getStringExtra("yuri.font_mount");
-                if(mount!=null)try{
-                    File root=new File(getFilesDir(),"yuri-fonts").getCanonicalFile(),fontRoot=new File(mount).getCanonicalFile();
-                    if(fontRoot.getParentFile().equals(root)&&fontRoot.getName().matches("noto-sans|noto-serif|[a-f0-9]{64}")&&new File(fontRoot,"Fonts").isDirectory())rtp.put(fontRoot.getPath());
-                }catch(java.io.IOException ignored){}
+                java.util.Set<String> mountedFonts=new java.util.HashSet<>();
+                for(String extra:new String[]{"yuri.font_mount","yuri.font_fallback_mount"}){
+                    String mount=intent.getStringExtra(extra);
+                    if(mount!=null)try{
+                        File root=new File(getFilesDir(),"yuri-fonts").getCanonicalFile(),fontRoot=new File(mount).getCanonicalFile();
+                        if(root.equals(fontRoot.getParentFile())&&fontRoot.getName().matches("noto-sans|noto-serif|[a-f0-9]{64}")&&new File(fontRoot,"Fonts").isDirectory()&&mountedFonts.add(fontRoot.getPath()))rtp.put(fontRoot.getPath());
+                    }catch(java.io.IOException ignored){}
+                }
             }
             if (rtp.length() > 0) conf.put("RTP",rtp);
 

@@ -99,5 +99,40 @@ Dir.mktmpdir do |dir|
   config['selectedFont']=false
   selected.draw_text(0,25,100,25,'English')
   check('Native original font restored when selection cleared',selected.drawn.last[1]=='Default')
+  # Actual startup confirmation can draw before SceneManager.scene is set.
+  config['translation']=true;config['targetLanguage']='vi';config['fontVietnameseFallback']='Noto Sans'
+  config['fontFamily']='Game Font';config['selectedFont']=false
+  SceneManager.scene=nil
+  early=Bitmap.new;early.clear
+  early.draw_text(0,0,250,24,'Yes')
+  early.draw_text(0,24,250,24,'No')
+  early.draw_text(0,48,300,24,'[Disable/enable full-screen mode with F5]')
+  check('Stock startup choices and keyboard hint are Vietnamese on the first native draw',
+    early.drawn.map{|a,_,_|a[4]}==['Có','Không','[Bật/tắt toàn màn hình bằng F5]'])
+  check('Vietnamese fallback font is applied even with no selected font and then restored',
+    early.drawn.all?{|_,font,_|font=='Noto Sans'} && early.font.name=='Default')
+  config['selectedFont']=true;config['selectedFontVietnamese']=false
+  early.draw_text(0,72,250,24,'Yes')
+  check('Selected font without Vietnamese uses fallback only for translated Vietnamese',early.drawn.last[1]=='Noto Sans')
+  config['selectedFontVietnamese']=true;config['fontFamily']='Noto Serif'
+  early.draw_text(0,96,250,24,'No')
+  check('Vietnamese-compatible selected font still has priority',early.drawn.last[1]=='Noto Serif')
+  dict['Yes']='Đồng ý';File.write(File.join(dir,'translations.json'),JSON.generate(dict));tick
+  reviewed=Bitmap.new;reviewed.draw_text(0,0,250,24,'Yes')
+  check('Reviewed saved label wins over stock meaning before first draw',reviewed.drawn.last[0][4]=='Đồng ý')
+  check('Game keyboard hint is visual-only and not inserted into saved dictionary',!dict.key?('[Disable/enable full-screen mode with F5]'))
+  class ::Window_Base
+    attr_reader :seen
+    def draw_text_ex(x,y,value);@seen=value;end
+  end
+  TsumigeyaRuntime.hook_rich_text
+  rich=Window_Base.new;rich.draw_text_ex(0,0,'Yes')
+  check('Rich startup choice passes reviewed full line before glyph drawing',rich.seen=='Đồng ý')
+  rich.draw_text_ex(0,0,'No')
+  check('Rich startup choice uses immediate fallback before glyph drawing',rich.seen=='Không')
+
+  config=TsumigeyaRuntime.instance_variable_get(:@config);config['displayMode']='original'
+  check('Original mode retains user-selected original text',TsumigeyaRuntime.translate_drawn('Yes')=='Yes')
+
 
 end

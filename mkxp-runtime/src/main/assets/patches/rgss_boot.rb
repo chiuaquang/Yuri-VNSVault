@@ -199,6 +199,13 @@ module YuriRgssBoot
             # section 311. Install before the final sections execute.
             if expected && index>=expected-2
               install_battle_probes
+              # Common windows are defined by this point, before the main
+              # splash/confirmation screen can paint characters individually.
+              if defined?(TsumigeyaRuntime)
+                [:hook_messages,:hook_rich_text,:hook_essentials_messages,:hook_prefetch].each do |hook|
+                  begin; TsumigeyaRuntime.public_send(hook); rescue StandardError; end
+                end
+              end
             end
             # The final compiled section generally enters the game's main loop;
             # no reason to keep the interpreter's trace hook active afterwards.

@@ -2,7 +2,9 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
-## 0.2.51 — Thông báo cập nhật nhanh hơn
+## 0.2.51 — Thông báo cập nhật nhanh hơn và hiển thị bản dịch RPG Maker
+- XP/VX/VX Ace: ưu tiên bản dịch có sẵn trước khi vẽ menu khởi động và hội thoại, không dùng cache chữ gốc nếu đã có bản dịch. Việt hóa trực tiếp các lựa chọn xác nhận Yes/No và hướng dẫn phím F5 chuẩn; bản dịch đã hiệu đính luôn ưu tiên.
+- Tự gắn font Noto Sans có đủ dấu tiếng Việt làm dự phòng khi font gốc/font nhập không hỗ trợ, chỉ dùng cho chữ Việt cần hiển thị; giữ font đã chọn nếu hỗ trợ tiếng Việt. Không sửa font hoặc dữ liệu trò chơi gốc.
 - Kiểm tra phiên bản GitHub ngay khi mở ứng dụng (giới hạn chống gửi trùng khi chuyển cửa sổ), lặp khoảng 10 phút khi Yuri đang mở; bỏ cache 12 giờ cũ.
 - Thông báo nổi khi thoát ứng dụng: kiểm tra nền theo chu kỳ tối thiểu 15 phút, Android có thể trì hoãn; thay thế lịch 1 giờ từ phiên bản cũ. Không dùng Firebase, không yêu cầu dịch vụ chạy thường trực và không tự cài APK.
 - Giữ kiểm tra thủ công, nội dung cập nhật chính thức, quyền thông báo và chống báo trùng. Nếu GitHub giới hạn truy cập sẽ tạm lùi theo thời gian máy chủ, không gửi yêu cầu liên tục.
