@@ -16,18 +16,22 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Await embedded native library verification
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: timeout 20m gh run watch 52230649216 --repo chiuaquang/Yuri-VNSVault --exit-status --interval 15
       - name: Download verified relocated EasyRPG runtime
         uses: actions/download-artifact@v4
         with:
-          name: yuri54-runtime-source
+          name: yuri55-runtime-source
           path: ${{ runner.temp }}/easy-artifact
           github-token: ${{ github.token }}
-          run-id: '52221004310'
+          run-id: '52230649216'
       - name: Stage integrated EasyRPG source and libraries
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/easy-runtime"
-          tar -xzf "$RUNNER_TEMP/easy-artifact/yuri54-runtime-source.tar.gz" -C "$RUNNER_TEMP/easy-runtime"
+          tar -xzf "$RUNNER_TEMP/easy-artifact/yuri55-runtime-source.tar.gz" -C "$RUNNER_TEMP/easy-runtime"
           python3 third_party/yuri-easy-native/embedded/stage-embedded.py "$PWD" "$RUNNER_TEMP/easy-runtime"
       - name: Restore repository binary resources
         run: python3 restore-packed-assets.py && python3 tools/prepare-game-cab.py

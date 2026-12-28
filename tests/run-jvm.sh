@@ -114,3 +114,5 @@ java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.OnsLive
 bash tests/run-ons-saved.sh "$PWD/build/test/ons-fixture.bin"
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" com.onscripter.OnsRuntimeLifecycleTest
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.OnsStartupTest
+
+bash tests/run-easy-live-settings.sh "$ECJ_JAR" "$JSON_JAR"
