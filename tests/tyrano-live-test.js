@@ -79,6 +79,45 @@ const source=fs.readFileSync('src/main/assets/tsumigeya-assist/tyrano-translatio
  let oldSpan=currentSpan;invoke('text','val','新的场景');flush(1800);
  response({translations:{'另一个普通句子':'Câu cũ'},enabled:true});await micro();
  assert.equal(oldSpan.textContent,'另一个普通句子');assert.equal(currentSpan.textContent,'新的场景');
+ // Cached workshop rows must replace engine text on the first draw,
+ // even with live translation disabled (offline).
+ live.setEnabled(false);
+ const savedRows={'第一句中文。':'Câu tiếng Việt thứ nhất.','第二句中文。':'Câu tiếng Việt thứ hai.','请选择 [name]':'Hãy chọn [name]','整段第一行。\n整段第二行。':'Dòng một.\nDòng hai.',' 矛盾词 ':'Bản A','矛盾词  ':'Bản B'};
+ assist.replaceDictionary(savedRows);
+ let requestCount=requests.length;
+ const savedBlock='  第一句中文。  \r\n\t第二句中文。\u3000';
+ const savedBlockOutput='  Câu tiếng Việt thứ nhất.  \r\n\tCâu tiếng Việt thứ hai.\u3000';
+ let originalBlock=invoke('text','val',savedBlock);
+ assert.equal(renders.at(-1).pm.val,savedBlockOutput,'individual cached lines render synchronously with original spacing and separators');
+ assert.equal(originalBlock.val,savedBlock,'never change scenario source');
+ assert.equal(live.status().saved,2);assert.equal(live.status().applied,2);
+ invoke('text','val','整段第一行。\r\n整段第二行。');
+ assert.equal(renders.at(-1).pm.val,'Dòng một.\r\nDòng hai.','cached whole LF block matches CRLF runtime');
+ invoke('glink','text','  请选择 [name]  ',{target:'*answer'});
+ assert.equal(renders.at(-1).pm.text,'  Hãy chọn [name]  ');assert.equal(renders.at(-1).pm.target,'*answer');
+ invoke('text','val','  矛盾词  ');assert.equal(renders.at(-1).pm.val,'  矛盾词  ','conflicting normalized entries never guess');
+ assert.equal(requests.length,requestCount,'offline cached rows never request provider');
+ live.setEnabled(true);
+ const mixed='第一句中文。\n新的未译句子。\nCâu tiếng Việt thứ hai.';
+ invoke('text','val',mixed);
+ assert.equal(renders.at(-1).pm.val,'Câu tiếng Việt thứ nhất.\n新的未译句子。\nCâu tiếng Việt thứ hai.','show saved and already-target rows now without waiting for missing row');
+ flush(45);assert.deepEqual(requests.at(-1),['新的未译句子。'],'only missing line goes to live provider');
+ // Simulate slow/offline provider; cached part remains visible; when the
+ // missing row is later delivered the next native render uses it immediately.
+ let beforeLate=renders.length;response({translations:{'新的未译句子。':'Câu mới.'},enabled:true});await micro();
+ assert.equal(currentSpan.textContent,'Câu tiếng Việt thứ nhất.\nCâu mới.\nCâu tiếng Việt thứ hai.','late missing row replaces current partial plain span');assert.equal(renders.length,beforeLate,'no scenario replay on partial replacement');
+ invoke('text','val',mixed);
+ assert.equal(renders.at(-1).pm.val,'Câu tiếng Việt thứ nhất.\nCâu mới.\nCâu tiếng Việt thứ hai.');
+ let afterMixed=requests.length;flush(45);assert.equal(requests.length,afterMixed,'no retranslating any cached row');
+ // Manual edits and dictionary revisions rebuild aliases without stale text.
+ assert(live.applyManual('第一句中文。','Câu đã sửa.'));
+ invoke('text','val','  第一句中文。  ');assert.equal(renders.at(-1).pm.val,'  Câu đã sửa.  ');
+ assist.replaceDictionary({...savedRows,'第一句中文。':'Câu mới từ xưởng.'});
+ invoke('text','val','  第一句中文。  ');assert.equal(renders.at(-1).pm.val,'  Câu mới từ xưởng.  ');
+ // Simulate a custom plugin replacing native text tag after startup.
+ const customTag={kag,start(pm){renders.push({name:'text',pm});}};
+ tag.text=customTag;for(const poll of [...intervals])poll();
+ invoke('text','val','  第一句中文。  ');assert.equal(renders.at(-1).pm.val,'  Câu mới từ xưởng.  ','replaced native text tag is rehooked');
  // Initial template tag translation must work before the first polling tick.
  const earlyWindow={TsumigeyaAssist:{options:{},read:()=>({'最初の台詞':'Lời thoại đầu tiên'})},tyrano:{plugin:{kag:{tag:{text:{start:pm=>pm.val},glink:{start:pm=>pm.text}}}}}};
  vm.runInNewContext(source,{window:earlyWindow,Map,Set,Object,JSON,Number,String,Array,Promise,setInterval:()=>1,clearInterval:()=>{}});

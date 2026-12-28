@@ -39,10 +39,18 @@ public final class TyranoLiveLaunchTest{
   Game g=Game.detect(root);
   ok(g!=null&&g.engine.equals("TyranoScript"),"Tyrano fixture recognized");
   SharedPreferences p=c.getSharedPreferences("translation",0);
-  p.edit().putString(g.id+"-source-lang","en").putString(g.id+"-target-lang","vi").putBoolean(g.id,true).commit();
+  p.edit().putString(g.id+"-source-lang","en").putString(g.id+"-target-lang","vi").commit();
   File dict=TranslationLanguage.dictionary(c.getFilesDir(),g.id,"en","vi");
   SavedTranslationLaunchTest.write(dict,new JSONObject().put("Hello world","Xin chào thế giới").toString());
+  ok(AssistConfig.translationEnabled(c,g),"Tyrano defaults to saved translations if no explicit toggle");
+  p.edit().putBoolean(g.id,false).commit();
+  ok(!AssistConfig.translationEnabled(c,g),"Tyrano explicitly disabled remains disabled despite saved dictionary");
+  p.edit().remove(g.id).commit();
+  p.edit().putString(g.id+"-source-lang","zh-CN").commit();
+  ok(!AssistConfig.translationEnabled(c,g),"Tyrano cache never enables a different source language pair");
+  p.edit().putString(g.id+"-source-lang","en").commit();
   try(LocalServer server=SavedTranslationLaunchTest.openTestServer(c,g)){
+   ok(SavedTranslationLaunchTest.response(server,"config.json").getBoolean("translation"),"Tyrano saved-only config enabled before first native render");
    ok(SavedTranslationLaunchTest.response(server,"translations.json").optString("Hello world").equals("Xin chào thế giới"),"Saved Tyrano dictionary served at launch");
    HttpURLConnection page=server.openLocal(server.url(),"GET",java.util.Collections.emptyMap());
    try{String html=CoreTest.body(page);ok(html.contains("android-loader.js")&&!html.contains("src=\"/__yuri_assist__/live.js"),"Tyrano uses own text/tag hook, never MV hook");}finally{page.disconnect();}
