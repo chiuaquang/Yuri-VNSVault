@@ -61,6 +61,7 @@ class DemoRenderer extends GLSurfaceView_SDL.Renderer {
 
     @Override
     public void onDrawFrame(GL10 gl) {
+        if(mBuilder.diagnostics!=null)try{mBuilder.diagnostics.checkpoint("native-entry");}catch(Exception ignored){}
         nativeInitJavaCallbacks();
 
         // Calls main() and never returns, hehe - we'll call eglSwapBuffers() from native code
@@ -99,6 +100,7 @@ class DemoRenderer extends GLSurfaceView_SDL.Renderer {
 
         // If uses file scheme send the directory
         nativeInit(mTreeUri != null ? null : mGameDirectory, flags.toArray(new String[0]));
+        if(mBuilder.diagnostics!=null)try{mBuilder.diagnostics.checkpoint("native-return");}catch(Exception ignored){}
     }
 
     // Called from native code, returns 1 on success, 0 when GL context lost

@@ -37,6 +37,21 @@ public final class EasyRpgPatchWriterTest {
   check(patch.equals(new File(root,"Translations/patch-en-vi")),"EasyRPG adjacent native folder");
   File map=new File(patch,"Map0001.lmu"),db=new File(patch,"RPG_RT.ldb"),tree=new File(patch,"RPG_RT.lmt"),ini=new File(patch,"RPG_RT.ini");
   check(map.isFile()&&new File(patch,"Map0002.lmu").isFile()&&db.isFile()&&tree.isFile()&&ini.isFile(),"All maps + native LDB/LMT/INI emitted");
+  File marker=new File(patch,"Yuri/.yuri-easy-lcf-Map0001.lmu");
+  File oldMarker=new File(patch,".yuri-easy-lcf-Map0001.lmu");
+  check(marker.isFile()&&!oldMarker.exists()&&Arrays.stream(patch.listFiles()).allMatch(f->f.isFile()?f.getName().matches("(?i).+\\.(lmu|ldb|lmt|ini)"):f.getName().equals("Yuri")),"Fresh EasyRPG export groups all ownership journals inside patch/Yuri");
+  Files.move(marker.toPath(),oldMarker.toPath());
+  EasyRpgPatchWriter.writeNow(g,dict,"en","vi",downloads);
+  check(marker.isFile()&&!oldMarker.exists(),"Verified v0.2.56 LCF marker migrated even when native bytes unchanged");
+  // Recover interrupted journals with either the old or new complete digest.
+  String hash=NativePatchMetadata.hash(map),future="f".repeat(64);
+  save(oldMarker,hash+"\n"+future+"\n");marker.delete();
+  EasyRpgPatchWriter.writeNow(g,dict,"en","vi",downloads);
+  check(marker.isFile()&&!oldMarker.exists(),"Interrupted LCF old-output digest migrated");
+  save(oldMarker,future+"\n"+hash+"\n");marker.delete();
+  EasyRpgPatchWriter.writeNow(g,dict,"en","vi",downloads);
+  check(marker.isFile()&&!oldMarker.exists(),"Interrupted LCF new-output digest migrated");
+
   check(read(ini).contains("GameTitle=Café")&&read(ini).contains("Encoding=65001")&&!read(ini).contains("Encoding=1252"),"Native UTF-8 engine INI preserves title");
   OfflineSave.Seq ldb=OfflineSave.top(bytes(db),"LcfDataBase"),actor=firstRow(ldb.field(11),7);
   check(new String(actor.field(1),StandardCharsets.UTF_8).equals("Quán cà phê")&&new String(actor.field(3),StandardCharsets.UTF_8).equals("Forêt")&&Arrays.equals(actor.field(4),OfflineSave.enc(3)),"Database display strings translated; asset path transcoded but never translated; index retained");
@@ -58,9 +73,10 @@ public final class EasyRpgPatchWriterTest {
   ManualDictionary.update(dict,"Second line","Dòng thứ hai");EasyRpgPatchWriter.request(g,dict,"en","vi",downloads);ManualDictionary.update(dict,"No","Không");EasyRpgPatchWriter.request(g,dict,"en","vi",downloads);
   long deadline=System.currentTimeMillis()+14000;while(System.currentTimeMillis()<deadline&&!new String(bytes(map),StandardCharsets.UTF_8).contains("Không"))Thread.sleep(150);
   check(new String(bytes(map),StandardCharsets.UTF_8).contains("Dòng thứ hai")&&new String(bytes(map),StandardCharsets.UTF_8).contains("Không"),"Coalesced live background export applies newest dictionary");
-  save(map,"manual patch");ManualDictionary.update(dict,"Café","Tiệm cà phê");
+  Files.move(marker.toPath(),oldMarker.toPath());save(map,"manual patch");ManualDictionary.update(dict,"Café","Tiệm cà phê");
   File fallback=EasyRpgPatchWriter.writeNow(g,dict,"en","vi",downloads);
-  check(!fallback.equals(patch)&&fallback.getPath().contains("Yuri VNSVault/Translations")&&read(map).equals("manual patch"),"Manual native patch preserved; fallback produced");
+  check(!fallback.equals(patch)&&fallback.getPath().contains("Yuri VNSVault/Translations")&&read(map).equals("manual patch")&&oldMarker.isFile(),"Manual native patch and unverifiable old marker preserved; fallback produced");
+  check(new File(fallback,"Yuri/.yuri-easy-lcf-Map0001.lmu").isFile()&&!new File(fallback,".yuri-easy-lcf-Map0001.lmu").exists(),"Fallback native patch also groups journals inside Yuri");
   File bad=new File(root,"Map0002.lmu");byte[] previous=bytes(new File(fallback,"Map0001.lmu"));save(bad,"invalid");
   boolean rejected=false;try{EasyRpgPatchWriter.writeNow(g,dict,"en","vi",downloads);}catch(IOException expected){rejected=expected.getMessage().contains("Map0002");}
   check(rejected&&Arrays.equals(previous,bytes(new File(fallback,"Map0001.lmu"))),"Corrupt source cannot overwrite old native output");

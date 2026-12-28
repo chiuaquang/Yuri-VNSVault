@@ -9,10 +9,13 @@ final class RenpyNative {
  static String runtimeOverride(Context c,Game g){return yuri.vnsvault.shared.RenpyRuntimeVersion.override(c.getSharedPreferences("renpy_runtime",0).getString(g.id,""));}
  static void setRuntimeOverride(Context c,Game g,String version){String selected=yuri.vnsvault.shared.RenpyRuntimeVersion.override(version);SharedPreferences.Editor e=c.getSharedPreferences("renpy_runtime",0).edit();if(selected.isEmpty())e.remove(g.id);else e.putString(g.id,selected);e.apply();}
  static final class RuntimeInfo{
-  final String engine,script,override,selected;
-  RuntimeInfo(Context c,Game g){engine=yuri.vnsvault.shared.RenpyRuntimeVersion.engineVersion(g.root());script=yuri.vnsvault.shared.RenpyRuntimeVersion.scriptVersion(g.root());override=runtimeOverride(c,g);String detected=engine.isEmpty()?script:engine;selected=override.isEmpty()?(detected.isEmpty()?null:yuri.vnsvault.shared.RenpyRuntimeVersion.select(detected)):override;}
-  String summary(){return (override.isEmpty()?"Tự nhận diện":"Đã chọn thủ công")+" · "+(selected==null?"Chưa xác định":"Ren’Py "+selected);}
-  String detail(){String out="Engine trong game: "+(engine.isEmpty()?"Không có thông tin":engine)+"\nPhiên bản script: "+(script.isEmpty()?"Không có thông tin":script)+"\nRuntime dùng: "+(selected==null?"Chưa xác định":selected);if(!engine.isEmpty()&&!script.isEmpty()&&!engine.equals(script))out+="\nỨng dụng ưu tiên engine đi kèm thay vì phiên bản script cũ.";return out;}
+  final String engine,script,override,selected,auto;final boolean compatibilityFallback;final int family;
+  RuntimeInfo(Context c,Game g){engine=yuri.vnsvault.shared.RenpyRuntimeVersion.engineVersion(g.root());script=yuri.vnsvault.shared.RenpyRuntimeVersion.scriptVersion(g.root());override=runtimeOverride(c,g);family=engine.isEmpty()&&script.isEmpty()?yuri.vnsvault.shared.RenpyRuntimeVersion.pythonFamily(g.root()):0;auto=yuri.vnsvault.shared.RenpyRuntimeVersion.autoVersion(g.root(),engine,script);compatibilityFallback=yuri.vnsvault.shared.RenpyRuntimeVersion.isCompatibilityFallback(engine,script);selected=override.isEmpty()?auto:override;}
+  String detected(){return engine.isEmpty()?script:engine;}
+  String autoLabel(){return "Tự nhận diện"+(auto==null?" (chưa xác định)":" · "+auto+(compatibilityFallback?" (tương thích "+detected()+")":family!=0?" (theo họ Python "+(family==7?"2":"3")+")":""));}
+  String summary(){return override.isEmpty()?autoLabel():"Đã chọn thủ công · Ren’Py "+selected;}
+  String detail(){String out="Engine trong game: "+(engine.isEmpty()?"Không có thông tin":engine)+"\nPhiên bản script: "+(script.isEmpty()?"Không có thông tin":script)+"\nRuntime dùng: "+(selected==null?"Chưa xác định":selected);if(!engine.isEmpty()&&!script.isEmpty()&&!engine.equals(script))out+="\nỨng dụng ưu tiên engine đi kèm thay vì phiên bản script cũ.";if(override.isEmpty()&&family!=0)out+="\nChưa có phiên bản chính xác; chọn runtime cùng họ Python để thử.";if(override.isEmpty()&&compatibilityFallback)out+="\nKhông có đúng bản engine; sử dụng runtime cùng nhánh tương thích. Khả năng chạy tùy từng game.";return out;}
+
  }
  static boolean shared(File f){try{String p=f.getCanonicalPath();return (p.startsWith("/storage/")||p.startsWith("/mnt/media_rw/")||p.startsWith("/sdcard/"))&&!p.contains("/Android/data/")&&!p.contains("/Android/obb/");}catch(IOException e){return false;}}
  static String liveChoice(Context c,Game g){return ModelSettings.gameChoice(c,g);}

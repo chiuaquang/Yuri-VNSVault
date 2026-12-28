@@ -15,6 +15,11 @@ p.add_argument("--version",choices=pins,action="append")
 p.add_argument("--logs",type=pathlib.Path,default=root/"build/official-smoke")
 a=p.parse_args();a.logs.mkdir(parents=True,exist_ok=True)
 for v in a.version or pins:
+    # Engine-only inputs intentionally contain no desktop executable. Do not
+    # fetch a complete SDK here: tutorial/example games are not needed.
+    if pins[v].get("engine_only") and not (a.cache/f"renpy-{v}-sdk.zip").is_file():
+        print("SKIP optional desktop smoke (no local complete SDK):",v,flush=True)
+        continue
     with tempfile.TemporaryDirectory(prefix="yuri-official-smoke-") as td:
         temp=pathlib.Path(td);runtime=temp/"runtime";runtime.mkdir()
         with zipfile.ZipFile(a.assets/f"{v}.zip") as pack, tarfile.open(fileobj=io.BytesIO(pack.read("private.mp3")), mode="r:gz") as tar:

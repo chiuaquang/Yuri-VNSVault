@@ -3,7 +3,7 @@
 import argparse, io, pathlib, tarfile, zipfile
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 HOOK=(ROOT/"renpy-plugin/runtime/yuri_native_translation.py").read_bytes()
-LEGACY={"7.3.5","7.4.11","7.8.4","8.0.3","7.5.3","7.7.1","8.3.3","8.3.4","8.5.0"}
+LEGACY={"7.3.5","7.4.11","7.8.4","8.0.3","7.5.3","7.6.3","7.7.1","7.7.3","7.8.7","8.3.3","8.3.4","8.5.0"}
 BOOT='''    # Yuri translation: install only after Ren'Py has imported its own modules.
     try:
         _yuri_import_all = renpy.import_all

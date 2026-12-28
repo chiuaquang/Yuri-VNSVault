@@ -9,10 +9,31 @@
     "sdk": "a8568bed86c75c2c9aa5d915ef28a5f039e20ac7299cb072bf962a779f2893a3",
     "rapt": "af0f357dffa167f1f0c72ba0c0ba35cd0f2e34ca39f4831fbd6eae8c4c41f89a"
   },
+  "7.6.3": {
+    "python": "2.7",
+    "sdk": "2e5652fada3c16fcee2442e648deb67a53eb902d8b97dd90ed5096d598eef37c",
+    "rapt": "8cf4b38551a35d2a5af6ba94d021a50b15f375aab86668f9e642f21452e8381e",
+    "engine_only": true,
+    "sdk_engine": "593dc7a683958562d1939208b5b5a3edfa55a9597b19fb25a9cac3ed03644fb3"
+  },
   "7.7.1": {
     "python": "2.7",
     "sdk": "767fb21aed2e689bfba04e2a7db0e30003f0b6825538cca5ab66a1ab4dbb8d2e",
     "rapt": "73cbd6c47194ccfafea1fa70420d185308c0f3990d06b972923c7b5fd6503c1b"
+  },
+  "7.7.3": {
+    "python": "2.7",
+    "sdk": "bae6948d06974d50345f793aef0f4c94273aa299bd4ce94cd253f447c04fda68",
+    "rapt": "d805a8fa6d9af29fc4056e272d0ca56a1491c6c2ad5f9fedf8168c7c97e103ca",
+    "engine_only": true,
+    "sdk_engine": "b7ad0c0078e9f0cdb7b98497712eaabf24984955473e3d2123060ad416e9f8f5"
+  },
+  "7.8.7": {
+    "python": "2.7",
+    "sdk": "51d5936c61d1d57626fa79f8b4839b0f4cc41c5e27f0632ae8e3fa6cbb0c5853",
+    "rapt": "b212bba59594d976afaee4f30eb9ee2d0170bf030d240b0e165d8b422b722a3a",
+    "engine_only": true,
+    "sdk_engine": "2d450a2f71508c0a67ec28279d372f06da328deda43e1cdae58a17411abd606e"
   },
   "8.3.3": {
     "python": "3.9",

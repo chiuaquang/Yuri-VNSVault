@@ -1,11 +1,11 @@
 package yuri.vnsvault.vn;
 import android.app.*;import android.os.*;import android.content.*;import android.graphics.Color;import android.net.Uri;import android.view.*;import android.widget.*;import com.onscripter.ONScripterView;import com.hatkid.mkxpz.ui.QuickGameMenu;import com.onscripter.exception.NativeONSException;import org.json.*;import java.io.*;import java.util.*;
 public class ONSActivity extends Activity {
- ONScripterView game;Game entry;FrameLayout root;boolean exiting=false,paused,auto=false,skip=false;File preparedDictionary,pendingFont;boolean pendingStart,nativeReady,nativeError;int translatedTokens;int[] initialSize=OnsStartup.normal();TextView loading;OnsLiveTranslation direct;OnsLiveClient.Settings liveSettings;boolean directPaused;String directNotice="";ImageButton controlMenu;QuickGameMenu quickMenu;boolean singlePage=false;double fontScale=1.0;
+ ONScripterView game;Game entry;FrameLayout root;boolean exiting=false,paused,auto=false,skip=false;File preparedDictionary,pendingFont;boolean pendingStart,nativeReady,nativeError;int translatedTokens;int[] initialSize=OnsStartup.normal();TextView loading;OnsLiveTranslation direct;OnsLiveClient.Settings liveSettings;boolean directPaused;String directNotice="";ImageButton controlMenu;QuickGameMenu quickMenu;boolean singlePage=false;double fontScale=1.0;OnsSessionLog sessionLog;
  int dp(int a){return Math.round(a*getResources().getDisplayMetrics().density);}
  @Override public void onCreate(Bundle b){
   super.onCreate(b);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);getWindow().getDecorView().setSystemUiVisibility(5894);root=new FrameLayout(this);root.setBackgroundColor(Color.BLACK);setContentView(root);
-  try{entry=new Game(new JSONObject(getIntent().getStringExtra("game")));android.system.Os.setenv("TMPDIR",getCacheDir().getPath(),true);}
+  try{entry=new Game(new JSONObject(getIntent().getStringExtra("game")));sessionLog=OnsSessionLog.begin(this,entry);android.system.Os.setenv("TMPDIR",getCacheDir().getPath(),true);}
   catch(Exception e){fail(e);return;}
   TextView preparing=new TextView(this);preparing.setText("Đang chuẩn bị NScripter…");preparing.setTextColor(Color.WHITE);preparing.setGravity(Gravity.CENTER);root.addView(preparing,new FrameLayout.LayoutParams(-1,-1));
   new Thread(()->{
@@ -13,6 +13,7 @@ public class ONSActivity extends Activity {
    int[] size=OnsStartup.normal();try{size=OnsStartup.dimensions(entry);}catch(IOException ignored){}
    OnsLiveTranslation live=null;OnsLiveClient.Settings settings=null;String liveNotice="";
    try{
+    stage("translation");
     settings=OnsLiveClient.prepare(this,entry);
     if(settings.translation){
      String from=settings.source,to=settings.target;
@@ -47,16 +48,21 @@ public class ONSActivity extends Activity {
    final File dict=dictionary,selectedFont=font;final int n=count;final String message=notice;final int[] gameSize=size;
    runOnUiThread(()->{
     if(exiting||isFinishing()||isDestroyed()){if(dict!=null)dict.delete();if(liveSession!=null)liveSession.close();return;}
+    stage("configuration");
     root.removeView(preparing);preparedDictionary=dict;translatedTokens=n;initialSize=gameSize;direct=liveSession;liveSettings=launchSettings;directNotice=stopped;if(direct!=null)direct.pause(paused);
-    if(message!=null){new AlertDialog.Builder(this).setTitle("Việt hóa NScripter").setMessage(message+"\nGame gốc không bị thay đổi. Anh có thể chơi bằng ngôn ngữ gốc.").setNegativeButton("Quay lại",(d,w)->finish()).setPositiveButton("Chơi game",(d,w)->queueGame(selectedFont)).setCancelable(false).show();}
+    if(message!=null){new AlertDialog.Builder(this).setTitle("Việt hóa NScripter").setMessage(message+"\nGame gốc không bị thay đổi. Anh có thể chơi bằng ngôn ngữ gốc.").setNegativeButton("Quay lại",(d,w)->{mark("cancelled");finish();}).setPositiveButton("Chơi game",(d,w)->queueGame(selectedFont)).setCancelable(false).show();}
     else{if(!stopped.isEmpty())Toast.makeText(this,stopped,Toast.LENGTH_LONG).show();queueGame(selectedFont);}
    });
   },"yuri-ons-saved-translation").start();
  }
- void fail(Throwable e){new AlertDialog.Builder(this).setTitle("ONScripter không khởi động được").setMessage(e.toString()).setPositiveButton("Quay lại",(d,w)->finish()).show();}
+ void stage(String stage){OnsSessionLog log=sessionLog;if(log!=null)log.stage(stage);}
+ void mark(String event){OnsSessionLog log=sessionLog;if(log!=null)log.mark(event);}
+ void diagnosticError(String kind,String message){OnsSessionLog log=sessionLog;if(log!=null)log.error(kind,message);}
+ void fail(Throwable e){diagnosticError("launch",null);new AlertDialog.Builder(this).setTitle("ONScripter không khởi động được").setMessage(e.toString()).setPositiveButton("Quay lại",(d,w)->finish()).show();}
  void queueGame(File font){if(paused){pendingStart=true;pendingFont=font;}else startGame(font);}
  void startGame(File font){
   try{
+   stage("view");
    ONScripterView.Builder builder=new ONScripterView.Builder(this,Uri.fromFile(entry.root())).useHQAudio().useRenderOutline().setInitialGameSize(initialSize[0],initialSize[1]);
    if(preparedDictionary!=null){builder.setYuriSavedTranslations(preparedDictionary.getAbsolutePath());}
    if(direct!=null){OnsLiveTranslation running=direct;builder.setYuriLiveLookup(running::lookup);}
@@ -64,13 +70,19 @@ public class ONSActivity extends Activity {
    else if(!new File(entry.root(),"default.ttf").isFile()){
     for(String f:new String[]{"/system/fonts/NotoSansCJK-Regular.ttc","/system/fonts/Roboto-Regular.ttf"})if(new File(f).isFile()){builder.setFontPath(f);break;}
    }
+   final OnsSessionLog log=sessionLog;
+   if(log!=null)builder.setDiagnostics(new ONScripterView.Diagnostics(){
+    public void checkpoint(String name){log.stage(name);}
+    public void error(String message){log.error("native",message);}
+    public void finished(){log.stage("engine-finished");log.mark("finished");}
+   });
    game=builder.create();game.setONScripterEventListener(new ONScripterView.ONScripterEventListener(){
     public void autoStateChanged(boolean s){auto=s;}public void skipStateChanged(boolean s){skip=s;}public void singlePageStateChanged(boolean s){singlePage=s;}
     public void videoRequested(Uri uri,boolean click,boolean loop){runOnUiThread(()->Toast.makeText(ONSActivity.this,"Video nội bộ chưa tương thích",Toast.LENGTH_SHORT).show());}
-    public void onNativeError(NativeONSException e,String line,String backtrace){nativeError=true;if(quickMenu!=null)quickMenu.close();if(controlMenu!=null)controlMenu.setVisibility(View.GONE);if(!exiting)new AlertDialog.Builder(ONSActivity.this).setTitle("Lỗi tương thích NScripter").setMessage(e.getMessage()).setPositiveButton("Thoát",(d,w)->quit()).show();}
+    public void onNativeError(NativeONSException e,String line,String backtrace){diagnosticError("native",e.getMessage());nativeError=true;if(quickMenu!=null)quickMenu.close();if(controlMenu!=null)controlMenu.setVisibility(View.GONE);if(!exiting)new AlertDialog.Builder(ONSActivity.this).setTitle("Lỗi tương thích NScripter").setMessage(e.getMessage()).setPositiveButton("Thoát",(d,w)->quit()).show();}
     public void onReady(){nativeReady=true;if(loading!=null)root.removeView(loading);loading=null;if(controlMenu!=null&&!exiting&&!nativeError)controlMenu.setVisibility(View.VISIBLE);}
-    public void onUserMessage(ONScripterView.UserMessage msg){Toast.makeText(ONSActivity.this,"Save có thể bị lỗi",Toast.LENGTH_LONG).show();}
-    public void onGameFinished(){stopLive();if(nativeError&&!exiting)return;if(!nativeReady&&!exiting){if(!nativeError)new AlertDialog.Builder(ONSActivity.this).setTitle("Không khởi động được NScripter").setMessage("Không mở được script hoặc runtime. Kiểm tra thư mục game và tệp script.") .setPositiveButton("Quay lại",(d,w)->finish()).setCancelable(false).show();return;}exiting=true;setResult(RESULT_OK);finish();}
+    public void onUserMessage(ONScripterView.UserMessage msg){diagnosticError("save",null);Toast.makeText(ONSActivity.this,"Save có thể bị lỗi",Toast.LENGTH_LONG).show();}
+    public void onGameFinished(){stage("engine-finished");mark("finished");stopLive();if(nativeError&&!exiting)return;if(!nativeReady&&!exiting){if(!nativeError)new AlertDialog.Builder(ONSActivity.this).setTitle("Không khởi động được NScripter").setMessage("Không mở được script hoặc runtime. Kiểm tra thư mục game và tệp script.") .setPositiveButton("Quay lại",(d,w)->finish()).setCancelable(false).show();return;}exiting=true;setResult(RESULT_OK);finish();}
    });
    root.addView(game,new FrameLayout.LayoutParams(-1,-1,Gravity.CENTER));
    loading=new TextView(this);loading.setText("Đang khởi động ONScripter…");loading.setTextColor(Color.WHITE);loading.setGravity(Gravity.CENTER);loading.setBackgroundColor(Color.BLACK);root.addView(loading,new FrameLayout.LayoutParams(-1,-1));
@@ -167,9 +179,9 @@ public class ONSActivity extends Activity {
   }).show();
  }
  void confirm(){new AlertDialog.Builder(this).setTitle("Thoát trò chơi?").setMessage("Hãy lưu game trước khi thoát.").setNegativeButton("Tiếp tục",null).setPositiveButton("Thoát",(d,w)->quit()).show();}
- void quit(){if(exiting)return;exiting=true;stopLive();setResult(RESULT_OK);if(game!=null)try{game.exitApp();}catch(Throwable e){finish();}else finish();new Handler().postDelayed(()->{if(!isFinishing())finish();},1500);}
+ void quit(){if(exiting)return;mark("requested");exiting=true;stopLive();setResult(RESULT_OK);if(game!=null)try{game.exitApp();}catch(Throwable e){finish();}else finish();new Handler().postDelayed(()->{if(!isFinishing())finish();},1500);}
  @Override public void onBackPressed(){if(quickMenu!=null&&quickMenu.back())return;confirm();}
  @Override protected void onPause(){super.onPause();paused=true;if(quickMenu!=null&&quickMenu.isOpen())quickMenu.close();if(direct!=null)direct.pause(true);if(game!=null&&!exiting)game.onPause();}
  @Override protected void onResume(){super.onResume();paused=false;if(direct!=null)direct.pause(directPaused);if(game!=null&&!exiting)game.onResume();else if(pendingStart&&!exiting){pendingStart=false;startGame(pendingFont);pendingFont=null;}}
- @Override protected void onDestroy(){stopLive();if(preparedDictionary!=null)preparedDictionary.delete();super.onDestroy();}
+ @Override protected void onDestroy(){mark("closed");stopLive();if(preparedDictionary!=null)preparedDictionary.delete();super.onDestroy();}
 }

@@ -105,6 +105,11 @@ public final class EasyNativeBridge extends ContentProvider {
   Bundle out=settings(g);out.putString("fontPath",fontPath);return out;
  }
  @Override public Bundle call(String method,String id,Bundle extras){
+  if("diagnostic".equals(method)){
+   Bundle out=new Bundle();try{Game g=settingsGame(id,extras);
+    out.putBoolean("ok",EasyRpgDiagnostics.fromNative(getContext(),g.id,extras.getString("token",""),extras.getString("event",""),extras.getInt("status",0),Binder.getCallingPid()));
+   }catch(Exception ignored){out.putBoolean("ok",false);}return out;
+  }
   if("settings".equals(method)||"applySettings".equals(method)){
    try{synchronized(EasyNativeBridge.class){Game g=settingsGame(id,extras);return "settings".equals(method)?settings(g):applySettings(g,extras);}}
    catch(Exception e){Bundle out=new Bundle();out.putString("error",e instanceof SecurityException?"Phiên hoặc quyền dịch không hợp lệ":ProviderFailure.reason(e));return out;}

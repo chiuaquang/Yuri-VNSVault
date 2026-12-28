@@ -25,6 +25,13 @@ public final class RenpySavedLaunchTest {
    ok(new RenpyNative.RuntimeInfo(ctx,g).selected.equals("7.4.11"),"Manual runtime preference applies only when explicitly set");
    Game otherGame=new Game("Another","Ren'Py",gameRoot,"");ok(RenpyNative.runtimeOverride(ctx,otherGame).isEmpty(),"Runtime choices stay separate for each game");
    RenpyNative.setRuntimeOverride(ctx,g,"");ok(new RenpyNative.RuntimeInfo(ctx,g).selected.equals("8.2.3"),"Switching Plugin Renpy to automatic restores correct engine selection");
+   Files.write(new File(renpy,"vc_version.py").toPath(),"version = u'7.6.3.23091805'".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+   Files.write(new File(gameRoot,"game/script_version.txt").toPath(),"(7, 6, 3)".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+   RenpyNative.RuntimeInfo compat=new RenpyNative.RuntimeInfo(ctx,g);
+   ok(compat.engine.equals("7.6.3")&&compat.selected.equals("7.6.3")&&!compat.compatibilityFallback&&compat.autoLabel().contains("7.6.3"),"Plugin UI reports actual engine and exact 7.6.3");
+   RenpyNative.setRuntimeOverride(ctx,g,"7.5.3");
+   ok(new RenpyNative.RuntimeInfo(ctx,g).selected.equals("7.5.3"),"User's manual choice remains authoritative");
+   RenpyNative.setRuntimeOverride(ctx,g,"");
    ok(AssistConfig.source(ctx,g).equals("auto"),"New RenPy game starts with default/base source");
    File exported=TranslationStorage.renpy(gameRoot,"en","vi");TranslationStorage.write(exported,new JSONObject().put("Hello world","Xin chào").toString());
    SharedPreferences prefs=ctx.getSharedPreferences("translation",0);

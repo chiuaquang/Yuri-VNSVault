@@ -4,7 +4,6 @@ import java.io.*;
 import java.nio.file.Files;
 import java.util.*;
 import java.util.concurrent.*;
-import yuri.vnsvault.shared.TranslationStorage;
 
 /** Real translated Tyrano scenario tree. The live engine still uses the
  * private dictionary and reads the untouched original loose/packed script. */
@@ -54,7 +53,7 @@ final class TyranoPatchWriter {
   final Game game;final File dict,downloads;final String from,to;
   final Object writeLock=new Object();List<Source> files;Map<String,Set<Source>> index;
   Map<String,String> last=Collections.emptyMap();File output;boolean initialized,queued,pending;
-  volatile String status="";
+  volatile String status="";boolean ambiguous;
   State(Game g,File d,String f,String t,File downloads){game=g;dict=d;from=f;to=t;this.downloads=downloads;}
   void discover()throws Exception{
    List<Source> found=sources(game);Map<String,Set<Source>> byText=new HashMap<>();
@@ -75,40 +74,22 @@ final class TyranoPatchWriter {
    else {Set<String> keys=new HashSet<>(last.keySet());keys.addAll(rows.keySet());for(String k:keys)if(!Objects.equals(last.get(k),rows.get(k))){Set<Source> members=index.get(k);if(members!=null)changed.addAll(members);}}
    // Do not hide an unreadable/changed source behind a fallback message.
    // Only destination failures trigger retry at the public Downloads path.
-   try{writeFiles(root,changed,rows);}
+   if(!initialized||!root.equals(output))ambiguous=false;try{writeFiles(root,changed,rows);}
    catch(OutputException e){
     File fallback=NativePatchOutput.fallback(game,from,to,downloads);
     if(fallback.equals(root))throw e;
-    root=fallback;writeFiles(root,files,rows);
+    ambiguous=true;root=fallback;writeFiles(root,files,rows);
    }
-   output=root;last=new LinkedHashMap<>(rows);initialized=true;status=files.size()+" file .ks • "+new File(root,"data/scenario").getAbsolutePath();return root;
+   output=root;last=new LinkedHashMap<>(rows);initialized=true;status=files.size()+" file .ks • "+new File(root,"data/scenario").getAbsolutePath()+(ambiguous?" • Giữ dấu cũ chưa xác minh.":"");return root;
   }}
   private void writeFiles(File root,Collection<Source> files,Map<String,String> rows)throws Exception{
    for(Source s:files){
     TranslationCore.checkInterrupted();
     String translated=TranslationCore.tyranoText(s.input.read(),s.context,(original,ctx)->TranslationCore.valid(original,rows.get(original))?rows.get(original):original);
-    try{File dest=NativePatchOutput.destination(root,s.rel);writeGenerated(dest,translated);}
+    try{NativePatchMetadata.Entry meta=NativePatchMetadata.prepare(root,s.rel,NativePatchMetadata.KS,NativePatchMetadata.hash(translated),32L*1024*1024);ambiguous|=meta.ambiguous;if(meta.changed()){byte[] bytes=translated.getBytes(java.nio.charset.StandardCharsets.UTF_8);if(bytes.length>32L*1024*1024)throw new IOException("Tệp bản dịch .ks quá lớn");meta.begin();meta.writeOutput(bytes);meta.finish();}}
     catch(IOException|SecurityException e){throw new OutputException(e);}
    }
   }
- }
- // Never replace an independently authored/edited .ks. Keep a tiny
- // non-JSON digest marker alongside generated files, permitting only the
- // current/next digest during an interrupted atomic update.
- private static String digest(String text)throws Exception{
-  java.security.MessageDigest hash=java.security.MessageDigest.getInstance("SHA-256");byte[] data=hash.digest(text.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-  StringBuilder b=new StringBuilder(64);for(byte n:data)b.append(String.format(Locale.ROOT,"%02x",n&255));return b.toString();
- }
- private static void writeGenerated(File dest,String translated)throws Exception{
-  File mark=NativePatchOutput.destination(dest.getParentFile(),".yuri-ks-"+dest.getName());
-  String next=digest(translated),old="";
-  if(dest.exists()){
-   if(!dest.isFile())throw new IOException("Đường dẫn .ks không phải tệp: "+dest.getName());
-   old=digest(TranslationCore.read(dest));
-   if(old.equals(next))return;
-   if(!mark.isFile()||mark.length()>150||!Arrays.asList(TranslationCore.read(mark).split("\\n")).contains(old))throw new IOException("Tệp .ks đã được chỉnh bên ngoài; không ghi đè: "+dest.getName());
-  }
-  TranslationStorage.write(mark,old+"\n"+next+"\n");TranslationStorage.write(dest,translated);TranslationStorage.write(mark,next+"\n");
  }
  private static final class OutputException extends IOException{OutputException(Exception cause){super(cause.getMessage(),cause);}}
  private static synchronized State state(Game g,File dict,String from,String to,File downloads)throws IOException{

@@ -10,15 +10,16 @@ public class LaunchActivity extends Activity{
  @Override public void onRequestPermissionsResult(int r,String[] p,int[] g){super.onRequestPermissionsResult(r,p,g);requested=false;if(hasAccess())start();else error("Chưa cấp quyền truy cập thư mục game.");}
  void start(){if(working)return;if(root==null||!root.isDirectory()||!new File(root,"game").isDirectory()||!new File(root,"game").canRead()){error("Không đọc được thư mục game. Hãy liên kết game đã giải nén trong bộ nhớ chung, không phải bộ nhớ riêng của Yuri.");return;}
   String forced=yuri.vnsvault.shared.RenpyRuntimeVersion.override(getIntent().getStringExtra("RUNTIME_OVERRIDE"));
-  String detected=EnginePack.detect(root);
-  android.util.Log.i("YuriRenpy","Runtime detection: engine="+EnginePack.engineVersion(root)+", script="+EnginePack.scriptVersion(root)+", override="+(forced.isEmpty()?"auto":forced));
+  String engine=EnginePack.engineVersion(root),script=EnginePack.scriptVersion(root),detected=engine.isEmpty()?script:engine;
+  String version=forced.isEmpty()?yuri.vnsvault.shared.RenpyRuntimeVersion.autoVersion(root,engine,script):forced;
+  android.util.Log.i("YuriRenpy","Runtime detection: engine="+engine+", script="+script+", override="+(forced.isEmpty()?"auto":forced)+", selected="+version);
   if(!forced.isEmpty()){confirmExperimental(forced);return;}
-  String version=EnginePack.select(detected);
+  if(detected.isEmpty()&&version==null){chooseEngine();return;}
   if(version==null&&detected.startsWith("7.1.")){
    new AlertDialog.Builder(this).setTitle("Ren’Py "+detected+" chưa có ARM64").setMessage("Bản 7.1.x Android gốc chỉ có ARM 32-bit. Có thể thử engine 7.3.5 ARM64, nhưng không phải đúng runtime gốc và không đảm bảo tương thích; hãy sao lưu save trước khi thử.").setPositiveButton("Thử 7.3.5",(d,w)->confirmExperimental("7.3.5")).setNeutralButton("Tự chọn",(d,w)->chooseEngine()).setNegativeButton("Đóng",(d,w)->finish()).show();return;
   }
   if(version==null){new AlertDialog.Builder(this).setTitle("Chưa có engine "+detected).setMessage("Các runtime có trong plugin: "+String.join(", ",EnginePack.VERSIONS)+". Không tự ép phiên bản khác vì có thể không tương thích. Anh có thể tự chọn engine để thử sau khi sao lưu save.").setPositiveButton("Tự chọn engine",(d,w)->chooseEngine()).setNegativeButton("Đóng",(d,w)->finish()).show();return;}
-  if(detected.isEmpty())chooseEngine();else confirmExperimental(version);
+  confirmExperimental(version);
  }
  void chooseEngine(){new AlertDialog.Builder(this).setTitle("Chọn engine đúng với phiên bản game").setItems(EnginePack.VERSIONS,(d,w)->confirmExperimental(EnginePack.VERSIONS[w])).setNegativeButton("Hủy",(d,w)->finish()).show();}
  void confirmExperimental(String version){

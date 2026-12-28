@@ -4,7 +4,6 @@ import java.io.*;
 import java.nio.charset.*;
 import java.util.zip.*;
 import java.nio.file.*;
-import java.security.MessageDigest;
 import java.util.*;
 import java.util.concurrent.*;
 
@@ -21,7 +20,6 @@ final class EasyRpgPatchWriter {
  private static synchronized void setStatus(Game g,String from,String to,String value){STATUS.put(g.id+"|"+NativePatchOutput.pair(from,to),value);while(STATUS.size()>64)STATUS.remove(STATUS.keySet().iterator().next());}
  static String status(Game g,File dictionary,String from,String to,File downloads){return status(g,from,to);}
  static synchronized String status(Game g,String from,String to){return STATUS.getOrDefault(g.id+"|"+NativePatchOutput.pair(from,to),"");}
- private static final String MARK=".yuri-easy-lcf-";
  private static final class Job {
   final Game game;final File dictionary,downloads;final String from,to,key;
   boolean dirty=true;
@@ -43,9 +41,9 @@ final class EasyRpgPatchWriter {
   finally{synchronized(PENDING){if(job.dirty)schedule(job);else PENDING.remove(job.key);}}
  }
  static File writeNow(Game g,File dictionary,String from,String to,File downloads)throws Exception{
-  try{File dir=write(g,dictionary,from,to,downloads);setStatus(g,from,to,"File game đã dịch: "+dir.getAbsolutePath());return dir;}catch(Exception e){setStatus(g,from,to,"Chưa xuất LCF: "+ProviderFailure.reason(e));throw e;}
+  try{boolean[] retained={false};File dir=write(g,dictionary,from,to,downloads,retained);setStatus(g,from,to,"File game đã dịch: "+dir.getAbsolutePath()+(retained[0]?" • Giữ dữ liệu/dấu cũ chưa xác minh.":""));return dir;}catch(Exception e){setStatus(g,from,to,"Chưa xuất LCF: "+ProviderFailure.reason(e));throw e;}
  }
- private static File write(Game g,File dictionary,String from,String to,File downloads)throws Exception{
+ private static File write(Game g,File dictionary,String from,String to,File downloads,boolean[] retained)throws Exception{
   if(!supports(g)||dictionary==null||!dictionary.isFile())throw new IOException("Không có từ điển EasyRPG để xuất");
   synchronized(WRITE){
    // Take the newest private snapshot only after acquiring the output lock.
@@ -54,8 +52,8 @@ final class EasyRpgPatchWriter {
    File scratch=Files.createTempDirectory(dictionary.getCanonicalFile().getParentFile().toPath(),".easy-lcf-").toFile();
    try{
     List<String> names=generate(g,dict,scratch);
-    try{return publish(NativePatchOutput.local(g,from,to),scratch,names);}
-    catch(IOException|SecurityException local){if(downloads==null)throw local;return publish(NativePatchOutput.fallback(g,from,to,downloads),scratch,names);}
+    try{return publish(NativePatchOutput.local(g,from,to),scratch,names,retained);}
+    catch(IOException|SecurityException local){if(downloads==null)throw local;retained[0]=true;return publish(NativePatchOutput.fallback(g,from,to,downloads),scratch,names,retained);}
    }finally{cleanup(scratch);}
   }
  }
@@ -98,40 +96,17 @@ final class EasyRpgPatchWriter {
   String name=ini==null?"RPG_RT.ini":ini.getName();Files.write(new File(scratch,name).toPath(),EasyLcfNative.ini(ini,charset));names.add(name);
   return names;
  }
- private static File publish(File dir,File scratch,List<String> names)throws IOException{
+ private static File publish(File dir,File scratch,List<String> names,boolean[] retained)throws IOException{
   if(!dir.mkdirs()&&!dir.isDirectory())throw new IOException("Không tạo được thư mục LCF");
-  // Preflight every output before writing. An independently authored or
-  // manually edited binary patch is not ours to replace, even in a generated folder.
-  for(String name:names)validate(dir,name,new File(scratch,name));
-  for(String name:names){TranslationCore.checkInterrupted();File src=new File(scratch,name);File dest=NativePatchOutput.destination(dir,name);File mark=NativePatchOutput.destination(dir,MARK+name);
-   String next=hash(src);String old=validate(dir,name,src);
-   if(next.equals(old))continue;
-   // Persist both accepted digests before replacement. If Android stops the
-   // process between the writes, the old or new complete file is still owned.
-   atomic(mark,(old+"\n"+next+"\n").getBytes(StandardCharsets.UTF_8));atomic(dest,Files.readAllBytes(src.toPath()));
-   atomic(mark,(next+"\n").getBytes(StandardCharsets.UTF_8));
+  // Preflight every output, migrating verified legacy sidecars before
+  // writing binaries. A user-authored/edited file is never overwritten.
+  for(String name:names)retained[0]|=NativePatchMetadata.prepare(dir,name,NativePatchMetadata.LCF,NativePatchMetadata.hash(new File(scratch,name)),EasyLcfNative.MAX).ambiguous;
+  for(String name:names){
+   TranslationCore.checkInterrupted();File src=new File(scratch,name);
+   NativePatchMetadata.Entry meta=NativePatchMetadata.prepare(dir,name,NativePatchMetadata.LCF,NativePatchMetadata.hash(src),EasyLcfNative.MAX);
+   retained[0]|=meta.ambiguous;if(!meta.changed())continue;
+   meta.begin();meta.writeOutput(Files.readAllBytes(src.toPath()));meta.finish();
   }
   return dir;
- }
- private static String validate(File dir,String name,File src)throws IOException{
-  File dest=NativePatchOutput.destination(dir,name),mark=NativePatchOutput.destination(dir,MARK+name);
-  String next=hash(src);
-  if(!dest.exists())return "";
-  if(!dest.isFile()||dest.length()>EasyLcfNative.MAX)throw new IOException("Tệp LCF hiện có không an toàn: "+name);
-  String old=hash(dest);if(old.equals(next))return old;
-  if(!mark.isFile()||mark.length()>200)throw new IOException("Giữ nguyên tệp bản dịch của người dùng: "+name);
-  for(String allowed:new String(Files.readAllBytes(mark.toPath()),StandardCharsets.UTF_8).split("\\r?\\n"))if(old.equals(allowed))return old;
-  throw new IOException("Giữ nguyên bản dịch đã chỉnh sửa: "+name);
- }
- private static String hash(File f)throws IOException{
-  try{MessageDigest d=MessageDigest.getInstance("SHA-256");try(InputStream in=new FileInputStream(f)){byte[] b=new byte[65536];int n;while((n=in.read(b))!=-1)d.update(b,0,n);}
-   StringBuilder out=new StringBuilder();for(byte x:d.digest())out.append(String.format(Locale.ROOT,"%02x",x&255));return out.toString();
-  }catch(java.security.NoSuchAlgorithmException e){throw new IOException(e);}
- }
- private static void atomic(File dest,byte[] bytes)throws IOException{
-  File tmp=File.createTempFile(".easy-write-",".tmp",dest.getParentFile());
-  try{try(FileOutputStream out=new FileOutputStream(tmp)){out.write(bytes);out.getFD().sync();}TranslationCore.checkInterrupted();
-   if(!tmp.renameTo(dest))throw new IOException("Không lưu được "+dest.getName());
-  }finally{tmp.delete();}
  }
 }
