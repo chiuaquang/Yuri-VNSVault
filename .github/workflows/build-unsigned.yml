@@ -135,6 +135,20 @@ jobs:
           path: build/outputs/apk/release/*-unsigned.apk
           if-no-files-found: error
           retention-days: 7
+      - name: Cache exact Robolectric Android 14 SDK from Maven Central
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=14-robolectric-10818077-i7
+          jar=android-all-instrumented-$version.jar
+          dest="$HOME/.m2/repository/org/robolectric/android-all-instrumented/$version"
+          mkdir -p "$dest"
+          # The previous parallel test download got HTTP 429. Retrieve once,
+          # back off on transient errors, authenticate the exact SDK checksum.
+          curl -fL --retry 5 --retry-delay 30 --retry-all-errors --connect-timeout 30 --max-time 180 \
+            "https://repo.maven.apache.org/maven2/org/robolectric/android-all-instrumented/$version/$jar" -o "$dest/$jar.tmp"
+          echo "7cdc0b1306e7865f1acd25a363073149654caee5b8e278c5ae37ff4724185724eff39f0b0111800b521e640bb28698d9d2e655134a801569a0f07470e7b5f455  $dest/$jar.tmp" | sha512sum -c -
+          mv "$dest/$jar.tmp" "$dest/$jar"
       - name: Verify and render real Android controls using simulated game screen
         shell: bash
         run: |
