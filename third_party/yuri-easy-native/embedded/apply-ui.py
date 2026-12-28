@@ -73,22 +73,8 @@ b='''    public void openOrCloseMenu() {
 
     private void openYuriConfiguration() {
         String id=getIntent().getStringExtra("YURI_GAME_ID");
-        if(id==null)return;
-        new AlertDialog.Builder(this).setTitle("Yuri · Việt hóa")
-                .setMessage("Lưu game trước khi về Yuri. Cặp ngôn ngữ, model dịch, font và tự xuống dòng được áp dụng khi khởi chạy lại game.")
-                .setNegativeButton("Quay lại game",null)
-                .setPositiveButton("Đã lưu, mở Yuri",(d,w)->{
-                    try {
-                        Intent main=new Intent().setClassName(getPackageName(),"yuri.vnsvault.vn.MainActivity");
-                        main.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP);
-                        main.putExtra("YURI_EASY_SETTINGS",id);
-                        startActivity(main);
-                    } catch(ActivityNotFoundException e) {
-                        new AlertDialog.Builder(this).setTitle("Không mở được Yuri")
-                                .setMessage("Hãy thoát game sau khi lưu rồi mở Xưởng Việt hóa trong thư viện.")
-                                .setPositiveButton("Đóng",null).show();
-                    }
-                }).show();
+        String token=getIntent().getStringExtra("YURI_TOKEN");
+        YuriEasySettings.show(this,id,token);
     }
     private void confirmYuriReport() {
         new AlertDialog.Builder(this).setTitle("Báo lỗi EasyRPG")

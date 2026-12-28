@@ -14,14 +14,14 @@ import java.util.zip.*;
 public final class YuriLaunchActivity extends Activity {
     static final Uri BROKER=Uri.parse("content://yuri.vnsvault.easyrpg.bridge");
     private String id,from,to,token,language,fontExt;
-    private boolean live,wrap;
+    private boolean live,wrap,display,fontApply;private String fontPath;private int fontSize;
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
         try {
             Intent i=getIntent();id=UUID.fromString(i.getStringExtra("GAME_ID")).toString();
             token=UUID.fromString(i.getStringExtra("SESSION_TOKEN")).toString();
             from=i.getStringExtra("SOURCE_LANG");to=i.getStringExtra("TARGET_LANG");language=i.getStringExtra("LANGUAGE_ID");
-            live=i.getBooleanExtra("LIVE",false);wrap=i.getBooleanExtra("WORD_WRAP",false);fontExt=i.getStringExtra("FONT_EXT");if(!"otf".equals(fontExt))fontExt="ttf";
+            live=i.getBooleanExtra("LIVE",false);wrap=i.getBooleanExtra("WORD_WRAP",false);display=i.getBooleanExtra("DISPLAY",!language.isEmpty()||live);fontPath=i.getStringExtra("FONT_PATH");fontSize=i.getIntExtra("FONT_SIZE",12);fontApply=i.getBooleanExtra("FONT_APPLY",display);fontExt=i.getStringExtra("FONT_EXT");if(!"otf".equals(fontExt))fontExt="ttf";
             String path=i.getStringExtra("GAME_PATH");
             if(path==null||!path.startsWith("/")||from==null||to==null||language==null||!language.matches("[A-Za-z0-9-]{0,64}"))throw new IllegalArgumentException("Cấu hình game không hợp lệ");
             File project=new File(path).getCanonicalFile();
@@ -63,7 +63,7 @@ public final class YuriLaunchActivity extends Activity {
                 runOnUiThread(()->{
                     if(isFinishing())return;
                     SettingsManager.init(getApplicationContext());
-                    if(!language.isEmpty()||live)YuriLiveBridge.start(this,id,from,to,token,live,wrap);else YuriLiveBridge.stop();
+                    YuriLiveBridge.start(this,id,from,to,token,live,wrap,display,0);if(fontPath!=null&&fontApply)YuriLiveBridge.requestFont(fontPath,Math.max(10,Math.min(14,fontSize)));
                     Intent player=new Intent(this,EasyRpgPlayerActivity.class);
                     player.putExtra(EasyRpgPlayerActivity.TAG_COMMAND_LINE,args.toArray(new String[0]));
                     player.putExtra(EasyRpgPlayerActivity.TAG_SAVE_PATH,saves.getAbsolutePath());

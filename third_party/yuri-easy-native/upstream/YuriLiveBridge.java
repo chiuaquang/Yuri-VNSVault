@@ -21,23 +21,55 @@ public final class YuriLiveBridge {
     private static final LinkedHashMap<String,Long> rejected=new LinkedHashMap<>();
     private static Context context;
     private static String id="",source="",target="",token="";
-    private static boolean enabled,loading,scheduled,wrap;
-    private static long generation;
+    private static boolean enabled,loading,scheduled,wrap,display=true;
+    private static long generation,configRevision,fontRevision;
+    private static String pendingFont="",fontStatus="Chưa đổi font";
+    private static int pendingFontSize=12;
+    private static boolean fontHookSeen,notifyFont;
     private YuriLiveBridge() {}
 
     public static synchronized void start(Context c,String gameId,String from,String to,String session,boolean live) {
         start(c,gameId,from,to,session,live,false);
     }
     public static synchronized void start(Context c,String gameId,String from,String to,String session,boolean live,boolean wordWrap) {
-        wrap=wordWrap;
-        generation++; context=c.getApplicationContext();id=gameId;source=from;target=to;token=session;
-        enabled=live;loading=true;scheduled=false;saved.clear();targets.clear();pending.clear();rejected.clear();
-        long gen=generation;worker.execute(()->load(gen,c,gameId,from,to,session));
+        start(c,gameId,from,to,session,live,wordWrap,true,0);
     }
+    public static synchronized void start(Context c,String gameId,String from,String to,String session,boolean live,boolean wordWrap,boolean useSaved,long revision) {
+        wrap=wordWrap;display=useSaved;configRevision=revision;
+        generation++;context=c.getApplicationContext();id=gameId;source=from;target=to;token=session;
+        enabled=live&&useSaved;loading=useSaved;scheduled=false;saved.clear();targets.clear();pending.clear();rejected.clear();
+        pendingFont="";fontStatus="Chưa đổi font";fontHookSeen=false;
+        long gen=generation;if(useSaved)worker.execute(()->load(gen,c,gameId,from,to,session));
+    }
+    /** Same game/pair only: preserve ready cache and reject callbacks from previous provider generation. */
+    public static synchronized void reconfigure(Context c,String game,String from,String to,String session,long revision,boolean live,boolean wordWrap,boolean useSaved) {
+        if(!game.equals(id)||!session.equals(token)||context==null)return; // closed Activity cannot resurrect a session
+        if(!from.equals(source)||!to.equals(target)){saved.clear();targets.clear();source=from;target=to;}
+        boolean reload=useSaved;generation++;configRevision=revision;
+        enabled=live&&useSaved;wrap=wordWrap;display=useSaved;loading=reload;scheduled=false;pending.clear();rejected.clear();
+        if(!useSaved){saved.clear();targets.clear();return;}
+        long gen=generation;if(reload)worker.execute(()->load(gen,c,game,from,to,session));
+    }
+    public static synchronized void requestFont(String path,int size){requestFont(path,size,false);}
+    public static synchronized void requestFont(String path,int size,boolean notify){
+        if(path==null||path.isEmpty()||path.indexOf('\n')>=0||size<10||size>14)return;
+        pendingFont=path;pendingFontSize=size;fontRevision++;notifyFont=notify;fontStatus="Đang chờ câu thoại tiếp theo";
+    }
+    /** JNI polls this only on the SDL game thread at safe dialogue/page boundaries. */
+    public static synchronized String fontRequest(){
+        fontHookSeen=true;return pendingFont.isEmpty()?null:fontRevision+"\n"+pendingFontSize+"\n"+pendingFont;
+    }
+    public static synchronized void fontApplied(long revision,boolean ok){
+        if(revision!=fontRevision)return;pendingFont="";fontStatus=ok?"Đã nạp font cho thoại tiếp theo":"Không nạp được font, giữ font trước đó";
+        if(notifyFont&&context!=null){Context c=context;String status=fontStatus;new android.os.Handler(android.os.Looper.getMainLooper()).post(()->android.widget.Toast.makeText(c,status,android.widget.Toast.LENGTH_SHORT).show());}notifyFont=false;
+    }
+    public static synchronized String fontStatus(){return fontStatus;}
+    public static synchronized boolean currentSession(String game,String session){return context!=null&&game.equals(id)&&session.equals(token);}
+    public static synchronized boolean fontHookSeen(){return fontHookSeen;}
     public static synchronized void stop() {
-        generation++; enabled=false;wrap=false;loading=false;scheduled=false;pending.clear();rejected.clear();saved.clear();targets.clear();context=null;id="";token="";
+        generation++;enabled=false;display=false;wrap=false;loading=false;pendingFont="";fontHookSeen=false;scheduled=false;pending.clear();rejected.clear();saved.clear();targets.clear();context=null;id="";token="";
     }
-    public static synchronized boolean wordWrap(){return wrap;}
+    public static synchronized boolean wordWrap(){return wrap&&display;}
     private static void load(long gen,Context c,String game,String from,String to,String session) {
         LinkedHashMap<String,String> result=new LinkedHashMap<>();
         Uri uri=BROKER.buildUpon().appendPath("dictionary").appendPath(game).appendPath(session).appendPath(from).appendPath(to).build();
@@ -53,7 +85,7 @@ public final class YuriLiveBridge {
     }
     /** JNI protocol: null=defer event once (no game thread blocking), empty=source, UTF-8 bytes=translated. */
     public static synchronized byte[] lookup(byte[] utf8) {
-        if(context==null||utf8==null||utf8.length==0||utf8.length>16384)return new byte[0];
+        if(!display||context==null||utf8==null||utf8.length==0||utf8.length>16384)return new byte[0];
         String line=new String(utf8,StandardCharsets.UTF_8);
         String tr=saved.get(line);if(tr!=null)return tr.getBytes(StandardCharsets.UTF_8);
         if(targets.contains(line)||!enabled||line.trim().isEmpty())return new byte[0];
@@ -69,13 +101,13 @@ public final class YuriLiveBridge {
     }
     private static synchronized void schedule(){
         if(scheduled||loading||!enabled||pending.isEmpty()||context==null)return;
-        scheduled=true;final long gen=generation;final Context c=context;final String game=id,from=source,to=target,session=token;
-        worker.execute(()->pump(gen,c,game,from,to,session));
+        scheduled=true;final long gen=generation,revision=configRevision;final Context c=context;final String game=id,from=source,to=target,session=token;
+        worker.execute(()->pump(gen,c,game,from,to,session,revision));
     }
-    private static void pump(long gen,Context c,String game,String from,String to,String session){
+    private static void pump(long gen,Context c,String game,String from,String to,String session,long revision){
         ArrayList<String> lines;
         synchronized(YuriLiveBridge.class){if(gen!=generation)return;lines=new ArrayList<>(pending.keySet());if(lines.size()>12)lines=new ArrayList<>(lines.subList(0,12));}
-        Bundle args=new Bundle();args.putString("source",from);args.putString("target",to);args.putString("token",session);args.putStringArrayList("texts",lines);
+        Bundle args=new Bundle();args.putString("source",from);args.putString("target",to);args.putString("token",session);args.putLong("revision",revision);args.putStringArrayList("texts",lines);
         Bundle response=null;try{response=c.getContentResolver().call(BROKER,"translate",game,args);}catch(Exception ignored){}
         synchronized(YuriLiveBridge.class){
             if(gen!=generation)return;scheduled=false;
