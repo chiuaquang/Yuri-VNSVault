@@ -1,0 +1,23 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30"/>
+  <uses-permission android:name="android.permission.BLUETOOTH_CONNECT"/>
+  <uses-permission android:name="android.permission.VIBRATE"/>
+  <uses-feature android:glEsVersion="0x00020000" android:required="false"/>
+  <uses-feature android:name="android.hardware.gamepad" android:required="false"/>
+  <application>
+    <activity android:name="org.easyrpg.player.player.YuriLaunchActivity" android:process=":easy" android:exported="false" android:theme="@style/EasyRpgAppTheme"/>
+    <activity android:name="org.easyrpg.player.player.EasyRpgPlayerActivity" android:process=":easy" android:exported="false" android:configChanges="orientation|screenSize" android:theme="@style/EasyRpgAppThemePlayerActivity"/>
+    <activity android:name="org.easyrpg.player.game_browser.GameBrowserActivity" android:process=":easy" android:exported="false" android:configChanges="orientation|keyboardHidden|screenSize" android:theme="@style/EasyRpgAppTheme.NoActionBar"/>
+    <activity android:name="org.easyrpg.player.settings.SettingsMainActivity" android:process=":easy" android:exported="false" android:theme="@style/EasyRpgAppTheme" android:label="@string/easy_settings" android:parentActivityName="org.easyrpg.player.game_browser.GameBrowserActivity"/>
+    <activity android:name="org.easyrpg.player.settings.SettingsVideoActivity" android:process=":easy" android:exported="false" android:theme="@style/EasyRpgAppTheme" android:label="@string/video" android:parentActivityName="org.easyrpg.player.settings.SettingsMainActivity"/>
+    <activity android:name="org.easyrpg.player.settings.SettingsAudioActivity" android:process=":easy" android:exported="false" android:theme="@style/EasyRpgAppTheme" android:label="@string/audio" android:parentActivityName="org.easyrpg.player.settings.SettingsMainActivity"/>
+    <activity android:name="org.easyrpg.player.settings.SettingsGamesFolderActivity" android:process=":easy" android:exported="false" android:theme="@style/EasyRpgAppTheme" android:label="@string/easyrpg_folders" android:parentActivityName="org.easyrpg.player.settings.SettingsMainActivity"/>
+    <activity android:name="org.easyrpg.player.settings.SettingsInputActivity" android:process=":easy" android:exported="false" android:theme="@style/EasyRpgAppTheme" android:label="@string/input" android:parentActivityName="org.easyrpg.player.settings.SettingsMainActivity"/>
+    <activity android:name="org.easyrpg.player.settings.SettingsFontActivity" android:process=":easy" android:exported="false" android:theme="@style/EasyRpgAppTheme" android:label="@string/font" android:parentActivityName="org.easyrpg.player.settings.SettingsMainActivity"/>
+    <activity android:name="org.easyrpg.player.button_mapping.ButtonMappingActivity" android:process=":easy" android:exported="false" android:theme="@style/EasyRpgAppTheme.NoActionBar" android:configChanges="orientation|screenSize"/>
+    <provider android:name="org.easyrpg.player.player.YuriSaveProvider" android:authorities="yuri.vnsvault.vn.easyrpg.saves" android:process=":easy" android:exported="false"/>
+    <provider android:name="org.easyrpg.player.player.EasyLogProvider" android:authorities="${applicationId}.easy.fileprovider" android:process=":easy" android:exported="false" android:grantUriPermissions="true">
+      <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/easy_file_paths"/>
+    </provider>
+  </application>
+</manifest>

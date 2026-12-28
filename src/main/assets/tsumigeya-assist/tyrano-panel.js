@@ -17,9 +17,10 @@
         '::-webkit-scrollbar-thumb{background:rgba(255,255,255,.16);border-radius:99px}',
 
         '#toggle{display:inline-flex;align-items:center;gap:7px;padding:7px 13px;border-radius:999px;border:1px solid rgba(255,255,255,.16);background:rgba(20,20,24,.88);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);color:#f4f4f6;font-size:12.5px;font-weight:600;cursor:pointer;box-shadow:0 6px 20px rgba(0,0,0,.45);user-select:none}',
+        '#toggle[hidden]{display:none!important}',
         '#toggle:hover{background:rgba(34,34,40,.95);border-color:rgba(255,255,255,.28)}',
 
-        '#panel{position:relative;display:flex;flex-direction:column;width:min(580px,92vw);height:min(560px,86vh);min-width:0;min-height:0;max-width:96vw;max-height:94vh;background:rgba(22,22,26,.96);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border:1px solid rgba(255,255,255,.12);border-radius:14px;box-shadow:0 20px 60px rgba(0,0,0,.65),inset 0 1px 0 rgba(255,255,255,.08);overflow:hidden;transition:opacity .15s}',
+        '#panel{position:relative;display:flex;flex-direction:column;width:min(580px,calc(100vw - 24px));height:min(560px,calc(100vh - 24px));min-width:0;min-height:0;max-width:calc(100vw - 24px);max-height:calc(100vh - 24px);background:rgba(22,22,26,.96);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border:1px solid rgba(255,255,255,.12);border-radius:14px;box-shadow:0 20px 60px rgba(0,0,0,.65),inset 0 1px 0 rgba(255,255,255,.08);overflow:hidden;transition:opacity .15s}',
         '.resizer{position:absolute;z-index:20;touch-action:none}',
         '.resizer-e{top:0;right:0;width:6px;height:100%;cursor:ew-resize}',
         '.resizer-s{left:0;bottom:0;width:100%;height:6px;cursor:ns-resize}',
@@ -89,7 +90,8 @@
         '.status.ok{color:#86efac}',
         '.status.err{color:#fca5a5}',
         '.status.warn{color:#fcd34d}',
-        '.footer-tip{font-size:11px;color:#71717a;white-space:nowrap}'
+        '.footer-tip{font-size:11px;color:#71717a;white-space:nowrap}',
+        '@media(max-width:500px){.topbar,.footer{flex-wrap:wrap;padding:7px 9px}.topbar-left{flex-wrap:wrap}.kbd{display:none}.body{padding:8px}.tabs{flex-wrap:wrap;padding:6px 9px}.footer-tip{white-space:normal}.var-row{flex-wrap:wrap}.var-key{flex-basis:100%}.var-input{width:min(110px,32vw)}}'
     ].join('');
     root.appendChild(style);
 
@@ -108,6 +110,38 @@
     var panel = el('div');
     panel.id = 'panel';
     panel.hidden = true;
+
+    // Center the expanded Trainer in the game viewport. The compact
+    // launcher remains at the previous top-right anchor. A manual drag or
+    // resize stays within the viewport, including after device rotation.
+    var centered = true, edge = 12;
+    function viewport() {
+        return { width: window.innerWidth || 1024, height: window.innerHeight || 768 };
+    }
+    function clampPosition(left, top) {
+        if (panel.hidden || typeof panel.getBoundingClientRect !== 'function') return;
+        var v = viewport(), rect = panel.getBoundingClientRect();
+        var minX = Math.min(edge, Math.max(0, v.width - rect.width));
+        var minY = Math.min(edge, Math.max(0, v.height - rect.height));
+        var maxX = Math.max(minX, v.width - rect.width - edge);
+        var maxY = Math.max(minY, v.height - rect.height - edge);
+        host.style.left = Math.max(minX, Math.min(maxX, left)) + 'px';
+        host.style.top = Math.max(minY, Math.min(maxY, top)) + 'px';
+        host.style.right = 'auto';
+        host.style.bottom = 'auto';
+    }
+    function placePanel() {
+        if (panel.hidden) {
+            host.style.left = 'auto'; host.style.top = edge + 'px';
+            host.style.right = edge + 'px'; host.style.bottom = 'auto';
+            return;
+        }
+        if (typeof panel.getBoundingClientRect !== 'function') return;
+        var v = viewport(), rect = panel.getBoundingClientRect();
+        if (centered) clampPosition((v.width - rect.width) / 2, (v.height - rect.height) / 2);
+        else clampPosition(rect.left, rect.top);
+    }
+    if (typeof window.addEventListener === 'function') window.addEventListener('resize', placePanel);
 
     // 顶栏
     var topbar = el('div', undefined, panel); topbar.className = 'topbar';
@@ -132,15 +166,15 @@
             if (e.target && e.target.tagName === 'BUTTON') return;
             if (typeof host.getBoundingClientRect !== 'function') return;
             var rect = host.getBoundingClientRect();
+            centered = false;
             dragging = true; sx = e.clientX; sy = e.clientY; ol = rect.left; ot = rect.top;
-            host.style.left = ol + 'px'; host.style.top = ot + 'px'; host.style.right = 'auto';
+            clampPosition(ol, ot);
             e.preventDefault();
         });
         window.addEventListener('mousemove', function (e) {
             if (!dragging) return;
             if (typeof e.buttons === 'number' && (e.buttons & 1) === 0) { stopDrag(); return; }
-            host.style.left = Math.max(0, Math.min((window.innerWidth || 1024) - 120, ol + (e.clientX - sx))) + 'px';
-            host.style.top = Math.max(0, Math.min((window.innerHeight || 768) - 60, ot + (e.clientY - sy))) + 'px';
+            clampPosition(ol + (e.clientX - sx), ot + (e.clientY - sy));
         }, true);
         window.addEventListener('mouseup', stopDrag, true);
         window.addEventListener('blur', stopDrag);
@@ -157,17 +191,18 @@
                 if (typeof container.getBoundingClientRect !== 'function') return;
                 var rect = container.getBoundingClientRect();
                 var pRect = typeof posTarget.getBoundingClientRect === 'function' ? posTarget.getBoundingClientRect() : rect;
-                posTarget.style.left = pRect.left + 'px'; posTarget.style.top = pRect.top + 'px'; posTarget.style.right = 'auto'; posTarget.style.bottom = 'auto';
+                centered = false;
+                clampPosition(pRect.left, pRect.top);
                 resizing = true; sx = e.clientX; sy = e.clientY; sw = rect.width; sh = rect.height;
                 e.preventDefault(); e.stopPropagation();
             });
             window.addEventListener('mousemove', function (e) {
                 if (!resizing) return;
                 if (typeof e.buttons === 'number' && (e.buttons & 1) === 0) { stopResize(); return; }
-                var maxW = Math.max(minW, (window.innerWidth || 1024) - 24);
-                var maxH = Math.max(minH, (window.innerHeight || 768) - 24);
-                if (spec[1]) container.style.width = Math.max(minW, Math.min(maxW, sw + (e.clientX - sx))) + 'px';
-                if (spec[2]) container.style.height = Math.max(minH, Math.min(maxH, sh + (e.clientY - sy))) + 'px';
+                var v = viewport(), maxW = Math.max(1, v.width - edge * 2), maxH = Math.max(1, v.height - edge * 2);
+                if (spec[1]) container.style.width = Math.max(Math.min(minW, maxW), Math.min(maxW, sw + (e.clientX - sx))) + 'px';
+                if (spec[2]) container.style.height = Math.max(Math.min(minH, maxH), Math.min(maxH, sh + (e.clientY - sy))) + 'px';
+                placePanel();
             }, true);
             window.addEventListener('mouseup', stopResize, true);
             window.addEventListener('blur', stopResize);
@@ -383,6 +418,8 @@
     function open() {
         panel.hidden = !panel.hidden;
         toggle.hidden = !panel.hidden;
+        if (!panel.hidden) centered = true;
+        placePanel();
         if (!panel.hidden) {
             updateConn();
             switchTab(activeTab);

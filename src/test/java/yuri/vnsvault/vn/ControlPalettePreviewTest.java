@@ -69,4 +69,49 @@ public class ControlPalettePreviewTest {
   }a.finish();
  }
 
+ private static View findText(View v,String label){
+  if(v instanceof TextView&&label.contentEquals(((TextView)v).getText()))return v;
+  if(v instanceof ViewGroup){ViewGroup group=(ViewGroup)v;for(int i=0;i<group.getChildCount();i++){View found=findText(group.getChildAt(i),label);if(found!=null)return found;}}
+  return null;
+ }
+ private static ScrollView findScroll(View v){
+  if(v instanceof ScrollView)return (ScrollView)v;
+  if(v instanceof ViewGroup){ViewGroup group=(ViewGroup)v;for(int i=0;i<group.getChildCount();i++){ScrollView found=findScroll(group.getChildAt(i));if(found!=null)return found;}}
+  return null;
+ }
+ private static class NovelDemo extends View{
+  final Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);NovelDemo(Activity a){super(a);}
+  @Override protected void onDraw(Canvas c){
+   c.drawColor(0xff182039);p.setShader(new LinearGradient(0,0,W,H,new int[]{0xff34466e,0xff27304d,0xff151a2e},null,Shader.TileMode.CLAMP));
+   c.drawRect(0,0,W,H,p);p.setShader(null);p.setColor(0xff566990);c.drawCircle(155,85,60,p);p.setColor(0xff252e4b);c.drawRect(0,210,W,H,p);
+   p.setColor(0xd9161929);c.drawRoundRect(52,240,728,338,12,12,p);p.setColor(Color.WHITE);p.setTextSize(18);c.drawText("Bản xem trước giao diện TyranoScript",72,270,p);
+   p.setTextSize(14);c.drawText("Màn thử nghiệm • không phải game thật",72,295,p);
+  }
+ }
+ @Test public void tyranoLabelledMenuUsesExistingActionsAndScope()throws Exception{
+  Activity a=Robolectric.buildActivity(Activity.class).setup().get();FrameLayout root=new FrameLayout(a);a.setContentView(root);
+  NovelDemo game=new NovelDemo(a);root.addView(game,full());AtomicInteger gameTouches=new AtomicInteger();game.setOnTouchListener((v,e)->{if(e.getAction()==MotionEvent.ACTION_DOWN)gameTouches.incrementAndGet();return true;});
+  QuickGameMenu menu=new QuickGameMenu(a);root.addView(menu,full());List<Boolean> toolsVisibility=new ArrayList<>();menu.setOnToolsVisibility(toolsVisibility::add);
+  List<String> calls=new ArrayList<>();Runnable noop=()->{};
+  List<QuickGameMenu.Action> primary=Arrays.asList(new QuickGameMenu.Action(QuickGameMenu.CURSOR,"Bật con trỏ",noop),new QuickGameMenu.Action(QuickGameMenu.MENU,"Công cụ trò chơi",null),new QuickGameMenu.Action(QuickGameMenu.PAD,"Hiện phím ảo",noop),new QuickGameMenu.Action(QuickGameMenu.FOUR,"Chuyển 8 hướng",noop),new QuickGameMenu.Action(QuickGameMenu.EDIT,"Tạo / chỉnh phím ảo",noop),new QuickGameMenu.Action(QuickGameMenu.KEYBOARD,"Bàn phím",noop));
+  String[] names={"Bản dịch & chế độ hiển thị","Dịch trực tiếp · Đang bật","Chỉnh bản dịch","Font / cỡ chữ / xuống dòng","Trainer","Âm thanh","Xoay màn hình","Tải lại game","Thoát game"};
+  String[] icons={QuickGameMenu.TRANSLATE,QuickGameMenu.LIVE,QuickGameMenu.EDIT,QuickGameMenu.SETTINGS,QuickGameMenu.TRAINER,QuickGameMenu.AUDIO,QuickGameMenu.ROTATE,QuickGameMenu.RESET,QuickGameMenu.EXIT};
+  List<QuickGameMenu.Action> actions=new ArrayList<>();for(int i=0;i<names.length;i++){final String name=names[i];actions.add(new QuickGameMenu.Action(icons[i],name,()->{assertFalse(menu.isOpen());calls.add(name);},i==1).section(i<4?"VIỆT HÓA":i==4?"TRỢ GIÚP":"TRÒ CHƠI"));}
+  menu.setControls(primary,actions);menu.setToolDrawer("Yuri · TyranoScript","Tiếng Anh → Tiếng Việt • Dịch trực tiếp đang bật","Lưu tiến độ bằng menu gốc của game trước khi tải lại hoặc thoát.");
+  menu.open();layout(root);assertNotNull(find(menu,"Công cụ trò chơi"));assertNull(findText(menu,"VIỆT HÓA"));
+  find(menu,"Công cụ trò chơi").performClick();layout(root);assertTrue(menu.isOpen());assertEquals(Boolean.TRUE,toolsVisibility.get(toolsVisibility.size()-1));
+  assertNotNull(findText(menu,"Yuri · TyranoScript"));assertNotNull(findText(menu,"VIỆT HÓA"));assertNotNull(findText(menu,"TRỢ GIÚP"));assertNotNull(findText(menu,"TRÒ CHƠI"));
+  for(String n:names)assertNotNull("Missing actionable row "+n,find(menu,n));
+  ScrollView scroll=findScroll(menu);assertNotNull(scroll);assertTrue("Landscape list scrolls",scroll.getChildAt(0).getMeasuredHeight()>scroll.getMeasuredHeight());
+  render(root,"07-tyrano-menu");scroll.scrollTo(0,scroll.getChildAt(0).getMeasuredHeight());render(root,"08-tyrano-menu-scroll");
+  assertTrue(menu.back());layout(root);assertNull(findText(menu,"VIỆT HÓA"));assertEquals(Boolean.FALSE,toolsVisibility.get(toolsVisibility.size()-1));
+  for(String name:names){menu.showTools();layout(root);View row=find(menu,name);assertNotNull(row);assertTrue(row.performClick());assertFalse(menu.isOpen());}
+  assertEquals(Arrays.asList(names),calls);
+  menu.showTools();layout(root);long now=android.os.SystemClock.uptimeMillis();
+  MotionEvent down=MotionEvent.obtain(now,now,MotionEvent.ACTION_DOWN,80,120,0),up=MotionEvent.obtain(now,now+20,MotionEvent.ACTION_UP,80,120,0);
+  assertTrue(root.dispatchTouchEvent(down));assertTrue(root.dispatchTouchEvent(up));down.recycle();up.recycle();Shadows.shadowOf(Looper.getMainLooper()).idle();assertFalse(menu.isOpen());assertEquals("Outside drawer closes instead of advancing dialogue",0,gameTouches.get());
+  // The legacy icon-only mode never inherits Tyrano grouping/scrim.
+  menu.setToolDrawer("","","");menu.showTools();layout(root);assertNull(findText(menu,"VIỆT HÓA"));assertNull(find(menu,"Chạm ngoài để đóng menu"));assertNotNull(find(menu,"Trainer"));menu.close();a.finish();
+ }
+
 }

@@ -429,55 +429,86 @@ public class MainActivity extends Activity {
    save.run();
   });
  }
- void onsAssistMenu(Game g){
+ void onsAssistMenu(Game g){engineAssistMenu(g);}
+ void easyAssistMenu(Game g){engineAssistMenu(g);}
+ void tyranoAssistMenu(Game g){engineAssistMenu(g);}
+ /** Keep the game-detail assistance panels visually consistent with RPG Maker.
+  * Only show controls actually supported by the selected engine. */
+ void engineAssistMenu(Game g){
+  final boolean easy=g.engine.equals("RPG Maker 2000/2003"),ons=g.engine.equals("NScripter"),tyrano=g.engine.equals("TyranoScript");
+  if(!easy&&!ons&&!tyrano)return;
+  final String engine=easy?"EasyRPG":ons?"ONScripter":"TyranoScript";
+  final boolean nativeReady=!easy||EasyRpgNative.installed(this);
   chosen=g;android.content.SharedPreferences p=getSharedPreferences("translation",0);
-  LinearLayout box=ui.panel();CheckBox tr=new CheckBox(this);tr.setText("Bật Việt hóa khi chơi");tr.setChecked(AssistConfig.translationEnabled(this,g));ui.add(box,tr,0);
-  CheckBox live=new CheckBox(this);live.setText("Dịch trực tiếp và dịch đón trước");live.setChecked(tr.isChecked()&&OnsLiveTranslation.requested(p,g.id));ui.add(box,live,6);
-  tr.setOnCheckedChangeListener((button,on)->{if(!on)live.setChecked(false);});live.setOnCheckedChangeListener((button,on)->{if(on)tr.setChecked(true);});
+  LinearLayout box=col();box.setPadding(dp(16),dp(8),dp(16),dp(12));ScrollView viewport=new ScrollView(this);viewport.addView(box);
+  LinearLayout status=ui.panel();status.addView(ui.label(easy?"RPG Maker 2000/2003":engine,16,TXT,true));
+  ui.add(status,ui.label(easy?(nativeReady?"Native ARM64 tích hợp · Không cần APK riêng":"WebAssembly · Chỉ dùng bản dịch đã lưu"):ons?"Native ARM64 · NScripter":"WebView · HTML5 / TyranoScript",12,MUTED,false),4);ui.add(box,status,0);
+  LinearLayout modes=ui.panel();modes.addView(ui.label("Chức năng trong game",16,TXT,true));
+  CheckBox tr=new CheckBox(this);tr.setText("Bật Việt hóa khi chơi");tr.setChecked(AssistConfig.translationEnabled(this,g));ui.add(modes,tr,5);
+  CheckBox trainer=new CheckBox(this);trainer.setText("Bật Trainer / Cheat mod");trainer.setChecked(p.getBoolean(g.id+"-trainer",false));
+  if(tyrano){ui.add(modes,trainer,4);ui.add(modes,ui.label("Chỉnh biến được hỗ trợ trong game. Nên sao lưu save trước.",12,MUTED,false),4);}
+  else ui.add(modes,ui.label(easy?"Lưu game • Sửa save LCF trong mục Lưu game. Không sửa save khi đang chơi.":"Lưu game • Dùng menu gốc hoặc trình sửa save NScripter.",12,MUTED,false),4);
+  ui.add(box,modes,10);
+  LinearLayout translate=ui.panel();translate.addView(ui.label("Dịch trực tiếp",16,TXT,true));
   String[] selected={ModelSettings.gameChoice(this,g)};
+  CheckBox live=new CheckBox(this);live.setText("Tự dịch văn bản chưa có bản dịch");
+  boolean wasLive=easy?EasyNativeBridge.requested(p,g.id):ons?OnsLiveTranslation.requested(p,g.id):p.getBoolean(g.id+"-live",false)&&!p.getBoolean(g.id+"-dictionary-only",false);
+  live.setChecked(tr.isChecked()&&nativeReady&&wasLive);live.setEnabled(nativeReady);ui.add(translate,live,4);
+  tr.setOnCheckedChangeListener((button,on)->{if(!on)live.setChecked(false);});live.setOnCheckedChangeListener((button,on)->{if(on)tr.setChecked(true);});
   TextView svc=ui.button(yuri.vnsvault.shared.LiveChoices.label(selected[0])+" ▾","translate",null,false);
-  svc.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Model trực tiếp").setSingleChoiceItems(yuri.vnsvault.shared.LiveChoices.LABELS,yuri.vnsvault.shared.LiveChoices.index(selected[0]),(d,w)->{selected[0]=yuri.vnsvault.shared.LiveChoices.IDS[w];svc.setText(yuri.vnsvault.shared.LiveChoices.label(selected[0])+" ▾");d.dismiss();}).setNegativeButton("Hủy",null).show());ui.add(box,svc,10);
+  svc.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Model trực tiếp").setSingleChoiceItems(yuri.vnsvault.shared.LiveChoices.LABELS,yuri.vnsvault.shared.LiveChoices.index(selected[0]),(d,w)->{selected[0]=yuri.vnsvault.shared.LiveChoices.IDS[w];svc.setText(yuri.vnsvault.shared.LiveChoices.label(selected[0])+" ▾");d.dismiss();}).setNegativeButton("Hủy",null).show());ui.add(translate,svc,4);
   String from=AssistConfig.source(this,g),to=AssistConfig.target(this,g);
-  ui.add(box,ui.label(TranslationLanguage.label(from)+" → "+TranslationLanguage.label(to)+" · Chỉnh trong Xưởng Việt hóa",12,MUTED,false),7);
-  ui.add(box,ui.label("Lời thoại và lựa chọn ASCII/UTF-8 an toàn. Bản dịch đã có hiện ngay; câu mới được dịch nền, có thể hiện gốc lần đầu. Game và save giữ nguyên. Game vẫn vào nếu model offline chưa tải.",12,MUTED,false),7);
-  ui.add(box,ui.label("Trainer: sử dụng trình sửa save NScripter trong phần Lưu game",12,MUTED,false),7);
-  AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Trợ giúp ONScripter").setView(box).setNegativeButton("Hủy",null).setNeutralButton("Xưởng Việt hóa",(d,w)->openTranslator(g)).setPositiveButton("Lưu",null).create();dialog.show();
+  ui.add(translate,ui.label(TranslationLanguage.label(from)+" → "+TranslationLanguage.label(to)+" · Chỉnh trong Xưởng Việt hóa",12,MUTED,false),4);
+  ui.add(translate,ui.label(easy?"Ưu tiên bản dịch đã lưu; câu mới chờ tối đa 1,8 giây.":ons?"Ưu tiên từ điển; dịch nền thoại/lựa chọn tương thích UTF-8 Latin.":"Ưu tiên từ điển; dịch trực tiếp thoại/lựa chọn tương thích.",12,MUTED,false),4);
+  if(!nativeReady)ui.add(translate,ui.label("Chưa có runtime native; WebAssembly chỉ hỗ trợ bản dịch PO đã lưu.",12,MUTED,false),4);
+  ui.add(translate,ui.label("Model online có thể tính phí; offline thiếu model vẫn có thể vào game.",12,MUTED,false),4);ui.add(box,translate,10);
+  LinearLayout visual=ui.panel();visual.addView(ui.label("Hiển thị bản dịch",16,TXT,true));
+  YuriFonts.Entry current=YuriFonts.selected(this,g);String[] fontId={current==null?"":current.id};boolean[] visualChanged={false};
+  String baseFont=easy?"Font mặc định (Noto Sans)":ons?"Font mặc định / Noto Sans khi Việt hóa":"Font gốc của game";
+  TextView fontButton=ui.button("Font: "+(current==null?baseFont:current.family),"books",null,false);fontButton.setContentDescription("Chọn font game");
+  fontButton.setOnClickListener(v->{
+    java.util.List<YuriFonts.Entry> entries=YuriFonts.entries(this);String[] labels=new String[entries.size()+1];labels[0]=baseFont;int checked=0;
+    for(int i=0;i<entries.size();i++){labels[i+1]=entries.get(i).label();if(entries.get(i).id.equals(fontId[0]))checked=i+1;}
+    new AlertDialog.Builder(this).setTitle("Chọn font").setSingleChoiceItems(labels,checked,(d,w)->{fontId[0]=w==0?"":entries.get(w-1).id;visualChanged[0]=true;fontButton.setText("Font: "+(w==0?baseFont:entries.get(w-1).family));d.dismiss();}).setNegativeButton("Hủy",null).show();
+  });
+  CheckBox wrap=new CheckBox(this);wrap.setText("Tự xuống dòng hội thoại");wrap.setChecked(p.getBoolean(g.id+"-wrap",true));
+  if(easy||tyrano)ui.add(visual,wrap,4);
+  int wrapValue=Math.max(50,Math.min(100,p.getInt(g.id+"-wrap-width",100))),fontValue=Math.max(50,Math.min(100,Math.round(p.getFloat(g.id+"-font",.92f)*100)));
+  SeekBar wrapWidth=new SeekBar(this),size=new SeekBar(this);wrapWidth.setMax(50);wrapWidth.setProgress(wrapValue-50);wrapWidth.setEnabled(wrap.isChecked());wrapWidth.setContentDescription("Độ rộng xuống dòng");size.setMax(50);size.setProgress(fontValue-50);size.setContentDescription("Cỡ chữ game");
+  TextView wrapLabel=ui.label("Độ rộng xuống dòng • "+wrapValue+"%",13,TXT,true),scaleLabel=ui.label("Cỡ chữ • "+fontValue+"%",13,TXT,true);
+  wrap.setOnCheckedChangeListener((v,on)->{visualChanged[0]=true;wrapWidth.setEnabled(on);});
+  if(tyrano){
+    ui.add(visual,wrapLabel,5);ui.add(visual,wrapWidth,3);ui.add(visual,scaleLabel,5);ui.add(visual,size,4);
+    wrapWidth.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar b,int x,boolean user){wrapLabel.setText("Độ rộng xuống dòng • "+(50+x)+"%");if(user)visualChanged[0]=true;}public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){}});
+    size.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar b,int x,boolean user){scaleLabel.setText("Cỡ chữ • "+(50+x)+"%");if(user)visualChanged[0]=true;}public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){}});
+  }
+  ui.add(visual,fontButton,6);
+  ui.add(visual,ui.label(easy?"Font và xuống dòng áp dụng khi mở lại game.":ons?"Font áp dụng khi mở lại game; có thể chỉnh cỡ chữ trong menu ONScripter lúc chơi.":"Font, cỡ chữ và xuống dòng lưu riêng từng game; chữ dạng ảnh giữ nguyên.",12,MUTED,false),4);ui.add(box,visual,10);
+  AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Trợ giúp "+engine).setView(viewport).setNegativeButton("Hủy",null).setNeutralButton("Xưởng Việt hóa",(d,w)->openTranslator(g)).setPositiveButton("Lưu",null).create();dialog.show();
   dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
    if(live.isChecked()&&yuri.vnsvault.shared.LiveChoices.localModel(selected[0])&&!OfflineModels.supported(OfflineModels.get(selected[0]),from,to)){toast("Cặp ngôn ngữ chưa hỗ trợ model GGUF");return;}
    if(live.isChecked()&&"mlkit".equals(selected[0])&&!TranslationLanguage.mlKitCompatible(from,to)){toast("Cặp ngôn ngữ chưa hỗ trợ ML Kit");return;}
-   Runnable apply=()->{if(!dialog.isShowing()||isFinishing())return;ModelSettings.setGameChoice(this,g,selected[0]);android.content.SharedPreferences.Editor edit=p.edit().putBoolean(g.id,tr.isChecked()).putBoolean(g.id+"-ons-live",live.isChecked());if(live.isChecked()&&yuri.vnsvault.shared.LiveChoices.online(selected[0]))edit.putString(g.id+"-ons-approved",selected[0]);else edit.remove(g.id+"-ons-approved");edit.apply();dialog.dismiss();toast("Áp dụng khi mở game");};
+   Runnable apply=()->{
+    if(!dialog.isShowing()||isFinishing())return;
+    if(!fontId[0].isEmpty()&&YuriFonts.byId(this,fontId[0])==null){toast("Font không còn trong thư viện");return;}
+    boolean enabled=nativeReady&&live.isChecked(),online=enabled&&yuri.vnsvault.shared.LiveChoices.online(selected[0]);
+    ModelSettings.setGameChoice(this,g,selected[0]);android.content.SharedPreferences.Editor edit=p.edit().putBoolean(g.id,tr.isChecked()||enabled);
+    if(easy||ons){String prefix=g.id+(easy?"-easy":"-ons");edit.putBoolean(prefix+"-live",enabled);if(online)edit.putString(prefix+"-approved",selected[0]);else edit.remove(prefix+"-approved");}
+    if(easy)edit.putBoolean(g.id+"-wrap",wrap.isChecked());
+    if(tyrano){edit.putBoolean(g.id+"-trainer",trainer.isChecked()).putBoolean(g.id+"-live",enabled).putBoolean(g.id+"-dictionary-only",!enabled);if(enabled)edit.putString(g.id+"-display",yuri.vnsvault.shared.RpgAssistSettings.displayOnEnable(p.getString(g.id+"-display","translated")));if(visualChanged[0])edit.putBoolean(g.id+"-tyrano-appearance",true).putFloat(g.id+"-font",(50+size.getProgress())/100f).putBoolean(g.id+"-wrap",wrap.isChecked()).putInt(g.id+"-wrap-width",50+wrapWidth.getProgress());}
+    if(fontId[0].isEmpty())edit.remove(g.id+YuriFonts.KEY).remove(g.id+"-family");else edit.putString(g.id+YuriFonts.KEY,fontId[0]);
+    edit.apply();dialog.dismiss();toast("Áp dụng khi mở game");
+   };
    if(live.isChecked()&&yuri.vnsvault.shared.LiveChoices.online(selected[0]))new AlertDialog.Builder(this).setTitle("Bật dịch online?").setMessage("Chỉ lời thoại an toàn cần dịch được gửi đến model đã chọn. Dịch có thể phát sinh phí.").setNegativeButton("Hủy",null).setPositiveButton("Đồng ý",(d,w)->apply.run()).show();else apply.run();
   });
  }
- void easyAssistMenu(Game g){
-  chosen=g;android.content.SharedPreferences p=getSharedPreferences("translation",0);
-  LinearLayout box=ui.panel();CheckBox tr=new CheckBox(this);tr.setText("Bật Việt hóa khi chơi");tr.setChecked(AssistConfig.translationEnabled(this,g));ui.add(box,tr,0);
-  CheckBox live=new CheckBox(this);live.setText("Dịch trực tiếp (Yuri EasyRPG native)");live.setChecked(tr.isChecked()&&EasyRpgNative.installed(this)&&EasyNativeBridge.requested(p,g.id));live.setEnabled(EasyRpgNative.installed(this));ui.add(box,live,6);
-  tr.setOnCheckedChangeListener((button,on)->{if(!on)live.setChecked(false);});live.setOnCheckedChangeListener((button,on)->{if(on)tr.setChecked(true);});
-  String[] selected={ModelSettings.gameChoice(this,g)};
-  TextView svc=ui.button(yuri.vnsvault.shared.LiveChoices.label(selected[0])+" ▾","translate",null,false);
-  svc.setOnClickListener(v->new AlertDialog.Builder(this).setTitle("Model trực tiếp").setSingleChoiceItems(yuri.vnsvault.shared.LiveChoices.LABELS,yuri.vnsvault.shared.LiveChoices.index(selected[0]),(d,w)->{selected[0]=yuri.vnsvault.shared.LiveChoices.IDS[w];svc.setText(yuri.vnsvault.shared.LiveChoices.label(selected[0])+" ▾");d.dismiss();}).setNegativeButton("Hủy",null).show());ui.add(box,svc,10);
-  String from=AssistConfig.source(this,g),to=AssistConfig.target(this,g);
-  ui.add(box,ui.label(TranslationLanguage.label(from)+" → "+TranslationLanguage.label(to)+" · Chỉnh trong Xưởng Việt hóa",12,MUTED,false),7);
-  ui.add(box,ui.label("Bản dịch đã có được ưu tiên trước khi hiển thị; câu mới chờ tối đa 1,8 giây và lưu kết quả. WebAssembly chỉ dùng bản dịch PO đã lưu.",12,MUTED,false),7);
-  ui.add(box,ui.label("Dùng trình sửa save LCF trong mục Lưu game. Không sửa save khi đang chơi.",12,MUTED,false),7);
-  CheckBox wrap=new CheckBox(this);wrap.setText("Tự xuống dòng hội thoại");wrap.setChecked(p.getBoolean(g.id+"-wrap",true));ui.add(box,wrap,6);
-  ui.add(box,ui.button("Font: "+YuriFonts.label(this,g),"books",()->YuriFonts.choose(this,g,()->toast("Font áp dụng lần mở game tiếp theo")),false),8);
-  if(!EasyRpgNative.installed(this))ui.add(box,ui.button("Cài Yuri EasyRPG","download",this::installEasyNative,false),8);
-  AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Trợ giúp Yuri EasyRPG").setView(box).setNegativeButton("Hủy",null).setNeutralButton("Xưởng Việt hóa",(d,w)->openTranslator(g)).setPositiveButton("Lưu",null).create();dialog.show();
-  dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
-   if(live.isChecked()&&yuri.vnsvault.shared.LiveChoices.localModel(selected[0])&&!OfflineModels.supported(OfflineModels.get(selected[0]),from,to)){toast("Cặp ngôn ngữ chưa hỗ trợ model GGUF");return;}
-   if(live.isChecked()&&"mlkit".equals(selected[0])&&!TranslationLanguage.mlKitCompatible(from,to)){toast("Cặp ngôn ngữ chưa hỗ trợ ML Kit");return;}
-   Runnable apply=()->{if(!dialog.isShowing()||isFinishing())return;ModelSettings.setGameChoice(this,g,selected[0]);android.content.SharedPreferences.Editor edit=p.edit().putBoolean(g.id,tr.isChecked()).putBoolean(g.id+"-easy-live",live.isChecked()).putBoolean(g.id+"-wrap",wrap.isChecked());if(live.isChecked()&&yuri.vnsvault.shared.LiveChoices.online(selected[0]))edit.putString(g.id+"-easy-approved",selected[0]);else edit.remove(g.id+"-easy-approved");edit.apply();dialog.dismiss();toast("Áp dụng khi mở game");};
-   if(live.isChecked()&&yuri.vnsvault.shared.LiveChoices.online(selected[0]))new AlertDialog.Builder(this).setTitle("Bật dịch online?").setMessage("Chỉ lời thoại an toàn cần dịch được gửi đến model đã chọn. Dịch có thể phát sinh phí.").setNegativeButton("Hủy",null).setPositiveButton("Đồng ý",(d,w)->apply.run()).show();else apply.run();
-  });
- }
- void installEasyNative(){new AlertDialog.Builder(this).setTitle("Yuri EasyRPG").setMessage("Runtime ARM64 riêng, cùng chữ ký với Yuri VNSVault. Cài đúng phiên bản từ GitHub Releases. WebAssembly cũ chỉ dùng bản dịch PO đã lưu.").setNegativeButton("Đóng",null).setPositiveButton("Mở Releases",(d,w)->openSupportLink("https://github.com/chiuaquang/Yuri-VNSVault/releases/latest")).show();}
+ void installEasyNative(){new AlertDialog.Builder(this).setTitle("Yuri EasyRPG").setMessage("EasyRPG ARM64 nằm trong Yuri VNSVault; không cần APK bổ sung. Nếu runtime thiếu, cài lại bản Yuri VNSVault đầy đủ từ GitHub Releases.").setNegativeButton("Đóng",null).setPositiveButton("Mở Releases",(d,w)->openSupportLink("https://github.com/chiuaquang/Yuri-VNSVault/releases/latest")).show();}
  void assistMenu(Game g){
   if(Game.rgss(g.engine)||g.engine.startsWith("RPG Maker M")){rpgAssistMenu(g);return;}
   if(g.engine.equals("Ren'Py")){renpyAssistMenu(g);return;}
   if(g.engine.equals("NScripter")){onsAssistMenu(g);return;}
   if(g.engine.equals("RPG Maker 2000/2003")){easyAssistMenu(g);return;}
+  if(g.engine.equals("TyranoScript")){tyranoAssistMenu(g);return;}
   chosen=g;android.content.SharedPreferences p=getSharedPreferences("translation",0);LinearLayout l=ui.panel();
   CheckBox tr=new CheckBox(this);tr.setText("Bật bản dịch đã chọn khi chơi");tr.setChecked(AssistConfig.translationEnabled(this,g));ui.add(l,tr,0);
   CheckBox cheat=new CheckBox(this);cheat.setText("Bật Trainer trong game");cheat.setChecked(p.getBoolean(g.id+"-trainer",false));ui.add(l,cheat,0);
@@ -487,7 +518,7 @@ public class MainActivity extends Activity {
  }
 
  void runtimePage(){
-  LinearLayout title=row();title.addView(ui.label("Quản lý engine",24,TXT,true),new LinearLayout.LayoutParams(0,-2,1));String[][] rows={{"RPG Maker MV / MZ","WebView Android · engine tích hợp","RPG Maker MV","Dịch trực tiếp / từ điển","Trainer MV/MZ"},{"mkxp-z","RPG Maker XP / VX / VX Ace","RPG Maker VX Ace","Dịch RGSS","Trainer RGSS"},{"Yuri EasyRPG",EasyRpgNative.installed(this)?"RPG Maker 2000 / 2003 · Native ARM64":"RPG Maker 2000 / 2003 · WebAssembly (dự phòng)","RPG Maker 2000/2003",EasyRpgNative.installed(this)?"Dịch trực tiếp / từ điển":"Bản dịch PO khi mở game","Sửa save LCF"},{"Ren’Py","Native ARM64 · plugin Ren’Py 7.4/7.5/7.7/7.8, 8.0–8.5","Ren'Py","Dịch trực tiếp + từ điển","Trainer biến Ren’Py"},{"TyranoScript","HTML5 / Electron ASAR tương thích","TyranoScript","Dịch trực tiếp / từ điển","Trainer biến số"},{"ONScripter","NScripter · native ARM64","NScripter","Dịch trực tiếp / từ điển UTF-8","Sửa save NS"}};
+  LinearLayout title=row();title.addView(ui.label("Quản lý engine",24,TXT,true),new LinearLayout.LayoutParams(0,-2,1));String[][] rows={{"RPG Maker MV / MZ","WebView Android · engine tích hợp","RPG Maker MV","Dịch trực tiếp / từ điển","Trainer MV/MZ"},{"mkxp-z","RPG Maker XP / VX / VX Ace","RPG Maker VX Ace","Dịch RGSS","Trainer RGSS"},{"EasyRPG",EasyRpgNative.installed(this)?"RPG Maker 2000 / 2003 · Native ARM64 tích hợp":"RPG Maker 2000 / 2003 · WebAssembly (dự phòng)","RPG Maker 2000/2003",EasyRpgNative.installed(this)?"Dịch trực tiếp / từ điển":"Bản dịch PO khi mở game","Sửa save LCF"},{"Ren’Py","Native ARM64 · plugin Ren’Py 7.4/7.5/7.7/7.8, 8.0–8.5","Ren'Py","Dịch trực tiếp + từ điển","Trainer biến Ren’Py"},{"TyranoScript","HTML5 / Electron ASAR tương thích","TyranoScript","Dịch trực tiếp / từ điển","Trainer biến số"},{"ONScripter","NScripter · native ARM64","NScripter","Dịch trực tiếp / từ điển UTF-8","Sửa save NS"}};
   int ready=0;for(String[] r:rows)if(RuntimeManager.ready(this,r[2]))ready++;title.addView(ui.badge("Sẵn sàng "+ready+"/"+rows.length,MUTED));ui.add(body,title,0);ui.add(body,ui.label("Cài runtime phù hợp với trò chơi của anh.",13,MUTED,false),5);
   ui.add(body,ui.segments(new String[]{"Tất cả","Đang dùng","Sẵn sàng","Chưa cài"},runtimeFilter,n->{runtimeFilter=n;render();}),13);
   int shown=0;
@@ -859,5 +890,5 @@ public class MainActivity extends Activity {
   else launch(g,false);
  }
  void launch(Game g,boolean rgssCompatibility){launch(g,rgssCompatibility,false);}
- void launch(Game g,boolean rgssCompatibility,boolean skipLive){if(g.engine.equals("Ren'Py")){launchRenpy(g,skipLive);return;}if(g.linked&&!DirectFolder.readable(g.root())){new AlertDialog.Builder(this).setTitle("Không đọc được game đã liên kết").setMessage("Kiểm tra thẻ SD hoặc quyền quản lý tệp Android.").setNegativeButton("Hủy",null).setPositiveButton("Kiểm tra quyền",(d,w)->requestDirectAccess(null,null)).show();return;}if(g.engine.equals("RPG Maker 2000/2003")&&EasyRpgNative.installed(this)){final Intent[] nativeIntent={null};task("Đang chuẩn bị Yuri EasyRPG",()->{EasyRpgNative.mergeSaves(this,g);nativeIntent[0]=EasyRpgNative.prepare(this,g,skipLive);},()->{g.last=System.currentTimeMillis();save();returningFromGame=true;onsRunningId=g.id;onsStarted=System.currentTimeMillis();try{startActivity(nativeIntent[0]);}catch(Exception e){returningFromGame=false;onsRunningId=null;toast("Không mở được Yuri EasyRPG: "+e.getMessage());}});return;}if(Game.rgss(g.engine)){if(!RuntimeManager.ready(this,g.engine)){toast("Runtime mkxp-z chưa sẵn sàng");return;}if(!g.root().isDirectory()){toast("Không tìm thấy thư mục game");return;}g.last=System.currentTimeMillis();save();returningFromGame=true;onsRunningId=g.id;onsStarted=System.currentTimeMillis();Intent i=new Intent().setClassName(getPackageName(),"com.hatkid.mkxpz.MainActivity");i.putExtra("mkxpz.game_path",g.path).putExtra("mkxpz.game_title",g.title).putExtra("mkxpz.game_id",g.id).putExtra("mkxpz.rgss",g.engine.equals("RPG Maker XP")?1:g.engine.equals("RPG Maker VX")?2:3);i.putExtra("yuri.rgss_compatibility",rgssCompatibility);returningFromGame=false;onsRunningId=null;task("Đang chuẩn bị VX Ace / RGSS",()->{com.hatkid.mkxpz.RgssGameLock.awaitPreviousProcessExit(this);try(com.hatkid.mkxpz.RgssGameLock ignored=com.hatkid.mkxpz.RgssGameLock.acquire(this,g.id)){if(!rgssCompatibility){yuri.vnsvault.shared.SessionLiveOverride.set(g.id,skipLive);YuriFonts.Entry selectedFont=YuriFonts.selected(this,g);java.util.ArrayList<String> mountedFontIds=new java.util.ArrayList<>(),fontMounts=new java.util.ArrayList<>();for(YuriFonts.Entry font:YuriFonts.rgssLaunchEntries(this,g)){try{YuriFonts.prepare(this,font);fontMounts.add(YuriFonts.mount(this,font).getAbsolutePath());mountedFontIds.add(font.id);}catch(Exception fontError){if(selectedFont!=null&&font.id.equals(selectedFont.id))throw fontError;/* Optional built-in must not block the game. */}}i.putStringArrayListExtra("yuri.font_mounts",fontMounts);File assist=AssistConfig.prepareRgss(this,g,mountedFontIds);if(assist!=null)i.putExtra("yuri.assist_path",assist.getAbsolutePath());}}},()->{returningFromGame=true;onsRunningId=g.id;onsStarted=System.currentTimeMillis();try{startActivity(i);}catch(Exception ex){returningFromGame=false;onsRunningId=null;toast("Lỗi mở mkxp-z: "+ex.getMessage());}});return;}if(!g.root().isDirectory()){toast("Không tìm thấy game. Kiểm tra thẻ SD.");return;}if(g.engine.equals("NScripter")){g.last=System.currentTimeMillis();save();returningFromGame=true;onsRunningId=g.id;onsStarted=System.currentTimeMillis();try{startActivity(new Intent(this,ONSActivity.class).putExtra("game",g.json().toString()));}catch(Exception e){toast(e.getMessage());}return;}if(!RuntimeManager.ready(this,g.engine)){new AlertDialog.Builder(this).setTitle("Cần runtime").setMessage("Tải engine chính thức để chơi offline sau khi cài. Game có thể không tương thích với WebAssembly.").setNegativeButton("Hủy",null).setPositiveButton("Tải và chơi",(d,w)->task("Đang cài runtime",()->RuntimeManager.install(this,g.engine),()->launch(g,rgssCompatibility,skipLive))).show();return;}g.last=System.currentTimeMillis();save();returningFromGame=true;try{startActivity(new Intent(this,PlayerActivity.class).putExtra("game",g.json().toString()).putExtra("yuri.skip_live_once",skipLive));}catch(Exception e){toast(e.getMessage());}}
+ void launch(Game g,boolean rgssCompatibility,boolean skipLive){if(g.engine.equals("Ren'Py")){launchRenpy(g,skipLive);return;}if(g.linked&&!DirectFolder.readable(g.root())){new AlertDialog.Builder(this).setTitle("Không đọc được game đã liên kết").setMessage("Kiểm tra thẻ SD hoặc quyền quản lý tệp Android.").setNegativeButton("Hủy",null).setPositiveButton("Kiểm tra quyền",(d,w)->requestDirectAccess(null,null)).show();return;}if(g.engine.equals("RPG Maker 2000/2003")&&EasyRpgNative.installed(this)){final Intent[] nativeIntent={null};task("Đang chuẩn bị EasyRPG",()->{EasyRpgNative.mergeSaves(this,g);nativeIntent[0]=EasyRpgNative.prepare(this,g,skipLive);},()->{g.last=System.currentTimeMillis();save();returningFromGame=true;onsRunningId=g.id;onsStarted=System.currentTimeMillis();try{startActivity(nativeIntent[0]);}catch(Exception e){returningFromGame=false;onsRunningId=null;toast("Không mở được Yuri EasyRPG: "+e.getMessage());}});return;}if(Game.rgss(g.engine)){if(!RuntimeManager.ready(this,g.engine)){toast("Runtime mkxp-z chưa sẵn sàng");return;}if(!g.root().isDirectory()){toast("Không tìm thấy thư mục game");return;}g.last=System.currentTimeMillis();save();returningFromGame=true;onsRunningId=g.id;onsStarted=System.currentTimeMillis();Intent i=new Intent().setClassName(getPackageName(),"com.hatkid.mkxpz.MainActivity");i.putExtra("mkxpz.game_path",g.path).putExtra("mkxpz.game_title",g.title).putExtra("mkxpz.game_id",g.id).putExtra("mkxpz.rgss",g.engine.equals("RPG Maker XP")?1:g.engine.equals("RPG Maker VX")?2:3);i.putExtra("yuri.rgss_compatibility",rgssCompatibility);returningFromGame=false;onsRunningId=null;task("Đang chuẩn bị VX Ace / RGSS",()->{com.hatkid.mkxpz.RgssGameLock.awaitPreviousProcessExit(this);try(com.hatkid.mkxpz.RgssGameLock ignored=com.hatkid.mkxpz.RgssGameLock.acquire(this,g.id)){if(!rgssCompatibility){yuri.vnsvault.shared.SessionLiveOverride.set(g.id,skipLive);YuriFonts.Entry selectedFont=YuriFonts.selected(this,g);java.util.ArrayList<String> mountedFontIds=new java.util.ArrayList<>(),fontMounts=new java.util.ArrayList<>();for(YuriFonts.Entry font:YuriFonts.rgssLaunchEntries(this,g)){try{YuriFonts.prepare(this,font);fontMounts.add(YuriFonts.mount(this,font).getAbsolutePath());mountedFontIds.add(font.id);}catch(Exception fontError){if(selectedFont!=null&&font.id.equals(selectedFont.id))throw fontError;/* Optional built-in must not block the game. */}}i.putStringArrayListExtra("yuri.font_mounts",fontMounts);File assist=AssistConfig.prepareRgss(this,g,mountedFontIds);if(assist!=null)i.putExtra("yuri.assist_path",assist.getAbsolutePath());}}},()->{returningFromGame=true;onsRunningId=g.id;onsStarted=System.currentTimeMillis();try{startActivity(i);}catch(Exception ex){returningFromGame=false;onsRunningId=null;toast("Lỗi mở mkxp-z: "+ex.getMessage());}});return;}if(!g.root().isDirectory()){toast("Không tìm thấy game. Kiểm tra thẻ SD.");return;}if(g.engine.equals("NScripter")){g.last=System.currentTimeMillis();save();returningFromGame=true;onsRunningId=g.id;onsStarted=System.currentTimeMillis();try{startActivity(new Intent(this,ONSActivity.class).putExtra("game",g.json().toString()));}catch(Exception e){toast(e.getMessage());}return;}if(!RuntimeManager.ready(this,g.engine)){new AlertDialog.Builder(this).setTitle("Cần runtime").setMessage("Tải engine chính thức để chơi offline sau khi cài. Game có thể không tương thích với WebAssembly.").setNegativeButton("Hủy",null).setPositiveButton("Tải và chơi",(d,w)->task("Đang cài runtime",()->RuntimeManager.install(this,g.engine),()->launch(g,rgssCompatibility,skipLive))).show();return;}g.last=System.currentTimeMillis();save();returningFromGame=true;try{startActivity(new Intent(this,PlayerActivity.class).putExtra("game",g.json().toString()).putExtra("yuri.skip_live_once",skipLive));}catch(Exception e){toast(e.getMessage());}}
 }

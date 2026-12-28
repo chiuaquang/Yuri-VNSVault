@@ -13,11 +13,11 @@ class Font
   def self.exist?(_);true;end
 end
 class Bitmap
-  attr_reader :width,:height,:drawn,:cleared
+  attr_reader :width,:height,:drawn,:cleared,:last_measure_size,:last_measure_font
   attr_accessor :font
   def initialize(w=320,h=200);@width,@height=w,h;@drawn=[];@cleared=[];@font=Font.new;end
   def draw_text(*args);@drawn<<[args.dup,@font.name,@font.size];end
-  def text_size(s);Rect.new(0,0,s.length*6,14);end
+  def text_size(s);@last_measure_size=@font.size;@last_measure_font=@font.name;Rect.new(0,0,s.length*6,14);end
   def clear;@drawn=[];end
   def clear_rect(*args);@cleared<<args;end
   def fill_rect(*args);end
@@ -142,6 +142,27 @@ Dir.mktmpdir do |dir|
 
   config=TsumigeyaRuntime.instance_variable_get(:@config);config['displayMode']='original'
   check('Original mode retains user-selected original text',TsumigeyaRuntime.translate_drawn('Yes')=='Yes')
+  # Settings are independent from the live translation switch. Test each RGSS
+  # edition through actual native draw/measure entrypoints, then restore.
+  config['translation']=false
+  config['fontSizeExplicit']=true
+  %w[XP VX VX_Ace].each do |edition|
+    config['edition']=edition.tr('_',' ');config['selectedFont']=true;config['fontFamily']='Noto Serif';config['fontScale']=0.5
+    menu=Bitmap.new;menu.font.size=30
+    menu.draw_text(0,0,300,36,'Untranslated menu')
+    check("#{edition} original-language menu uses selected font and size",menu.drawn.last[1..2]==['Noto Serif',15] && menu.font.name=='Default' && menu.font.size==30)
+    menu.draw_text(0,36,300,36,123)
+    check("#{edition} numeric HUD remains numeric and uses selected font and size",menu.drawn.last[0][4]==123 && menu.drawn.last[1..2]==['Noto Serif',15])
+    menu.text_size('Choice')
+    check("#{edition} standalone choice measurement uses same font and size",menu.last_measure_size==15 && menu.last_measure_font=='Noto Serif' && menu.font.size==30)
+    config['selectedFont']=false;config['fontScale']=0.8
+    menu.draw_text(0,72,300,36,'Save')
+    check("#{edition} original family with explicit changed size preserves game family",menu.drawn.last[1..2]==['Default',24])
+    config['fontScale']=1.0
+    menu.draw_text(0,108,300,36,'Load')
+    check("#{edition} restoring original size changes next draw",menu.drawn.last[1..2]==['Default',30])
+  end
+
 
 
 end

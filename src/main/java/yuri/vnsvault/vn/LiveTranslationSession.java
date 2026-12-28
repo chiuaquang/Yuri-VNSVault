@@ -45,6 +45,10 @@ final class LiveTranslationSession implements Closeable {
   if(transport!=null)return transport.detect(sample);
   return (String)Class.forName("yuri.vnsvault.vn.MlKitBridge").getMethod("detect",String.class).invoke(null,sample);
  }
+ private String detectExplicitSource(String sample)throws Exception{
+  if(transport!=null)return transport.detect(sample);
+  return (String)Class.forName("yuri.vnsvault.vn.MlKitBridge").getMethod("detectQuick",String.class).invoke(null,sample);
+ }
  private void resolveAutoSource(String original)throws Exception{
   if(!provider.equals("mlkit")||!TranslationLanguage.AUTO.equals(source))return;
   String chosen=automaticLanguage.choose(original,this::detectSource);
@@ -56,9 +60,9 @@ final class LiveTranslationSession implements Closeable {
  boolean acceptsExplicitSource(String original)throws Exception{
   if(TranslationLanguage.AUTO.equals(source))return true;
   String certain;
-  try{certain=automaticLanguage.certain(original,this::detectSource);}
+  try{certain=automaticLanguage.certain(original,this::detectExplicitSource);}
   catch(Exception unavailable){if(Thread.currentThread().isInterrupted())throw unavailable;return true;} // honor the explicitly chosen source if detection is inconclusive
-  return certain.isEmpty()||certain.equals(source);
+  return certain.isEmpty()||certain.equals(source)||("zh".equals(certain)&&source.startsWith("zh-"));
  }
  void refreshShared()throws Exception{
   if(file==null||!file.isFile())return;

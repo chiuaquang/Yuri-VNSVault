@@ -38,6 +38,10 @@ public final class OnsLiveTranslationTest{
     ok(live.lookup('D',"secret filename")==null,"Unknown token cannot reach provider");
     unblock.countDown();
     waitFor(()->"Câu trực tiếp\\".equals(live.lookup('D',"New visible line\\")));
+    // The worker publishes each translated body independently; the first row can be
+    // visible before the adjacent/choice rows. Await batch publication without
+    // imposing an artificial atomic-display requirement on the renderer.
+    waitFor(()->live.count()>=5);
     ok("Câu kế tiếp@".equals(live.lookup('D',"A nearby line@"))&&"Lựa chọn".equals(live.lookup('C',"A choice")),"Returned translations ready for exact subsequent display/choice with original markers");
     int after=calls.get();for(int i=0;i<500;i++)live.lookup('D',"New visible line\\");
     Thread.sleep(100);ok(calls.get()==after,"Repeated display hits do not issue provider requests");

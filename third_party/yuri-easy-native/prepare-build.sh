@@ -37,7 +37,7 @@ p.write_text(s)
 p=Path('builds/android/gradle.properties')
 s=p.read_text(); import re
 s=re.sub(r'^VERSION_CODE=.*$', 'VERSION_CODE=1', s, flags=re.M)
-s=re.sub(r'^VERSION_NAME=.*$', 'VERSION_NAME=0.2.53', s, flags=re.M)
+s=re.sub(r'^VERSION_NAME=.*$', 'VERSION_NAME=0.2.54', s, flags=re.M)
 s=re.sub(r'^ABI_FILTERS_RELEASE=.*$', 'ABI_FILTERS_RELEASE=arm64-v8a', s, flags=re.M)
 p.write_text(s)
 p=Path('builds/android/app/src/main/AndroidManifest.xml')
@@ -65,6 +65,23 @@ yes | ./android-sdk/cmdline-tools/latest/bin/sdkmanager --sdk_root="$PWD/android
 ./2_build_toolchain.sh
 export ANDROID_HOME="$PWD/android-sdk" ANDROID_SDK_ROOT="$PWD/android-sdk"
 export EASYRPG_BUILDSCRIPTS="$WORK/buildscripts"
+if [[ "${YURI_EMBEDDED:-0}" == 1 ]]; then
+    bash "$HERE/embedded/build-sdl3.sh" "$WORK" "$ANDROID_HOME" "$WORK/Player/builds/android/app/SDL3-3.4.22.aar"
+    # Player Java and JNI must use the same namespaced SDL3, without touching SDL2.
+    python3 - "$WORK/Player" <<'PYSDL'
+from pathlib import Path
+import sys
+root=Path(sys.argv[1]); files=0
+for part in ('src','builds/android/app/src/main/java'):
+    for f in (root/part).rglob('*'):
+        if f.suffix not in ('.c','.cpp','.h','.hpp','.java') or not f.is_file():continue
+        text=f.read_text(encoding='utf-8',errors='surrogateescape')
+        new=text.replace('org.libsdl.app','org.yuri.sdl3').replace('org/libsdl/app','org/yuri/sdl3').replace('org_libsdl_app','org_yuri_sdl3')
+        if text!=new: f.write_text(new,encoding='utf-8',errors='surrogateescape');files+=1
+assert files>=9,files
+print('Relocated Player callers:',files)
+PYSDL
+fi
 cd "$WORK/Player/builds/android"
 # Build unsigned release APK. The original Yuri signing identity is applied outside CI.
 ./gradlew --no-daemon :app:assembleRelease -PABI_FILTERS_RELEASE=arm64-v8a -PcmakeOptions=-DPLAYER_BUILD_LIBLCF=ON

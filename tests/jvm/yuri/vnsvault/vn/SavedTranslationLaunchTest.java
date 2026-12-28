@@ -52,6 +52,24 @@ public final class SavedTranslationLaunchTest {
      ok(response(fontServer,"config.json").getBoolean("selectedFont"),engine+" running game retains previously selected font until reopen");
     }
     try(LocalServer noFont=openTestServer(ctx,g,true)){ok(!response(noFont,"config.json").getBoolean("selectedFont"),engine+" default font restored upon next launch");}
+    try(LocalServer appearance=openTestServer(ctx,g,true)){
+     JSONObject before=response(appearance,"config.json");ok(!before.getBoolean("fontSizeExplicit"),engine+" original size untouched before explicit appearance setting");
+     JSONObject changed=appearance.setMvAppearance(YuriFonts.SANS,65,true,70);
+     ok(changed.getBoolean("fontSizeExplicit")&&changed.getBoolean("selectedFont")&&Math.abs(changed.getDouble("fontScale")-.65)<.001&&Math.abs(changed.getDouble("wrapWidth")-.7)<.001,engine+" appearance applied to active native bitmap config without restarting");
+     String path=changed.getString("mvFontUrl");HttpURLConnection font=appearance.openLocal(appearance.host()+path,"GET",Collections.emptyMap());
+     try(InputStream fin=font.getInputStream()){ok(font.getResponseCode()==200&&"font/ttf".equals(font.getContentType())&&fin.read()==0,engine+" live selected font bytes served by guarded local endpoint");}finally{font.disconnect();}
+     HttpURLConnection unauth=(HttpURLConnection)new URL(appearance.host()+path).openConnection();try{ok(unauth.getResponseCode()==403,engine+" unauthorized live font request blocked");}finally{unauth.disconnect();}
+     boolean rejected=false;try{appearance.setMvAppearance("../unknown",70,true,80);}catch(IOException e){rejected=true;}
+     ok(rejected&&response(appearance,"config.json").optString("selectedFontId").equals(YuriFonts.SANS),engine+" invalid live font rejected without changing active selection");
+     JSONObject updated=appearance.setMvAppearance(YuriFonts.SERIF,80,false,90);
+     HttpURLConnection stale=appearance.openLocal(appearance.host()+path,"GET",Collections.emptyMap());try{ok(stale.getResponseCode()==404&&!updated.getString("mvFontUrl").equals(path),engine+" switching font invalidates stale revision URL");}finally{stale.disconnect();}
+     ok(!updated.getBoolean("wordWrap")&&Math.abs(updated.getDouble("fontScale")-.8)<.001,engine+" live word wrap and text size both changed");
+    }
+    try(LocalServer appearance=openTestServer(ctx,g,true)){
+     JSONObject restored=response(appearance,"config.json");ok(restored.optString("selectedFontId").equals(YuriFonts.SERIF)&&restored.getBoolean("fontSizeExplicit")&&Math.abs(restored.getDouble("fontScale")-.8)<.001,engine+" live appearance saved per game and restored on next launch");
+     JSONObject original=appearance.setMvAppearance("",100,true,100);ok(!original.getBoolean("selectedFont")&&original.getString("mvFontUrl").isEmpty()&&original.getDouble("fontScale")==1,engine+" original font and size restored during active game");
+    }
+
 
     ModelSettings.setDefault(ctx,false,"index35");
     ok("index35".equals(ModelSettings.gameChoice(ctx,g)),engine+" unset game follows global model default");
@@ -204,6 +222,28 @@ public final class SavedTranslationLaunchTest {
     p.edit().putString(g.id+"-target-lang","vi").commit();
 
    }
+   // Mount budget uses a separate private library with registered synthetic
+   // file lengths; actual font import parsing is covered by FontFile tests.
+   Context fontCtx=new Context(new File(tmp,"mount-budget-app"),new File("src/main/assets"));
+   File capRoot=new File(tmp,"Cap Ace");write(new File(capRoot,"Data/Scripts.rvdata2"),"stub");Game cap=Game.detect(capRoot);
+   String chosenId=String.format("%064x",99),largeId=String.format("%064x",2);
+   for(int i=0;i<12;i++){
+    String id=i==0?chosenId:String.format("%064x",i);String family=i==0?"Z selected":String.format("A face %02d",i);
+    YuriFonts.Entry e=new YuriFonts.Entry(id,family,null,"ttf",true);File file=YuriFonts.file(fontCtx,e);file.getParentFile().mkdirs();
+    try(RandomAccessFile rf=new RandomAccessFile(file,"rw")){rf.setLength(i<=2?12L*1024*1024:1024L);}
+    YuriFonts.prefs(fontCtx).edit().putString(id,family+"\nttf\ntrue").commit();
+   }
+   fontCtx.getSharedPreferences("translation",0).edit().putString(cap.id+YuriFonts.KEY,chosenId).commit();
+   java.util.List<YuriFonts.Entry> offered=YuriFonts.rgssLaunchEntries(fontCtx,cap);java.util.List<String> ids=new ArrayList<>();long bytes=0;
+   for(YuriFonts.Entry e:offered){ids.add(e.id);if(e.asset==null)bytes+=YuriFonts.file(fontCtx,e).length();}
+   ok(ids.size()==YuriFonts.RGSS_MAX_MOUNTS&&ids.get(0).equals(chosenId)&&ids.contains(YuriFonts.SANS)&&ids.contains(YuriFonts.SERIF),"RGSS mount budget retains chosen first, both built-ins and multiple registered fonts");
+   ok(bytes<=YuriFonts.RGSS_MAX_IMPORTED_BYTES&&!ids.contains(largeId),"RGSS imported font byte budget skips oversized aggregate and continues with small fonts");
+   AssistConfig.prepareRgss(fontCtx,cap,ids);JSONObject mounted=new JSONObject(TranslationCore.read(new File(AssistConfig.directory(fontCtx,cap),"config.json")));
+   ok(AssistConfig.rgssMountedFontIds(mounted).equals(ids),"RGSS active allowlist preserves all eight validated mount IDs");
+   JSONObject imported=AssistConfig.saveRgssLayout(fontCtx,cap,ids.get(ids.size()-1),80,true,75);
+   ok(imported.getBoolean("selectedFont")&&imported.getString("selectedFontId").equals(ids.get(ids.size()-1)),"RGSS second registered imported face switches in the active session");
+   boolean unmounted=false;try{AssistConfig.saveRgssLayout(fontCtx,cap,largeId,80,true,75);}catch(IOException expected){unmounted=true;}
+   ok(unmounted,"RGSS registered font excluded by byte budget requires reopening");
    File oldRoot=new File(tmp,"Legacy Ace");write(new File(oldRoot,"Data/Scripts.rvdata2"),"stub");
    Game legacy=Game.detect(oldRoot);p.edit().putString(legacy.id+"-source-lang","en").commit();
    File old=TranslationLanguage.dictionary(ctx.getFilesDir(),legacy.id,"auto","vi");

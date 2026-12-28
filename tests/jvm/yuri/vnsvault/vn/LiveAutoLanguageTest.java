@@ -7,7 +7,7 @@ public class LiveAutoLanguageTest {
  static class Transport implements LiveTranslationSession.Transport {
   int calls,detects;List<String> from=new ArrayList<>();
   boolean missingJapanese;
-  public String detect(String sample){detects++;if(sample.contains("Bonjour")||sample.contains("français"))return "fr";if(sample.contains("tôi đang"))return "vi";if(sample.contains("The door")||sample.contains("English words"))return "en";return "und";}
+  public String detect(String sample){detects++;if(sample.contains("今天天气"))return "zh";if(sample.contains("繁體中文"))return "zh-Hant";if(sample.contains("Bonjour")||sample.contains("français"))return "fr";if(sample.contains("tôi đang"))return "vi";if(sample.contains("The door")||sample.contains("English words"))return "en";return "und";}
   public String mlkit(String t,String s,String d)throws Exception{calls++;from.add(s);if("ja".equals(s)&&missingJapanese)throw new ProviderFailure("ML Kit chưa tải: Tiếng Nhật (ja)",true);return "Đã dịch "+calls;}
   public String http(String u,String b,String a){throw new AssertionError("Unexpected online provider");}
   public String offline(String p,String t,String f,String to){throw new AssertionError("Unexpected provider");}
@@ -32,6 +32,14 @@ public class LiveAutoLanguageTest {
    JSONObject r=s.translate(lines("日本語の台詞です。","The door is locked and I cannot open it."));
    ok(s.enabled&&r.getJSONObject("translations").has("The door is locked and I cannot open it.")&&!r.getJSONObject("translations").has("日本語の台詞です。"),"Missing Japanese pack does not block available English translation");
    ok(r.getString("error").contains("ML Kit chưa tải"),"Missing model has actionable row status");
+  }
+  for(String selected:Arrays.asList("zh-CN","zh-TW")){
+   Transport cn=new Transport();
+   try(LiveTranslationSession s=new LiveTranslationSession(null,selected,"vi","mlkit","","","",cn)){
+    JSONObject r=s.translate(lines("今天天气很好，我们一起散步。","日本語の台詞です。","The door is locked and I cannot open it."));
+    ok(r.getJSONObject("translations").length()==1&&cn.from.equals(Collections.singletonList("zh")),"Generic Han detection honors explicit "+selected+" and skips recognized Japanese/English");
+    ok(s.acceptsExplicitSource("繁體中文的文字測試。")==selected.equals("zh-TW"),"Confident traditional Chinese source remains strict");
+   }
   }
   Transport e=new Transport();
   try(LiveTranslationSession s=new LiveTranslationSession(null,"en","vi","mlkit","","","",e)){
