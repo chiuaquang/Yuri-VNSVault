@@ -33,8 +33,7 @@ public final class NativeTranslationBridge {
   void send(){ArrayList<String> lines=new ArrayList<>();int chars=0;synchronized(this){while(!queue.isEmpty()&&lines.size()<64&&chars+queue.peek().length()<96000){String text=queue.remove();lines.add(text);chars+=text.length();}}try{Bundle args=new Bundle();args.putString("source",s);args.putString("target",t);args.putString("choice","mlkit");args.putStringArrayList("lines",lines);Bundle reply=ctx.getContentResolver().call(BROKER,"capture",id,args);if(reply==null||!reply.getBoolean("ok"))throw new IOException("Capture unavailable");synchronized(this){failures=0;}}catch(Exception denied){synchronized(this){if(++failures<=3){for(int i=lines.size()-1;i>=0;i--)queue.addFirst(lines.get(i));}else for(String text:lines)seen.remove(text);}}finally{synchronized(this){scheduled=false;schedule(failures==0?0:2000);}}}
  }
  private static Translator client;private static String clientPair="",latinAuto="";private static LanguageIdentifier languageIdentifier;private static final LinkedHashMap<String,String> languageCache=new LinkedHashMap<>();private static boolean mlkitReady=false;private static volatile String missingSource="";
- private static volatile String fontPath="";
- public static String selectedFontPath(){return fontPath;}
+ public static String selectedFontPath(){return NativeFontSelection.path();}
  private NativeTranslationBridge(){}
  public static String[] languages(boolean from){return from?LABELS.clone():Arrays.copyOfRange(LABELS,1,LABELS.length);}
  public static String codeAt(int index,boolean from){return CODES[from?index:index+1];}
@@ -45,7 +44,7 @@ public final class NativeTranslationBridge {
  static boolean validId(String id){return id!=null&&id.matches("[a-fA-F0-9-]{36}");}
  public static synchronized void configure(Context c,Intent i){
   if(captures!=null)captures.schedule(0);context=c.getApplicationContext();String id=i.getStringExtra("GAME_ID");gameId=validId(id)?id:"00000000-0000-0000-0000-"+String.format(Locale.ROOT,"%012x",Math.abs((long)String.valueOf(i.getStringExtra("GAME_PATH")).hashCode()));
-  fontPath="";try{String supplied=i.getStringExtra("YURI_FONT_PATH");if(supplied!=null){File f=new File(supplied).getCanonicalFile(),root=new File(context.getFilesDir(),"yuri-fonts/"+gameId).getCanonicalFile();if(f.getParentFile().equals(root)&&f.isFile()&&f.getName().matches("YuriSelected-[a-f0-9]{64}\\.(ttf|otf)"))fontPath=f.getPath();}}catch(Exception ignored){}
+  NativeFontSelection.configure(context,gameId,i);
   gameRoot=new File(String.valueOf(i.getStringExtra("GAME_PATH")));gameTitle=String.valueOf(i.getStringExtra("GAME_NAME"));
   SharedPreferences p=context.getSharedPreferences("native_translate",0);
   String mainChoice=i.getStringExtra("LIVE_CHOICE");choice=LiveChoices.valid(mainChoice)?mainChoice:LiveChoices.normalize(p.getString(gameId+".choice","mlkit"));p.edit().putString(gameId+".choice",choice).apply();backupStatus="";rpyStatus="";lastRpyRequest=0;rpyQueued=false;rpyAgain=false;

@@ -174,6 +174,35 @@ public final class SavedTranslationLaunchTest {
     AssistConfig.prepareRgss(ctx,g);JSONObject common=new JSONObject(TranslationCore.read(new File(folder,"config.json")));
     ok("bing".equals(RpgAssistSettings.choice(p,g.id,true,"mlkit"))&&RpgAssistSettings.live(p,g.id,true)&&common.getBoolean("live")&&common.getBoolean("cheats")&&!common.getBoolean("wordWrap")&&"bilingual".equals(common.getString("displayMode"))&&Math.abs(common.getDouble("fontScale")-.82)<.0001,variants[i]+" shared panel retains original RGSS preference semantics");
     ok(!p.contains(g.id+"-live-provider"),variants[i]+" shared panel never writes MV/MZ provider keys for RGSS");
+    // This is the actual provider's layout writer, not a mock of config.json.
+    List<String> mounts=new ArrayList<>();for(YuriFonts.Entry e:YuriFonts.rgssLaunchEntries(ctx,g)){YuriFonts.prepare(ctx,e);mounts.add(e.id);}
+    ok(mounts.contains(YuriFonts.SANS)&&mounts.contains(YuriFonts.SERIF)&&mounts.size()==2,variants[i]+" both bundled fonts are prepared for live switching");
+    AssistConfig.prepareRgss(ctx,g,mounts);
+    File configFile=new File(folder,"config.json"),dictionaryFile=new File(folder,"translations.json");
+    String originalRows=TranslationCore.read(dictionaryFile);
+    JSONObject liveLayout=AssistConfig.saveRgssLayout(ctx,g,YuriFonts.SERIF,76,true,67);
+    ok(liveLayout.getBoolean("selectedFont")&&"Noto Serif".equals(liveLayout.getString("fontFamily"))&&YuriFonts.SERIF.equals(liveLayout.getString("selectedFontId"))&&liveLayout.getBoolean("wordWrap")&&Math.abs(liveLayout.getDouble("fontScale")-.76)<.0001&&Math.abs(liveLayout.getDouble("wrapWidth")-.67)<.0001,variants[i]+" running native config immediately receives font, size and wrap choices");
+    ok(TranslationCore.read(configFile).equals(liveLayout.toString())&&originalRows.equals(TranslationCore.read(dictionaryFile))&&liveLayout.getBoolean("live")&&liveLayout.getBoolean("cheats")&&"bing".equals(ModelSettings.gameChoice(ctx,g)),variants[i]+" layout-only update leaves dictionary, live model and trainer unchanged");
+    AssistConfig.syncRgssConfig(ctx,g);
+    JSONObject retained=new JSONObject(TranslationCore.read(configFile));
+    ok(AssistConfig.rgssMountedFontIds(retained).equals(mounts)&&YuriFonts.SERIF.equals(retained.getString("selectedFontId"))&&p.getInt(g.id+"-wrap-width",0)==67,variants[i]+" config sync retains mounted font allowlist and persisted layout");
+    String beforeInvalid=TranslationCore.read(configFile);boolean invalid=false;
+    try{AssistConfig.saveRgssLayout(ctx,g,YuriFonts.SANS,49,true,101);}catch(IOException expected){invalid=true;}
+    ok(invalid&&beforeInvalid.equals(TranslationCore.read(configFile))&&p.getString(g.id+YuriFonts.KEY,"").equals(YuriFonts.SERIF),variants[i]+" invalid layout blocked without changing active config/preferences");
+    AssistConfig.saveRgssLayout(ctx,g,"",92,false,100);
+    JSONObject originalFont=new JSONObject(TranslationCore.read(configFile));
+    ok(!originalFont.getBoolean("selectedFont")&&!originalFont.getBoolean("wordWrap")&&"Noto Sans".equals(originalFont.getString("fontVietnameseFallback")),variants[i]+" restore original font live keeps Vietnamese fallback available");
+    AssistConfig.prepareRgss(ctx,g,Collections.singletonList(YuriFonts.SANS));
+    String notMounted=TranslationCore.read(configFile);boolean refused=false;
+    try{AssistConfig.saveRgssLayout(ctx,g,YuriFonts.SERIF,92,true,100);}catch(IOException expected){refused=true;}
+    ok(refused&&notMounted.equals(TranslationCore.read(configFile)),variants[i]+" rejects a known font that was not mounted at startup");
+    p.edit().putString(g.id+YuriFonts.KEY,YuriFonts.SERIF).commit();AssistConfig.syncRgssConfig(ctx,g);
+    ok(!new JSONObject(TranslationCore.read(configFile)).getBoolean("selectedFont"),variants[i]+" external unmounted font selection waits for a fresh game launch");
+    p.edit().remove(g.id+YuriFonts.KEY).putString(g.id+"-target-lang","ja").commit();String beforePair=TranslationCore.read(configFile);boolean mismatch=false;
+    try{AssistConfig.saveRgssLayout(ctx,g,YuriFonts.SANS,88,true,75);}catch(IOException expected){mismatch=true;}
+    ok(mismatch&&beforePair.equals(TranslationCore.read(configFile)),variants[i]+" live settings refuse workshop pair changes until reopen");
+    p.edit().putString(g.id+"-target-lang","vi").commit();
+
    }
    File oldRoot=new File(tmp,"Legacy Ace");write(new File(oldRoot,"Data/Scripts.rvdata2"),"stub");
    Game legacy=Game.detect(oldRoot);p.edit().putString(legacy.id+"-source-lang","en").commit();

@@ -108,6 +108,22 @@ public final class RgssTranslationProvider extends ContentProvider {
   boolean running=AutoTranslationService.runningFor(g,source,target);
   out.putBoolean("auto",running);out.putBoolean("paused",auto!=null&&"paused".equals(auto.state));out.putString("progress",auto==null?"Chưa bắt đầu tự động dịch":auto.text());if(auto!=null){out.putInt("done",auto.done);out.putInt("total",auto.total);}
   Session s=existing(g.id);out.putString("error",s==null?"":s.live.error);out.putInt("currentCount",captured(c,g,"current.json",32).size());if("mlkit".equals(LiveChoices.provider(choice(c,g))))out.putString("modelStatus",s==null?"ML Kit: chờ văn bản hiện tại":s.live.effectiveSource.isEmpty()?"ML Kit: đang kiểm tra ngôn ngữ/model":"ML Kit • "+TranslationLanguage.label(s.live.effectiveSource)+" → "+TranslationLanguage.label(target));
+  // Only the active, pair-pinned launch configuration determines the choices
+  // offered by the in-game menu. Imported fonts not mounted at startup need
+  // a relaunch and are deliberately omitted.
+  try{
+   File file=new File(AssistConfig.directory(c,g),"config.json");JSONObject active=new JSONObject(TranslationCore.read(file));
+   if(AssistConfig.activeRgssPair(c,g,active)){
+    out.putBoolean("layoutReady",true);
+    out.putInt("fontPercent",Math.max(50,Math.min(100,(int)Math.round(active.optDouble("fontScale",.92)*100))));
+    out.putBoolean("wordWrap",active.optBoolean("wordWrap",true));
+    out.putInt("wrapPercent",Math.max(50,Math.min(100,(int)Math.round(active.optDouble("wrapWidth",1)*100))));
+    out.putString("fontId",active.optString("selectedFontId",""));
+    ArrayList<String> ids=new ArrayList<>(),labels=new ArrayList<>();ids.add("");labels.add("Font gốc của game");
+    for(String id:AssistConfig.rgssMountedFontIds(active)){YuriFonts.Entry font=YuriFonts.byId(c,id);if(font!=null){ids.add(font.id);labels.add(font.label());}}
+    out.putStringArrayList("layoutFontIds",ids);out.putStringArrayList("layoutFontLabels",labels);
+   }
+  }catch(Exception ignored){}
   ArrayList<String> recent=new ArrayList<>(captured(c,g,"recent.json",15));out.putStringArrayList("recent",recent);
   return out;
  }
@@ -177,6 +193,11 @@ public final class RgssTranslationProvider extends ContentProvider {
     if(existing(g.id)==s)stopped(c,g,s,!s.live.enabled);out.putBoolean("ok",true);out.putString("error",result.optString("error",""));out.putBoolean("stopped",!s.live.enabled);out.putBoolean("busy",result.optBoolean("busy"));
     if(!s.live.enabled&&result.optString("error","").startsWith("ML Kit chưa tải:")){out.putBoolean("modelMissing",true);out.putString("modelSource",s.live.effectiveSource.isEmpty()?source:s.live.effectiveSource);out.putString("modelTarget",target);out.putString("modelChoice",choice);}
     return out;
+   }
+   if("layout".equals(method)){
+    if(extras==null||!extras.containsKey("fontId")||!extras.containsKey("fontPercent")||!extras.containsKey("wordWrap")||!extras.containsKey("wrapPercent"))throw new IOException("Thiếu cấu hình chữ");
+    AssistConfig.saveRgssLayout(c,g,extras.getString("fontId"),extras.getInt("fontPercent",-1),extras.getBoolean("wordWrap"),extras.getInt("wrapPercent",-1));
+    return state(c,g);
    }
    if("trainer".equals(method)){if(extras==null||!extras.containsKey("enabled"))throw new IOException("Thiếu cấu hình Trainer");c.getSharedPreferences("translation",0).edit().putBoolean(g.id+"-trainer",extras.getBoolean("enabled")).commit();AssistConfig.syncRgss(c,g);return state(c,g);}
    if("settings".equals(method)){

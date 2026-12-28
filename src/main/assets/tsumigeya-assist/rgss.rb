@@ -950,7 +950,7 @@ module TsumigeyaRuntime
         end
       end
       begin
-        yield
+        with_dialogue_size(bitmap,page_font_size(bitmap)) { yield }
       ensure
         # Do not mask a genuine game exception or repeat the original draw.
         if changed
@@ -1195,6 +1195,191 @@ module TsumigeyaRuntime
       end
       [result, complete, translated]
     end
+    # Custom RGSS message systems size the window from translated text_size.
+    # Unlike ordinary UI, the message window must stay inside the game canvas
+    # (not the Android overlay). Do not resize unrelated windows or viewports.
+    def translated_layout_value?(original,value)
+      return false unless value.is_a?(String)
+      return true if value!=original || translated_page?(value)
+      # An already localized native Data file may have no matching entry in
+      # the local dictionary. Vietnamese-specific letters identify that
+      # layout without guessing generic accented Latin source text.
+      @config['targetLanguage']=='vi' && @config['sourceLanguage']!='vi' &&
+        text(value).match?(/[ĂăĐđƠơƯư\u1ea0-\u1ef9]/u)
+    rescue StandardError
+      false
+    end
+    def message_layout_enabled?(window)
+      d=@current_dialogue
+      @config['translation'] && @config['wordWrap']!=false && @config['displayMode']!='original' &&
+        d && d[:window].equal?(window) && d[:layout_translated]
+    rescue StandardError
+      false
+    end
+    def message_canvas_width(window)
+      return nil unless Graphics.respond_to?(:width)
+      width=Graphics.width.to_i
+      return nil unless width.between?(96,8192)
+      vp=window.viewport if window.respond_to?(:viewport)
+      if vp
+        return nil unless vp.respond_to?(:rect) && vp.rect
+        r=vp.rect
+        return nil if (vp.respond_to?(:ox) && vp.ox!=0) || (vp.respond_to?(:oy) && vp.oy!=0)
+        return nil unless r.x>=0 && r.width>0
+        width=[width-r.x,r.width].min
+      end
+      width>=96 ? width : nil
+    rescue StandardError
+      nil
+    end
+    def bounded_message_dimension(window, kind, value, force=false)
+      return value unless force || message_layout_enabled?(window)
+      return value unless value.is_a?(Numeric) && value.finite?
+      max=message_canvas_width(window)
+      return value unless max
+      limited=if kind==:width
+        value>max ? max : value
+      elsif kind==:x && window.respond_to?(:width) && window.width.is_a?(Numeric) && window.width>0
+        [[value,0].max,[max-window.width,0].max].min
+      else
+        value
+      end
+      if limited!=value && @current_dialogue && @current_dialogue[:window].equal?(window)
+        @current_dialogue[:geometry_clamped]=true
+      end
+      limited
+    rescue StandardError
+      value
+    end
+    def clamp_message_frame(window, force=false)
+      return false unless force || message_layout_enabled?(window)
+      return false unless window && window.respond_to?(:width) && window.respond_to?(:width=) &&
+        window.respond_to?(:x) && window.respond_to?(:x=) && message_canvas_width(window)
+      return false if window.respond_to?(:disposed?) && window.disposed?
+      original_width,original_x=window.width,window.x
+      width=bounded_message_dimension(window,:width,original_width,true)
+      if width!=original_width
+        if defined?(Window) && window.is_a?(Window) && Window.method_defined?(:width=)
+          Window.instance_method(:width=).bind(window).call(width)
+        else
+          window.width=width
+        end
+      end
+      x=bounded_message_dimension(window,:x,original_x,true)
+      if x!=original_x
+        if defined?(Window) && window.is_a?(Window) && Window.method_defined?(:x=)
+          Window.instance_method(:x=).bind(window).call(x)
+        else
+          window.x=x
+        end
+      end
+      width!=original_width || x!=original_x
+    rescue StandardError
+      false
+    end
+    def hook_message_geometry
+      return unless defined?(Window_Message)
+      return if @message_geometry_class==Window_Message.object_id
+      @message_geometry_class=Window_Message.object_id
+      methods=[:width=,:x=].select { |m| Window_Message.method_defined?(m) }
+      return if methods.empty?
+      Window_Message.prepend(Module.new do
+        methods.each do |m|
+          define_method(m) do |value|
+            kind=m==:'width=' ? :width : :x
+            super(TsumigeyaRuntime.bounded_message_dimension(self,kind,value))
+          end
+        end
+      end)
+    end
+    # Scoped size changes: native drawing and measurement share the exact
+    # selected size, but unrelated windows and persistent game fonts do not.
+    def page_font_size(bitmap)
+      d=@current_dialogue
+      return nil if @layout_measuring || !d || !d[:window] || !d[:layout_translated]
+      return nil unless @config['translation'] && @config['displayMode']!='original' && d[:window].contents.equal?(bitmap)
+      return d[:layout_font_size] if d[:layout_font_size]
+      scale=@config['fontScale']
+      return nil unless scale.is_a?(Numeric) && scale.finite? && bitmap.respond_to?(:font) && bitmap.font.size.is_a?(Integer)
+      [[(bitmap.font.size*[[scale.to_f,0.5].max,1.0].min).round,8].max,72].min
+    rescue StandardError
+      nil
+    end
+    def with_dialogue_size(bitmap,size)
+      font=nil; previous=nil; changed=false
+      begin
+        if size.is_a?(Integer) && size>0 && bitmap.respond_to?(:font)
+          font=bitmap.font; previous=font.size
+          if previous.is_a?(Integer) && previous!=size
+            font.size=size; changed=true
+          end
+        end
+      rescue StandardError
+        # Optional size must never prevent the original drawing call.
+      end
+      yield
+    ensure
+      begin; font.size=previous if changed; rescue StandardError; end
+    end
+    def plain_layout_text?(value)
+      value.is_a?(String) && !value.empty? && value.valid_encoding? &&
+        !value.match?(/[\\\x00-\x08\x0b-\x1f]/) && !value.match?(/<\/?[A-Za-z][^<>]*>|\{[^{}]*\}/) &&
+        value.scan(TEXT_TOKENS).empty?
+    rescue StandardError
+      false
+    end
+    # If a custom or legacy engine has fewer rows than the translated text
+    # requires, try a bounded, readable font reduction. Never truncate words,
+    # change script controls, or create extra native dialogue pages.
+    def fitted_dialogue_layout(value,bitmap,width,limit,controls=false,compact_height=nil)
+      old_measuring=@layout_measuring
+      default={text:value,size:nil,line_height:nil,fits:false}
+      return default unless value.is_a?(String) && bitmap && width.is_a?(Numeric) && width>=48
+      return default unless !limit || limit>0
+      plain=plain_layout_text?(value)
+      unless plain && bitmap.respond_to?(:font) && bitmap.font.size.is_a?(Integer)
+        wrapped=wrap_dialogue_text(value,bitmap,width,limit,controls)
+        rows=wrapped.split("\n",-1);rows.pop if rows.last==''
+        fits=!plain || (rows.all?{|row|TEXT_SIZE.bind(bitmap).call(row).width<=wrap_width_limit(width)} && (!limit || rows.length<=limit))
+        return {text:wrapped,size:nil,line_height:nil,fits:fits}
+      end
+      @layout_measuring=true
+      base=bitmap.font.size
+      scale=@config['fontScale']
+      scale=scale.is_a?(Numeric) && scale.finite? ? [[scale.to_f,0.5].max,1.5].min : 1.0
+      requested=[[ (base*scale).round,8].max,72].min
+      minimum=[10,(requested*0.60).floor].max
+      sizes=[requested]
+      if limit || compact_height
+        [0.88,0.74,0.60].each do |ratio|
+          size=[minimum,(requested*ratio).floor].max
+          sizes << size if size<requested
+        end
+      end
+      sizes.uniq.each do |size|
+        candidate=nil
+        with_dialogue_size(bitmap,size) do
+          candidate=wrap_dialogue_text(value,bitmap,width,nil,controls)
+          rows=candidate.split("\n",-1); rows.pop if rows.last==''
+          next if rows.empty?
+          with_font(bitmap,candidate) do
+            sizes_px=rows.map { |row| cached_native_dimensions(bitmap,row) }
+            next unless sizes_px.all? { |w,_| w.is_a?(Numeric) && w<=wrap_width_limit(width) }
+            h=compact_height ? [sizes_px.map{|_,height|height.to_i}.max+2,size+2].max : nil
+            allowed=compact_height && h>0 ? (compact_height/h).floor : limit
+            next if allowed && rows.length>allowed
+            default={text:candidate,size:(size==base ? nil : size),line_height:h,fits:true}
+          end
+        end
+        break if default[:fits]
+        break unless limit || compact_height
+      end
+      default
+    rescue StandardError
+      {text:value,size:nil,line_height:nil,fits:false}
+    ensure
+      @layout_measuring=old_measuring
+    end
     # A custom message window can use oversized backing contents. RGSS
     # clips pixels to the visible inner window and screen, not that bitmap.
     # Clamp right/bottom content coordinates using every known bound, with
@@ -1214,7 +1399,7 @@ module TsumigeyaRuntime
       right=bitmap.width; bottom=bitmap.height
       right=[right,window.width.to_i-pad*2+ox].min if window.respond_to?(:width) && window.width.is_a?(Numeric) && window.width>pad*2
       bottom=[bottom,window.height.to_i-pad-bottom_pad+oy].min if window.respond_to?(:height) && window.height.is_a?(Numeric) && window.height>pad+bottom_pad
-      right=[right,Graphics.width.to_i-window.x.to_i-pad+ox].min if defined?(Graphics) && Graphics.respond_to?(:width) && window.respond_to?(:x)
+      right=[right,[Graphics.width.to_i-[window.x.to_i,0].max-pad+ox,0].max].min if defined?(Graphics) && Graphics.respond_to?(:width) && window.respond_to?(:x)
       bottom=[bottom,Graphics.height.to_i-window.y.to_i-pad+oy].min if defined?(Graphics) && Graphics.respond_to?(:height) && window.respond_to?(:y)
       [right,bottom,pad,ox,oy]
     rescue StandardError
@@ -1272,9 +1457,9 @@ module TsumigeyaRuntime
           when /\A\x1b[Ii]\[\d{1,4}\]\z/ then 26
           else
             raise 'Unknown RPG escape' if token.include?("\x1b") || token.include?("\\")
-            r=TEXT_SIZE.bind(bitmap).call(token)
-            raise 'Invalid bitmap measurement' unless r.respond_to?(:width) && r.width.is_a?(Numeric) && r.width>=0
-            r.width
+            measured_width,_=cached_native_dimensions(bitmap,token)
+            raise 'Invalid bitmap measurement' unless measured_width.is_a?(Numeric) && measured_width>=0
+            measured_width
           end
         end
         output=[]
@@ -1357,8 +1542,9 @@ module TsumigeyaRuntime
       d=@current_dialogue; context=@message_render
       return unless d && context && d[:window].equal?(window) && context[:fiber].equal?(Fiber.current)
       return unless @config['wordWrap']!=false && @config['displayMode']!='original'
-      return unless d[:pages].to_i==1 && context[:result].is_a?(String) && (context[:result]!=d[:raw] || translated_page?(context[:result]))
+      return unless d[:pages].to_i==1 && context[:result].is_a?(String) && translated_layout_value?(d[:raw],context[:result])
       return unless rendered.is_a?(String) && !rendered.frozen? && pos.is_a?(Hash)
+      clamp_message_frame(window)
       bitmap=window.contents
       return unless bitmap && pos[:x].is_a?(Numeric) && pos[:y].is_a?(Numeric) && pos[:height].is_a?(Numeric)
       return unless pos[:x]>=0 && pos[:y]>=0 && pos[:height]>0
@@ -1372,7 +1558,10 @@ module TsumigeyaRuntime
       paginates=window.respond_to?(:need_new_page?,true) && window.respond_to?(:process_new_line,true) && window.respond_to?(:input_pause,true)
       has_controls=rendered.include?("\x1b")
       limit=paginates && !has_controls ? nil : lines
-      wrapped=wrap_dialogue_text(rendered,bitmap,available,limit,true)
+      layout=fitted_dialogue_layout(rendered,bitmap,available,limit,true)
+      d[:layout_font_size]=layout[:size]
+      d[:layout_needs_repair]=!layout[:fits] && plain_layout_text?(rendered)
+      wrapped=layout[:text]
       rendered.replace(wrapped) unless wrapped==rendered
     rescue StandardError
       nil
@@ -1435,13 +1624,14 @@ module TsumigeyaRuntime
       false
     end
     def legacy_wrapped(window, original, translated)
-      return translated unless window && translated.is_a?(String) && (translated!=original || translated_page?(translated))
+      return translated unless window && translated.is_a?(String) && translated_layout_value?(original,translated)
       return translated if @config['wordWrap']==false || @config['displayMode']=='original'
       xp=@config['edition']=='XP'
       return translated unless xp || @config['edition']=='VX'
       message=xp ? $game_temp : $game_message
       return translated if !message || [:choice?,:num_input?,:item_choice?].any? { |m| message.respond_to?(m) && message.public_send(m) }
       return translated if [:choice_max,:num_input_variable_id,:num_input_digits_max].any? { |m| message.respond_to?(m) && message.public_send(m).to_i>0 }
+      @legacy_layout_clamped=clamp_message_frame(window,true)
       bitmap=window.contents
       return translated unless bitmap
       left = if window.respond_to?(:new_line_x,true)
@@ -1463,7 +1653,8 @@ module TsumigeyaRuntime
       # Stock XP/VX color changes do not occupy a glyph. Preserve them
       # byte-for-byte while measuring the visible text; any other raw
       # escape (variables, script/plugin commands) is still left untouched.
-      wrap_dialogue_text(translated,bitmap,available,lines,:legacy)
+      @legacy_layout=fitted_dialogue_layout(translated,bitmap,available,lines,:legacy)
+      @legacy_layout[:text]
     rescue StandardError
       translated
     end
@@ -1501,16 +1692,31 @@ module TsumigeyaRuntime
         0
       end
       return false unless line_height>0
-      result=wrap_dialogue_text(result,bitmap,geometry[:width]-4,(geometry[:height]/line_height).floor,false) if @config['wordWrap']!=false
+      layout=nil
+      if @config['wordWrap']!=false
+        layout=fitted_dialogue_layout(result,bitmap,geometry[:width]-4,(geometry[:height]/line_height).floor,false)
+        unless layout[:fits]
+          layout=fitted_dialogue_layout(result,bitmap,geometry[:width]-4,(geometry[:height]/line_height).floor,false,geometry[:height])
+        end
+        result=layout[:text]
+        line_height=layout[:line_height] || line_height
+      end
       lines=result.split(/\r\n|\r|\n/,-1);lines.pop if lines.last==''
       return false if lines.empty? || lines.length*line_height>geometry[:height]
       drawn=false
-      with_font(bitmap,result) do
-        if lines.all? { |line| measured=TEXT_SIZE.bind(bitmap).call(line); measured.respond_to?(:width) && measured.width<=geometry[:width] }
-          bitmap.clear_rect(geometry[:left],geometry[:top],geometry[:width],geometry[:height])
-          lines.each_with_index { |line,i| DRAW_TEXT.bind(bitmap).call(geometry[:left],geometry[:top]+i*line_height,geometry[:width],line_height,line) }
-          drawn=true
+      old_measuring=@layout_measuring; @layout_measuring=true
+      begin
+        with_dialogue_size(bitmap,layout && layout[:size]) do
+          with_font(bitmap,result) do
+            if lines.all? { |line| measured=TEXT_SIZE.bind(bitmap).call(line); measured.respond_to?(:width) && measured.width<=geometry[:width] }
+              bitmap.clear_rect(geometry[:left],geometry[:top],geometry[:width],geometry[:height])
+              lines.each_with_index { |line,i| DRAW_TEXT.bind(bitmap).call(geometry[:left],geometry[:top]+i*line_height,geometry[:width],line_height,line) }
+              drawn=true
+            end
+          end
         end
+      ensure
+        @layout_measuring=old_measuring
       end
       drawn
     rescue StandardError
@@ -1592,6 +1798,13 @@ module TsumigeyaRuntime
         return
       end
       reload_current_response unless response_checked
+      d=@current_dialogue
+      if d[:layout_translated] && !d[:layout_repaired] && (d[:geometry_clamped] || d[:layout_needs_repair]) &&
+          d[:finished] && (!legacy || legacy_page_finished?(d))
+        d[:layout_repaired]=true
+        clamp_message_frame(d[:window])
+        plain_page_redraw(d[:shown_result])
+      end
       # The legacy original remains playable while translation is outstanding.
       # Only re-resolve on a new dictionary revision or once native rendering
       # reaches a safe finished page; never repeatedly measure the same page.
@@ -1617,6 +1830,7 @@ module TsumigeyaRuntime
       @current_dialogue[:revision]=@dictionary_revision
       result,complete,translated=current_translation
       changed=result!=@current_dialogue[:shown_result]
+      @current_dialogue[:layout_translated]=true if !@current_dialogue[:layout_translated] && translated_layout_value?(@current_dialogue[:raw],result)
       if @current_dialogue[:pages].to_i>1
         publish_caption(false)
         return
@@ -1698,6 +1912,7 @@ module TsumigeyaRuntime
       context[:result]=result.dup
       @current_dialogue[:shown_result]=result.dup
       @current_dialogue[:vietnamese_font]=vietnamese_text?(result)
+      @current_dialogue[:layout_translated]=translated_layout_value?(raw,result)
       @current_dialogue[:revision]=@dictionary_revision
       @current_dialogue[:late]=!complete
       if complete
@@ -1784,6 +1999,7 @@ module TsumigeyaRuntime
       reload_current_response
       keys.each { |key| translate(key) }
       translated,complete=resolve_dialogue(original)
+      @legacy_layout=nil; @legacy_layout_clamped=false
       wrapped=legacy_wrapped(window,original,translated)
       if edition=='XP'
         $game_temp.message_text=wrapped
@@ -1805,7 +2021,10 @@ module TsumigeyaRuntime
       if window && %w[XP VX].include?(edition)
         @current_dialogue={raw:original.dup,keys:keys,sequence:YuriRgssJson.nonce,late:!complete,
           window:window,pages:1,finished:false,legacy:edition,legacy_queue:wrapped.dup,
-          shown_result:translated.dup,vietnamese_font:vietnamese_text?(translated),revision:@dictionary_revision}
+          shown_result:translated.dup,vietnamese_font:vietnamese_text?(translated),
+          layout_translated:translated_layout_value?(original,translated),
+          layout_font_size:(@legacy_layout && @legacy_layout[:size]),geometry_clamped:@legacy_layout_clamped,
+          layout_needs_repair:(!@legacy_layout.nil? && !@legacy_layout[:fits] && plain_layout_text?(translated)),revision:@dictionary_revision}
         @legacy_current_keys=keys
         publish_current(keys)
       end
@@ -1814,7 +2033,10 @@ module TsumigeyaRuntime
     end
     def legacy_rendered(window)
       d=@current_dialogue
-      d[:finished]=true if d && d[:legacy] && d[:window].equal?(window)
+      if d && d[:legacy] && d[:window].equal?(window)
+        d[:finished]=true
+        d[:geometry_clamped]=true if clamp_message_frame(window)
+      end
     end
     def hook_rich_text
       return unless @config['translation'] && defined?(Window_Base) && Window_Base.method_defined?(:draw_text_ex)
@@ -1982,6 +2204,7 @@ module TsumigeyaRuntime
       legacy_methods=[:refresh,:start_message].select { |name| Window_Message.method_defined?(name) || Window_Message.private_method_defined?(name) }
       return unless ace_fiber || !legacy_methods.empty?
       @message_class = Window_Message.object_id
+      hook_message_geometry
       if ace_fiber
         hook_game_message
         original=Window_Message.instance_method(:process_all_text)
@@ -2250,6 +2473,17 @@ module TsumigeyaRuntime
       clear_cheats if @config['cheats'] && !next_config['cheats']
       @extract_requested = true if next_config['translation'] && !@config['translation']
       @visual_dirty = true if next_config['translation'] != @config['translation'] || next_config['displayMode'] != @config['displayMode']
+      if %w[fontScale fontFamily selectedFont selectedFontVietnamese fontVietnameseFallback wordWrap wrapWidth].any? { |k| next_config[k]!=@config[k] }
+        @visual_dirty=true
+        @draw_cache={}
+        @region_measurements={}
+        @frame_font_exists={}
+        if @current_dialogue
+          @current_dialogue[:layout_font_size]=nil
+          @current_dialogue[:layout_repaired]=false
+          @current_dialogue[:layout_needs_repair]=true
+        end
+      end
       if (@config['live'] || @config['auto']) && !(next_config['live'] || next_config['auto'])
         @prefetch_keys=nil; @prefetch_position=nil; @legacy_ahead_position=nil; @event_ahead=nil; @map_ahead=nil
         write('prefetch.json',[])

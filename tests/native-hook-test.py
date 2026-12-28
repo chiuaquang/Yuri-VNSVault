@@ -163,12 +163,50 @@ renpy.loader=types.SimpleNamespace(load=lambda filename,*a,**kw:"native:"+filena
 renpy.store=types.SimpleNamespace(gui=types.SimpleNamespace(text_font="dialogue.ttf"),style=types.SimpleNamespace())
 with tempfile.TemporaryDirectory() as folder:
  chosen=pathlib.Path(folder)/("YuriSelected-"+("a"*64)+".ttf")
+ replacement=pathlib.Path(folder)/("YuriSelected-"+("b"*64)+".otf")
  chosen.write_bytes(b"selected font fixture")
- Bridge.selectedFontPath=classmethod(lambda cls:str(chosen))
+ replacement.write_bytes(b"replacement font fixture")
+ Bridge.font_path=""
+ Bridge.selectedFontPath=classmethod(lambda cls:cls.font_path)
+ # The original font at launch must still install hooks and accept changes.
  module._install_selected_font()
+ assert font_mod.get_font("dialogue.ttf",24)=="dialogue.ttf"
+ assert renpy.loader.load("images/title.png")=="native:images/title.png"
+ active=Text();active.set_text(["Font test"]);lifecycle=[]
+ active.kill_layout=lambda:lifecycle.append("invalidate")
+ renpy.display.render.redraw=lambda obj,delay:lifecycle.append("redraw") if obj is active else None
+ active.dirty=False
+ Bridge.isEnabled=classmethod(lambda cls:False)  # changing fonts is independent of translation
+ Bridge.font_path=str(chosen);module._font_last_poll=0;module._tick()
  assert font_mod.get_font("dialogue.ttf",24)==chosen.name
  assert font_mod.get_font("icons.ttf",18)=="icons.ttf"
+ assert active.dirty and lifecycle==["invalidate","redraw"], "refresh current text without advancing script"
  with renpy.loader.load(chosen.name,directory="fonts") as font:
   assert font.read()==b"selected font fixture"
  assert renpy.loader.load("images/title.png")=="native:images/title.png"
-print("PASS Ren'Py selected per-game text font, icon font and other assets preserved")
+ # Preserve a registered image-font even if its logical name matches GUI font.
+ font_mod.image_fonts={("dialogue.ttf",24,False,False):object()}
+ assert font_mod.get_font("dialogue.ttf",24,False,False)=="dialogue.ttf"
+ font_mod.image_fonts.clear()
+ group=object();assert font_mod.get_font(group,24) is group
+ # Disable translations and explicitly clear translation observation. Font
+ # tracking must persist across ticks; new dialogue must also use this font.
+ module._observed.clear();module._raw_observed.clear();module._applied.clear()
+ fresh=Text();fresh.set_text(["Fresh text with translation off"])
+ fresh.update()
+ assert font_mod.get_font("dialogue.ttf",24)==chosen.name
+ fresh_invalidated=[];fresh.kill_layout=lambda:fresh_invalidated.append(True)
+ Bridge.font_path=str(replacement);module._font_last_poll=0;module._tick()
+ assert fresh_invalidated==[True]
+ assert font_mod.get_font("dialogue.ttf",24)==replacement.name
+ assert len(lifecycle)==4
+ with renpy.loader.load(replacement.name) as font:assert font.read()==b"replacement font fixture"
+ # An invalid path cannot poison the currently selected font or loader.
+ Bridge.font_path=str(pathlib.Path(folder)/"unsafe.ttf");module._font_last_poll=0;module._tick()
+ assert font_mod.get_font("dialogue.ttf",24)==replacement.name
+ assert renpy.loader.load("unsafe.ttf")=="native:unsafe.ttf" and len(lifecycle)==4
+ Bridge.font_path="";module._font_last_poll=0;module._tick()
+ assert font_mod.get_font("dialogue.ttf",24)=="dialogue.ttf" and len(lifecycle)==6
+ # No repeated invalidation without another real selection.
+ module._font_last_poll=0;module._tick();assert len(lifecycle)==6
+print("PASS live Ren’Py font change (translation disabled too), current text relayout, restore original, image/Icon fonts and assets preserved")

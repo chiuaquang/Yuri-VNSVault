@@ -30,6 +30,12 @@ _applied = weakref.WeakKeyDictionary()
 _in_set_text = set()
 _generation = -1
 _source_attempt = None
+_font_hook_installed = False
+_font_last_poll = 0.0
+_font_path = None
+_font_name = None
+_font_assets = {}
+_font_observed = weakref.WeakKeyDictionary()
 
 # Trainer state is ephemeral and confined to the game process.
 _trainer = None
@@ -534,7 +540,19 @@ def _layout_offset(original, translated, offset):
                 return b.end()
     return None
 
+def _track_font_text(obj):
+    # Translation observation may be cleared when translation is disabled.
+    # Weak references keep font relayout independent without retaining screens.
+    if _font_hook_installed:
+        try:
+            if not renpy.game.context().init_phase:
+                _font_observed[obj] = True
+        except Exception:
+            pass
+
+
 def _patched_update(self, *args, **kwargs):
+    _track_font_text(self)
     if id(self) in _in_set_text:
         return _original_update(self, *args, **kwargs)
     try:
@@ -574,6 +592,7 @@ def _tick():
     if _bridge is None:
         return
     try:
+        _poll_selected_font()
         if not _select_english_source():
             _observed.clear()
             _raw_observed.clear()
@@ -620,6 +639,7 @@ def _patched(self, *args, **kwargs):
         result = _original(self, *args, **kwargs)
     finally:
         _in_set_text.discard(marker)
+    _track_font_text(self)
     try:
         if locked or renpy.game.context().init_phase or getattr(self, "tokenized", False):
             return result
@@ -645,31 +665,71 @@ def _patched(self, *args, **kwargs):
         pass
     return result
 
-def _install_selected_font():
-    """Only replace conventional dialogue/interface fonts, never image/icon
-    fonts or an arbitrary custom FontGroup. The selected asset lives in the
-    signed plugin's private storage, not in the user's game directory."""
+def _poll_selected_font(force=False):
+    # The Java getter is a volatile in-memory value, not an IPC or read.
+    # Poll on the engine thread independently of the translation/model.
+    global _font_last_poll, _font_path, _font_name
+    if not _font_hook_installed or _bridge is None:
+        return
+    now = time.time()
+    if not force and 0 <= now - _font_last_poll < 0.25:
+        return
+    _font_last_poll = now
     try:
         import os
+        path = _string(_bridge.selectedFontPath())
+        if path == _font_path:
+            return
+        name = os.path.basename(path) if path else None
+        if name and (not re.match(r"^YuriSelected-[a-f0-9]{64}\.(ttf|otf)$", name)
+                     or not os.path.isfile(path)):
+            return
+        if name:
+            # Keep previously registered names readable for native cached faces.
+            # Unique filenames include full content digests.
+            if name not in _font_assets and len(_font_assets) >= 256:
+                return
+            _font_assets[name] = path
+        _font_path, _font_name = path, name
+        # Drop existing Text layout caches without restarting interaction,
+        # touching style objects, changing dialogue offsets, or replaying code.
+        for obj in list(_font_observed):
+            try:
+                kill = getattr(obj, "kill_layout", None)
+                if callable(kill):
+                    kill()
+                obj.dirty = True
+                renpy.display.render.redraw(obj, 0)
+            except Exception:
+                pass
+    except Exception:
+        pass
+
+
+def _install_selected_font():
+    """Replace only the game's conventional dialogue/interface TrueType/
+    OpenType family. Keep image fonts, icons, explicit other families, custom
+    FontGroups and all original assets. Install even when 'original' is selected
+    so the setting can be changed during play."""
+    global _font_hook_installed
+    if _font_hook_installed:
+        return
+    try:
         import renpy.text.font as font_module
-        path = _bridge.selectedFontPath()
-        if not path or not os.path.isfile(path):
-            return
-        name = os.path.basename(path)
-        if not re.match(r"^YuriSelected-[a-f0-9]{64}\.(ttf|otf)$", name):
-            return
+        import renpy.text.text as text_module
         native_load = renpy.loader.load
         native_get_font = font_module.get_font
 
         def selected_load(filename, *args, **kwargs):
-            # One unique virtual asset only. No general filesystem path
-            # override; original engine loader handles every other file.
-            if filename == name:
-                return open(path, "rb")
+            # One registered content-addressed asset only. No general
+            # filesystem path override; delegate other assets to the engine.
+            if isinstance(filename, string_types) and filename in _font_assets:
+                return open(_font_assets[filename], "rb")
             return native_load(filename, *args, **kwargs)
 
         def selected_get_font(fn, *args, **kwargs):
-            if isinstance(fn, string_types):
+            name = _font_name
+            if name and isinstance(fn, string_types):
                 candidates = set()
                 store = getattr(renpy, "store", None)
                 gui = getattr(store, "gui", None)
@@ -685,8 +745,17 @@ def _install_selected_font():
                             candidates.add(value)
                     except Exception:
                         pass
-                # Respect explicit rich-text/icon fonts; replace only the
-                # game's own standard TrueType/OpenType text family.
+                # Image-font registrations take precedence (even if their
+                # logical name happens to match the conventional family).
+                try:
+                    size = args[0] if len(args)>0 else kwargs.get("size")
+                    bold = args[1] if len(args)>1 else kwargs.get("bold", False)
+                    italics = args[2] if len(args)>2 else kwargs.get("italics", False)
+                    mapped = getattr(renpy.config, "font_replacement_map", {}).get((fn, bold, italics), (fn, bold, italics))
+                    if (mapped[0], size, mapped[1], mapped[2]) in getattr(font_module, "image_fonts", {}):
+                        return native_get_font(fn, *args, **kwargs)
+                except Exception:
+                    pass
                 if fn in candidates and fn.lower().endswith((".ttf", ".otf")):
                     try:
                         return native_get_font(name, *args, **kwargs)
@@ -696,11 +765,13 @@ def _install_selected_font():
 
         renpy.loader.load = selected_load
         font_module.get_font = selected_get_font
-        import renpy.text.text as text_module
         if getattr(text_module, "get_font", None) is native_get_font:
             text_module.get_font = selected_get_font
+        _font_hook_installed = True
+        _poll_selected_font(True)
     except Exception:
         pass
+
 
 def init():
     global _bridge, _original, _original_update, _trainer

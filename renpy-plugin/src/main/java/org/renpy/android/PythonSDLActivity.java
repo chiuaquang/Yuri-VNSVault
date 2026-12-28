@@ -168,7 +168,7 @@ public class PythonSDLActivity extends SDLActivity {
         new File(target, "main.pyo").delete();
 
         boolean shouldUnpack = false;
-        String data_version = "extracted_yuri7_" + archivePath.hashCode();
+        String data_version = "extracted_yuri8_font_live_" + archivePath.hashCode();
         String disk_version = null;
         String disk_version_fn = target.getAbsolutePath() + "/.version";
 
@@ -422,6 +422,7 @@ public class PythonSDLActivity extends SDLActivity {
         boolean live=NativeTranslationBridge.isEnabled();
         RenpyOverlay.menu(this,"Yuri VNSVault","Ren’Py "+mEngineVersion+" • Trợ giúp trò chơi",
             new RenpyOverlay.Action("translate","Việt hóa trò chơi",live?(NativeTranslationBridge.isDictionaryOnly()?"Bản dịch đã lưu (ngoại tuyến)":"Đang dịch trực tiếp • "+NativeTranslationBridge.choiceLabel()):"Việt hóa đang tắt",this::translationMenu),
+            new RenpyOverlay.Action("edit","Font chữ",yuri.vnsvault.renpy.NativeFontSelection.label(),()->yuri.vnsvault.renpy.NativeFontSelection.open(this)),
             new RenpyOverlay.Action("trainer","Cheat Mod • Trainer","Tiền, vật phẩm, thiện cảm và chỉ số",()->{
                 if(!NativeTrainerBridge.isEnabled())RenpyOverlay.confirm(this,"Bật Cheat Mod?","Dành cho game một người chơi. Hãy sao lưu save trước khi thay đổi dữ liệu.", "Bật Cheat Mod",()->{NativeTrainerBridge.setEnabled(true);NativeTrainerUi.show(this);});
                 else NativeTrainerUi.show(this);
@@ -444,6 +445,7 @@ public class PythonSDLActivity extends SDLActivity {
             new RenpyOverlay.Action("save","Chỉ dùng bản dịch đã lưu",only?"Đang dùng • không gọi dịch vụ/model":"Ngoại tuyến • câu thiếu giữ nguyên",()->{NativeTranslationBridge.setDictionaryOnly();Toast.makeText(this,"Đã bật bản dịch đã lưu (ngoại tuyến)",Toast.LENGTH_SHORT).show();translationMenu();}),
             new RenpyOverlay.Action("translate","Ngôn ngữ gốc",NativeTranslationBridge.label(NativeTranslationBridge.source()),()->chooseTranslationLanguage(true)),
             new RenpyOverlay.Action("translate","Ngôn ngữ đích",NativeTranslationBridge.label(NativeTranslationBridge.target()),()->chooseTranslationLanguage(false)),
+            new RenpyOverlay.Action("edit","Font chữ",yuri.vnsvault.renpy.NativeFontSelection.label(),()->yuri.vnsvault.renpy.NativeFontSelection.open(this)),
             new RenpyOverlay.Action("edit","Chỉnh sửa bản dịch trực tiếp","Sửa câu vừa dịch và lưu vào từ điển",()->NativeTranslationBridge.openEditor(this)),
             new RenpyOverlay.Action("save","Xuất file .rpy ngay","Lưu bản dịch đã hoàn thành",()->{NativeTranslationBridge.exportRpyNow();Toast.makeText(this,"Đang xuất .rpy. Xem Trạng thái.",Toast.LENGTH_LONG).show();}),
             new RenpyOverlay.Action("status","Trạng thái / thử lại","Xem tiến độ và lỗi dịch",()->RenpyOverlay.confirm(this,"Trạng thái dịch",NativeTranslationBridge.status(),"Thử lại",()->{if(NativeTranslationBridge.isDictionaryOnly())NativeTranslationBridge.retry();else NativeTranslationBridge.ensureModel(this,NativeTranslationBridge.choice(),NativeTranslationBridge.source(),NativeTranslationBridge.target(),NativeTranslationBridge::retry);})));

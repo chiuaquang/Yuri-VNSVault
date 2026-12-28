@@ -2,6 +2,13 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
+## 0.2.52 — Sửa khung thoại dài và chỉnh font trong game
+- RPG Maker XP/VX/VX Ace: giới hạn khung thoại tự đổi kích thước theo chiều rộng canvas game, không để đầu/cạnh khung bị cắt. Tự xuống dòng theo độ rộng thật, thử giảm cỡ chữ có giới hạn khi không đủ hàng; giữ nguyên câu và mã điều khiển. Trang thoại thuần chữ đủ điều kiện có thể vẽ lại an toàn sau khi chỉnh kích thước.
+- Menu Việt hóa RPG Maker: chọn font đã được nạp (gốc game, Noto Sans, Noto Serif, font nhập được chọn lúc mở game), chỉnh cỡ chữ 50–100%, bật/tắt tự xuống dòng và độ rộng Word Wrap 50–100% ngay khi chơi; lưu riêng từng game. Font nhập mới chưa nạp cần mở lại game.
+- Ren’Py: thêm mục Font chữ trong menu khi đang chơi; chọn font gốc, font tích hợp hoặc font đã nhập từ thư viện Yuri. Thay font thoại/giao diện chuẩn tại runtime và lưu lựa chọn riêng từng game; không thay font ảnh/icon, FontGroup hoặc font đặc biệt của game. Cập nhật cả plugin để nạp lại runtime đã vá, không cần sửa game.
+- Không đổi mã game, dữ liệu gốc hoặc save. Kết quả mô phỏng khung thoại tràn và tùy chỉnh đang chơi đã đạt; cần xác nhận trên thiết bị Android thực tế.
+- Giữ versionCode 1 và chữ ký cũ.
+
 ## 0.2.51 — Thông báo cập nhật nhanh hơn và hiển thị bản dịch RPG Maker
 - XP/VX/VX Ace: ưu tiên bản dịch có sẵn trước khi vẽ menu khởi động và hội thoại, không dùng cache chữ gốc nếu đã có bản dịch. Việt hóa trực tiếp các lựa chọn xác nhận Yes/No và hướng dẫn phím F5 chuẩn; bản dịch đã hiệu đính luôn ưu tiên.
 - Tự gắn font Noto Sans có đủ dấu tiếng Việt làm dự phòng khi font gốc/font nhập không hỗ trợ, chỉ dùng cho chữ Việt cần hiển thị; giữ font đã chọn nếu hỗ trợ tiếng Việt. Không sửa font hoặc dữ liệu trò chơi gốc.

@@ -23,4 +23,24 @@ public class RgssAssistUiTest {
   assertTrue(a.getSharedPreferences("translation",0).getBoolean(g.id+"-trainer",false));assertTrue(a.getSharedPreferences("translation",0).getBoolean(g.id+"-rgss-live",false));assertTrue(a.getSharedPreferences("translation",0).getBoolean(g.id,false));assertFalse(a.getSharedPreferences("translation",0).getBoolean(g.id+"-dictionary-only",true));
   assertNotNull(AssistConfig.prepareRgss(a,g));assertTrue(new File(AssistConfig.directory(a,g),"rgss.rb").isFile());
  }
+
+ private View described(View v,String label){if(label.contentEquals(v.getContentDescription()==null?"":v.getContentDescription()))return v;if(v instanceof ViewGroup){ViewGroup group=(ViewGroup)v;for(int i=0;i<group.getChildCount();i++){View x=described(group.getChildAt(i),label);if(x!=null)return x;}}return null;}
+ @Test public void inGameFontAndWordWrapControlsWriteRunningConfig()throws Exception{
+  MainActivity a=Robolectric.buildActivity(MainActivity.class).setup().get();Game g=new Game("Live layout","RPG Maker VX Ace",new File(a.getCacheDir(),"vx-live"),"");
+  a.getSharedPreferences("translation",0).edit().putString(g.id+"-source-lang","en").putString(g.id+"-target-lang","vi").putBoolean(g.id,true).commit();
+  AssistConfig.prepareRgss(a,g,java.util.Arrays.asList(YuriFonts.SANS,YuriFonts.SERIF));
+  android.os.Bundle current=new android.os.Bundle();
+  current.putStringArrayList("layoutFontIds",new java.util.ArrayList<>(java.util.Arrays.asList("",YuriFonts.SANS,YuriFonts.SERIF)));
+  current.putStringArrayList("layoutFontLabels",new java.util.ArrayList<>(java.util.Arrays.asList("Font gốc","Noto Sans","Noto Serif")));
+  current.putInt("fontPercent",92);current.putInt("wrapPercent",100);current.putBoolean("wordWrap",true);
+  java.util.concurrent.atomic.AtomicReference<android.os.Bundle> applied=new java.util.concurrent.atomic.AtomicReference<>();
+  AlertDialog dialog=RgssTranslationUi.showLayout(a,current,extras->{applied.set(extras);try{AssistConfig.saveRgssLayout(a,g,extras.getString("fontId"),extras.getInt("fontPercent"),extras.getBoolean("wordWrap"),extras.getInt("wrapPercent"));}catch(Exception e){throw new AssertionError(e);}});
+  View root=dialog.getWindow().getDecorView();Spinner font=(Spinner)described(root,"Font bản dịch");SeekBar size=(SeekBar)described(root,"Cỡ chữ bản dịch"),width=(SeekBar)described(root,"Độ rộng xuống dòng");CheckBox wrap=(CheckBox)find(root,"Tự xuống dòng");
+  assertNotNull(font);assertNotNull(size);assertNotNull(width);assertNotNull(wrap);
+  font.setSelection(2);size.setProgress(28);wrap.setChecked(false);assertFalse(width.isEnabled());wrap.setChecked(true);assertTrue(width.isEnabled());width.setProgress(20);
+  dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+  assertNotNull(applied.get());assertEquals(YuriFonts.SERIF,applied.get().getString("fontId"));
+  org.json.JSONObject config=new org.json.JSONObject(TranslationCore.read(new File(AssistConfig.directory(a,g),"config.json")));
+  assertEquals("Noto Serif",config.getString("fontFamily"));assertEquals(.78,config.getDouble("fontScale"),.0001);assertEquals(.7,config.getDouble("wrapWidth"),.0001);assertTrue(config.getBoolean("wordWrap"));
+ }
 }

@@ -32,6 +32,16 @@ final class YuriFonts {
   out.subList(2,out.size()).sort(Comparator.comparing(e->e.family.toLowerCase(Locale.ROOT)));
   return out;
  }
+ /** A game can switch among these fonts during this launch. Mount only its
+  * selected imported face and the two small built-in faces, never the entire
+  * user library. The caller records successful mounts in the active config. */
+ static List<Entry> rgssLaunchEntries(Context c,Game g){
+  LinkedHashMap<String,Entry> fonts=new LinkedHashMap<>();
+  Entry selected=selected(c,g);if(selected!=null)fonts.put(selected.id,selected);
+  for(Entry e:BUILTIN)fonts.putIfAbsent(e.id,e);
+  return new ArrayList<>(fonts.values());
+ }
+ static Entry byId(Context c,String id){if(id==null||id.isEmpty())return null;for(Entry e:entries(c))if(e.id.equals(id))return e;return null;}
  static Entry selected(Context c,Game g){if(!supported(g))return null;String id=c.getSharedPreferences("translation",0).getString(g.id+KEY,"");for(Entry e:entries(c))if(e.id.equals(id))return e;return null;}
  static String label(Context c,Game g){Entry e=selected(c,g);return e==null?"Font gốc của game":e.family;}
  static File mount(Context c,Entry e){return new File(base(c),e.id);}

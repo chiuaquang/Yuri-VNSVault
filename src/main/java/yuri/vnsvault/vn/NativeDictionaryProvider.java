@@ -4,7 +4,14 @@ import android.content.*;import android.database.Cursor;import android.net.Uri;i
 public final class NativeDictionaryProvider extends ContentProvider {
  @Override public boolean onCreate(){return true;}
  @Override public ParcelFileDescriptor openFile(Uri uri,String mode)throws FileNotFoundException{
-  List<String> parts=uri.getPathSegments();if("r".equals(mode)&&parts.size()==2&&"font".equals(parts.get(1))){try{Game g=authorizedGame(parts.get(0));YuriFonts.Entry font=YuriFonts.selected(getContext(),g);if(font!=null)return ParcelFileDescriptor.open(YuriFonts.prepare(getContext(),font),ParcelFileDescriptor.MODE_READ_ONLY);}catch(SecurityException e){throw e;}catch(Exception e){throw new FileNotFoundException("Font unavailable");}throw new FileNotFoundException("Font unavailable");}if(!"r".equals(mode)||(parts.size()!=1&&parts.size()!=3))throw new FileNotFoundException();
+  List<String> parts=uri.getPathSegments();
+  if("r".equals(mode)&&(parts.size()==2||parts.size()==3)&&"font".equals(parts.get(1))){
+   try{Game g=authorizedGame(parts.get(0));YuriFonts.Entry font=parts.size()==2?YuriFonts.selected(getContext(),g):YuriFonts.byId(getContext(),parts.get(2));
+    if(font!=null)return ParcelFileDescriptor.open(YuriFonts.prepare(getContext(),font),ParcelFileDescriptor.MODE_READ_ONLY);
+   }catch(SecurityException e){throw e;}catch(Exception e){throw new FileNotFoundException("Font unavailable");}
+   throw new FileNotFoundException("Font unavailable");
+  }
+  if(!"r".equals(mode)||(parts.size()!=1&&parts.size()!=3))throw new FileNotFoundException();
   try{Game g=authorizedGame(parts.get(0));Context c=getContext();
    String from=parts.size()==1?AssistConfig.source(c,g):parts.get(1),to=parts.size()==1?AssistConfig.target(c,g):parts.get(2);
    PortableTranslation.checkPair(from,to);
@@ -23,9 +30,30 @@ public final class NativeDictionaryProvider extends ContentProvider {
   throw new FileNotFoundException("Không tìm thấy game Ren’Py");
  }
  @Override public Bundle call(String method,String arg,Bundle extras){
-  if(!"settings".equals(method)&&!"translate".equals(method)&&!"exportRpy".equals(method)&&!"manualEdit".equals(method)&&!"dictionaryState".equals(method)&&!"modelReady".equals(method)&&!"capture".equals(method))return super.call(method,arg,extras);
+  if(!"settings".equals(method)&&!"translate".equals(method)&&!"exportRpy".equals(method)&&!"manualEdit".equals(method)&&!"dictionaryState".equals(method)&&!"modelReady".equals(method)&&!"capture".equals(method)&&!"fontOptions".equals(method)&&!"fontSelect".equals(method))return super.call(method,arg,extras);
   Bundle out=new Bundle();try{
-   Game g=authorizedGame(arg);if(extras==null)throw new IOException("Thiếu cấu hình");
+   Game g=authorizedGame(arg);
+   if("fontOptions".equals(method)){
+    Context c=getContext();ArrayList<String> ids=new ArrayList<>(),labels=new ArrayList<>();
+    ids.add("");labels.add("Font gốc của game");YuriFonts.Entry selected=YuriFonts.selected(c,g);
+    // Binder response stays bounded even with a very large local library.
+    for(YuriFonts.Entry e:YuriFonts.entries(c)){if(ids.size()>=201)break;ids.add(e.id);labels.add(e.label());}
+    if(selected!=null&&!ids.contains(selected.id)){ids.add(selected.id);labels.add(selected.label());}
+    out.putStringArrayList("fontIds",ids);out.putStringArrayList("fontLabels",labels);out.putBoolean("ok",true);return out;
+   }
+   if("fontSelect".equals(method)){
+    if(extras==null||!extras.containsKey("fontId"))throw new IOException("Thiếu font");
+    Context c=getContext();String id=extras.getString("fontId",null);
+    if(id==null)throw new IOException("Font không hợp lệ");
+    YuriFonts.Entry selected=id.isEmpty()?null:YuriFonts.byId(c,id);
+    if(!id.isEmpty()&&selected==null)throw new IOException("Font không còn trong thư viện");
+    if(selected!=null)YuriFonts.prepare(c,selected);
+    SharedPreferences.Editor edit=c.getSharedPreferences("translation",0).edit();
+    if(selected==null)edit.remove(g.id+YuriFonts.KEY).remove(g.id+"-family");else edit.putString(g.id+YuriFonts.KEY,selected.id);
+    if(!edit.commit())throw new IOException("Không lưu được font");
+    out.putBoolean("ok",true);return out;
+   }
+   if(extras==null)throw new IOException("Thiếu cấu hình");
    String s=extras.getString("source","en"),t=extras.getString("target","vi"),choice=extras.getString("choice","mlkit");
    if(!s.equals(TranslationLanguage.normalize(s,true))||!t.equals(TranslationLanguage.normalize(t,false))||s.equals(t)||!yuri.vnsvault.shared.LiveChoices.valid(choice))throw new IOException("Cặp ngôn ngữ hoặc dịch vụ không hợp lệ");
    Context c=getContext();
@@ -82,7 +110,7 @@ public final class NativeDictionaryProvider extends ContentProvider {
     Map<String,String> saved=ManualDictionary.mergeMissing(dictionary,Collections.singletonMap(original,translated));
     out.putBoolean("ok",true);out.putString("text",saved.getOrDefault(original,translated));
    }}finally{TranslationReservation.release(dictionary,keys,claim);}
-  }catch(SecurityException e){throw e;}catch(Exception e){out.putString("error",("exportRpy".equals(method)||"manualEdit".equals(method))&&e instanceof IOException?e.getMessage():ProviderFailure.reason(e));out.putBoolean("stop",e instanceof ProviderFailure&&((ProviderFailure)e).stop);}
+  }catch(SecurityException e){throw e;}catch(Exception e){out.putString("error",("exportRpy".equals(method)||"manualEdit".equals(method)||"fontOptions".equals(method)||"fontSelect".equals(method))&&e instanceof IOException?e.getMessage():ProviderFailure.reason(e));out.putBoolean("stop",e instanceof ProviderFailure&&((ProviderFailure)e).stop);}
   return out;
  }
  @Override public String getType(Uri u){return "application/json";}

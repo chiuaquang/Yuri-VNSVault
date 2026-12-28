@@ -22,6 +22,30 @@ public final class RgssTranslationUi {
   if(c==null){attach(activity,directory);synchronized(controllers){c=controllers.get(activity);}}
   if(c!=null)c.open();
  }
+ /** Shared UI for the real in-game menu and Android view regression tests. */
+ static AlertDialog showLayout(Activity a,Bundle current,java.util.function.Consumer<Bundle> apply){
+  LinearLayout panel=new LinearLayout(a);panel.setOrientation(LinearLayout.VERTICAL);int pad=(int)(16*a.getResources().getDisplayMetrics().density);panel.setPadding(pad,pad,pad,pad);
+  ArrayList<String> ids=current.getStringArrayList("layoutFontIds"),labels=current.getStringArrayList("layoutFontLabels");
+  if(ids==null||labels==null||ids.size()!=labels.size()||ids.isEmpty()){ids=new ArrayList<>();ids.add("");labels=new ArrayList<>();labels.add("Font gốc của game");}
+  final ArrayList<String> fontIds=ids;
+  TextView family=new TextView(a);family.setText("Font bản dịch");panel.addView(family);
+  Spinner choices=new Spinner(a);choices.setContentDescription("Font bản dịch");
+  ArrayAdapter<String> adapter=new ArrayAdapter<>(a,android.R.layout.simple_spinner_item,labels);adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);choices.setAdapter(adapter);choices.setSelection(Math.max(0,ids.indexOf(current.getString("fontId",""))));panel.addView(choices,new LinearLayout.LayoutParams(-1,-2));
+  TextView note=new TextView(a);note.setText("Chỉ chọn font đã nạp vào engine. Font đã nhập khác cần mở lại game. Các tùy chỉnh áp dụng cho bản dịch; trang thoại đã vẽ có thể cần sang trang tiếp theo.");note.setTextSize(13);note.setPadding(0,pad/2,0,pad/2);panel.addView(note);
+  int scale=Math.max(50,Math.min(100,current.getInt("fontPercent",92))),width=Math.max(50,Math.min(100,current.getInt("wrapPercent",100)));
+  TextView sizeLabel=new TextView(a);sizeLabel.setText("Cỡ chữ bản dịch • "+scale+"%");panel.addView(sizeLabel);
+  SeekBar size=new SeekBar(a);size.setContentDescription("Cỡ chữ bản dịch");size.setMax(50);size.setProgress(scale-50);panel.addView(size);
+  size.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar b,int n,boolean user){sizeLabel.setText("Cỡ chữ bản dịch • "+(50+n)+"%");}public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){}});
+  CheckBox wrap=new CheckBox(a);wrap.setText("Tự xuống dòng");wrap.setChecked(current.getBoolean("wordWrap",true));panel.addView(wrap);
+  TextView widthLabel=new TextView(a);widthLabel.setText("Độ rộng xuống dòng • "+width+"%");panel.addView(widthLabel);
+  SeekBar wrapWidth=new SeekBar(a);wrapWidth.setContentDescription("Độ rộng xuống dòng");wrapWidth.setMax(50);wrapWidth.setProgress(width-50);wrapWidth.setEnabled(wrap.isChecked());panel.addView(wrapWidth);
+  wrap.setOnCheckedChangeListener((v,on)->wrapWidth.setEnabled(on));
+  wrapWidth.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar b,int n,boolean user){widthLabel.setText("Độ rộng xuống dòng • "+(50+n)+"%");}public void onStartTrackingTouch(SeekBar b){}public void onStopTrackingTouch(SeekBar b){}});
+  ScrollView sc=new ScrollView(a);sc.addView(panel);
+  AlertDialog dialog=new AlertDialog.Builder(a).setTitle("Font & xuống dòng").setView(sc).setNegativeButton("Hủy",null).setPositiveButton("Áp dụng",(d,w)->{
+   Bundle extras=new Bundle();extras.putString("fontId",fontIds.get(choices.getSelectedItemPosition()));extras.putInt("fontPercent",50+size.getProgress());extras.putBoolean("wordWrap",wrap.isChecked());extras.putInt("wrapPercent",50+wrapWidth.getProgress());apply.accept(extras);
+  }).create();dialog.show();return dialog;
+ }
  private static final class Controller {
   final Activity a;final String id;final Uri uri;
   final ScheduledExecutorService live=Executors.newSingleThreadScheduledExecutor(),control=Executors.newSingleThreadScheduledExecutor();
@@ -61,6 +85,7 @@ public final class RgssTranslationUi {
    LinearLayout panel=new LinearLayout(a);panel.setOrientation(LinearLayout.VERTICAL);int pad=(int)(16*a.getResources().getDisplayMetrics().density);panel.setPadding(pad,pad,pad,pad);
    status=new TextView(a);status.setTextSize(14);status.setPadding(0,0,0,pad/2);panel.addView(status);
    button(panel,"Chế độ dịch / chọn model",this::settings);
+   button(panel,"Font / cỡ chữ / xuống dòng",this::layout);
    button(panel,"Dịch tự động toàn bộ game",this::auto);
    button(panel,"Tạm dừng / tiếp tục dịch",()->submit("autoToggle",null,null));
    button(panel,"Dừng dịch tự động",()->submit("autoStop",null,null));
@@ -69,6 +94,11 @@ public final class RgssTranslationUi {
    ScrollView sc=new ScrollView(a);sc.addView(panel);dialog=new AlertDialog.Builder(a).setTitle("Yuri • Việt hóa RPG Maker").setView(sc).setNegativeButton("Quay lại game",null).create();dialog.setOnDismissListener(d->{menuOpen=false;dialog=null;status=null;});dialog.show();menuOpen=true;updateText();control.execute(this::refresh);
   }
   void button(LinearLayout p,String label,Runnable action){Button b=new Button(a);b.setAllCaps(false);b.setText(label);p.addView(b,new LinearLayout.LayoutParams(-1,-2));b.setOnClickListener(v->action.run());}
+  void layout(){
+   Bundle current=state;
+   if(current==null||!current.getBoolean("layoutReady")){toast("Chờ game nạp cấu hình chữ; nếu đã đổi ngôn ngữ, hãy mở lại game.");return;}
+   showLayout(a,current,extras->submit("layout",extras,()->toast("Đã lưu. Áp dụng khi hội thoại được vẽ lại hoặc sang trang tiếp theo.")));
+  }
   void settings(){Bundle current=state;if(current==null){toast("Đợi kết nối");return;}int[] selected={current.getInt("mode")};String[] modes={"Tắt dịch","Chỉ bản dịch đã nhập","Dịch trực tiếp"};
    new AlertDialog.Builder(a).setTitle("Chế độ dịch").setSingleChoiceItems(modes,selected[0],(d,w)->selected[0]=w).setNegativeButton("Hủy",null).setPositiveButton("Tiếp",(d,w)->{
     if(selected[0]!=2){set(selected[0],current.getString("choice","mlkit"));return;}

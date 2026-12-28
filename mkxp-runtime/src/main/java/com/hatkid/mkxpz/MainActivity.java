@@ -365,9 +365,13 @@ public class MainActivity extends SDLActivity
             // mkxp enumerates Fonts/*.ttf and *.otf before loading game Ruby.
             if(!compatibility && intent!=null){
                 java.util.Set<String> mountedFonts=new java.util.HashSet<>();
-                for(String extra:new String[]{"yuri.font_mount","yuri.font_fallback_mount"}){
-                    String mount=intent.getStringExtra(extra);
-                    if(mount!=null)try{
+                java.util.ArrayList<String> candidates=intent.getStringArrayListExtra("yuri.font_mounts");
+                if(candidates==null)candidates=new java.util.ArrayList<>();
+                // Accept the old launch extras too. Do not mount unbounded paths.
+                candidates=new java.util.ArrayList<>(candidates.subList(0,Math.min(3,candidates.size())));
+                for(String extra:new String[]{"yuri.font_mount","yuri.font_fallback_mount"})candidates.add(intent.getStringExtra(extra));
+                for(String mount:candidates){
+                    if(mount!=null&&mountedFonts.size()<3)try{
                         File root=new File(getFilesDir(),"yuri-fonts").getCanonicalFile(),fontRoot=new File(mount).getCanonicalFile();
                         if(root.equals(fontRoot.getParentFile())&&fontRoot.getName().matches("noto-sans|noto-serif|[a-f0-9]{64}")&&new File(fontRoot,"Fonts").isDirectory()&&mountedFonts.add(fontRoot.getPath()))rtp.put(fontRoot.getPath());
                     }catch(java.io.IOException ignored){}
