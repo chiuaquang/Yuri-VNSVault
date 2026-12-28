@@ -41,6 +41,7 @@ public final class YuriEasyMenu extends FrameLayout {
     private final ArrayList<Action> controls=new ArrayList<>(),tools=new ArrayList<>();
     private boolean opened,anchorLeft=true;
     private int lastWidth,lastHeight;
+    private int cellHeightDp=88,iconSizeDp=46,labelHeightDp=32;
 
     public YuriEasyMenu(Context c){
         super(c);context=c;
@@ -91,6 +92,7 @@ public final class YuriEasyMenu extends FrameLayout {
         int viewportHeight=lastHeight>0?lastHeight:getResources().getDisplayMetrics().heightPixels;
         int panelWidth=Math.max(dp(170),Math.min(dp(352),viewportWidth-dp(20)));
         int panelHeight=Math.min(dp(430),Math.max(dp(100),viewportHeight-dp(14)));
+        boolean compact=viewportHeight<dp(406);cellHeightDp=compact?76:88;iconSizeDp=compact?40:46;labelHeightDp=compact?28:32;
         LayoutParams plp=new LayoutParams(panelWidth,panelHeight,Gravity.TOP|(anchorLeft?Gravity.LEFT:Gravity.RIGHT));
         plp.setMargins(dp(10),dp(7),dp(10),dp(7));panel.setLayoutParams(plp);
         LinearLayout header=new LinearLayout(context);header.setGravity(Gravity.CENTER_VERTICAL);header.setOrientation(LinearLayout.HORIZONTAL);
@@ -104,7 +106,7 @@ public final class YuriEasyMenu extends FrameLayout {
         close.setOnClickListener(v->close());header.addView(close,new LinearLayout.LayoutParams(dp(48),dp(48)));
         panel.addView(header,new LinearLayout.LayoutParams(-1,-2));
 
-        ScrollView scroll=new ScrollView(context);scroll.setFillViewport(false);scroll.setVerticalScrollBarEnabled(false);
+        ScrollView scroll=new ScrollView(context);scroll.setFillViewport(false);scroll.setVerticalScrollBarEnabled(true);scroll.setScrollbarFadingEnabled(true);
         scroll.setOverScrollMode(View.OVER_SCROLL_IF_CONTENT_SCROLLS);
         LinearLayout content=new LinearLayout(context);content.setOrientation(LinearLayout.VERTICAL);content.setPadding(0,dp(5),0,dp(4));
         scroll.addView(content,new ScrollView.LayoutParams(-1,-2));
@@ -123,8 +125,8 @@ public final class YuriEasyMenu extends FrameLayout {
         for(int i=0;i<rows.size();i+=cols){
             LinearLayout row=new LinearLayout(context);row.setOrientation(LinearLayout.HORIZONTAL);
             for(int j=0;j<cols;j++){
-                if(i+j<rows.size())row.addView(cell(rows.get(i+j)),new LinearLayout.LayoutParams(0,dp(88),1));
-                else row.addView(new View(context),new LinearLayout.LayoutParams(0,dp(88),1));
+                if(i+j<rows.size())row.addView(cell(rows.get(i+j)),new LinearLayout.LayoutParams(0,dp(cellHeightDp),1));
+                else row.addView(new View(context),new LinearLayout.LayoutParams(0,dp(cellHeightDp),1));
             }
             root.addView(row,new LinearLayout.LayoutParams(-1,-2));
         }
@@ -137,9 +139,9 @@ public final class YuriEasyMenu extends FrameLayout {
         ImageView glyph=icon(a.glyph,EXIT.equals(a.glyph)?0xffffdddd:0xfff5f6fa);
         glyph.setBackground(shape(EXIT.equals(a.glyph)?0xff5b373c:0xff2b3039,dp(25),0x554a5363));
         glyph.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        cell.addView(glyph,new LinearLayout.LayoutParams(dp(46),dp(46)));
+        cell.addView(glyph,new LinearLayout.LayoutParams(dp(iconSizeDp),dp(iconSizeDp)));
         TextView title=text(a.title,11,0xffedf0f5,true);title.setGravity(Gravity.CENTER);title.setMaxLines(2);title.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        cell.addView(title,new LinearLayout.LayoutParams(-1,dp(32)));
+        cell.addView(title,new LinearLayout.LayoutParams(-1,dp(labelHeightDp)));
         cell.setOnClickListener(v->{close();a.run.run();});
         return cell;
     }
