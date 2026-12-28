@@ -2,6 +2,11 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
+## 0.2.57 — Sắp xếp thư mục bản dịch TyranoScript và EasyRPG (bản đang kiểm tra)
+- Gom dấu nhận diện bản dịch của Yuri vào thư mục `Yuri` bên trong từng `Translations/patch-nguồn-đích/`, ngang hàng với dữ liệu đã dịch. TyranoScript giữ nguyên cây data/scenario; EasyRPG giữ các Map*.lmu, RPG_RT.ldb, RPG_RT.lmt và RPG_RT.ini riêng.
+- Các dấu hợp lệ từ bản trước được chuyển sang thư mục Yuri khi cập nhật bản dịch; giữ nguyên dữ liệu game và file bản dịch chỉnh tay, không tự xóa file không xác định.
+- Dịch trực tiếp, dịch tự động và chỉnh sửa trong Xưởng Việt hóa giữ nguyên hoạt động. Chưa xác nhận trên thiết bị Android thực tế.
+
 ## 0.2.56 — Cải thiện đọc ASAR và định dạng bản dịch gốc (bản đang kiểm tra)
 - TyranoScript: nhận diện và liên kết app.asar nguyên vẹn, đọc HTML/JS/kịch bản và từng phần tài nguyên trực tiếp qua offset, không cần bung toàn bộ gói; hỗ trợ thư mục .asar.unpacked, nếu có.
 - Dịch tên nhân vật và lựa chọn TyranoScript, kể cả tên tiếng Trung ngắn. Ưu tiên bản dịch lưu sẵn, chỉ cập nhật đối tượng đang hiển thị nếu kết quả trả về muộn; không sửa ID, đích lựa chọn, biểu cảm, mã game hoặc nội dung nằm trong ảnh. Tên đăng ký jname là khóa tra cứu nhân vật nên được giữ nguyên trong script và dịch phần hiển thị khi chơi.
