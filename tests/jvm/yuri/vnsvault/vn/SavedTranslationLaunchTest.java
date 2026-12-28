@@ -52,6 +52,24 @@ public final class SavedTranslationLaunchTest {
      ok(response(fontServer,"config.json").getBoolean("selectedFont"),engine+" running game retains previously selected font until reopen");
     }
     try(LocalServer noFont=openTestServer(ctx,g,true)){ok(!response(noFont,"config.json").getBoolean("selectedFont"),engine+" default font restored upon next launch");}
+    try(LocalServer appearance=openTestServer(ctx,g,true)){
+     JSONObject before=response(appearance,"config.json");ok(!before.getBoolean("fontSizeExplicit"),engine+" original size untouched before explicit appearance setting");
+     JSONObject changed=appearance.setMvAppearance(YuriFonts.SANS,65,true,70);
+     ok(changed.getBoolean("fontSizeExplicit")&&changed.getBoolean("selectedFont")&&Math.abs(changed.getDouble("fontScale")-.65)<.001&&Math.abs(changed.getDouble("wrapWidth")-.7)<.001,engine+" appearance applied to active native bitmap config without restarting");
+     String path=changed.getString("mvFontUrl");HttpURLConnection font=appearance.openLocal(appearance.host()+path,"GET",Collections.emptyMap());
+     try(InputStream fin=font.getInputStream()){ok(font.getResponseCode()==200&&"font/ttf".equals(font.getContentType())&&fin.read()==0,engine+" live selected font bytes served by guarded local endpoint");}finally{font.disconnect();}
+     HttpURLConnection unauth=(HttpURLConnection)new URL(appearance.host()+path).openConnection();try{ok(unauth.getResponseCode()==403,engine+" unauthorized live font request blocked");}finally{unauth.disconnect();}
+     boolean rejected=false;try{appearance.setMvAppearance("../unknown",70,true,80);}catch(IOException e){rejected=true;}
+     ok(rejected&&response(appearance,"config.json").optString("selectedFontId").equals(YuriFonts.SANS),engine+" invalid live font rejected without changing active selection");
+     JSONObject updated=appearance.setMvAppearance(YuriFonts.SERIF,80,false,90);
+     HttpURLConnection stale=appearance.openLocal(appearance.host()+path,"GET",Collections.emptyMap());try{ok(stale.getResponseCode()==404&&!updated.getString("mvFontUrl").equals(path),engine+" switching font invalidates stale revision URL");}finally{stale.disconnect();}
+     ok(!updated.getBoolean("wordWrap")&&Math.abs(updated.getDouble("fontScale")-.8)<.001,engine+" live word wrap and text size both changed");
+    }
+    try(LocalServer appearance=openTestServer(ctx,g,true)){
+     JSONObject restored=response(appearance,"config.json");ok(restored.optString("selectedFontId").equals(YuriFonts.SERIF)&&restored.getBoolean("fontSizeExplicit")&&Math.abs(restored.getDouble("fontScale")-.8)<.001,engine+" live appearance saved per game and restored on next launch");
+     JSONObject original=appearance.setMvAppearance("",100,true,100);ok(!original.getBoolean("selectedFont")&&original.getString("mvFontUrl").isEmpty()&&original.getDouble("fontScale")==1,engine+" original font and size restored during active game");
+    }
+
 
     ModelSettings.setDefault(ctx,false,"index35");
     ok("index35".equals(ModelSettings.gameChoice(ctx,g)),engine+" unset game follows global model default");

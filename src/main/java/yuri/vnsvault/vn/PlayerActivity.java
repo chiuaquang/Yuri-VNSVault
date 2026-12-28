@@ -83,7 +83,7 @@ public class PlayerActivity extends Activity {
   primary.add(new QuickGameMenu.Action(QuickGameMenu.RESET,"Tải lại game",()->{loadErrorShown=false;web.loadUrl(server.url());}));
   tools.add(new QuickGameMenu.Action(QuickGameMenu.TRANSLATE,"Việt hóa",this::translation));
   tools.add(new QuickGameMenu.Action(QuickGameMenu.LIVE,"Dịch trực tiếp",this::liveMenu));
-  if(g.engine.equals("TyranoScript"))tools.add(new QuickGameMenu.Action(QuickGameMenu.SETTINGS,"Font / cỡ chữ / xuống dòng",this::showTyranoAppearance));
+  if(g.engine.equals("TyranoScript")||rpgWeb())tools.add(new QuickGameMenu.Action(QuickGameMenu.SETTINGS,"Font / cỡ chữ / xuống dòng",this::showTyranoAppearance));
   tools.add(new QuickGameMenu.Action(QuickGameMenu.TRAINER,"Trainer",this::openNativeTrainer));
   tools.add(new QuickGameMenu.Action(QuickGameMenu.ROTATE,"Xoay màn hình",()->setRequestedOrientation(getRequestedOrientation()==android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT?android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE:android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT)));
   tools.add(new QuickGameMenu.Action(QuickGameMenu.RESET,"Tải lại game",()->{loadErrorShown=false;web.loadUrl(server.url());}));
@@ -119,14 +119,15 @@ public class PlayerActivity extends Activity {
  private boolean tyranoAppearanceBusy;
  void showTyranoAppearance(){
   final LocalServer active=server;
-  if(active==null||web==null||closing||!g.engine.equals("TyranoScript"))return;
+  if(active==null||web==null||closing||(!g.engine.equals("TyranoScript")&&!rpgWeb()))return;
+  final boolean mv=rpgWeb();
   if(tyranoAppearanceBusy){gameToast("Đang áp dụng cấu hình hiển thị");return;}
   final SharedPreferences saved=getSharedPreferences("translation",0);
   List<YuriFonts.Entry> fonts=YuriFonts.entries(this);List<String> labels=new ArrayList<>();labels.add("Font gốc của game");
   String selected=saved.getString(g.id+YuriFonts.KEY,"");int choice=0;
   for(int i=0;i<fonts.size();i++){labels.add(fonts.get(i).label());if(fonts.get(i).id.equals(selected))choice=i+1;}
   LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);box.setPadding(dp(18),dp(10),dp(18),dp(8));
-  TextView hint=new TextView(this);hint.setText("Áp dụng trực tiếp cho thoại và lựa chọn chữ chuẩn; không đổi ảnh, chữ trang trí đặc biệt hoặc mã game.");box.addView(hint);
+  TextView hint=new TextView(this);hint.setText(mv?"Áp dụng font và cỡ chữ cho chữ game vẽ bằng engine; Word Wrap cho thoại. Chữ đã vẽ cần chuyển trang hoặc mở lại menu. Không đổi ảnh hoặc chữ vẽ riêng của plugin.":"Áp dụng trực tiếp cho thoại và lựa chọn chữ chuẩn; không đổi ảnh, chữ trang trí đặc biệt hoặc mã game.");box.addView(hint);
   Spinner picker=new Spinner(this);ArrayAdapter<String> adapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,labels);adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);picker.setAdapter(adapter);picker.setSelection(choice);box.addView(picker);
   TextView preview=new TextView(this);preview.setText(YuriFonts.SAMPLE);preview.setTextSize(20);preview.setPadding(0,dp(8),0,dp(8));box.addView(preview);
   picker.setOnItemSelectedListener(new android.widget.AdapterView.OnItemSelectedListener(){
@@ -146,14 +147,14 @@ public class PlayerActivity extends Activity {
   width.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar bar,int value,boolean user){widthLabel.setText("Độ rộng trong khung thoại • "+(50+value)+"%");}public void onStartTrackingTouch(SeekBar bar){}public void onStopTrackingTouch(SeekBar bar){}});
   TextView language=new TextView(this);language.setText("Ngôn ngữ: "+TranslationLanguage.label(launchSource)+" → "+TranslationLanguage.label(launchTarget)+". Đổi cặp ngôn ngữ trong Xưởng rồi mở lại game.");box.addView(language);
   ScrollView scroll=new ScrollView(this);scroll.addView(box);
-  new AlertDialog.Builder(this).setTitle("TyranoScript • Hiển thị").setView(scroll).setNegativeButton("Hủy",null).setPositiveButton("Áp dụng",(d,w)->{
+  new AlertDialog.Builder(this).setTitle(mv?"RPG Maker MV/MZ • Hiển thị":"TyranoScript • Hiển thị").setView(scroll).setNegativeButton("Hủy",null).setPositiveButton("Áp dụng",(d,w)->{
    if(tyranoAppearanceBusy||closing||server!=active)return;
    int pos=picker.getSelectedItemPosition();String id=pos<=0?"":fonts.get(pos-1).id;
    int fontScale=50+size.getProgress(),wrapWidth=50+width.getProgress();boolean autoWrap=wrap.isChecked();tyranoAppearanceBusy=true;
    new Thread(()->{try{
-    JSONObject config=active.setTyranoAppearance(id,fontScale,autoWrap,wrapWidth);
+    JSONObject config=mv?active.setMvAppearance(id,fontScale,autoWrap,wrapWidth):active.setTyranoAppearance(id,fontScale,autoWrap,wrapWidth);
     runOnUiThread(()->{if(closing||web==null||server!=active){tyranoAppearanceBusy=false;return;}
-     web.evaluateJavascript("(function(){var a=window.__YuriTyranoAppearance;return !!(a&&a.apply("+config.toString()+"));})()",result->{tyranoAppearanceBusy=false;gameToast("true".equals(result)?"Đã áp dụng font và xuống dòng":"Đã lưu cấu hình; mở lại game để áp dụng");});
+     web.evaluateJavascript(mv?"(function(){var a=window.TsumigeyaAssist;return !!(a&&a.applyMvAppearance&&a.applyMvAppearance("+config.toString()+"));})()":"(function(){var a=window.__YuriTyranoAppearance;return !!(a&&a.apply("+config.toString()+"));})()",result->{tyranoAppearanceBusy=false;gameToast("true".equals(result)?(mv?"Đã áp dụng font, cỡ chữ và xuống dòng cho lần vẽ tiếp theo":"Đã áp dụng font và xuống dòng"):"Đã lưu cấu hình; mở lại game để áp dụng");});
     });
    }catch(Exception e){runOnUiThread(()->{tyranoAppearanceBusy=false;if(!closing)gameToast("Không áp dụng được cấu hình: "+ProviderFailure.reason(e));});}},"tyrano-appearance").start();
   }).show();

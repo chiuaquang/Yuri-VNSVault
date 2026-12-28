@@ -3,8 +3,18 @@ import android.content.*;import android.content.pm.PackageManager;import android
 
 /** Explicit native companion launcher. Only trusted signed APK is eligible. */
 final class EasyRpgNative {
+ static final String ACTIVITY="org.easyrpg.player.player.YuriLaunchActivity";
+ static final String SAVES="content://yuri.vnsvault.vn.easyrpg.saves";
+ static final String OLD_PACKAGE="yuri.vnsvault.easyrpg",OLD_SAVES="content://yuri.vnsvault.easyrpg.saves";
  static boolean installed(Context c){
-  try{return "0.2.53".equals(c.getPackageManager().getPackageInfo(EasyNativeBridge.PACKAGE,0).versionName)&&c.getPackageManager().getApplicationInfo(EasyNativeBridge.PACKAGE,0).enabled&&c.getPackageManager().checkSignatures(c.getPackageName(),EasyNativeBridge.PACKAGE)==PackageManager.SIGNATURE_MATCH;}catch(Exception e){return false;}
+  try{
+   Intent launch=new Intent().setClassName(c.getPackageName(),ACTIVITY);
+   File nativeDir=new File(c.getApplicationInfo().nativeLibraryDir);
+   return launch.resolveActivity(c.getPackageManager())!=null&&new File(nativeDir,"libeasyrpg_android.so").isFile()&&new File(nativeDir,"libSDL3.so").isFile();
+  }catch(Exception e){return false;}
+ }
+ static boolean oldCompanion(Context c){
+  try{return "0.2.53".equals(c.getPackageManager().getPackageInfo(OLD_PACKAGE,0).versionName)&&c.getPackageManager().checkSignatures(c.getPackageName(),OLD_PACKAGE)==PackageManager.SIGNATURE_MATCH;}catch(Exception e){return false;}
  }
  static String documentId(String canonical)throws IOException{
   final String prefix="/storage/";
@@ -51,7 +61,9 @@ final class EasyRpgNative {
   if(!installed(c)||!g.engine.equals("RPG Maker 2000/2003"))return 0;
   SharedPreferences state=EasyNativeBridge.config(c);String token=state.getString(EasyNativeBridge.pref(g.id),"");if(token.isEmpty())return 0;UUID.fromString(token);
   long started=state.getLong(g.id+"-started",Long.MAX_VALUE);
-  android.net.Uri provider=android.net.Uri.parse("content://yuri.vnsvault.easyrpg.saves");android.os.Bundle req=new android.os.Bundle();req.putString("token",token);
+  boolean embedded=state.getBoolean(g.id+"-embedded",false);
+  if(!embedded&&!oldCompanion(c))return 0;
+  android.net.Uri provider=android.net.Uri.parse(embedded?SAVES:OLD_SAVES);android.os.Bundle req=new android.os.Bundle();req.putString("token",token);
   android.os.Bundle response=c.getContentResolver().call(provider,"list",g.id,req);
   if(response==null||!response.getBoolean("ok",false))return 0; // includes active/paused game; retry on actual later return
   ArrayList<String> names=response.getStringArrayList("names");long[] stamps=response.getLongArray("stamps");if(names==null||stamps==null||names.size()!=stamps.length||names.size()>100)throw new IOException("Invalid save list");
@@ -89,11 +101,15 @@ final class EasyRpgNative {
    for(File file:files){bytes+=file.length();if(bytes>64L*1024*1024)throw new IOException("Gói lưu game quá lớn");zip.putNextEntry(new ZipEntry(file.getName()));try(InputStream in=new FileInputStream(file)){FilesUtil.copy(in,zip);}zip.closeEntry();}}
  }
  static Intent prepare(Context c,Game g,boolean skipLive)throws Exception{
-  if(!installed(c)||!g.engine.equals("RPG Maker 2000/2003"))throw new IOException("Plugin EasyRPG chưa được xác minh");
-  android.os.Bundle state=c.getContentResolver().call(android.net.Uri.parse("content://yuri.vnsvault.easyrpg.saves"),"status",null,null);
+  if(!installed(c)||!g.engine.equals("RPG Maker 2000/2003"))throw new IOException("Runtime EasyRPG tích hợp chưa được xác minh");
+  android.os.Bundle state=c.getContentResolver().call(android.net.Uri.parse(SAVES),"status",null,null);
   if(state==null||!state.containsKey("active")||state.getBoolean("active"))throw new IOException("Yuri EasyRPG đang chơi. Quay lại runtime và thoát game trước khi mở phiên mới.");
+  if(oldCompanion(c)){
+   android.os.Bundle oldState=c.getContentResolver().call(android.net.Uri.parse(OLD_SAVES),"status",null,null);
+   if(oldState!=null&&oldState.getBoolean("active",false))throw new IOException("Hãy thoát game đang chơi bằng Yuri EasyRPG cũ trước.");
+  }
   EasyRpgFileIndex.checkProject(g.root());
-  String doc=documentId(g.root().getCanonicalPath()),token=UUID.randomUUID().toString();
+  String project=g.root().getCanonicalPath(),token=UUID.randomUUID().toString();
   String from=AssistConfig.source(c,g),to=AssistConfig.target(c,g);AssistConfig.restoreForLaunch(c,g,from,to);
   SharedPreferences p=c.getSharedPreferences("translation",0);
   boolean translated=AssistConfig.translationEnabled(c,g,from,to);
@@ -113,7 +129,7 @@ final class EasyRpgNative {
   saveFiles(g.root()).forEach(seed::putIfAbsent);
   File originalSave=new File(g.root(),"Save");if(originalSave.isDirectory()&&!java.nio.file.Files.isSymbolicLink(originalSave.toPath())&&originalSave.getCanonicalPath().startsWith(g.root().getCanonicalPath()+File.separator))saveFiles(originalSave).forEach(seed::putIfAbsent);
   zipSaves(new File(dir,"saves.zip"),seed.values());
-  EasyNativeBridge.reset(g.id);if(!EasyNativeBridge.config(c).edit().putString(EasyNativeBridge.pref(g.id),token).putString(g.id+"-choice",choice).putString(g.id+"-font",font.id).putBoolean(g.id+"-live",live).putLong(g.id+"-started",System.currentTimeMillis()).commit())throw new IOException("Không lưu được phiên runtime");
-  return new Intent().setClassName(EasyNativeBridge.PACKAGE,"org.easyrpg.player.player.YuriLaunchActivity").putExtra("GAME_ID",g.id).putExtra("DOCUMENT_ID",doc).putExtra("SESSION_TOKEN",token).putExtra("SOURCE_LANG",from).putExtra("TARGET_LANG",to).putExtra("LANGUAGE_ID",lang).putExtra("LIVE",live).putExtra("WORD_WRAP",translated&&p.getBoolean(g.id+"-wrap",true)).putExtra("FONT_EXT",font.extension);
+  EasyNativeBridge.reset(g.id);if(!EasyNativeBridge.config(c).edit().putString(EasyNativeBridge.pref(g.id),token).putString(g.id+"-choice",choice).putBoolean(g.id+"-embedded",true).putString(g.id+"-font",font.id).putBoolean(g.id+"-live",live).putLong(g.id+"-started",System.currentTimeMillis()).commit())throw new IOException("Không lưu được phiên runtime");
+  return new Intent().setClassName(c.getPackageName(),ACTIVITY).putExtra("GAME_ID",g.id).putExtra("GAME_PATH",project).putExtra("SESSION_TOKEN",token).putExtra("SOURCE_LANG",from).putExtra("TARGET_LANG",to).putExtra("LANGUAGE_ID",lang).putExtra("LIVE",live).putExtra("WORD_WRAP",translated&&p.getBoolean(g.id+"-wrap",true)).putExtra("FONT_EXT",font.extension);
  }
 }

@@ -10,8 +10,10 @@
         var MISSING_LIMIT = 5000;
         var opts = assist.options || {};
         var fontScale = typeof opts.fontScale === 'number' && opts.fontScale > 0 && opts.fontScale <= 1 ? opts.fontScale : 0.92;
-        var fontFamily = typeof opts.fontFamily === 'string' ? opts.fontFamily.trim() : '';
         var selectedFont = opts.selectedFont === true;
+        var mvFontName = 'YuriSelectedFont', mvFontStyle = null, mvFontUrl = '';
+        var fontSizeExplicit = opts.fontSizeExplicit === true;
+        var scaling = new WeakSet();
         var wordWrap = opts.wordWrap !== false;
         function widthScale(x) { return typeof x === "number" && isFinite(x) ? Math.max(0.5, Math.min(1, x)) : 1; }
         var wrapWidth = widthScale(opts.wrapWidth);
@@ -100,10 +102,26 @@
             missing[text] = true; missingOrder.push(text); dirty = true;
         }
 
+        // A revision-specific URL/family prevents a stale browser font when
+        // changing the selection while playing. Only app-local prepared fonts.
+        function changeFont(next) {
+            if (typeof next.selectedFont === 'boolean') selectedFont=next.selectedFont;
+            var url=typeof next.mvFontUrl==='string'?next.mvFontUrl:mvFontUrl;
+            if (!selectedFont) url='';
+            if (url && !/^\/__yuri_assist__\/mv-font\/[a-f0-9-]{36}$/.test(url)) return;
+            if (url===mvFontUrl && (!url || mvFontStyle)) return;
+            mvFontUrl=url; mvFontName=url?'YuriMV-'+url.slice(url.lastIndexOf('/')+1):'YuriSelectedFont';
+            if (typeof document==='undefined' || !document.head) return;
+            if (!mvFontStyle) { mvFontStyle=document.createElement('style'); document.head.appendChild(mvFontStyle); }
+            mvFontStyle.textContent=url?'@font-face{font-family:'+mvFontName+';src:url("'+url+'");font-display:swap;}':'';
+            if (selectedFont&&document.fonts&&document.fonts.load)
+                document.fonts.load('16px '+mvFontName).catch(function(){});
+        }
         function applyConfig(next) {
             if (!next || typeof next !== 'object') return;
+            changeFont(next);
             if (typeof next.fontScale === 'number' && next.fontScale > 0 && next.fontScale <= 1) fontScale = next.fontScale;
-            if (typeof next.fontFamily === 'string') fontFamily = next.fontFamily.trim();
+            if (typeof next.fontSizeExplicit === 'boolean') fontSizeExplicit = next.fontSizeExplicit;
             if (typeof next.wordWrap === 'boolean') wordWrap = next.wordWrap;
             if (typeof next.wrapWidth === 'number') wrapWidth = widthScale(next.wrapWidth);
             if (next.displayMode === 'translated' || next.displayMode === 'bilingual' || next.displayMode === 'original') {
@@ -368,6 +386,13 @@
         assist.wrapText = wrapText;
         assist.setDisplayMode = setDisplayMode;
         assist.getDisplayMode = function () { return displayMode; };
+        assist.setMvAppearance = function(next) {
+            if (!next || typeof next !== 'object') return false;
+            applyConfig({ selectedFont: next.selectedFont, mvFontUrl: next.mvFontUrl,
+                fontScale: next.fontScale, fontSizeExplicit: next.fontSizeExplicit,
+                wordWrap: next.wordWrap, wrapWidth: next.wrapWidth });
+            return true;
+        };
 
         // Keep the original game text for safe snapshot refreshes. If a
         // game plugin actually changes a field later, treat that as its new
@@ -455,66 +480,64 @@
             if (!object || typeof object[key] !== 'function') return;
             var original = object[key]; object[key] = wrap(original);
         }
+        // Apply relative size at both native drawing and measurement boundaries,
+        // including sprites, HUDs and plugin-created bitmaps. A nested native
+        // text measurement must never scale twice or mutate the game font state.
+        function effectiveScale() {
+            return fontSizeExplicit || displayMode !== 'original' ? fontScale : 1;
+        }
+        function withScaledFont(bitmap, fn) {
+            var base = bitmap.fontSize, scale = effectiveScale();
+            if (scale === 1 || typeof base !== 'number' || !isFinite(base) || base <= 0 || scaling.has(bitmap)) return fn();
+            var size = Math.max(Math.min(8, base), Math.round(base * scale));
+            scaling.add(bitmap);
+            try { bitmap.fontSize = size; return fn(); }
+            finally { bitmap.fontSize = base; scaling.delete(bitmap); }
+        }
         function fitting(original) {
             return function (text, x, y, maxWidth) {
-                var args = Array.prototype.slice.call(arguments), translated = translate(text, false);
+                var self=this, args = Array.prototype.slice.call(arguments), translated = translate(text, false);
                 args[0] = translated;
-                // MV/MZ Bitmap.drawText takes SIX arguments (lineHeight and align
-                // are independent). Preserve the complete native call for plugins.
-                if (!(maxWidth > 0) || (translated === text && !targets[text]) || displayMode === 'original')
-                    return original.apply(this, args);
-                var width = this.measureTextWidth(translated), saved = this.fontSize;
-                if (typeof saved === 'number' && width > maxWidth) {
-                    var size = Math.max(8, Math.floor(saved * maxWidth / width));
-                    if (size < saved) {
-                        this.fontSize = size;
-                        try { return original.apply(this, args); }
-                        finally { this.fontSize = saved; }
+                return withScaledFont(self, function () {
+                    // Preserve all arguments and the native vertical baseline.
+                    // Fit labels newly enlarged by a replacement face too.
+                    if (typeof translated !== 'string' || !(maxWidth > 0) || (!selectedFont && ((translated === text && !targets[text]) || displayMode === 'original')))
+                        return original.apply(self, args);
+                    var width = self.measureTextWidth(translated), saved = self.fontSize;
+                    if (typeof saved === 'number' && width > maxWidth) {
+                        var size = Math.max(Math.min(8,saved), Math.floor(saved * maxWidth / width));
+                        if (size < saved) {
+                            self.fontSize = size;
+                            try { return original.apply(self, args); }
+                            finally { self.fontSize = saved; }
+                        }
                     }
-                }
-                return original.apply(this, args);
+                    return original.apply(self, args);
+                });
             };
         }
         function install() {
             if (!window.DataManager || !window.Bitmap || !window.Window_Base) return false;
-            if (selectedFont) {
-                // Both MV and MZ rebuild fontFace during Window_Base resets.
-                // Prefix the selected local face at the native canvas boundary
-                // used by measurement AND drawing, without altering game data.
-                hook(Bitmap.prototype, '_makeFontNameText', function (original) { return function () {
-                    var prior = this.fontFace;
-                    try { this.fontFace = 'YuriSelectedFont,' + prior; return original.apply(this, arguments); }
-                    finally { this.fontFace = prior; }
-                }; });
-                if (typeof document !== 'undefined' && document.fonts && document.fonts.load)
-                    document.fonts.load('16px YuriSelectedFont').then(function () { refreshLoaded(); }).catch(function () {});
-            }
-            hook(Bitmap.prototype, 'initialize', function (original) { return function () {
-                var result = original.apply(this, arguments);
-                if (typeof this.fontFace === 'string') {
-                    var prefix = !selectedFont && fontFamily ? ('"' + fontFamily.replace(/"/g, '') + '",') : '';
-                    this.fontFace = prefix + this.fontFace + ',"PingFang SC","Hiragino Sans",sans-serif';
-                }
-                return result;
+            // Apply the live selected face to native render AND measurement,
+            // preserving all game-supplied fallback fonts, bold/italic state.
+            hook(Bitmap.prototype, '_makeFontNameText', function (original) { return function () {
+                if (!selectedFont) return original.apply(this, arguments);
+                var prior = this.fontFace;
+                try { this.fontFace = mvFontName + ',' + prior; return original.apply(this, arguments); }
+                finally { this.fontFace = prior; }
             }; });
+            changeFont(opts);
             hook(DataManager, 'onLoad', function (original) { return function (object) { original.apply(this, arguments); database(object); }; });
             hook(Bitmap.prototype, 'drawText', fitting);
             var rawMeasureTextWidth = Bitmap.prototype.measureTextWidth;
             hook(Bitmap.prototype, 'measureTextWidth', function (original) { return function (text) {
-                return original.call(this, translate(text, false));
-            }; });
-            hook(Window_Base.prototype, 'resetFontSettings', function (original) { return function () {
-                var result = original.apply(this, arguments);
-                var contents = this.contents;
-                if (fontScale !== 1 && contents && typeof contents.fontSize === 'number') {
-                    contents.fontSize = Math.max(8, Math.round(contents.fontSize * fontScale));
-                }
-                return result;
+                var self=this;
+                return withScaledFont(self,function(){ return original.call(self, translate(text, false)); });
             }; });
             hook(Window_Base.prototype, 'convertEscapeCharacters', function (original) { return function (text) {
                 var translated = translate(text, false);
                 var converted = original.call(this, translated);
-                if (wordWrap && displayMode !== 'original' && window.Window_Message && this instanceof window.Window_Message && this.contents && typeof this.contentsWidth === 'function') {
+                if (wordWrap && (fontSizeExplicit || displayMode !== 'original') && window.Window_Message && this instanceof window.Window_Message && this.contents && typeof this.contentsWidth === 'function') {
                     var faceOffset = (window.$gameMessage && typeof $gameMessage.faceName === 'function' && $gameMessage.faceName()) ? 168 : 0;
                     if (typeof this.newLineX === 'function') {
                         try { var offset=this.newLineX({rtl:false}); if (Number.isFinite(offset) && offset>=0) faceOffset=offset; } catch (ignored) {}
@@ -526,11 +549,12 @@
                         // Native rendering resets fonts after conversion; use
                         // the message's standard size rather than the previous
                         // page's last temporary size where possible.
-                        var baseSize = originalSize, standard = false;
-                        if (typeof self.standardFontSize === 'function') { baseSize = self.standardFontSize(); standard = true; }
-                        else if (window.$gameSystem && typeof $gameSystem.mainFontSize === 'function') { baseSize = $gameSystem.mainFontSize(); standard = true; }
-                        if (standard && typeof baseSize === 'number' && fontScale !== 1) {
-                            baseSize = Math.max(8, Math.round(baseSize * fontScale));
+                        var baseSize = originalSize;
+                        if (typeof self.standardFontSize === 'function') { baseSize = self.standardFontSize(); }
+                        else if (window.$gameSystem && typeof $gameSystem.mainFontSize === 'function') { baseSize = $gameSystem.mainFontSize(); }
+                        var scale=effectiveScale();
+                        if (typeof baseSize === 'number' && scale !== 1) {
+                            baseSize = Math.max(Math.min(8,baseSize), Math.round(baseSize * scale));
                         }
                         try {
                             converted = wrapText(converted, maxW, function (s, size) {

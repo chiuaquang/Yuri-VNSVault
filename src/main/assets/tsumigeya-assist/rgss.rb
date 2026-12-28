@@ -753,7 +753,7 @@ module TsumigeyaRuntime
           # The reserved region was blank before the original draw and no
           # later tracked mutation touched it. Clear only that area; invoke
           # native methods directly, not a subclass or script wrapper.
-          with_font(bitmap,translated) do
+          with_font(bitmap,translated,false) do
             parts=translated_bitmap_args(bitmap,args,4,record[:key],translated)
             safe=parts.all? do |part|
               region=draw_region(bitmap,draw_rect(part),part[4],part[5] || 0)
@@ -858,7 +858,7 @@ module TsumigeyaRuntime
     def draw_translated_bitmap(bitmap,args,index,original,translated)
       result=nil
       translated_bitmap_args(bitmap,args,index,original,translated).each do |native_args|
-        if original.is_a?(String) && translated.is_a?(String) && @config['translation'] && @config['displayMode']!='original' && (original!=translated || already_target?(translated))
+        if original.is_a?(String) && translated.is_a?(String) && ((@config['translation'] && @config['displayMode']!='original' && (original!=translated || already_target?(translated))) || (@config['selectedFont'] && translated.length>1))
           i=native_args[0].is_a?(Rect) ? 1 : 4
           result=with_bitmap_fit(bitmap,native_args,i) { yield(native_args) }
         else
@@ -909,14 +909,14 @@ module TsumigeyaRuntime
     rescue StandardError
       false
     end
-    def with_font(bitmap, value)
-      # Only touch the font when a valid non-ASCII string needs it. Failure
+    def with_font(bitmap, value, scale_size=true)
+      # The chosen family applies to native bitmap text (including numeric UI). Failure
       # resolving or applying an optional font must not cancel a battle draw.
       font = nil
       prior = nil
       changed = false
       begin
-        if value.is_a?(String) && (@config['selectedFont'] || (@config['translation'] && (translated_dialogue_font?(bitmap) || text(value).match?(/[^\u0000-\u007f]/)))) && bitmap.respond_to?(:font) && defined?(Font)
+        if (value.is_a?(String) || value.instance_of?(Integer) || value.instance_of?(Float)) && bitmap.respond_to?(:font) && defined?(Font)
           preferred = @config['fontFamily'].is_a?(String) && !@config['fontFamily'].strip.empty? ? @config['fontFamily'].strip : nil
           fallback=@config['fontVietnameseFallback']
           needs_vietnamese=@config['translation'] && @config['displayMode']!='original' &&
@@ -928,9 +928,9 @@ module TsumigeyaRuntime
           chosen = if needs_vietnamese && fallback.is_a?(String) && !fallback.empty? &&
             (!@config['selectedFont'] || @config['selectedFontVietnamese']==false) && available_font?(fallback)
             fallback
-          elsif preferred && available_font?(preferred)
+          elsif @config['selectedFont'] && preferred && available_font?(preferred)
             preferred
-          elsif available_font?('Arial Unicode MS')
+          elsif needs_vietnamese && available_font?('Arial Unicode MS')
             'Arial Unicode MS'
           end
           if chosen
@@ -950,7 +950,7 @@ module TsumigeyaRuntime
         end
       end
       begin
-        with_dialogue_size(bitmap,page_font_size(bitmap)) { yield }
+        with_dialogue_size(bitmap,scale_size ? effective_font_size(bitmap) : nil) { yield }
       ensure
         # Do not mask a genuine game exception or repeat the original draw.
         if changed
@@ -1294,6 +1294,21 @@ module TsumigeyaRuntime
     end
     # Scoped size changes: native drawing and measurement share the exact
     # selected size, but unrelated windows and persistent game fonts do not.
+    def effective_font_size(bitmap)
+      return nil if @layout_measuring
+      page=page_font_size(bitmap)
+      return page if page
+      return nil unless @config['fontSizeExplicit'] || (@config['translation'] && @config['displayMode']!='original')
+      scale=@config['fontScale']
+      return nil unless scale.is_a?(Numeric) && scale.finite? && bitmap.respond_to?(:font)
+      scale=[[scale.to_f,0.5].max,1.0].min
+      return nil if scale==1.0
+      base=bitmap.font.size
+      return nil unless base.is_a?(Integer) && base>0
+      [(base*scale).round,[base,8].min].max
+    rescue StandardError
+      nil
+    end
     def page_font_size(bitmap)
       d=@current_dialogue
       return nil if @layout_measuring || !d || !d[:window] || !d[:layout_translated]
@@ -2473,9 +2488,11 @@ module TsumigeyaRuntime
       clear_cheats if @config['cheats'] && !next_config['cheats']
       @extract_requested = true if next_config['translation'] && !@config['translation']
       @visual_dirty = true if next_config['translation'] != @config['translation'] || next_config['displayMode'] != @config['displayMode']
-      if %w[fontScale fontFamily selectedFont selectedFontVietnamese fontVietnameseFallback wordWrap wrapWidth].any? { |k| next_config[k]!=@config[k] }
+      if %w[fontScale fontSizeExplicit fontFamily selectedFont selectedFontVietnamese fontVietnameseFallback wordWrap wrapWidth].any? { |k| next_config[k]!=@config[k] }
         @visual_dirty=true
         @draw_cache={}
+        @draw_pending.each { |record| record[:valid]=false } if @draw_pending
+        @draw_pending=[]
         @region_measurements={}
         @frame_font_exists={}
         if @current_dialogue

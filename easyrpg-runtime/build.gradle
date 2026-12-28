@@ -1,0 +1,33 @@
+plugins { id 'com.android.library' }
+android {
+ namespace 'org.easyrpg.player'
+ compileSdk 35
+ buildToolsVersion '35.0.0'
+ defaultConfig { minSdk 26 }
+ compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+ sourceSets { main {
+   def stage = rootProject.file('build/easyrpg-embedded')
+   java.srcDirs = [new File(stage,'java')]
+   res.srcDirs = [new File(stage,'res')]
+   assets.srcDirs = [new File(stage,'assets')]
+   jniLibs.srcDirs = [new File(stage,'jniLibs')]
+ } }
+}
+dependencies {
+ implementation 'androidx.appcompat:appcompat:1.7.1'
+ implementation 'androidx.activity:activity:1.10.1'
+ implementation 'com.google.android.material:material:1.12.0'
+ implementation 'androidx.cardview:cardview:1.0.0'
+ implementation 'androidx.recyclerview:recyclerview:1.4.0'
+ implementation 'androidx.constraintlayout:constraintlayout:2.2.1'
+ implementation 'androidx.documentfile:documentfile:1.1.0'
+ implementation 'org.ini4j:ini4j:0.5.4'
+}
+tasks.named('preBuild').configure {
+ doFirst {
+  File stage = rootProject.file('build/easyrpg-embedded')
+  ['java/org/easyrpg/player/player/YuriLaunchActivity.java','java/org/yuri/sdl3/SDLActivity.java','jniLibs/arm64-v8a/libSDL3.so','jniLibs/arm64-v8a/libeasyrpg_android.so','assets/yuri-rtp-graphics.zip'].each {
+   if (!new File(stage,it).isFile()) throw new GradleException('Missing build/easyrpg-embedded: run stage-embedded.py using the verified native CI artifact.')
+  }
+ }
+}

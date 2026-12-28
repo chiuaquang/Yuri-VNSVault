@@ -1,9 +1,9 @@
 package yuri.vnsvault.vn;
 import android.content.*;import android.content.pm.PackageManager;import android.net.Uri;import android.os.*;import android.database.Cursor;import java.io.*;import java.util.*;import java.util.zip.*;import org.json.*;
 
-/** Signature-only EasyRPG companion broker. Never exposes original game files or API keys. */
+/** Same-UID EasyRPG process broker. Never exposes original game files or API keys. */
 public final class EasyNativeBridge extends ContentProvider {
- static final String PACKAGE="yuri.vnsvault.easyrpg",PERMISSION="yuri.vnsvault.permission.EASYRPG_BRIDGE";
+ static final String PACKAGE="yuri.vnsvault.vn",PERMISSION="yuri.vnsvault.permission.EASYRPG_BRIDGE";
  static final String AUTHORITY="yuri.vnsvault.easyrpg.bridge";
  static final Map<String,LiveTranslationSession> sessions=new HashMap<>();
  static String pref(String id){return id+"-token";}
@@ -25,8 +25,7 @@ public final class EasyNativeBridge extends ContentProvider {
   throw new FileNotFoundException("Game unavailable");
  }
  Game checked(String id,String token,String from,String to)throws Exception{
-  Context c=getContext();c.enforceCallingPermission(PERMISSION,"EasyRPG companion only");
-  String pkg=getCallingPackage();if(!PACKAGE.equals(pkg)||c.getPackageManager().checkSignatures(c.getPackageName(),pkg)!=PackageManager.SIGNATURE_MATCH)throw new SecurityException("Companion signature required");
+  Context c=getContext();if(Binder.getCallingUid()!=android.os.Process.myUid())throw new SecurityException("EasyRPG same UID required");
   UUID.fromString(token);if(!token.equals(config(c).getString(pref(id),"")))throw new SecurityException("Game session expired");
   Game g=authorized(c,id);PortableTranslation.checkPair(from,to);
   if(!from.equals(AssistConfig.source(c,g))||!to.equals(AssistConfig.target(c,g)))throw new IOException("Language pair changed");

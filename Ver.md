@@ -2,6 +2,11 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
+## 0.2.54 — EasyRPG tích hợp trong Yuri VNSVault (bản đang kiểm tra)
+- Tích hợp native EasyRPG SDL3 ARM64 trực tiếp trong APK chính; không cần cài Yuri EasyRPG riêng. SDL3 dùng namespace Java/JNI riêng và tiến trình riêng, giữ nguyên SDL2 của RGSS. Import/đường dẫn, model, bản dịch PO và live, RTP đồ họa và save vẫn áp dụng theo từng game. Dữ liệu cũ được đồng bộ có kiểm tra nếu bản runtime 0.2.53 cũ vẫn còn cài.
+- MV/MZ/XP/VX/VX Ace: chỉnh font và tỷ lệ chữ khi đang chơi cho chữ do engine vẽ (thoại, lựa chọn, menu, HUD); chỉnh Word Wrap trong menu Việt hóa. Chữ vẽ sẵn trong hình không thay đổi; với cửa sổ đã vẽ có thể cần mở lại cửa sổ hoặc sang trang mới.
+- Kiểm tra trên thiết bị Android thực tế vẫn cần thiết.
+
 ## 0.2.53 — Dịch trực tiếp và cải thiện engine (bản đang kiểm tra)
 - ONScripter: thêm dịch trực tiếp và đón trước trong phạm vi thoại/lựa chọn script UTF-8 Latin tương thích. Từ điển đã lưu luôn ưu tiên, dịch mới chạy nền không chặn render, giữ vị trí script/save. Có menu trạng thái, chọn model/cặp ngôn ngữ trong Xưởng và khởi chạy lại, cỡ chữ 85–120%; đo glyph tiếng Việt khi tự xuống dòng. Script/encoding chưa tương thích vẫn dùng bản gốc.
 - TyranoScript: chỉnh font đã nhập, cỡ chữ và độ rộng xuống dòng trong game, giữ nguyên khung tùy chỉnh/ảnh chữ; lựa chọn lưu riêng từng game. Dịch trực tiếp và bộ lưu game riêng được giữ.

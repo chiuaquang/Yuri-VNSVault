@@ -103,7 +103,7 @@
 | RPG Maker XP | `Data/Scripts.rxdata`, `Game.rgssad` | mkxp-z |
 | RPG Maker VX | `Data/Scripts.rvdata`, `Game.rgss2a` | mkxp-z |
 | RPG Maker VX Ace | `Data/Scripts.rvdata2`, `Game.rgss3a` | mkxp-z |
-| RPG Maker 2000 / 2003 | `RPG_RT.ldb`, `RPG_RT.lmt` | EasyRPG |
+| RPG Maker 2000 / 2003 | `RPG_RT.ldb`, `RPG_RT.lmt` | EasyRPG native ARM64 tích hợp |
 | Ren’Py PC | `.rpa`, `.rpy`, `.rpyc` | Plugin native ARM64 |
 | Ren’Py Web / HTML5 | `renpy.js`, `index.html` | WebView |
 | TyranoScript | `index.html`, `tyrano/` | WebView |

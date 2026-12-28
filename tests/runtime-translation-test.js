@@ -95,3 +95,33 @@ assert.equal(fb.drawText('text',0,0,100),'20px YuriSelectedFont,GameFont');
 assert.equal(fb.measureTextWidth('text'),'20px YuriSelectedFont,GameFont');
 assert.equal(fb.fontFace,'GameFont');
 console.log('PASS selected font reaches native MV/MZ bitmap rendering and measurement without changing game font state');
+
+// Real Bitmap hooks cover native menus/choices and arbitrary HUD/sprite text,
+// not just Window_Base.resetFontSettings. Nested measurement must scale once.
+const allFont={read:()=>({}),options:{displayMode:'original',selectedFont:false,fontScale:0.92,fontSizeExplicit:false},errors:[]};
+class AllBitmap {
+  constructor(){this.fontSize=30;this.fontFace='OriginalGame';this.fontBold=true;}
+  _makeFontNameText(){return this.fontSize+'px '+this.fontFace;}
+  drawText(t,x,y,w,h,a){return {text:t,size:this.fontSize,face:this._makeFontNameText(),measured:this.measureTextWidth(String(t)),bold:this.fontBold,align:a};}
+  measureTextWidth(t){return t.length*this.fontSize;}
+}
+const allCtx={...ctx,TsumigeyaAssist:allFont,Bitmap:AllBitmap,Window_Base:class {resetFontSettings(){} convertEscapeCharacters(t){return t;}},Game_Message:class {add(t){return t;}setChoices(){}}};
+allCtx.window=allCtx;vm.runInNewContext(source,allCtx);
+const any=new AllBitmap();
+assert.equal(any.drawText('HUD',0,0,1000,40,'center').size,30,'original font and size unchanged without explicit setting');
+const fontUrl='/__yuri_assist__/mv-font/11111111-1111-1111-1111-111111111111';
+assert(allFont.setMvAppearance({selectedFont:true,mvFontUrl:fontUrl,fontSizeExplicit:true,fontScale:0.5,wordWrap:true,wrapWidth:0.6}));
+for(const text of ['Menu','Choice','A\x1bC[1] controlled label',42]) {
+  const result=any.drawText(text,0,0,1000,40,'center');
+  assert.equal(result.size,15);assert.equal(result.face,'15px YuriMV-11111111-1111-1111-1111-111111111111,OriginalGame');
+  assert.equal(result.measured,String(text).length*15,'nested draw measurement scales exactly once');
+  assert.equal(result.text,text);assert.equal(result.align,'center');assert(result.bold);
+  assert.equal(any.fontSize,30);assert.equal(any.fontFace,'OriginalGame');
+}
+assert.equal(any.measureTextWidth('ABC'),45,'standalone native measure uses selected scale too');
+allFont.setMvAppearance({selectedFont:true,mvFontUrl:'/__yuri_assist__/mv-font/22222222-2222-2222-2222-222222222222',fontSizeExplicit:true,fontScale:.8,wordWrap:false,wrapWidth:1});
+assert.equal(any.drawText('Save',0,0,1000,40,'left').face,'24px YuriMV-22222222-2222-2222-2222-222222222222,OriginalGame');
+allFont.setMvAppearance({selectedFont:false,mvFontUrl:'',fontSizeExplicit:true,fontScale:1,wordWrap:false,wrapWidth:1});
+assert.equal(any.drawText('Save',0,0,1000,40,'left').face,'30px OriginalGame','live original font and original size restore');
+assert.equal(allFont.getDisplayMode(),'original','font controls do not enable translation');
+console.log('PASS all native MV/MZ text uses live relative font/size, numeric text, nested measurement, original mode and revision font switch');

@@ -35,7 +35,7 @@ public class RgssAssistUiTest {
   current.putInt("fontPercent",92);current.putInt("wrapPercent",100);current.putBoolean("wordWrap",true);
   java.util.concurrent.atomic.AtomicReference<android.os.Bundle> applied=new java.util.concurrent.atomic.AtomicReference<>();
   AlertDialog dialog=RgssTranslationUi.showLayout(a,current,extras->{applied.set(extras);try{AssistConfig.saveRgssLayout(a,g,extras.getString("fontId"),extras.getInt("fontPercent"),extras.getBoolean("wordWrap"),extras.getInt("wrapPercent"));}catch(Exception e){throw new AssertionError(e);}});
-  View root=dialog.getWindow().getDecorView();Spinner font=(Spinner)described(root,"Font bản dịch");SeekBar size=(SeekBar)described(root,"Cỡ chữ bản dịch"),width=(SeekBar)described(root,"Độ rộng xuống dòng");CheckBox wrap=(CheckBox)find(root,"Tự xuống dòng");
+  View root=dialog.getWindow().getDecorView();Spinner font=(Spinner)described(root,"Font chữ game");SeekBar size=(SeekBar)described(root,"Cỡ chữ game"),width=(SeekBar)described(root,"Độ rộng xuống dòng");CheckBox wrap=(CheckBox)find(root,"Tự xuống dòng");
   assertNotNull(font);assertNotNull(size);assertNotNull(width);assertNotNull(wrap);
   font.setSelection(2);org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();size.setProgress(28);wrap.setChecked(false);assertFalse(width.isEnabled());wrap.setChecked(true);assertTrue(width.isEnabled());width.setProgress(20);
   dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
