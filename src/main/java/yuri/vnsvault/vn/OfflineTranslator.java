@@ -10,39 +10,61 @@ import java.util.concurrent.*;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BooleanSupplier;
 import org.json.*;
+import yuri.vnsvault.shared.LiveRowFailure;
 
 /** One CPU-only llama.cpp model resident, shared by batch, live and signed Ren'Py broker. */
 final class OfflineTranslator {
  private static final ReentrantLock lock=new ReentrantLock(true);
  private static final ScheduledExecutorService idle=Executors.newSingleThreadScheduledExecutor(r->{Thread t=new Thread(r,"yuri-offline-idle");t.setDaemon(true);return t;});
  private static volatile Process process;private static volatile HttpURLConnection activeHttp;private static String modelId="",token="",address="";private static ScheduledFuture<?> expiry;
+ private static final java.util.regex.Pattern TEXT_BOUNDARY=java.util.regex.Pattern.compile(TranslationCore.PROTECTED.pattern()+"|\\r\\n|\\r|\\n");
+ private static final Set<String> ENGLISH_UI=new HashSet<>(Arrays.asList("choose","select","save","load","start","continue","open","close","cancel","back","next","skip","accept","reject","yes","no","exit","return","welcome","mood","trust","reputation","settings","inventory","help","confirm","new game","game over"));
+ private static List<String> naturalSpans(String value){
+  ArrayList<String> spans=new ArrayList<>();java.util.regex.Matcher m=TEXT_BOUNDARY.matcher(value);int p=0;
+  while(m.find()){spans.add(value.substring(p,m.start()));p=m.end();}spans.add(value.substring(p));return spans;
+ }
+ private static String cleanSpan(String input){return input.trim().toLowerCase(Locale.ROOT).replaceAll("^[\\p{P}\\s]+|[\\p{P}\\s]+$","").replaceAll("\\s+"," ");}
+ private static boolean recognizableEnglish(String clean){
+  if(ENGLISH_UI.contains(clean))return true;
+  if(clean.split(" ").length<2||!clean.matches("(?s).*[a-z].*"))return false;
+  return clean.matches("(?s).*(?:\\b(?:the|and|is|was|are|were|he|she|you|they|that|it|to|of|his|her|my|this|with|can't|please|choose|open|close|select|save|load|press)\\b).*");
+ }
  static boolean obviousUntranslated(String from,String to,String original,String output){
-  if(!"en".equals(from)||!"vi".equals(to))return false;
-  String clean=TranslationCore.PROTECTED.matcher(original).replaceAll(" ").trim();
-  // Leave short labels and proper names alone. A long English sentence repeated verbatim is not a translation.
-  return original.trim().equalsIgnoreCase(output.trim())&&clean.matches("(?s).*[A-Za-z].*")&&clean.split("\\s+").length>=5&&clean.matches("(?s).*(?i:\\b(the|and|is|was|are|were|he|she|you|they|that|it|to|of|his|her|my|this|with|can't)\\b).*");
+  if(!"en".equals(from)||!"vi".equals(to)||original==null||output==null)return false;
+  // If one visible segment remains unchanged across a protected token or
+  // newline, retranslate the missing prose. Do not reject isolated names,
+  // numeric values or control-only segments.
+  List<String> a=naturalSpans(original),b=naturalSpans(output);if(a.size()!=b.size())return false;
+  for(int i=0;i<a.size();i++){String s=cleanSpan(a.get(i)),t=cleanSpan(b.get(i));if(s.equals(t)&&recognizableEnglish(s))return true;}
+  return false;
  }
  static String gameText(Context c,String id,String from,String to,String original,BooleanSupplier stop)throws Exception{
   return gameText(c,id,from,to,original,stop,false);
  }
  static String gameText(Context c,String id,String from,String to,String original,BooleanSupplier stop,boolean live)throws Exception{
-  // Never send real inline engine tokens to a model. Keep full sentence
-  // context for plain text; for mixed dialogue mask tokens first and restore
-  // only exact markers. Small models that alter markers fall back to natural spans.
-  if(!TranslationCore.useful(original))throw new ProviderFailure("Bỏ qua mã game, không có văn bản để dịch.",false);
+  return gameTextWithRequest(from,to,original,text->request(c,id,from,to,text,stop,live));
+ }
+ /** Shared production text guard; transport is injected for host inference
+  * regression tests with the exact pinned GGUF model. */
+ static String gameTextWithRequest(String from,String to,String original,ProtectedTranslation.Translator inference)throws Exception{
+  if(!TranslationCore.useful(original))throw LiveRowFailure.skip();
   if(!TranslationCore.PROTECTED.matcher(original).find()&&!original.contains("\n")&&!original.contains("\r")){
-   String output=request(c,id,from,to,original,stop,live);
-   if(TranslationCore.valid(original,output))return output;
-   throw new ProtectedTranslation.InvalidResponse("Model không giữ đúng văn bản.");
+   String output=inference.translate(original);
+   if(TranslationCore.valid(original,output)&&!obviousUntranslated(from,to,original,output))return output;
+   throw LiveRowFailure.invalid();
   }
   ProtectedTranslation.Batch masked=ProtectedTranslation.mask(Collections.singletonList(original));
   try{
-   String output=request(c,id,from,to,masked.inputs.get(0),stop,live);
+   String output=inference.translate(masked.inputs.get(0));
    String restored=masked.restore(Collections.singletonList(output)).get(0);
    if(TranslationCore.valid(original,restored)&&!obviousUntranslated(from,to,original,restored))return restored;
-  }catch(ProviderFailure ex){if(ex.stop||ex.busy)throw ex;}
-  String safe=ProtectedTranslation.translate(original,text->request(c,id,from,to,text,stop,live));
-  if(!TranslationCore.valid(original,safe)||obviousUntranslated(from,to,original,safe))throw new ProtectedTranslation.InvalidResponse("Model không giữ đúng mã game hoặc chưa dịch.");
+  }catch(LiveRowFailure row){if(!LiveRowFailure.INVALID.equals(row.kind))throw row;}
+  catch(Exception malformed){if(!ProtectedTranslation.invalid(malformed))throw malformed;}
+  // A local model can mutate placeholder markers. Retry only natural
+  // spans, not the same unsafe result; a real service/transport error is
+  // not a reason to resend the row.
+  String safe=ProtectedTranslation.translate(original,inference);
+  if(!TranslationCore.valid(original,safe)||obviousUntranslated(from,to,original,safe))throw LiveRowFailure.invalid();
   return safe;
  }
  static String request(Context c,String id,String from,String to,String text,BooleanSupplier cancelled)throws Exception{
@@ -53,7 +75,7 @@ final class OfflineTranslator {
   if(Build.VERSION.SDK_INT<28)throw new ProviderFailure("Model GGUF cần Android 9 trở lên.",true);
   if(text.length()>2400)throw new ProtectedTranslation.InvalidResponse("Đoạn văn quá dài với model nhẹ; hãy chia đoạn.");
   // Never permit raw protocol delimiters as input.
-  if(text.contains("<|")||text.contains("[plamo-translate]"))throw new ProviderFailure("Văn bản chứa mã điều khiển model.",false);
+  if(text.contains("<|")||text.contains("[plamo-translate]"))throw LiveRowFailure.skip();
   if(live){if(!lock.tryLock(2,TimeUnit.SECONDS))throw ProviderFailure.busy("Model ngoại tuyến đang xử lý câu khác; sẽ thử lại");}
   else lock.lockInterruptibly();
   final java.util.concurrent.atomic.AtomicBoolean running=new java.util.concurrent.atomic.AtomicBoolean(true);
@@ -68,7 +90,7 @@ final class OfflineTranslator {
    JSONObject response=http(s==OfflineModels.ZHIYI?"/completion":"/v1/chat/completions",payload,120000);
    OfflineModels.cancel(cancelled);
    String output=parse(s,response).trim();
-   if(output.isEmpty()||output.contains("<|")||output.contains("[plamo-translate]")||obviousUntranslated(from,to,text,output))throw new ProviderFailure("Model trả bản dịch không hợp lệ.",false);
+   if(output.isEmpty()||output.contains("<|")||output.contains("[plamo-translate]")||obviousUntranslated(from,to,text,output))throw LiveRowFailure.invalid();
    return output;
   }catch(InterruptedIOException | InterruptedException e){stopLocked();throw e;}catch(Exception e){if(process!=null&&!process.isAlive())stopLocked();throw e;}
   finally{running.set(false);watchdog.cancel(false);expiry=idle.schedule(()->{if(lock.tryLock())try{stopLocked();}finally{lock.unlock();}},90,TimeUnit.SECONDS);lock.unlock();}
@@ -79,8 +101,8 @@ final class OfflineTranslator {
   return new JSONObject().put("messages",new JSONArray().put(new JSONObject().put("role","system").put("content","[plamo-translate]\ntarget_lang="+t+"\nsource_lang="+f+"\n---")).put(new JSONObject().put("role","user").put("content",text))).put("temperature",0).put("max_tokens",768);
  }
  static String parse(OfflineModels.Spec s,JSONObject response)throws Exception {
-  if(s==OfflineModels.ZHIYI){if(response.optBoolean("truncated")||"limit".equals(response.optString("stop_type")))throw new IOException("Model trả bản dịch bị cắt");return response.getString("content");}
-  JSONObject choice=response.getJSONArray("choices").getJSONObject(0);if("length".equals(choice.optString("finish_reason")))throw new IOException("Model trả bản dịch bị cắt");return choice.getJSONObject("message").getString("content");
+  if(s==OfflineModels.ZHIYI){if(response.optBoolean("truncated")||"limit".equals(response.optString("stop_type")))throw LiveRowFailure.invalid();return response.getString("content");}
+  JSONObject choice=response.getJSONArray("choices").getJSONObject(0);if("length".equals(choice.optString("finish_reason")))throw LiveRowFailure.invalid();return choice.getJSONObject("message").getString("content");
  }
  static void ensure(Context context,OfflineModels.Spec s,BooleanSupplier stop)throws Exception{
   if(process!=null&&process.isAlive()&&modelId.equals(s.id))return;

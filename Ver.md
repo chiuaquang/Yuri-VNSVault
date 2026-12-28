@@ -6,7 +6,8 @@ Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 - Ren’Py: chỉ dịch tên chỉ số hiển thị như Mood (6/10), giữ nguyên số động và dùng chung từ điển tên thay vì dịch lại mỗi khi giá trị thay đổi.
 - Phân biệt văn bản không phù hợp, bản dịch không giữ mã hoặc câu tạm hoãn với lỗi kết nối, giới hạn tốc độ hay xác thực. Lỗi từng câu không dừng toàn bộ hàng chờ; giữ nguyên bản gốc của câu chưa an toàn và tiếp tục câu khác. Giới hạn số lần thử riêng.
 - Dùng chung bộ lọc mã, biến, tag, đường dẫn và lệnh script trước khi gửi văn bản cho các model. Nhận diện đích đã dịch để không gửi lại văn bản, cập nhật chỉ mục khi sửa tay. Không bỏ kiểm tra an toàn để ép dịch.
-- Kiểm thử cả đường dịch trực tiếp và Xưởng Việt hóa, giữ nguyên bản dịch đã lưu. Chưa xác nhận trên điện thoại Android thực tế.
+- Sửa nhận diện mã xuống dòng liền từ (ví dụ `\nChoose`), tách mã khỏi phần chữ. Với Zhiyi/Lingva, kết quả nửa chừng/thiếu mã là lỗi của câu, thử lại đoạn chữ an toàn; không dừng model khi chỉ có một câu lỗi.
+- Kiểm thử thực tế GGUF Zhiyi 0.5B Q4_K_M trên CPU Linux hai luồng, 8/8 mẫu đạt, giữ nguyên tag, biến và mã xuống dòng. Kiểm thử cả đường dịch trực tiếp và Xưởng Việt hóa, giữ bản dịch đã lưu. Chưa xác nhận trên điện thoại Android thực tế.
 
 ## 0.2.60 — Bản dịch hiện ngay và chọn ngôn ngữ trong Trợ giúp
 - Ren’Py: tra bản dịch đã lưu cả khi dấu phần trăm trong script là `%%` nhưng văn bản đang chơi chỉ có `%`. Giữ nguyên mã, biến, bản sửa tay và định dạng RPY, không cần dịch lại những câu đã có.

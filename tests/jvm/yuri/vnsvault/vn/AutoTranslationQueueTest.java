@@ -134,6 +134,23 @@ public final class AutoTranslationQueueTest {
   List<String> typedRows=new ArrayList<>();for(int i=0;i<10;i++)typedRows.add("Bad example "+i);typedRows.add("Later good dialogue");
   r=AutoTranslationQueue.run(typedRows,1,b->{if(b.get(0).startsWith("Bad"))throw yuri.vnsvault.shared.LiveRowFailure.skip();return Collections.singletonList("Câu sau");},s,c);
   ok(!r.stopped&&r.remaining==10&&"Câu sau".equals(s.values.get("Later good dialogue")),"Typed row skip never trips workshop provider circuit");
+  // Zhiyi may preserve all markers but leave a trailing English segment.
+  // Run the same production guard with a deterministic model transport.
+  String zhiyiRaw="Open the door.\\nChoose [item].";
+  int[] zhiyiCalls={0};
+  String zhiyiOutput=OfflineTranslator.gameTextWithRequest("en","vi",zhiyiRaw,part->{
+   zhiyiCalls[0]++;
+   if(part.contains("YURI_PH"))return part.replace("Open the door.","Mở cửa.");
+   return part.replace("Open the door.","Mở cửa.").replace("Choose","Chọn");
+  });
+  ok(zhiyiOutput.equals("Mở cửa.\\nChọn [item].")&&zhiyiCalls[0]==3,"Offline model retries only natural spans when a masked translation leaves English");
+  ok(!OfflineTranslator.obviousUntranslated("en","vi","Prince Phobos","Prince Phobos"),"Proper names may remain unchanged");
+  ok(OfflineTranslator.obviousUntranslated("en","vi","Choose","Choose"),"Known untranslated menu label is rejected");
+  int beforeCode=zhiyiCalls[0];
+  try{OfflineTranslator.gameTextWithRequest("en","vi","$ money = 7",part->{zhiyiCalls[0]++;return "not allowed";});throw new AssertionError("code went to model");}
+  catch(yuri.vnsvault.shared.LiveRowFailure e){ok(e.kind.equals("skip")&&zhiyiCalls[0]==beforeCode,"Offline script assignment rejected before model call");}
+  try{OfflineTranslator.parse(OfflineModels.ZHIYI,new JSONObject().put("stop_type","limit").put("content","partial"));throw new AssertionError("truncated output");}
+  catch(yuri.vnsvault.shared.LiveRowFailure e){ok(e.kind.equals("invalid"),"Offline truncated result is a row error, not service outage");}
   File temp=File.createTempFile("auto-dict-test-",".json");temp.delete();
   try{
    ManualDictionary.mergeMissing(temp,Collections.singletonMap("A","Bản đã duyệt"));

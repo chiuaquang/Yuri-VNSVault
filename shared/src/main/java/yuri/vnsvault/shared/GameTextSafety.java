@@ -11,7 +11,7 @@ public final class GameTextSafety {
     private static final String MARKER = "(?:【[A-Z]{1,8}[-_]?\\d{1,8}[A-Z]*】|\\[[A-Z]{1,8}[-_]?\\d{1,8}[A-Z]*\\]|[①-⑳◆◇■□])";
     private static final String ID = "(?:[A-Za-z]{1,8}\\d{1,8}[A-Za-z]{0,5}|(?:B?\\d{1,4}F)|[A-Za-z]{1,8}[-_]\\d{1,8})";
     public static final Pattern PROTECTED = Pattern.compile(
-            "\\\\(?:[A-Za-z]+(?:\\[[^\\]\\r\\n]*\\])?|#\\[[^\\]\\r\\n]*\\]|[^\\r\\n])"+
+            "\\\\(?:[nrt](?=[A-Z])|[A-Za-z]+(?:\\[[^\\]\\r\\n]*\\])?|#\\[[^\\]\\r\\n]*\\]|[^\\r\\n])"+
             "|#(?:[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})\\b|%\\{[^{}\\r\\n]+\\}|\\{\\{[^{}\\r\\n]*\\}\\}|\\{[^{}\\r\\n]*\\}|\\[[^\\[\\]\\r\\n]*\\]|<[/!?]?[A-Za-z_][^<>\\r\\n]*>"+
             "|%(?:\\([^)]+\\))?(?:\\d+\\$)?[#0 +\\-]*[0-9]*(?:\\.[0-9]+)?[sdifoxXegc%]|%\\d+|%[SOVU]"+
             "|\\$[A-Za-z_][A-Za-z_0-9]*(?:\\.[A-Za-z_][A-Za-z_0-9]*)*"+
@@ -21,7 +21,7 @@ public final class GameTextSafety {
     private static final Pattern STANDALONE_ID = Pattern.compile("(?i)(?:"+ID+"|battlebacks?\\s*[12]?|autotiles|tilesets|[a-z][a-z0-9]*_[a-z0-9_-]+)");
     private static final Pattern FILE_NAME = Pattern.compile("(?i)\\S+\\."+EXT+"(?:\\s*)$");
     private static final Pattern SCRIPT = Pattern.compile(
-            "(?is)^(?:[@#]|//|/\\*|\\*/|<!--|\\$[A-Za-z_]|(?:function|def|class)\\s+[A-Za-z_][\\w.]*\\s*[(:]|(?:var|let|const)\\s+[A-Za-z_][\\w.]*\\s*[=;]|(?:if|while|for|switch|eval)\\s*\\(|[A-Za-z_][\\w.:]*\\s*\\([^)]*\\)\\s*;?|[A-Za-z_$][\\w.$\\[\\]']*\\s*(?:=|\\+=|-=|==|===|=>)\\s*.+|(?:return|yield|require|import|include)\\s+['\"]).*");
+            "(?is)^(?:[@#]|//|/\\*|\\*/|<!--|\\$[A-Za-z_]|\\$\\s+[A-Za-z_][\\w.]*\\s*(?:=|[+*/%-]=|\\()|(?:function|def|class)\\s+[A-Za-z_][\\w.]*\\s*[(:]|(?:var|let|const)\\s+[A-Za-z_][\\w.]*\\s*[=;]|(?:if|while|for|switch|eval)\\s*\\(|[A-Za-z_][\\w.:]*\\s*\\([^)]*\\)\\s*;?|[A-Za-z_$][\\w.$\\[\\]']*\\s*(?:=|\\+=|-=|==|===|=>)\\s*.+|(?:return|yield|require|import|include)\\s+['\"]).*");
     // Ruby/RGSS command syntax that is not covered by JS-style if(...)
     // detection. Require syntactic markers; ordinary English "If you..."
     // and UI labels such as "End" or "Return" remain visible text.

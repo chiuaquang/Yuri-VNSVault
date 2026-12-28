@@ -3,7 +3,7 @@ import java.util.*;import java.util.regex.*;
 import yuri.vnsvault.shared.GameTextSafety;
 /** Translate natural-language spans only, preserving Ren'Py tags and interpolation. */
 public final class NativeText {
- private static final Pattern TOKEN=Pattern.compile("\\{[^{}\\r\\n]*\\}|\\[[^\\[\\]\\r\\n]*\\]|\\\\(?:[A-Za-z]+(?:\\[[^\\]\\r\\n]*\\])?|[^\\r\\n])|%(?:\\([^)]+\\))?[#0 +\\-]*[0-9]*(?:\\.[0-9]+)?[sdifoxXegc%]|\\r\\n|\\r|\\n");
+ private static final Pattern TOKEN=Pattern.compile("\\{[^{}\\r\\n]*\\}|\\[[^\\[\\]\\r\\n]*\\]|\\\\(?:[nrt](?=[A-Z])|[A-Za-z]+(?:\\[[^\\]\\r\\n]*\\])?|[^\\r\\n])|%(?:\\([^)]+\\))?[#0 +\\-]*[0-9]*(?:\\.[0-9]+)?[sdifoxXegc%]|\\r\\n|\\r|\\n");
  private static final Pattern SAFE_TOKEN=Pattern.compile(GameTextSafety.PROTECTED.pattern()+"|\\r\\n|\\r|\\n");
  private static final Pattern SCRIPT_LINE=Pattern.compile("(?i)^(?:\\$\\s*[A-Za-z_][A-Za-z0-9_.]*\\s*(?:=|[+*/%-]=|\\()(?s:.*)|label\\s+[A-Za-z_][A-Za-z0-9_]*\\s*:|(?:jump|call|show|hide|scene)\\s+[A-Za-z0-9]*_[A-Za-z0-9_]+(?:\\s+[^\\r\\n]*)?)$");
  // Rendered status counters such as "Mood (6/10)" look like a
