@@ -156,16 +156,19 @@ public final class MlKitBridge {
   throw new ProviderFailure("ML Kit chưa tải: "+String.join(", ",labels)+". Tải ngôn ngữ ở Cài đặt → Models trước khi dịch.",true);
  }
  public static String preparationStatus(){MlKitModelWorkflow.Progress p=pairStatus;return p==null?"":phaseName(p.phase)+" • "+p.code+" • "+p.verified+"/"+p.total+" model";}
- private static final Object LANGUAGE_ID_LOCK=new Object();
+ private static final java.util.concurrent.locks.ReentrantLock LANGUAGE_ID_LOCK=new java.util.concurrent.locks.ReentrantLock();
  private static LanguageIdentifier liveLanguageIdentifier;
+ private static String detectLocked(String text,int timeout)throws Exception{
+  if(liveLanguageIdentifier==null)liveLanguageIdentifier=LanguageIdentification.getClient();
+  try{return waitTask(liveLanguageIdentifier.identifyLanguage(text),timeout);}
+  catch(Exception e){try{liveLanguageIdentifier.close();}catch(Exception ignored){}liveLanguageIdentifier=null;throw e;}
+ }
  public static String detect(String text)throws Exception{
-  // Keep one process-local LanguageIdentifier across individual sentence
-  // requests rather than repeatedly constructing an SDK model client.
-  synchronized(LANGUAGE_ID_LOCK){
-   if(liveLanguageIdentifier==null)liveLanguageIdentifier=LanguageIdentification.getClient();
-   try{return waitTask(liveLanguageIdentifier.identifyLanguage(text),10000);}
-   catch(Exception e){try{liveLanguageIdentifier.close();}catch(Exception ignored){}liveLanguageIdentifier=null;throw e;}
-  }
+  LANGUAGE_ID_LOCK.lockInterruptibly();try{return detectLocked(text,10000);}finally{LANGUAGE_ID_LOCK.unlock();}
+ }
+ public static String detectQuick(String text)throws Exception{
+  if(!LANGUAGE_ID_LOCK.tryLock(200,java.util.concurrent.TimeUnit.MILLISECONDS))return "und";
+  try{return detectLocked(text,1500);}finally{LANGUAGE_ID_LOCK.unlock();}
  }
  public static ArrayList<String> englishLines(List<String> lines)throws Exception{
   ArrayList<String> accepted=new ArrayList<>();LanguageIdentifier identifier=LanguageIdentification.getClient(new LanguageIdentificationOptions.Builder().setConfidenceThreshold(.60f).build());

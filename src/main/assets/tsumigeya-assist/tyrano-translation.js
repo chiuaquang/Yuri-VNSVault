@@ -80,6 +80,7 @@
             // A workshop save may finish while a live request is queued.
             pending.forEach(function(q,t){if(known(t)!==null){q.resolve(known(t));pending.delete(t);}});
             missing=missing.filter(function(t){return known(t)===null;});missingSet=new Set(missing);
+            if(activeDisplay)tryLateDisplay(activeDisplay);
         }
     };
     assist.dictionaryCount=function(){return Object.keys(dictionary).length;};
@@ -90,7 +91,7 @@
     // Android live translation: reuse the token-protected LocalServer provider.
     // Serialize small urgent batches, deduplicate, and never wait indefinitely.
     var enabled=false, generation=0, pending=new Map(), recent=new Map(), cooldown=new Map();
-    var running=false, timer=0, lastError='', activeText='', activeValue='';
+    var running=false, timer=0, lastError=opts.liveError||'', activeText='', activeValue='', activeDisplay=null;
     function setEnabled(on) {
         enabled=!!on;generation++;running=false;clearTimeout(timer);timer=0;lastError='';
         pending.forEach(function(q){q.resolve(known(q.text)||q.text);});pending.clear();cooldown.clear();
@@ -117,7 +118,8 @@
         if(!enabled||running)return;
         var items=Array.from(pending.values()).filter(function(q){return !q.inflight;});
         items.sort(function(a,b){return Number(b.urgent)-Number(a.urgent);});
-        items=items.slice(0,8);if(!items.length)return;
+        // Send the active line separately from speculative rows (serial providers).
+        items=items.slice(0,1);if(!items.length)return;
         running=true;var ticket=generation, delay=45;
         items.forEach(function(q){q.inflight=true;});
         fetch('/__yuri_assist__/live',{method:'POST',headers:{'Content-Type':'application/json','X-Tsumigeya-Token':window.__TSUMIGEYA_TOKEN__},body:JSON.stringify({texts:items.map(function(q){return q.text;})})})
@@ -130,6 +132,7 @@
                 if(has(found,q.text)&&pair(q.text,found[q.text])&&exact(q.text)===null){
                     Object.defineProperty(dictionary,q.text,{value:found[q.text],enumerable:true,writable:true,configurable:true});
                     targets[found[q.text]]=true;
+                    if(activeDisplay&&activeDisplay.source===q.text)tryLateDisplay(activeDisplay);
                 }
                 var value=known(q.text);
                 if(value!==null){pending.delete(q.text);q.resolve(value);return;}
@@ -162,14 +165,55 @@
             if(!item||!/^(?:l|p|r|cm|er|ct|font|resetfont|chara_ptext)$/.test(item.name))break;
         }
     }
+    function isOn(value){return value===true||value==="true";}
+    function plain(text){return typeof text==='string'&&!/[<>\[\]{}\\$%\r\n]/.test(text);}
+    function currentSpan(kag){
+        try{
+            var jq=kag.getMessageInnerLayer(),inner=jq&&jq[0];
+            if(!inner||typeof inner.querySelectorAll!=='function')return null;
+            var spans=inner.querySelectorAll('.current_span');
+            return spans.length===1?spans[0]:null;
+        }catch(_){return null;}
+    }
+    function tryLateDisplay(record){
+        if(!record||record!==activeDisplay||displayMode==='original'||record.rendered!==record.source||!plain(record.source))return;
+        var value=exact(record.source);
+        if(value===null||value===record.source||!plain(value))return;
+        var kag=record.kag,stat=kag&&kag.stat,ftag=kag&&kag.ftag;
+        if(!stat||!ftag||!record.ctx||ftag.array_tag!==record.ctx.list||stat.current_scenario!==record.ctx.storage)return;
+        var index=ftag.current_order_index;
+        if(!Number.isInteger(index)||index<record.ctx.idx||index>record.ctx.idx+3)return;
+        for(var n=record.ctx.idx+1;n<=index;n++){var tag=record.ctx.list[n];if(!tag||!/^(?:l|p|r|wait)$/.test(tag.name))return;}
+        var adding=stat.is_adding_text;
+        if(adding!==true&&adding!==false&&adding!=="true"&&adding!=="false")return;
+        if(isOn(adding)){
+            if(!record.retry&&record.attempts<20){record.attempts++;record.retry=setTimeout(function(){record.retry=0;tryLateDisplay(record);},100);}
+            return;
+        }
+        if(isOn(stat.is_script)||isOn(stat.is_html)||isOn(stat.is_skip)||isOn(stat.is_auto))return;
+        var span=record.span||currentSpan(kag);
+        if(!span||span!==currentSpan(kag)||span.isConnected===false||span.textContent!==record.source)return;
+        if(typeof span.getClientRects==='function'&&!span.getClientRects().length)return;
+        if(span.querySelectorAll){
+            var children=span.querySelectorAll('*');
+            for(var i=0;i<children.length;i++){
+                var child=children[i],cls=typeof child.className==='string'?child.className:'';
+                if(String(child.tagName).toUpperCase()!=='SPAN'||(cls&&!/^(?:char|character)(?:\s+(?:char|character))*$/.test(cls)))return;
+                if(child.getAttribute&&(child.getAttribute('onclick')||child.getAttribute('id')||child.getAttribute('data-event-tag')))return;
+            }
+        }
+        // Never replay a native scenario tag; only update the same plain span.
+        span.textContent=value;record.rendered=value;activeValue=value;
+    }
     function wrap(tags) {
         if (!tags) return;
         [['text', 'val'], ['glink', 'text'], ['ptext', 'text'], ['button', 'text']].forEach(function (entry) {
             var tag = tags[entry[0]]; if (!tag || typeof tag.start !== 'function' || tag.start.tsumigeyaTranslated) return;
             var start = tag.start;
             tag.start = function (parameters) {
-                var self=this, name=entry[0], field=entry[1], kag=self.kag || (window.TYRANO && TYRANO.kag);
-                if(!parameters||kag&&kag.stat&&(kag.stat.is_script||kag.stat.is_html))return start.call(self,parameters);
+                var self=this, name=entry[0], field=entry[1], kag=self.kag || (window.TYRANO && window.TYRANO.kag);
+                if(name==='text')activeDisplay=null;
+                if(!parameters||kag&&kag.stat&&(isOn(kag.stat.is_script)||isOn(kag.stat.is_html)))return start.call(self,parameters);
                 var text=parameters[field];
                 if(!useful(text)||displayMode==='original')return start.call(self,parameters);
                 remember(text);
@@ -177,8 +221,11 @@
                 function render(){
                     var copy=Object.assign({},parameters);
                     copy[field]=translate(text);
-                    if(name==='text'){activeText=text;activeValue=copy[field];}
-                    return start.call(self,copy);
+                    var record=null;
+                    if(name==='text'){activeText=text;activeValue=copy[field];record={source:text,rendered:copy[field],kag:kag,ctx:ctx,span:null,retry:0,attempts:0};activeDisplay=record;}
+                    var result=start.call(self,copy);
+                    if(record&&record===activeDisplay){record.span=currentSpan(kag);tryLateDisplay(record);}
+                    return result;
                 }
                 if(cached!==null){prefetch(ctx);return render();}
                 capture(text);
@@ -187,7 +234,7 @@
                 // Custom plugin invocations and fast skip stay synchronous.
                 // For an actual serial scenario tag, hold only this one tag
                 // for a short bounded interval; never replay it after render.
-                if(!ctx||kag.stat&&(kag.stat.is_skip||kag.stat.is_auto))return render();
+                if(!ctx||kag.stat&&(isOn(kag.stat.is_skip)||isOn(kag.stat.is_auto)))return render();
                 var settled=false;
                 function finish(){
                     if(settled)return;settled=true;clearTimeout(deadline);
@@ -204,14 +251,14 @@
     window.__YuriLive={
         setEnabled:setEnabled,isEnabled:function(){return enabled;},
         editingEntries:function(){return Array.from(recent.keys()).reverse().map(function(t){return {source:t,translation:exact(t)||''};});},
-        applyManual:function(t,v){if(!pair(t,v))return false;Object.defineProperty(dictionary,t,{value:v,enumerable:true,writable:true,configurable:true});rebuildTargets();remember(t);return true;},
+        applyManual:function(t,v){if(!pair(t,v))return false;Object.defineProperty(dictionary,t,{value:v,enumerable:true,writable:true,configurable:true});rebuildTargets();remember(t);if(activeDisplay&&activeDisplay.source===t)tryLateDisplay(activeDisplay);return true;},
         status:function(){var saved=activeText&&exact(activeText)!==null?1:0;return {live:enabled,mode:displayMode,pending:pending.size,lines:activeText?1:0,saved:saved,applied:saved&&activeValue===exact(activeText)?1:0,error:lastError};}
     };
     if(opts.liveTranslation)setEnabled(true);
     if (window.tyrano && window.tyrano.plugin && window.tyrano.plugin.kag) wrap(window.tyrano.plugin.kag.tag);
     function hook() {
-        if (!window.TYRANO || !TYRANO.kag || !TYRANO.kag.ftag) return;
-        var tags = TYRANO.kag.ftag.master_tag;
+        if (!window.TYRANO || !window.TYRANO.kag || !window.TYRANO.kag.ftag) return;
+        var tags = window.TYRANO.kag.ftag.master_tag;
         if (!tags || !tags.text) return;
         wrap(tags); hooked = true; assist.translationReady=true; clearInterval(poll);
     }
