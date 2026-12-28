@@ -27,7 +27,7 @@ final class BackgroundGameImport {
     if(!Files.isSymbolicLink(marker.toPath())&&marker.isFile()&&marker.length()<128&&token.equals(new String(Files.readAllBytes(marker.toPath()),java.nio.charset.StandardCharsets.UTF_8)))deleteOwned(f);
    }
   }catch(Exception ignored){}
-  p.edit().clear().commit();
+  p.edit().remove("stage").remove("token").commit();
  }
  static ArrayList<Game> extract(Context c,Uri uri,boolean folder,char[] password,String targetEngine,ImportProgress progress,Commit commit)throws Exception{
   if(!access(c))throw new IOException("Chưa cấp quyền lưu game vào "+root());
@@ -71,7 +71,7 @@ final class BackgroundGameImport {
   }finally{
    // Delete only the stage allocated by this task. If publication unexpectedly
    // fails after moving, retain its marker instead of touching a user game.
-   deleteOwned(stage);journal(c).edit().clear().commit();
+   deleteOwned(stage);journal(c).edit().remove("stage").remove("token").commit();
   }
  }
  private static String publishedName(String value){
