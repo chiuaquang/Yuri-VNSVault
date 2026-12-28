@@ -44,4 +44,42 @@ public class RgssAssistUiTest {
   org.json.JSONObject config=new org.json.JSONObject(TranslationCore.read(new File(AssistConfig.directory(a,g),"config.json")));
   assertEquals("Noto Serif",config.getString("fontFamily"));assertEquals(.78,config.getDouble("fontScale"),.0001);assertEquals(.7,config.getDouble("wrapWidth"),.0001);assertTrue(config.getBoolean("wordWrap"));
  }
+
+ @Test @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+ public void gameDetailEngineHelpPanelsPersistAndRender()throws Exception{
+  org.robolectric.RuntimeEnvironment.getApplication().getSharedPreferences("appearance",0).edit().putString("mode","Tối").commit();
+  MainActivity a=Robolectric.buildActivity(MainActivity.class).setup().get();
+  String[] engines={"RPG Maker 2000/2003","TyranoScript","NScripter"};
+  String[] names={"easy-assist","tyrano-assist","ons-assist"};
+  android.content.SharedPreferences p=a.getSharedPreferences("translation",0);
+  for(int i=0;i<engines.length;i++){
+   Game g=new Game("Demo",engines[i],new File(a.getCacheDir(),names[i]),"");
+   p.edit().putString(g.id+"-source-lang","en").putString(g.id+"-target-lang","vi").putBoolean(g.id,true).commit();
+   ModelSettings.setGameChoice(a,g,"mlkit");
+   a.assistMenu(g);AlertDialog dialog=ShadowAlertDialog.getLatestAlertDialog();assertNotNull(dialog);
+   View v=dialog.getWindow().getDecorView();
+   assertNotNull(find(v,"Chức năng trong game"));assertNotNull(find(v,"Dịch trực tiếp"));assertNotNull(find(v,"Hiển thị bản dịch"));
+   assertNotNull(described(v,"Chọn font game"));
+   CheckBox tr=(CheckBox)find(v,"Bật Việt hóa khi chơi"),live=(CheckBox)find(v,"Tự dịch văn bản chưa có bản dịch");
+   assertNotNull(tr);assertNotNull(live);tr.setChecked(true);
+   if(i==0)assertEquals(EasyRpgNative.installed(a),live.isEnabled());else assertTrue(live.isEnabled());
+   if(live.isEnabled())live.setChecked(true);
+   CheckBox wrap=(CheckBox)find(v,"Tự xuống dòng hội thoại");
+   if(i<2){assertNotNull(wrap);wrap.setChecked(false);wrap.setChecked(true);}else assertNull(wrap);
+   CheckBox cheat=(CheckBox)find(v,"Bật Trainer / Cheat mod");
+   if(i==1){assertNotNull(cheat);cheat.setChecked(true);SeekBar width=(SeekBar)described(v,"Độ rộng xuống dòng"),size=(SeekBar)described(v,"Cỡ chữ game");assertNotNull(width);assertNotNull(size);width.setProgress(20);size.setProgress(30);}else assertNull(cheat);
+   org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+   int w=786,maxH=1500;
+   v.measure(View.MeasureSpec.makeMeasureSpec(w,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(maxH,View.MeasureSpec.AT_MOST));int h=Math.max(1,v.getMeasuredHeight());v.layout(0,0,w,h);
+   android.graphics.Bitmap bmp=android.graphics.Bitmap.createBitmap(w,h,android.graphics.Bitmap.Config.ARGB_8888);v.draw(new android.graphics.Canvas(bmp));
+   File directory=new File("build/controls-preview");assertTrue(directory.isDirectory()||directory.mkdirs());try(java.io.FileOutputStream out=new java.io.FileOutputStream(new File(directory,names[i]+".png"))){assertTrue(bmp.compress(android.graphics.Bitmap.CompressFormat.PNG,100,out));}
+   dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+   assertTrue(p.getBoolean(g.id,false));
+   if(i==0){assertTrue(p.getBoolean(g.id+"-wrap",false));assertEquals(EasyRpgNative.installed(a),p.getBoolean(g.id+"-easy-live",false));}
+   if(i==1){assertTrue(p.getBoolean(g.id+"-live",false));assertTrue(p.getBoolean(g.id+"-trainer",false));assertTrue(p.getBoolean(g.id+"-tyrano-appearance",false));assertEquals(70,p.getInt(g.id+"-wrap-width",0));assertEquals(.80f,p.getFloat(g.id+"-font",0),.001f);}
+   if(i==2)assertTrue(p.getBoolean(g.id+"-ons-live",false));
+   dialog.dismiss();
+  }
+  a.finish();
+ }
 }

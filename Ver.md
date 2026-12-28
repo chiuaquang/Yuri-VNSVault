@@ -6,6 +6,7 @@ Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 - Tích hợp native EasyRPG SDL3 ARM64 trực tiếp trong APK chính; không cần cài Yuri EasyRPG riêng. SDL3 dùng namespace Java/JNI riêng và tiến trình riêng, giữ nguyên SDL2 của RGSS. Import/đường dẫn, model, bản dịch PO và live, RTP đồ họa và save vẫn áp dụng theo từng game. Dữ liệu cũ được đồng bộ có kiểm tra nếu bản runtime 0.2.53 cũ vẫn còn cài.
 - MV/MZ/XP/VX/VX Ace: chỉnh font và tỷ lệ chữ khi đang chơi cho chữ do engine vẽ (thoại, lựa chọn, menu, HUD); chỉnh Word Wrap trong menu Việt hóa. Chữ vẽ sẵn trong hình không thay đổi; với cửa sổ đã vẽ có thể cần mở lại cửa sổ hoặc sang trang mới.
 - Làm mới menu trong game EasyRPG, TyranoScript và ONScripter theo phong cách Yuri/RPG Maker, nhóm điều khiển, Việt hóa, cài đặt, chức năng trò chơi; giữ các thao tác thực của engine và thông báo khi cần lưu/mở lại.
+- Đồng bộ giao diện Trợ giúp/Việt hóa trong chi tiết game EasyRPG, TyranoScript và ONScripter theo các thẻ giống RPG Maker, với chức năng/model/hiển thị và tùy chọn thực sự được engine hỗ trợ.
 - Kiểm tra trên thiết bị Android thực tế vẫn cần thiết.
 
 ## 0.2.53 — Dịch trực tiếp và cải thiện engine (bản đang kiểm tra)

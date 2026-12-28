@@ -109,7 +109,7 @@ public class ControlPalettePreviewTest {
   assertEquals(Arrays.asList(names),calls);
   menu.showTools();layout(root);long now=android.os.SystemClock.uptimeMillis();
   MotionEvent down=MotionEvent.obtain(now,now,MotionEvent.ACTION_DOWN,80,120,0),up=MotionEvent.obtain(now,now+20,MotionEvent.ACTION_UP,80,120,0);
-  root.dispatchTouchEvent(down);root.dispatchTouchEvent(up);down.recycle();up.recycle();assertFalse(menu.isOpen());assertEquals("Outside drawer closes instead of advancing dialogue",0,gameTouches.get());
+  assertTrue(root.dispatchTouchEvent(down));assertTrue(root.dispatchTouchEvent(up));down.recycle();up.recycle();Shadows.shadowOf(Looper.getMainLooper()).idle();assertFalse(menu.isOpen());assertEquals("Outside drawer closes instead of advancing dialogue",0,gameTouches.get());
   // The legacy icon-only mode never inherits Tyrano grouping/scrim.
   menu.setToolDrawer("","","");menu.showTools();layout(root);assertNull(findText(menu,"VIỆT HÓA"));assertNull(find(menu,"Chạm ngoài để đóng menu"));assertNotNull(find(menu,"Trainer"));menu.close();a.finish();
  }
