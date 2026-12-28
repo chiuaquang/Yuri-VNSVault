@@ -1,9 +1,9 @@
 (function () {
     'use strict';
     var assist = window.TsumigeyaAssist, dictionary = assist.read('translations.json') || {}, targets = Object.create(null), missing = [], missingSet = new Set(), missingDirty = false, fs = null, directory = null, hooked = false;
-    var dictionaryStat = null, opts = assist.options || {}, trimmed = Object.create(null), newlineAliases=Object.create(null);
+    var dictionaryStat = null, opts = assist.options || {}, trimmed = Object.create(null), newlineAliases=Object.create(null), approved=Object.create(null);
     function rebuildTargets() {
-        targets = Object.create(null);trimmed=Object.create(null);newlineAliases=Object.create(null);
+        targets = Object.create(null);trimmed=Object.create(null);newlineAliases=Object.create(null);approved=Object.create(null);
         if (!dictionary || typeof dictionary !== 'object') return;
         var keys = Object.keys(dictionary);
         for (var i = 0; i < keys.length; i++) {
@@ -51,7 +51,8 @@
     // whitespace and reject conflicts. Never strip punctuation or code.
     function edges(text){return /^([ \t\u00a0\u3000]*)([\s\S]*?)([ \t\u00a0\u3000]*)$/.exec(text);}
     function indexPair(key,value){
-        targets[value]=true;
+        // Validate only when loading/adding a row, not each time it is painted.
+        approved[key]=value;targets[value]=true;
         if(!/[\r\n]/.test(value)){var v=edges(value);if(v&&v[2])targets[v[2]]=true;}
         if(/[\r\n]/.test(key)||/[\r\n]/.test(value)){
             var nk=key.replace(/\r\n|\r/g,'\n'),nv=value.replace(/\r\n|\r/g,'\n');
@@ -65,7 +66,7 @@
     }
     rebuildTargets();
     function exact(text) {
-        if(has(dictionary,text)&&pair(text,dictionary[text]))return dictionary[text];
+        if(has(approved,text))return approved[text];
         if(typeof text!=='string')return null;
         if(/[\r\n]/.test(text)){
             var nk=text.replace(/\r\n|\r/g,'\n'),nv=newlineAliases[nk];

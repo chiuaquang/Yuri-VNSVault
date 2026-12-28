@@ -13,13 +13,14 @@ public final class YuriLiveBridgeTest {
    public Bundle call(Uri u,String method,String id,Bundle a){calls.incrementAndGet();called.countDown();try{release.await(2,TimeUnit.SECONDS);}catch(Exception ignored){}Bundle b=new Bundle();b.putBoolean("enabled",true);b.putString("translations","{\"World\":\"Thế giới\"}");return b;}
   });
   YuriLiveBridge.start(c,"id","en","vi","tok",true);
-  for(int i=0;i<100&&!"Xin chào".equals(get("Hello"));i++)Thread.sleep(5);
   check("Xin chào".equals(get("Hello")));check("".equals(get("Xin chào")));
   check(get("World")==null);check(called.await(2,TimeUnit.SECONDS));check(get("World")==null);
   SystemClock.now+=1900;check("".equals(get("World"))); // bounded fallback; native event resumes
   release.countDown();for(int i=0;i<100&&!"Thế giới".equals(get("World"));i++)Thread.sleep(5);
   check("Thế giới".equals(get("World")));check(calls.get()==1);
   YuriLiveBridge.stop();check("".equals(get("World")));
+  YuriLiveBridge.start(c,"id","en","vi","tok",false,true,true,0);
+  check("Xin chào".equals(get("Hello")));check("".equals(get("Unknown line")));check(calls.get()==1);YuriLiveBridge.stop();
   System.out.println("EasyRPG native async bridge: "+n+" checks");
   System.exit(0);
  }

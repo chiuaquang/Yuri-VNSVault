@@ -2,6 +2,12 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
+## 0.2.62 — Ưu tiên bản dịch đã có ngay khi hiển thị
+- Ren’Py: lấy bản dịch đã hoàn thành tại lần vẽ tiếp theo, không chờ chu kỳ làm mới lịch sử; xóa cache bố cục cũ khi chữ đổi, ưu tiên thoại hiện tại thay cho các nhãn nền. Hỗ trợ Text đã tách token và ghi snapshot từ điển ngoài khóa nhận kết quả.
+- RPG Maker MV/MZ: hiển thị những câu đã lưu trong khung thoại ngay cả khi còn câu mới cần dịch, chỉ đưa câu thiếu vào hàng chờ. XP/VX/VX Ace: đọc cả bản sửa đã lưu từ snapshot mới trước khi chỉ mục nền xây xong.
+- EasyRPG: nạp xong từ điển đúng cặp ngôn ngữ trên luồng chuẩn bị trước khi mở Player; tiếp tục dùng bản dịch đã sẵn sàng khi dịch trực tiếp tắt.
+- TyranoScript: xác thực bản dịch một lần khi nạp hoặc thêm vào từ điển, tra trực tiếp khi vẽ. ONScripter: xuất kết quả câu đang chơi trước nhóm dự đoán tiếp theo. Bản dịch an toàn được dùng không phụ thuộc model. Thời gian chạy model và FPS thật trên Android vẫn cần xác nhận.
+
 ## 0.2.61 — Sửa dừng dịch trực tiếp và lọc mã game
 - Ren’Py: chỉ dịch tên chỉ số hiển thị như Mood (6/10), giữ nguyên số động và dùng chung từ điển tên thay vì dịch lại mỗi khi giá trị thay đổi.
 - Phân biệt văn bản không phù hợp, bản dịch không giữ mã hoặc câu tạm hoãn với lỗi kết nối, giới hạn tốc độ hay xác thực. Lỗi từng câu không dừng toàn bộ hàng chờ; giữ nguyên bản gốc của câu chưa an toàn và tiếp tục câu khác. Giới hạn số lần thử riêng.

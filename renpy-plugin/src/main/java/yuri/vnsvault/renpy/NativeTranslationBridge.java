@@ -23,8 +23,8 @@ public final class NativeTranslationBridge {
   * remains asynchronous and the number of queued rows stays bounded. */
  private static final AtomicLong workOrder=new AtomicLong();
  private static final class TranslationWork implements Runnable,Comparable<TranslationWork>{
-  final boolean priority;final long order=workOrder.incrementAndGet();final Runnable action;
-  TranslationWork(boolean priority,Runnable action){this.priority=priority;this.action=action;}
+  final boolean priority;final long order=workOrder.incrementAndGet();final Runnable action;final String key;final int session;
+  TranslationWork(boolean priority,String key,int session,Runnable action){this.priority=priority;this.key=key;this.session=session;this.action=action;}
   public int compareTo(TranslationWork other){
    if(priority!=other.priority)return priority?-1:1;
    return priority?Long.compare(other.order,order):Long.compare(order,other.order);
@@ -175,6 +175,8 @@ public final class NativeTranslationBridge {
  public static String source(){return source;} public static String target(){return target;}
  public static String status(){long translated=0;for(Map.Entry<String,String> e:cache.entrySet())if(!e.getKey().equals(e.getValue()))translated++;return status+" • "+translated+" bản dịch lưu • "+pending.size()+" hàng chờ"+(backupStatus.isEmpty()?"":"\n"+backupStatus)+(rpyStatus.isEmpty()?"":"\n"+rpyStatus);}
  public static long reviewRevision(){return reviewRevision.get();}
+ /** Cheap frame-time version: no IPC, model call or disk access. */
+ public static long renderGeneration(){return generation.get();}
  public static long generation(){long now=android.os.SystemClock.elapsedRealtime(),before=reviewedPoll.get();if(now-before>=1200&&reviewedPoll.compareAndSet(before,now))requestReviewedDictionary(false);return generation.get();}
  public static void retry(){cooldown=0;networkPaused=false;consecutiveFailures=0;retries.clear();rowRetry.clear();status="Sẵn sàng";reviewRevision.incrementAndGet();generation.incrementAndGet();}
  /** Native hook records true source on Text.set_text, not asynchronous repaint. */
@@ -220,15 +222,26 @@ public final class NativeTranslationBridge {
   // Imported dictionary can be used without any API/model, even when it is partial.
   if(dictionaryOnly)return displayed;
   long now=System.currentTimeMillis();
-  if(networkPaused||now<cooldown||pending.size()>=(priority?120:96)||!rowRetry.canTry(original,now))return displayed;
+  if(networkPaused||now<cooldown||(pending.size()>=(priority?120:96)&&!pending.contains(original))||!rowRetry.canTry(original,now))return displayed;
   Long next=retries.get(original);if(next!=null&&next>now)return displayed;
-  if(!pending.add(original))return displayed;
-  final int run=epoch;final String s=source,t=target,service=choice;
-  worker.execute(new TranslationWork(priority,()->{
+  final int run=epoch;
+  if(!pending.add(original)){
+   // Prefetch/capture may have queued this very line earlier as background.
+   // Promote its existing task instead of waiting behind unrelated labels.
+   if(priority)for(Runnable task:worker.getQueue())if(task instanceof TranslationWork){
+    TranslationWork queued=(TranslationWork)task;
+    if(queued.session==run&&!queued.priority&&original.equals(queued.key)&&worker.getQueue().remove(queued)){
+     if(run==epoch)worker.execute(new TranslationWork(true,original,run,queued.action));break;
+    }
+   }
+   return displayed;
+  }
+  final String s=source,t=target,service=choice;
+  worker.execute(new TranslationWork(priority,original,run,()->{
    try{
     // Stop queued work too after an explicit provider denial/rate limit.
     // A network cooldown must not send the backlog to the same endpoint.
-    if(run!=epoch||!enabled||networkPaused||System.currentTimeMillis()<cooldown||!rowRetry.canTry(original,System.currentTimeMillis()))return;
+    if(run!=epoch||!enabled||networkPaused||System.currentTimeMillis()<cooldown||!rowRetry.canTry(original,System.currentTimeMillis())||lookupSaved(original)!=null)return;
     String from=s,translated;
     if(!"auto".equals(s)){
      String certain="";
@@ -332,9 +345,56 @@ public final class NativeTranslationBridge {
   storeWorker.schedule(()->{flushScheduled.set(false);flush();},5,TimeUnit.SECONDS);
  }
  public static void exportRpyNow(){storeWorker.execute(()->{flush();requestRpy(true);});}
- public static synchronized void flush(){
-  if(captures!=null)captures.schedule(0);if(context==null)return;if(dirty==0)return;
-  File f=cacheFile(gameId,source,target);f.getParentFile().mkdirs();File tmp=new File(f.getPath()+".tmp");
-  try{JSONObject j=new JSONObject();for(Map.Entry<String,String> e:cache.entrySet())j.put(e.getKey(),e.getValue());byte[] bytes=j.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);if(bytes.length>32L*1024*1024)return;try(FileOutputStream out=new FileOutputStream(tmp)){out.write(bytes);out.getFD().sync();}if(!tmp.renameTo(f))throw new IOException("Không lưu được từ điển");dirty=0;lastFlush=System.currentTimeMillis();try{File dest=TranslationStorage.renpy(gameRoot,source,target);TranslationStorage.write(dest,j.toString());backupStatus="JSON: "+dest.getAbsolutePath();requestRpy(false);}catch(Exception e){try{File dest=TranslationStorage.download(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS),gameTitle,gameId,source,target);TranslationStorage.write(dest,j.toString());backupStatus="JSON: "+dest.getAbsolutePath();requestRpy(false);}catch(Exception denied){backupStatus="Đã lưu riêng; chưa ghi được thư mục game/Download.";}}}catch(Exception e){tmp.delete();}
+ /** Copy an immutable session snapshot under the mutation lock. JSON encoding,
+  * disk fsync and public export are performed without that lock, so model
+  * completion can publish the next visible row while an old snapshot writes. */
+ private static final Object FLUSH_IO=new Object();
+ private static long flushTicket=0,completedTicket=0;
+ private static final LinkedHashMap<String,Long> persistedTickets=new LinkedHashMap<>();
+ private static final class SaveSnapshot {
+  final long ticket,version;final int run;
+  final File file,root;final String id,s,t,title;final Map<String,String> rows;
+  SaveSnapshot(){
+   ticket=++flushTicket;version=generation.get();run=epoch;
+   id=gameId;s=source;t=target;title=gameTitle;root=gameRoot;file=cacheFile(id,s,t);
+   rows=new LinkedHashMap<>(cache);
+  }
+ }
+ private static synchronized SaveSnapshot snapshotForSave(){
+  if(captures!=null)captures.schedule(0);
+  return context==null||dirty==0?null:new SaveSnapshot();
+ }
+ public static void flush(){
+  SaveSnapshot shot=snapshotForSave();if(shot==null)return;
+  File f=shot.file,tmp=new File(f.getPath()+".tmp");String backup="";boolean wrote=false;
+  synchronized(FLUSH_IO){
+   // An explicit save/switch may overtake a background snapshot before IO.
+   // Never allow the older snapshot to replace the newer on-disk dictionary.
+   String key=f.getAbsolutePath();Long latest=persistedTickets.get(key);
+   if(latest!=null&&latest>=shot.ticket)return;
+   try{
+    JSONObject j=new JSONObject(shot.rows);String json=j.toString();
+    byte[] bytes=json.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    if(bytes.length>32L*1024*1024)return;
+    f.getParentFile().mkdirs();
+    try(FileOutputStream out=new FileOutputStream(tmp)){out.write(bytes);out.getFD().sync();}
+    if(!tmp.renameTo(f))throw new IOException("Không lưu được từ điển");
+    persistedTickets.put(key,shot.ticket);
+    while(persistedTickets.size()>256)persistedTickets.remove(persistedTickets.keySet().iterator().next());
+    wrote=true;
+    try{File dest=TranslationStorage.renpy(shot.root,shot.s,shot.t);TranslationStorage.write(dest,json);backup="JSON: "+dest.getAbsolutePath();}
+    catch(Exception e){try{File dest=TranslationStorage.download(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS),shot.title,shot.id,shot.s,shot.t);TranslationStorage.write(dest,json);backup="JSON: "+dest.getAbsolutePath();}catch(Exception denied){backup="Đã lưu riêng; chưa ghi được thư mục game/Download.";}}
+   }catch(Exception e){tmp.delete();}
+  }
+  // Release disk lock before reacquiring the state lock. This also avoids
+  // deadlock with explicit game/pair changes that flush the previous session.
+  synchronized(NativeTranslationBridge.class){
+   if(wrote&&shot.run==epoch&&shot.id.equals(gameId)&&shot.s.equals(source)&&shot.t.equals(target)&&shot.ticket>completedTicket){
+    completedTicket=shot.ticket;
+    if(shot.version==generation.get())dirty=0; // new results remain dirty
+    lastFlush=System.currentTimeMillis();backupStatus=backup;requestRpy(false);
+   }
+   if(dirty>0)scheduleFlush();
+  }
  }
 }

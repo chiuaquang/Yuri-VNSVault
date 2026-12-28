@@ -35,6 +35,8 @@ class Bridge:
     @classmethod
     def generation(cls): return cls.version
     @classmethod
+    def renderGeneration(cls): return cls.version
+    @classmethod
     def reviewRevision(cls): return cls.review
     @classmethod
     def selectedFontPath(cls): return ""
@@ -44,8 +46,21 @@ class Text:
     locked = tokenized = False
     def set_text(self, text, *args, **kwargs):
         self.text = list(text)
+    dirty = True
+    layouts = 0
     def update(self):
+        if self.tokenized:
+            self.visible = list(self.text)
+            self.dirty = False
+            return
         self.visible = self.text[0] if self.start is None else self.text[0][self.start:self.end]
+        self.dirty = False
+    def kill_layout(self):
+        self.layouts += 1
+    def render(self):
+        if self.dirty or not hasattr(self, "visible"):
+            self.update()
+        return self.visible
 
 renpy=types.ModuleType("renpy")
 renpy.game=types.SimpleNamespace(context=lambda:types.SimpleNamespace(init_phase=False),preferences=types.SimpleNamespace(language=None))
@@ -118,6 +133,44 @@ Bridge.translations["Line two."]="Dòng hai."
 Bridge.version+=1;step()
 assert paragraph.text==["Dòng một.\r\nDòng hai.\nDòng ba."]
 print("PASS previously translated lines appear immediately; only missing line translated")
+# Simulate the real redraw entry point with a cached layout. A reply arrives
+# while periodic callbacks are throttled and many other Text nodes await it.
+source="Well, there's certainly such a mess here. It takes a lot of work to bring this store into a good look.."
+target="Chà, chỗ này bừa bộn thật. Phải làm nhiều việc mới khiến cửa hàng trông đẹp được."
+older=[]
+for i in range(100):
+    item=Text();item.set_text(["Unresolved history entry %d."%i]);older.append(item)
+current=Text();current.set_text([source]);assert current.render()==source
+Bridge.requests.clear();Bridge.translations[source]=target;Bridge.version+=1
+# No _tick call, no new interaction, no model request, no timer.
+assert current.render()==target
+assert current.layouts>0 and not Bridge.requests
+# Repeating an already translated dialogue before another tick is also a
+# first-frame hit, independent of provider/model choice.
+again=Text();again.set_text([source]);assert again.render()==target and not Bridge.requests
+# Same source object, set_text may return a no-op on this real engine path.
+no_op=Text();no_op.set_text(["Reused text before model reply."]);assert no_op.render()=="Reused text before model reply."
+Bridge.translations["Reused text before model reply."]="Câu dùng lại đã dịch."
+Bridge.version+=1
+no_op.set_text(["Reused text before model reply."])
+assert no_op.render()=="Câu dùng lại đã dịch."
+print("PASS received translation on first native render before timer, despite 100 pending history rows; reused dialogue is immediate")
+# The user's reference mod intercepts layout tokens. Yuri uses its own
+# cache-only variant for pre-tokenized Text, preserving all non-text parts.
+hook._text_token=1
+raw=[(2,"b"),(1,"Only a visible sentence."),(2,"/b"),(4,"image-value")]
+tokenized=Text();tokenized.tokenized=True;tokenized.text=raw
+Bridge.translations["Only a visible sentence."]="Chỉ một câu hiển thị."
+Bridge.requests.clear()
+assert tokenized.render()==[(2,"b"),(1,"Chỉ một câu hiển thị."),(2,"/b"),(4,"image-value")]
+assert tokenized.text is raw and not Bridge.requests
+late_token=Text();late_token.tokenized=True;late_token.text=[(1,"Another token."),(2,"w")]
+assert late_token.render()==late_token.text
+Bridge.translations["Another token."]="Một đoạn chữ khác.";Bridge.version+=1
+assert late_token.render()==[(1,"Một đoạn chữ khác."),(2,"w")] and not Bridge.requests
+print("PASS pre-tokenized Ren'Py text displays cached result, keeps game tags/displayables untouched")
+
+
 
 # User turns both assistance features off: fresh UI strings must never cross
 # JNI for translation or capture when disabled.

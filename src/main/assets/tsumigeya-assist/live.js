@@ -20,7 +20,7 @@ function useful(t){
  if(assist&&assist.safeText)return assist.safeText(t);
  return typeof t==='string'&&t.length<=4096&&/\p{L}/u.test(t.replace(/\\[A-Za-z]+(?:\[[^\]]*\])?|\{[^}]+\}|\[[^\]]+\]|【[A-Z]{1,8}\d{1,8}[A-Z]*】|\b(?:[A-Za-z]{1,8}\d{1,8}[A-Za-z]{0,5}|B?\d{1,4}F)\b/g,''))&&!/^\s*(?:\/\/|#|@)/.test(t)&&!/^\S*[_$]\S*$/.test(t)&&!(/\.(?:png|jpg|ogg|wav|json|js|rvdata2?)$/i.test(t));
 }
-function known(t){if(!useful(t))return null;if(manual.has(t))return manual.get(t);if(localCache.has(t))return localCache.get(t);if(localTargets.has(t))return t;return assist&&assist.knownText?assist.knownText(t):null;}
+function known(t){if(typeof t!=='string')return null;if(manual.has(t))return manual.get(t);if(localCache.has(t))return localCache.get(t);if(localTargets.has(t))return t;return assist&&assist.knownText?assist.knownText(t):null;}
 function remember(t,value){
  if(typeof t!=='string'||!useful(t))return;
  recent.delete(t);recent.set(t,typeof value==='string'?value:'');
@@ -142,10 +142,15 @@ function wait(it,texts){
  if(!enabled||gameMode()==='original')return false;
  var st=it._yuriLiveWait;
  if(st&&st.index===it._index&&st.list===it._list){
-   if(st.done||Date.now()-st.at>=waitLimit||(Date.now()-st.at>400&&skip())){it._yuriLiveWait=null;if(!st.done)hud('',false);return false;}return true;
+   if(st.done||texts.some(function(t){return typeof t==='string'&&t.trim()&&known(t)!==null;})||Date.now()-st.at>=waitLimit||(Date.now()-st.at>400&&skip())){it._yuriLiveWait=null;if(!st.done)hud('',false);return false;}return true;
  }
  var missing=texts.filter(function(t){return useful(t)&&known(t)===null&&(!cooldown.has(t)||Date.now()-cooldown.get(t)>=30000);});
  if(!missing.length)return false;
+ // Already translated rows must not wait for an unrelated missing label.
+ // Queue only misses. Existing words appear on the very first render.
+ if(texts.some(function(t){return typeof t==='string'&&t.trim()&&known(t)!==null;})){
+   Array.from(new Set(missing)).slice(0,12).forEach(function(t){enqueue(t,true);});return false;
+ }
  st={index:it._index,list:it._list,at:Date.now(),done:false};it._yuriLiveWait=st;
  hud('Đang dịch trực tiếp… (B để bỏ qua)',true);
  Promise.all(Array.from(new Set(missing)).slice(0,12).map(function(t){return enqueue(t,true);})).then(function(){st.done=true;hud('',false);});
@@ -161,7 +166,7 @@ function collect(it,kind){
  var cachedBlock=exact(lines.join('\n'));
  // A saved multi-line block can already render these lines. Only query
  // the provider for genuinely missing dialogue, speaker or choices.
- if(typeof cachedBlock!=='string'||cachedBlock.split('\n').length!==lines.length)out=out.concat(lines);
+ if(typeof cachedBlock!=='string'||cachedBlock.split('\n').length!==lines.length)out=out.concat(lines);else if(lines.length)out.push(lines.join('\n'));
  if(kind===101&&list[j]&&list[j].code===102)out=out.concat(originalChoices(list[j]));
  return out;
 }

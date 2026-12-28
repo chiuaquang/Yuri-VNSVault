@@ -54,8 +54,9 @@ final class OnsLiveTranslation implements Closeable {
   String key=(char)kind+raw;
   OnsScript.Token token=catalog.byKey.get(key);
   if(token==null)return null;
-  if(!paused)observe(token);
-  return renderCache.get(key);
+  String ready=renderCache.get(key); // provider-independent first-frame hit
+  if(!paused)observe(token); // only a nonblocking prefetch signal
+  return ready;
  }
  private void publish(Map<String,String> values){
   for(Map.Entry<String,String> row:values.entrySet()){
@@ -92,6 +93,16 @@ final class OnsLiveTranslation implements Closeable {
     if(closed.get()||paused||!backend.enabled())continue;
     OnsScript.Token token=current.get();if(token==null)continue;
     List<String> rows=candidates(token);if(rows.isEmpty())continue;
+    // On a visible cache miss, publish that one result before asking for
+    // speculative neighboring rows. Serial providers cannot delay the
+    // current line behind a batch of text the player has not seen yet.
+    if(!rows.isEmpty()&&rows.get(0).equals(token.body)&&!known.containsKey(token.body)&&rows.size()>1){
+     Map<String,String> first=backend.translate(Collections.singletonList(rows.get(0)),()->closed.get()||paused||current.get()!=token);
+     if(!closed.get())publish(first);
+     error=backend.status();
+     rows=new ArrayList<>(rows.subList(1,rows.size()));
+     if(closed.get()||paused||current.get()!=token||backend.busy()||!backend.enabled()){for(String row:rows)lastAttempt.remove(row);continue;}
+    }
     Map<String,String> found=backend.translate(rows,()->closed.get()||paused||current.get()!=token);
     if(!closed.get()){publish(found);error=backend.status();if(current.get()!=token||backend.busy())for(String row:rows)if(!known.containsKey(row))lastAttempt.remove(row);}
    }catch(InterruptedException stop){Thread.currentThread().interrupt();return;}

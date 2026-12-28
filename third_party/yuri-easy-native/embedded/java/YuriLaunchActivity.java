@@ -63,11 +63,12 @@ public final class YuriLaunchActivity extends Activity {
                     args.add("--language-path");args.add(languages.getAbsolutePath());
                     args.add("--language");args.add(language);
                 }
+                YuriLiveBridge.start(this,id,from,to,token,live,wrap,display,0);
                 diagnostic("translation-ready");
                 runOnUiThread(()->{
-                    if(isFinishing()){diagnostic("launch-cancelled");return;}
+                    if(isFinishing()){YuriLiveBridge.stop();diagnostic("launch-cancelled");return;}
                     SettingsManager.init(getApplicationContext());
-                    YuriLiveBridge.start(this,id,from,to,token,live,wrap,display,0);if(fontPath!=null&&fontApply)YuriLiveBridge.requestFont(fontPath,Math.max(10,Math.min(14,fontSize)));
+                    if(fontPath!=null&&fontApply)YuriLiveBridge.requestFont(fontPath,Math.max(10,Math.min(14,fontSize)));
                     Intent player=new Intent(this,EasyRpgPlayerActivity.class);
                     player.putExtra(EasyRpgPlayerActivity.TAG_COMMAND_LINE,args.toArray(new String[0]));
                     player.putExtra(EasyRpgPlayerActivity.TAG_SAVE_PATH,saves.getAbsolutePath());

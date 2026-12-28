@@ -58,6 +58,11 @@ return {ok:true,json:async()=>({translations:mapped,enabled:true,error:''})};},s
  assert.deepEqual(lastRequest,['A new foreground message.'],'foreground dialogue bypasses full background queue');
  assert.equal(foreground.command101(),true);
  assert.equal(gm._texts[0],'Bản dịch thử');
+ // A saved first line never waits for a brand-new next line or choice.
+ translations["Already translated dialogue."]="Thoại đã dịch.";
+ const partial=new Interpreter();partial._list=[{code:101,parameters:['',0,0,0,'']},{code:401,parameters:['Already translated dialogue.']},{code:401,parameters:['Another new next line.']}];
+ gm._texts=[];assert.equal(partial.command101(),true,'partial page must not wait on provider');
+ assert.deepEqual(gm._texts,['Thoại đã dịch.','Another new next line.']);
  ctx.__YuriLive.setEnabled(false);
  console.log('PASS live MV/MZ interpreter waits, batches dialogue/choices, displays result, caches, and stops');
 })().catch(e=>{console.error(e);process.exitCode=1;});

@@ -50,6 +50,23 @@ public final class OnsLiveTranslationTest{
   }
   waitFor(closed::get);
   ok(Files.readString(script.toPath()).equals(raw),"Live never changes original script");
+  // Start directly on an untranslated token. The backend deliberately
+  // blocks its next speculative request after delivering the visible row.
+  CountDownLatch prefetchBlocked=new CountDownLatch(1),finishPrefetch=new CountDownLatch(1);
+  AtomicInteger priorityCalls=new AtomicInteger();AtomicReference<List<String>> firstRows=new AtomicReference<>();
+  OnsLiveTranslation.Backend priority=new OnsLiveTranslation.Backend(){
+   public Map<String,String> translate(List<String> rows,java.util.function.BooleanSupplier changed)throws Exception{
+    if(priorityCalls.incrementAndGet()==1){firstRows.set(new ArrayList<>(rows));return Collections.singletonMap("New visible line","Thoại đã có");}
+    prefetchBlocked.countDown();finishPrefetch.await(3,TimeUnit.SECONDS);return Collections.emptyMap();
+   }
+   public boolean enabled(){return true;}public String status(){return "";}public int ahead(){return 4;}public void close(){}
+  };
+  try(OnsLiveTranslation live=new OnsLiveTranslation(cat,saved,priority)){
+   live.lookup('D',"New visible line\\");
+   ok(prefetchBlocked.await(2,TimeUnit.SECONDS),"Visible ONS row returned before speculative prefetch completes");
+   ok(firstRows.get().equals(Collections.singletonList("New visible line")),"Only current visible ONS row sent first");
+   ok("Thoại đã có\\".equals(live.lookup('D',"New visible line\\")),"A translated ONS row is available immediately while model processes other rows");
+  }finally{finishPrefetch.countDown();}
   // A provider cannot introduce ONS control characters.
   OnsScript.Token token=cat.byKey.get("DNew visible line\\");
   ok(token.render("Sai @goto *start")==null&&token.render("Thử #000000")==null,"Unsafe provider results cannot enter the render table");

@@ -118,7 +118,7 @@ Dir.mktmpdir do |dir|
     puts "BENCH old dictionary active after reload: #{TsumigeyaRuntime.dictionary_value('Open the door')=='Mở cửa'}"
     next
   end
-  check('Large update stages atomically instead of replacing active rows mid-frame',TsumigeyaRuntime.instance_variable_get(:@dict_stage) && TsumigeyaRuntime.dictionary_value('Open the door')=='Mở cửa')
+  check('Large update stages alias index but exact reviewed correction is immediately available',TsumigeyaRuntime.instance_variable_get(:@dict_stage) && TsumigeyaRuntime.dictionary_value('Open the door')=='Mở cửa đã sửa')
   check('Fresh saved exact row available before staged index finishes',TsumigeyaRuntime.dictionary_value('New saved dialogue')=='Đoạn mới đã dịch')
   $game_message.texts=['New saved dialogue']
   staged=Window_Message.new;staged.update

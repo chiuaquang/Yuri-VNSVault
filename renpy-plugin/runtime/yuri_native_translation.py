@@ -24,6 +24,12 @@ except NameError:
 _bridge = None
 _original = None
 _original_update = None
+_original_render = None
+_render_revision = weakref.WeakKeyDictionary()
+_last_visible_pending = None
+_text_token = None
+_tokenized_misses = weakref.WeakKeyDictionary()
+_tokenized_observed = weakref.WeakKeyDictionary()
 _last_retry = 0.0
 _observed = weakref.WeakKeyDictionary()
 _raw_observed = weakref.WeakKeyDictionary()
@@ -587,7 +593,16 @@ def _mapped(values, raw=None, complete=None, dialogue=False):
     return output
 
 
+def _frame_generation():
+    # Only the atomic in-memory generation is read in the render path.
+    # Older companion bridges are supported by the existing periodic path.
+    try:
+        return _bridge.renderGeneration()
+    except Exception:
+        return None
+
 def _refresh(obj, values, redraw=True):
+    revision = _frame_generation()
     complete = [True]
     updated = _mapped(values, _raw_observed.get(obj), complete, getattr(obj, "start", None) is not None)
     if complete[0]:
@@ -595,9 +610,16 @@ def _refresh(obj, values, redraw=True):
     else:
         _pending_text[obj] = True
     _applied[obj] = updated
+    if revision is not None:
+        _render_revision[obj] = revision
     if list(obj.text) != updated:
         obj.text = updated
         obj.dirty = True
+        # Invalidate both virtual and drawable layout caches immediately,
+        # including when a reused Text instance has already been laid out.
+        kill = getattr(obj, "kill_layout", None)
+        if callable(kill):
+            kill()
         if redraw:
             renpy.display.render.redraw(obj, 0)
 
@@ -668,11 +690,82 @@ def _track_font_text(obj):
             pass
 
 
+def _refresh_for_frame(obj):
+    if obj not in _pending_text:
+        return
+    revision = _frame_generation()
+    if revision is None or revision == _render_revision.get(obj):
+        return
+    values = _observed.get(obj)
+    if values is not None:
+        _refresh(obj, values, False)
+
+def _patched_render(self, *args, **kwargs):
+    global _last_visible_pending
+    # The visible text must not sit behind a periodic queue of retained
+    # history/menu objects after a provider result becomes ready.
+    try:
+        if getattr(self, "tokenized", False) and self in _tokenized_misses:
+            revision = _frame_generation()
+            if revision is not None and revision != _tokenized_misses.get(self):
+                self.dirty = True
+        if not getattr(self, "locked", False) and not getattr(self, "tokenized", False):
+            if self in _pending_text:
+                _last_visible_pending = weakref.ref(self)
+            _refresh_for_frame(self)
+    except Exception:
+        pass
+    return _original_render(self, *args, **kwargs)
+
+def _cached_tokens(obj, *args, **kwargs):
+    # Ren'Py has already parsed this Text's tag/displayable sequence. Only
+    # change ordinary TEXT tokens, never re-tokenize a translation into code
+    # or run a second substitution. Original token list and layout controls
+    # stay intact for the game and subsequent language changes.
+    original = getattr(obj, "text", None)
+    if isinstance(original, (list, tuple)) and _text_token is not None:
+        _tokenized_observed[obj] = True
+    if not isinstance(original, (list, tuple)) or _text_token is None or not _translation_on() or getattr(obj, "locked", False):
+        return _original_update(obj, *args, **kwargs)
+    try:
+        if renpy.game.context().init_phase:
+            return _original_update(obj, *args, **kwargs)
+    except Exception:
+        return _original_update(obj, *args, **kwargs)
+    selected, current = _english_selection()
+    if selected is not False and current != selected:
+        return _original_update(obj, *args, **kwargs)
+    mapped = []
+    pending = False
+    revision = _frame_generation()
+    for token in original:
+        if isinstance(token, (tuple, list)) and len(token) == 2 and token[0] == _text_token and isinstance(token[1], string_types) and token[1].strip():
+            saved = _saved(token[1])
+            if saved is None:
+                pending = True
+            else:
+                token = (token[0], saved)
+        mapped.append(token)
+    if pending:
+        _tokenized_misses[obj] = revision
+    else:
+        _tokenized_misses.pop(obj, None)
+    if mapped == list(original):
+        return _original_update(obj, *args, **kwargs)
+    try:
+        obj.text = mapped
+        return _original_update(obj, *args, **kwargs)
+    finally:
+        obj.text = original
+
 def _patched_update(self, *args, **kwargs):
     _track_font_text(self)
+    if getattr(self, "tokenized", False):
+        return _cached_tokens(self, *args, **kwargs)
     if id(self) in _in_set_text:
         return _original_update(self, *args, **kwargs)
     try:
+        _refresh_for_frame(self)
         values = _observed.get(self)
         if ((values is None or (getattr(self, "text", None) is not None and list(self.text) != _applied.get(self))) and not getattr(self, "locked", False)
                 and not getattr(self, "tokenized", False)
@@ -758,7 +851,8 @@ def _tick():
         now = time.time()
         # Ren'Py periodic callbacks may run every frame. Poll JNI/config at
         # most 10Hz, but never delay a saved lookup in Text.set_text.
-        if now - _last_tick < .10 and _last_retry != 0 and hasattr(_bridge, "reviewRevision"):
+        frame_generation = _frame_generation()
+        if now - _last_tick < .10 and _last_retry != 0 and hasattr(_bridge, "reviewRevision") and (frame_generation is None or frame_generation == _generation):
             # Continue a bounded backlog without repeating the JNI poll.
             if not _refresh_queue:
                 return
@@ -780,6 +874,12 @@ def _tick():
             except AttributeError:
                 revision = generation
         changed = revision != _review_revision
+        # Surface the most recently rendered unresolved Text ahead of
+        # older off-screen history. A ready result is never tied to a timer.
+        if generation != _generation and _last_visible_pending is not None:
+            visible = _last_visible_pending()
+            if visible is not None and visible in _pending_text:
+                _refresh(visible, _observed.get(visible, list(visible.text)))
         due = generation != _generation or now - _last_retry >= 1.0
         if changed or (due and not _refresh_queue):
             _generation = generation
@@ -791,6 +891,8 @@ def _tick():
             # Explicit changes/manual edits still re-evaluate saved rows.
             candidates = _observed if changed else _pending_text
             _refresh_queue.extend(weakref.ref(obj) for obj in list(candidates.keys()))
+            tokenized = _tokenized_observed if changed else _tokenized_misses
+            _refresh_queue.extend(weakref.ref(obj) for obj in list(tokenized.keys()))
         deadline = time.time() + .004
         count = 0
         # Bound work on SDL's game thread, even for large retained histories.
@@ -798,6 +900,13 @@ def _tick():
             obj = _refresh_queue.popleft()()
             count += 1
             if obj is None:
+                continue
+            if getattr(obj, "tokenized", False):
+                try:
+                    obj.dirty = True
+                    renpy.display.render.redraw(obj, 0)
+                except Exception:
+                    pass
                 continue
             values = _observed.get(obj)
             if values is not None:
@@ -852,6 +961,9 @@ def _patched(self, *args, **kwargs):
             prior_raw = _raw_observed.get(self)
             # set_text may no-op when the same source parameter is reused.
             if isinstance(source, (list, tuple)) and list(source) == prior_raw and values == before:
+                # A cached reply may have arrived after the last tick while
+                # Ren'Py reused the same text object and returned a no-op.
+                _refresh_for_frame(self)
                 return result
         _observe(self, values, raw, redraw)
     except Exception:
@@ -1087,7 +1199,7 @@ def _install_live2d_core():
 
 
 def init():
-    global _bridge, _original, _original_update, _trainer, _performance
+    global _bridge, _original, _original_update, _original_render, _trainer, _performance, _text_token
     _install_live2d_core()  # independent of translation/trainer enablement
     if _original is not None:
         return
@@ -1104,11 +1216,19 @@ def init():
             _trainer = None
         _install_selected_font()
         import renpy.text.text as text_module
+        try:
+            from renpy.text.textsupport import TEXT
+            _text_token = TEXT
+        except Exception:
+            _text_token = None
         _original = text_module.Text.set_text
         text_module.Text.set_text = _patched
         _original_update = getattr(text_module.Text, "update", None)
         if _original_update is not None:
             text_module.Text.update = _patched_update
+        _original_render = getattr(text_module.Text, "render", None)
+        if _original_render is not None:
+            text_module.Text.render = _patched_render
         _ensure_callback()
         print("Yuri native translation hook installed")
     except Exception as e:

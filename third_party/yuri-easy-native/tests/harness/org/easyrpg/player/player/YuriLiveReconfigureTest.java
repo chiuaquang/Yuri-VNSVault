@@ -20,9 +20,9 @@ public final class YuriLiveReconfigureTest {
   check("Xin chào".equals(get("Hello")));check(!YuriLiveBridge.wordWrap());check(get("World")==null);
   release.countDown();check(await("World","NEW MODEL"));check(lastRevision.get()==1);
   YuriLiveBridge.reconfigure(c,"id","en","vi","tok",2,false,true,true);
-  check("NEW MODEL".equals(get("World")));check("".equals(get("Uncached")));check(YuriLiveBridge.wordWrap());
+  check("NEW MODEL".equals(get("World")));check(await("Uncached",""));check(YuriLiveBridge.wordWrap());
   YuriLiveBridge.reconfigure(c,"id","en","ja","tok",3,false,true,true);
-  check("".equals(get("World"))); // old pair result must not leak
+  check(await("World","")); // old pair result must not leak
   check(YuriLiveBridge.currentSession("id","tok"));
   YuriLiveBridge.requestFont("/data/local/yuri-fonts/F.ttf",13,true);String r=YuriLiveBridge.fontRequest();check(r!=null&&r.endsWith("\n13\n/data/local/yuri-fonts/F.ttf"));long rev=Long.parseLong(r.split("\n")[0]);
   check(YuriLiveBridge.fontHookSeen());YuriLiveBridge.requestFont("__game__",12,true);YuriLiveBridge.fontApplied(rev,true);String r2=YuriLiveBridge.fontRequest();

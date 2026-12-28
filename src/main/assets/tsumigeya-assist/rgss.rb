@@ -402,11 +402,11 @@ module TsumigeyaRuntime
       return nil unless key.is_a?(String) && key.bytesize<=32768
       # A newly saved exact row is usable immediately, even while the large
       # alias/target index is being constructed. Existing reviewed entries
-      # stay authoritative until the atomic swap; no half-built alias index.
-      if @dict_stage && !@dictionary.key?(key)
+      # are updated by an exact staged key; no half-built alias index.
+      if @dict_stage
         staged=@dict_stage[:dictionary][key]
         return staged if safe_translation?(key,staged)
-        if key.include?("\r") || key.include?("\n")
+        if !@dictionary.key?(key) && (key.include?("\r") || key.include?("\n"))
           staged=dictionary_value_from(key,@dict_stage[:dictionary],{})
           return staged if staged
         end
@@ -2608,7 +2608,7 @@ module TsumigeyaRuntime
       if @dict_mtime && dictionary.size>=4096
         @dict_stage=stage
         @dictionary_revision=(@dictionary_revision || 0)+1 # invalidate negative/draw caches immediately
-        @visual_dirty=true if @recent && @recent.any? { |key| !@dictionary.key?(key) && dictionary.key?(key) }
+        @visual_dirty=true if @recent && @recent.any? { |key| dictionary.key?(key) && @dictionary[key]!=dictionary[key] }
       elsif index_dictionary_rows(stage,stage[:keys].size+stage[:missing].size+1,nil)
         install_dictionary_snapshot(stage)
       end
