@@ -66,8 +66,9 @@ public class ReleaseUpdateUiTest{
    assertNotNull(d);assertTrue(d.isShowing());assertTrue(contains(d.getWindow().getDecorView(),"Có bản cập nhật mới"));
    assertTrue(contains(d.getWindow().getDecorView(),tag));
    assertEquals("Showing the dialog must not snooze the new version","",p.getString("snoozed",""));
+   assertEquals("Showing the dialog must not suppress future background notification","",p.getString("notified_version",""));
    d.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();Shadows.shadowOf(Looper.getMainLooper()).idle();
-   assertEquals(version,p.getString("snoozed",""));
+   assertEquals(version,p.getString("snoozed",""));assertEquals(version,p.getString("notified_version",""));
   }finally{controller.pause().stop().destroy();}
  }
 }

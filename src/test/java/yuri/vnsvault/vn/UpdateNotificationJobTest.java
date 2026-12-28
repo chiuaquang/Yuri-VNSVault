@@ -29,6 +29,10 @@ public class UpdateNotificationJobTest{
   String base=ReleaseUpdate.REPO;
   String future="9999.0.0",tag="v"+future;
   ReleaseUpdate.Info newVersion=new ReleaseUpdate.Info(future,tag,"Nội dung cập nhật ví dụ",base+"/releases/tag/"+tag,base+"/releases/download/"+tag+"/Yuri-VNSVault-"+tag+"-arm64.apk",null,40000000L);
+  UpdateNotificationJob.setForeground(true);
+  assertFalse("In-app dialog owns foreground updates",UpdateNotificationJob.notifyUpdate(c,newVersion));
+  assertEquals("",UpdateNotificationJob.prefs(c).getString("notified_version",""));
+  UpdateNotificationJob.setForeground(false);
   assertTrue(UpdateNotificationJob.notifyUpdate(c,newVersion));
   Notification n=Shadows.shadowOf(nm).getNotification(UpdateNotificationJob.NOTIFICATION_ID);
   assertNotNull(n);assertTrue(n.extras.getCharSequence(Notification.EXTRA_TITLE).toString().contains(tag));

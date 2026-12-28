@@ -22,8 +22,14 @@ final class UpdateNotice {
  private ReleaseUpdate.Info lastAvailable;private long lastAvailableAt;
  private final Handler foregroundHandler=new Handler(Looper.getMainLooper());
  private final Runnable foregroundTick=()->{if(resumed&&automatic())onFocus();};
- void onResume(){resumed=true;freshResume=true;offeredThisResume="";onFocus();}
- void onPause(){resumed=false;foregroundHandler.removeCallbacks(foregroundTick);}
+ void onResume(){resumed=true;UpdateNotificationJob.setForeground(true);freshResume=true;offeredThisResume="";onFocus();}
+ void onPause(){resumed=false;UpdateNotificationJob.setForeground(false);foregroundHandler.removeCallbacks(foregroundTick);
+  // A recently verified unacknowledged update can be surfaced immediately when
+  // the user leaves, without another network request. The OS periodic job
+  // checks for releases published while Yuri is already closed.
+  if(lastAvailable!=null&&!ReleaseUpdate.due(System.currentTimeMillis(),lastAvailableAt,ReleaseUpdate.SUCCESS_INTERVAL))
+   UpdateNotificationJob.notifyUpdate(activity,lastAvailable);
+ }
  private void arm(long delay){
   foregroundHandler.removeCallbacks(foregroundTick);
   if(resumed&&automatic()&&!activity.isDestroyed()&&!activity.isFinishing())
@@ -120,7 +126,7 @@ final class UpdateNotice {
   // Deduplicate within this foreground session. Only an explicit "Để sau"
   // snoozes across app opens; manual checking no longer hides later prompts.
   dialog.setOnDismissListener(d->showing=false);
-  dialog.show();UpdateNotificationJob.markSeen(activity,info.version);
+  dialog.show();
  }
  /** Builds the exact production dialog; isolated UI tests supply release metadata. */
  AlertDialog createDialog(ReleaseUpdate.Info info){
@@ -137,9 +143,9 @@ final class UpdateNotice {
   ui.add(content,ui.label("Cập nhật từ GitHub chính thức. Dữ liệu game được giữ khi cài đè đúng chữ ký.",12,ui.muted,false),14);
   scroll.addView(content,new ScrollView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT));
   return new AlertDialog.Builder(activity).setTitle("Có bản cập nhật mới").setView(scroll)
-    .setPositiveButton("Tải cập nhật",(d,w)->activity.openSupportLink(info.apk))
+    .setPositiveButton("Tải cập nhật",(d,w)->{UpdateNotificationJob.markSeen(activity,info.version);activity.openSupportLink(info.apk);})
     .setNeutralButton("Chi tiết",(d,w)->activity.openSupportLink(info.page))
-    .setNegativeButton("Để sau",(d,w)->prefs.edit().putString("snoozed",info.version).putLong("snoozed_at",System.currentTimeMillis()).apply()).create();
+    .setNegativeButton("Để sau",(d,w)->{prefs.edit().putString("snoozed",info.version).putLong("snoozed_at",System.currentTimeMillis()).apply();UpdateNotificationJob.markSeen(activity,info.version);}).create();
  }
 
 }

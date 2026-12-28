@@ -15,6 +15,8 @@ public final class UpdateNotificationJob extends JobService {
  static final int JOB_ID=0x59555249, NOTIFICATION_ID=0x59555150, PERMISSION_REQUEST=81;
  static final String CHANNEL="yuri_app_updates", OPEN_ACTION="yuri.vnsvault.vn.OPEN_UPDATE";
  static final long PERIOD_MS=15L*60*1000, FLEX_MS=5L*60*1000;
+ private static volatile boolean appForeground;
+ static void setForeground(boolean foreground){appForeground=foreground;}
  static SharedPreferences prefs(Context c){return c.getSharedPreferences("release_update",0);}
  static boolean backgroundEnabled(Context c){return prefs(c).getBoolean("background",true);}
  static boolean permission(Context c){return Build.VERSION.SDK_INT<33||c.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)==PackageManager.PERMISSION_GRANTED;}
@@ -50,7 +52,7 @@ public final class UpdateNotificationJob extends JobService {
   prefs(c).edit().putString("notified_version",version).apply();cancelNotice(c);
  }
  static synchronized boolean notifyUpdate(Context c,ReleaseUpdate.Info info){
-  if(!backgroundEnabled(c)||!notificationsAllowed(c)||!ReleaseUpdate.newer(installed(c),info.version))return false;
+  if(appForeground||!backgroundEnabled(c)||!notificationsAllowed(c)||!ReleaseUpdate.newer(installed(c),info.version))return false;
   SharedPreferences p=prefs(c);if(info.version.equals(p.getString("notified_version","")))return false;
   channel(c);NotificationManager m=manager(c);NotificationChannel existing=m.getNotificationChannel(CHANNEL);
   if(existing==null||existing.getImportance()==NotificationManager.IMPORTANCE_NONE)return false;
