@@ -2,7 +2,13 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
-## 0.2.54 — EasyRPG tích hợp trong Yuri VNSVault (bản đang kiểm tra)
+## 0.2.55 — Cải thiện TyranoScript (bản đang kiểm tra)
+- Nhận diện gói TyranoScript Electron `app.asar` trong thư mục game, nhập tệp ASAR trực tiếp, ZIP/7z/RAR và thư mục. Quét nhanh chỉ đọc header, giải nén game đã chọn vào thư mục của Yuri, hỗ trợ thư mục `.asar.unpacked`, giữ game gốc và save đã có.
+- Bản dịch TyranoScript đã lưu được dùng ngay khi hiện thoại/lựa chọn, cả đoạn có nhiều dòng; chỉ gửi những câu chưa có bản dịch cho model. Khi bản dịch mới về muộn, cập nhật văn bản thuần đang đọc nếu vẫn đúng cảnh, không chạy lại lệnh game.
+- Trainer TyranoScript: bố cục sidebar và thẻ nội dung giống RPG Maker, căn giữa, cuộn bằng ngón tay trong cả danh sách lẫn khung ngoài; giữ thao tác kéo/đổi kích thước và không kích hoạt lệnh game khi vuốt.
+- Kiểm tra trên thiết bị Android thực tế vẫn cần thiết.
+
+## 0.2.54 — EasyRPG tích hợp trong Yuri VNSVault
 - Tích hợp native EasyRPG SDL3 ARM64 trực tiếp trong APK chính; không cần cài Yuri EasyRPG riêng. SDL3 dùng namespace Java/JNI riêng và tiến trình riêng, giữ nguyên SDL2 của RGSS. Import/đường dẫn, model, bản dịch PO và live, RTP đồ họa và save vẫn áp dụng theo từng game. Dữ liệu cũ được đồng bộ có kiểm tra nếu bản runtime 0.2.53 cũ vẫn còn cài.
 - MV/MZ/XP/VX/VX Ace: chỉnh font và tỷ lệ chữ khi đang chơi cho chữ do engine vẽ (thoại, lựa chọn, menu, HUD); chỉnh Word Wrap trong menu Việt hóa. Chữ vẽ sẵn trong hình không thay đổi; với cửa sổ đã vẽ có thể cần mở lại cửa sổ hoặc sang trang mới.
 - Làm mới menu trong game EasyRPG, TyranoScript và ONScripter theo phong cách Yuri/RPG Maker, nhóm điều khiển, Việt hóa, cài đặt, chức năng trò chơi; giữ các thao tác thực của engine và thông báo khi cần lưu/mở lại.
