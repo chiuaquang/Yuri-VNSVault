@@ -210,3 +210,56 @@ with tempfile.TemporaryDirectory() as folder:
  # No repeated invalidation without another real selection.
  module._font_last_poll=0;module._tick();assert len(lifecycle)==6
 print("PASS live Ren’Py font change (translation disabled too), current text relayout, restore original, image/Icon fonts and assets preserved")
+
+# Directly exercise actual hook entry and upstream load/onetime_init boundary.
+import os
+renpy.android=True
+renpy.gl2=types.ModuleType("renpy.gl2");sys.modules["renpy.gl2"]=renpy.gl2
+model=types.ModuleType("renpy.gl2.live2dmodel");live2d=types.ModuleType("renpy.gl2.live2d")
+renpy.gl2.live2dmodel=model;renpy.gl2.live2d=live2d
+sys.modules["renpy.gl2.live2dmodel"]=model;sys.modules["renpy.gl2.live2d"]=live2d
+core_calls=[];native_result=[True]
+def native_load(name):
+ core_calls.append(name);return native_result[0]
+model.load=native_load
+live2d.did_onetime_init=False
+def native_init():
+ if live2d.did_onetime_init:return
+ # Emulate Python 3 8.5 behavior: internally swallows/annotates load error.
+ try:
+  if not model.load(b"libLive2DCubismCore.so"):raise RuntimeError("not loaded")
+ except Exception:pass
+ live2d.did_onetime_init=True
+live2d.onetime_init=native_init
+module.init()
+assert module._live2d_core_hook and not core_calls, "Installing hook must not eagerly load Core"
+os.environ["YURI_CUBISM_CORE"]=""
+os.environ["YURI_CUBISM_ERROR"]="Missing official SDK"
+try:
+ live2d.onetime_init()
+ raise AssertionError("Missing Core silently accepted")
+except RuntimeError as e:assert "Missing official SDK" in str(e)
+assert not live2d.did_onetime_init and not core_calls
+with tempfile.TemporaryDirectory() as d:
+ core=pathlib.Path(d)/"live2d-core"/"legacy"/"libLive2DCubismCore.so"
+ core.parent.mkdir(parents=True);core.write_bytes(b"synthetic fixture, never loaded as code")
+ os.environ["YURI_CUBISM_CORE"]=str(core)
+ native_result[0]=False
+ try:
+  live2d.onetime_init()
+  raise AssertionError("Native loader failure silently accepted")
+ except RuntimeError as e:assert "Yuri Live2D" in str(e)
+ assert not live2d.did_onetime_init and core_calls[-1]==os.fsencode(core)
+ native_result[0]=True;live2d.onetime_init()
+ assert live2d.did_onetime_init and core_calls[-1]==os.fsencode(core)
+ # Legacy Python 2 requested library string form is preserved for the mock.
+ assert model.load("libLive2DCubismCore.so") and core_calls[-1]==str(core)
+ assert model.load("other-library.so") and core_calls[-1]=="other-library.so"
+ # A game-local or foreign path cannot become the trusted private core.
+ os.environ["YURI_CUBISM_CORE"]=str(pathlib.Path(d)/"foreign"/"libLive2DCubismCore.so")
+ try:
+  model.load(b"libLive2DCubismCore.so")
+  raise AssertionError("Untrusted Core path silently accepted")
+ except RuntimeError:pass
+os.environ.pop("YURI_CUBISM_CORE",None);os.environ.pop("YURI_CUBISM_ERROR",None)
+print("PASS Live2D lazy missing diagnostic, actual native loader absolute private path, modern swallowed errors, Python2 string form, other libraries untouched")

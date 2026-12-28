@@ -168,7 +168,7 @@ public class PythonSDLActivity extends SDLActivity {
         new File(target, "main.pyo").delete();
 
         boolean shouldUnpack = false;
-        String data_version = "extracted_yuri8_font_live_" + archivePath.hashCode();
+        String data_version = "extracted_yuri9_live2d_core_" + archivePath.hashCode();
         String disk_version = null;
         String disk_version_fn = target.getAbsolutePath() + "/.version";
 
@@ -285,6 +285,10 @@ public class PythonSDLActivity extends SDLActivity {
         yuri.vnsvault.renpy.RenpyDiagnostics.checkpoint("Engine private extracted: renpy="+new File(privateDir,"renpy").isDirectory()+", lib="+new File(privateDir,"lib").isDirectory());
 
         nativeSetEnv("ANDROID_PRIVATE", privateDir.getAbsolutePath());
+        String cubism=yuri.vnsvault.renpy.CubismCoreStore.pathFor(this,mEngineVersion);
+        nativeSetEnv("YURI_CUBISM_CORE",cubism);
+        nativeSetEnv("YURI_CUBISM_ERROR",yuri.vnsvault.renpy.CubismCoreStore.missingReason(this,mEngineVersion));
+        yuri.vnsvault.renpy.RenpyDiagnostics.checkpoint(cubism.isEmpty()?"Live2D Core not installed for selected API":"Live2D Core ready for selected API");
         if(yuri.vnsvault.renpy.EnginePack.legacy(mEngineVersion)){
             // The older MINE/RAPT runtimes take their game from the engine base directory.
             // Link only the game subdirectory, never copy or change original resources.

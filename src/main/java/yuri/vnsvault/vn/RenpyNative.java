@@ -64,6 +64,7 @@ final class RenpyNative {
    }
   }catch(Exception ignored){}return 0;
  }
+ static void live2dSettings(Activity c){c.startActivity(new Intent().setClassName(PACKAGE,PACKAGE+".CubismCoreActivity"));}
  static void download(Activity c){c.startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(DOWNLOAD)));}
  /** Copy a private managed game into the shared Games folder only after the owner's explicit selection. */
  static void copyTree(File root,File dir,File dest,int depth)throws IOException{
