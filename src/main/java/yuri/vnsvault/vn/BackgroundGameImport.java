@@ -40,7 +40,7 @@ final class BackgroundGameImport {
    Files.write(new File(stage,MARKER).toPath(),token.getBytes(java.nio.charset.StandardCharsets.UTF_8),StandardOpenOption.CREATE_NEW);
    if(!journal(c).edit().putString("stage",stage.getAbsolutePath()).putString("token",token).commit())throw new IOException("Không lưu được trạng thái giải nén");
    dest=ImportNames.reserve(stage,name);
-   progress.phase(folder?"Đang sao chép • không sửa game gốc":"Đang giải nén tệp • APK/ASAR chỉ trích xuất dữ liệu game, không chạy ứng dụng gốc");
+   progress.phase(folder?"Đang sao chép • không sửa game gốc":"Đang giải nén tệp • ASAR được giữ nguyên, không chạy ứng dụng gốc");
    File web=null;if(folder)FilesUtil.folder(c,uri,dest);else web=FilesUtil.extractArchive(c,uri,dest,password);
    ImportProgress.check();progress.phase("Đang nhận diện engine");
    ArrayList<Game> found=new ArrayList<>();if(web!=null){Game game=Game.detect(web);if(game!=null){game.title=name;found.add(game);}}else Game.scan(dest,found,0);if(found.isEmpty())CabGameImport.expandImported(c,dest,found);

@@ -129,7 +129,8 @@ public final class EasyNativeBridge extends ContentProvider {
      File dict=TranslationLanguage.dictionary(c.getFilesDir(),g.id,s,t);
      x=new LiveTranslationSession(dict,s,t,provider,model,TranslationPrompt.combine(c,opts.getString(id+"-prompt","Xưng hô tự nhiên, giữ mã game.")),opts.getString(id+"-glossary",""));
      x.configureOffline(c);if(yuri.vnsvault.shared.LiveChoices.configuredService(provider))x.configurePaid(ModelSettings.get(c,provider));
-     x.backupFile=AssistConfig.adjacentFile(g,s,t);sessions.put(id,x);
+     File downloads=null;try{downloads=android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS);}catch(RuntimeException ignored){}
+     x.configureNativePatch(g,downloads);sessions.put(id,x);
     }
    }
    if(!approved(c,g,token,s,t,choice,revision))return out;

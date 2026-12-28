@@ -129,5 +129,49 @@ const source=fs.readFileSync('src/main/assets/tsumigeya-assist/tyrano-translatio
  for(let i=0;i<2000;i++)earlyWindow.TsumigeyaAssist.translate('Repeated unknown line');
  earlyWindow.TsumigeyaAssist.flushMissing();
  assert.equal(captured.length,1);
+ // Real native tag entry model: chara_new registers a stable internal ID;
+ // chara_ptext renders jname or a fallback; glink owns its click listener.
+ let nameBox={textContent:'',children:[],isConnected:true,getClientRects:()=>[{}]},buttons=[],nameRegistry={},nativeCalls=[],nameRequests=[],nameDeferred=[],nameTimers=new Map(),nameSeq=0;
+ function fixtureNode(text,target){return {textContent:text,children:[],isConnected:true,getClientRects:()=>[{}],target,click(){return target;}};}
+ const speakerTags={
+  chara_new:{start(pm){nameRegistry[pm.name]=pm.jname;nativeCalls.push(['new',pm]);}},
+  chara_ptext:{start(pm){nameBox.textContent=nameRegistry[pm.name]||pm.name;nativeCalls.push(['speaker',pm]);}},
+  chara_mod:{start(pm){nativeCalls.push(['mod',pm]);}},
+  text:{start(pm){nativeCalls.push(['text',pm]);}},
+  glink:{start(pm){buttons.push(fixtureNode(pm.text,pm.target));nativeCalls.push(['choice',pm]);}},
+  button:{start(pm){nativeCalls.push(['button',pm]);}},
+  link:{start(pm){nativeCalls.push(['link',pm]);}}
+ };
+ const speakerKag={stat:{chara_ptext:'speaker_box',current_scenario:'speaker.ks',is_adding_text:false},ftag:{array_tag:[],current_order_index:0,master_tag:speakerTags}};
+ for(const t of Object.values(speakerTags))t.kag=speakerKag;
+ const speakerAssist={options:{liveTranslation:true},read:()=>({'大妈':'Bà bác','继续':'Tiếp tục','离开':'Rời đi'})};
+ const speakerWindow={TYRANO:{kag:speakerKag},TsumigeyaAssist:speakerAssist,__TSUMIGEYA_TOKEN__:'fixture'};
+ const speakerContext={window:speakerWindow,document:{getElementsByClassName:n=>n==='speaker_box'?[nameBox]:n==='glink_button'?buttons:[]},Map,Set,Promise,Date,Object,JSON,Array,String,Number,console,
+  setTimeout:(f,ms)=>{nameTimers.set(++nameSeq,{f,ms});return nameSeq;},clearTimeout:id=>nameTimers.delete(id),
+  setInterval:()=>1,clearInterval:()=>{},fetch:(url,opt)=>{nameRequests.push(JSON.parse(opt.body).texts);return new Promise(r=>nameDeferred.push(r));}};
+ vm.runInNewContext(source,speakerContext);
+ function nameInvoke(name,pm){speakerKag.ftag.array_tag=[{name,pm}];speakerKag.ftag.current_order_index=0;speakerTags[name].start(pm);}
+ function nameFlush(ms){for(const [id,t] of [...nameTimers])if(t.ms===ms){nameTimers.delete(id);t.f();}}
+ function nameResponse(data){nameDeferred.shift()({ok:true,json:()=>Promise.resolve({enabled:true,translations:data})});}
+ const registered={name:'aunt_id',jname:'大妈',storage:'aunt.png'};
+ nameInvoke('chara_new',registered);nameInvoke('chara_ptext',{name:'aunt_id',face:'smile'});
+ assert.equal(nameBox.textContent,'Bà bác','cached registered speaker immediately rendered');assert.equal(nameRegistry.aunt_id,'大妈');assert.equal(registered.name,'aunt_id');assert.equal(registered.jname,'大妈');
+ nameInvoke('glink',{text:'继续',target:'*next',storage:'next.ks'});
+ assert.equal(buttons.at(-1).textContent,'Tiếp tục');assert.equal(buttons.at(-1).click(),'*next');assert.equal(nativeCalls.at(-1)[1].storage,'next.ks');
+ nameInvoke('link',{text:'离开',target:'*exit'});assert.equal(nativeCalls.at(-1)[1].text,'Rời đi');assert.equal(nativeCalls.at(-1)[1].target,'*exit');
+ assert.equal(nameRequests.length,0,'cached speaker and choices do not call model');
+ speakerKag.chara={getCharaNameArea:()=>[nameBox]};speakerKag.stat.chara_ptext='different_selector';
+ nameInvoke('chara_ptext',{name:'叔叔'});assert.equal(nameBox.textContent,'叔叔');nameFlush(45);
+ assert.deepEqual(nameRequests.at(-1),['叔叔'],'2-character unregistered visible CJK name sent');
+ nameResponse({'叔叔':'Chú'});await micro();assert.equal(nameBox.textContent,'Chú','late speaker updates visible box without changing native ID');
+ nameInvoke('chara_ptext',{name:'老师'});nameFlush(45);nameInvoke('chara_ptext',{name:'aunt_id'});
+ nameResponse({'老师':'Thầy giáo'});await micro();assert.equal(nameBox.textContent,'Bà bác','late former speaker never overwrites current speaker');
+ nameInvoke('glink',{text:'回家',target:'*home'});nameFlush(45);nameFlush(1800);
+ let lateChoice=buttons.at(-1),nativeCount=nativeCalls.length;assert.equal(lateChoice.textContent,'回家');
+ nameResponse({'回家':'Về nhà'});await micro();assert.equal(lateChoice.textContent,'Về nhà');assert.equal(lateChoice.click(),'*home');assert.equal(nativeCalls.length,nativeCount,'late choice only changes visible text, no native tag replay');
+ nameInvoke('glink',{text:'新选择',target:'*safe'});nameFlush(45);nameFlush(1800);let staleChoice=buttons.at(-1);speakerKag.stat.current_scenario='new.ks';
+ nameResponse({'新选择':'Lựa chọn mới'});await micro();assert.equal(staleChoice.textContent,'新选择','prior-scene choice not modified');
+ // Rich name markup is skipped rather than destroyed.
+ nameBox.children=[{tagName:'IMG'}];nameInvoke('chara_ptext',{name:'aunt_id'});assert.equal(nameBox.textContent,'大妈');
  console.log('PASS Tyrano cached dialogue/choices, async wait and prefetch, deadline/stale safety, revision and code protection');
 })().catch(e=>{console.error(e);process.exit(1);});

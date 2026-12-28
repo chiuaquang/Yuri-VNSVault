@@ -47,6 +47,7 @@ final class GameCover {
   }return null;
  }
  static File findLoose(Game g){
+  if(g.packedAsar())return null; // Do not scan unrelated files beside a directly linked ASAR.
   try{
    Game.Probe p=new Game.Probe(g.root()); File f;
    for(String prefix:new String[]{"","www/","game/","game/gui/","game/images/"})for(String name:EXPLICIT){f=candidate(p,prefix+name);if(f!=null)return f;}
@@ -80,10 +81,26 @@ final class GameCover {
   if(valid(g.cover))return false;
   File f=findLoose(g);
   if(f!=null){g.cover=f.getAbsolutePath();return true;}
+  if(g.packedAsar())try{f=asarCover(g,cacheDir);if(f!=null){g.cover=f.getAbsolutePath();return true;}}catch(Exception ignored){}
   if(g.engine.startsWith("Ren'Py")&&!g.engine.equals("Ren'Py Web"))try{
    f=archiveCover(g,cacheDir);if(f!=null){g.cover=f.getAbsolutePath();return true;}
   }catch(Exception ignored){}
   return false;
+ }
+ // Only cache one validated cover in app-private storage, never unpack the game.
+ private static File asarCover(Game game,File cacheDir)throws Exception{
+  Asar.Reader reader=Asar.open(game);List<Asar.Entry> candidates=new ArrayList<>();
+  for(Asar.Entry e:reader.layout.entries)if(e.name.startsWith(reader.layout.webPrefix)&&rank(e.name)>0&&e.size>=8&&e.size<=MAX_IMAGE)candidates.add(e);
+  candidates.sort(Comparator.<Asar.Entry>comparingInt(e->rank(e.name)).reversed().thenComparing(e->e.name));
+  int tried=0;for(Asar.Entry e:candidates){if(tried++>=16)break;
+   try(InputStream in=reader.open(e,0,e.size)){
+    byte[] data=readBound(in,MAX_IMAGE);String ext=extension(data);if(ext==null)continue;
+    if(!cacheDir.isDirectory()&&!cacheDir.mkdirs())return null;
+    String id=game.id!=null&&game.id.matches("[A-Za-z0-9_-]{1,80}")?game.id:UUID.randomUUID().toString();
+    File target=new File(cacheDir,id+"-auto"+ext),tmp=File.createTempFile("cover-",".tmp",cacheDir);
+    try{try(FileOutputStream out=new FileOutputStream(tmp)){out.write(data);}if(!tmp.renameTo(target))return null;return target;}finally{tmp.delete();}
+   }catch(IOException ignored){}
+  }return null;
  }
  private static int rank(String path){
   String s=path.toLowerCase(Locale.ROOT).replace('\\','/');

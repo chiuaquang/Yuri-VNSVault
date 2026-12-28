@@ -45,88 +45,93 @@ final class Asar {
   }
   return l;
  }
+ /** A read-only view over one ASAR. Each response uses a separate file
+  * descriptor and a bounded slice, so concurrent requests cannot share seek
+  * positions or accidentally read the next file. No entries are extracted. */
+ static final class Reader {
+  final File archive,companion;final Layout layout;final long length,modified;
+  final Map<String,Entry> exact=new HashMap<>(),folded=new HashMap<>();
+  Reader(File a)throws Exception{
+   if(!a.isFile()||!a.canRead()||Files.isSymbolicLink(a.toPath()))throw new IOException("Không đọc được ASAR");
+   archive=a.getCanonicalFile();companion=companion(archive);length=archive.length();modified=archive.lastModified();
+   try(RandomAccessFile rf=new RandomAccessFile(archive,"r")){layout=layout(rf);}
+   if(layout.webPrefix==null)throw new IOException("ASAR không chứa game TyranoScript (Electron thông thường không được hỗ trợ)");
+   for(Entry e:layout.entries){
+    if(exact.put(e.name,e)!=null)throw new IOException("ASAR chứa tên trùng");
+    String k=fold(e.name);if(folded.containsKey(k))folded.put(k,null);else folded.put(k,e);
+    if(e.unpacked)unpacked(e);
+   }
+  }
+  private static String fold(String s){return s.toLowerCase(Locale.ROOT);}
+  File unpacked(Entry e)throws IOException{
+   if(!companion.isDirectory()||Files.isSymbolicLink(companion.toPath()))throw new IOException("Thiếu "+archive.getName()+".unpacked. Chọn cả thư mục chứa ASAR.");
+   File f=ArchivePath.destination(companion,e.name);
+   if(!f.equals(new File(companion.getCanonicalFile(),e.name).getAbsoluteFile())||!f.isFile()||f.length()!=e.size||Files.isSymbolicLink(f.toPath()))
+    throw new IOException("Thiếu hoặc không an toàn: "+e.name);
+   return f;
+  }
+  Entry find(String rel)throws IOException{
+   if(rel.startsWith("/")||rel.endsWith("/")||rel.contains("//"))throw new IOException("Đường dẫn ASAR không an toàn");
+   String checked=ArchivePath.checked(rel,false);if(!checked.equals(rel))throw new IOException("Đường dẫn ASAR không an toàn");
+   String path=layout.webPrefix+checked;Entry e=exact.get(path);
+   if(e==null)e=folded.get(fold(path));
+   return e;
+  }
+  List<Entry> scenarios(){
+   List<Entry> out=new ArrayList<>();String prefix=fold(layout.webPrefix+"data/scenario/");
+   for(Entry e:layout.entries)if(fold(e.name).startsWith(prefix)&&fold(e.name).endsWith(".ks"))out.add(e);
+   out.sort(Comparator.comparing(e->e.name));return out;
+  }
+  InputStream open(Entry e,long offset,long count)throws IOException{
+   if(e==null||exact.get(e.name)!=e||offset<0||count<0||offset>e.size||count>e.size-offset)throw new IOException("Phạm vi ASAR không hợp lệ");
+   if(archive.length()!=length||archive.lastModified()!=modified)throw new IOException("ASAR đã thay đổi. Hãy mở lại game.");
+   RandomAccessFile rf=new RandomAccessFile(e.unpacked?unpacked(e):archive,"r");
+   try{rf.seek((e.unpacked?0:layout.data+e.off)+offset);}
+   catch(IOException ex){rf.close();throw ex;}
+   return new InputStream(){
+    long remaining=count;
+    public int read()throws IOException{if(remaining==0)return -1;int n=rf.read();if(n<0)throw new EOFException();remaining--;return n;}
+    public int read(byte[] b,int off,int len)throws IOException{if(off<0||len<0||off>b.length-len)throw new IndexOutOfBoundsException();if(len==0)return 0;if(remaining==0)return -1;int n=rf.read(b,off,(int)Math.min(len,remaining));if(n<0)throw new EOFException();remaining-=n;return n;}
+    public void close()throws IOException{rf.close();}
+   };
+  }
+  String text(Entry e)throws IOException{
+   if(e==null||e.size>32L*1024*1024)throw new IOException("Tệp ASAR quá lớn hoặc không tồn tại");
+   try(InputStream in=open(e,0,e.size);ByteArrayOutputStream b=new ByteArrayOutputStream()){byte[] buf=new byte[65536];int n;while((n=in.read(buf))!=-1){ImportProgress.check();b.write(buf,0,n);}return b.toString("UTF-8");}
+  }
+ }
  static boolean isTyrano(File a)throws Exception{try(RandomAccessFile rf=new RandomAccessFile(a,"r")){return layout(rf).webPrefix!=null;}}
- static File extract(File archive,File companion,File dest)throws Exception{
-  try(RandomAccessFile rf=new RandomAccessFile(archive,"r")){
-   Layout l=layout(rf);if(l.webPrefix==null)throw new IOException("ASAR không chứa game TyranoScript (Electron thông thường không được hỗ trợ)");
-   FilesUtil.phase("Đang trích xuất dữ liệu TyranoScript từ ASAR");ImportProgress.expect(l.total);
-   byte[] b=new byte[131072];for(Entry e:l.entries){
-    ImportProgress.check();ImportProgress.file(e.name);File f=ArchivePath.newOutput(dest,e.name);
-    try(OutputStream out=new BufferedOutputStream(new FileOutputStream(f))){
-     if(e.unpacked){
-      if(companion==null||!companion.isDirectory()||Files.isSymbolicLink(companion.toPath()))throw new IOException("Thiếu "+archive.getName()+".unpacked. Hãy chọn thư mục chứa cả ASAR và thư mục .unpacked.");
-      File src=ArchivePath.destination(companion,e.name);if(!src.isFile()||src.length()!=e.size)throw new IOException("Thiếu/sai kích thước ASAR unpacked: "+e.name);
-      try(InputStream in=new FileInputStream(src)){long remain=e.size;while(remain>0){ImportProgress.check();int len=in.read(b,0,(int)Math.min(b.length,remain));if(len<0)throw new EOFException();out.write(b,0,len);ImportProgress.bytes(len);remain-=len;}}
-     }else{rf.seek(l.data+e.off);long remain=e.size;while(remain>0){ImportProgress.check();int len=rf.read(b,0,(int)Math.min(b.length,remain));if(len<0)throw new EOFException();out.write(b,0,len);ImportProgress.bytes(len);remain-=len;}}
-    }
-   }
-   File web=l.webPrefix.isEmpty()?dest:ArchivePath.destination(dest,l.webPrefix.substring(0,l.webPrefix.length()-1));
-   Game game=Game.detect(web);if(game==null||!"TyranoScript".equals(game.engine))throw new IOException("Không tìm thấy tệp chạy TyranoScript sau khi giải nén");
-   ImportProgress.finish();return web;
-  }
- }
  static File companion(File archive){return new File(archive.getParentFile(),archive.getName()+".unpacked");}
- // Existing archive/folder-copy path: only write beneath the owned import stage.
- static File extractTyrano(File root)throws Exception{
-  File a=locate(root);if(a==null||!isTyrano(a))return null;
-  File dest=new File(root,"lx-asar-extracted");if(dest.isDirectory()){Game old=Game.detect(dest);if(old!=null&&"TyranoScript".equals(old.engine))return dest;}
-  return stage(a,companion(a),root,"lx-asar-extracted",null);
+ static Reader open(Game g)throws Exception{
+  if(!g.packedAsar())throw new IOException("Game không dùng ASAR");
+  File archive=ArchivePath.destination(g.root(),g.asar);
+  if(!archive.equals(new File(g.root().getCanonicalFile(),g.asar).getAbsoluteFile()))throw new IOException("Đường dẫn ASAR không an toàn");
+  return new Reader(archive);
  }
- private static File stage(File archive,File companion,File base,String name,String identity)throws Exception{
-  File tmp=Files.createTempDirectory(base.toPath(),".yuri-asar-stage-").toFile();
-  try{
-   File web=extract(archive,companion,tmp);String rel=tmp.toPath().relativize(web.toPath()).toString();
-   // The published root is the real web root, so nested resources play without
-   // a second scan. Keep outer archive entries alongside it if needed.
-   if(identity!=null)Files.write(new File(tmp,SOURCE_MARKER).toPath(),(identity+"\n"+rel).getBytes(StandardCharsets.UTF_8),StandardOpenOption.CREATE_NEW);
-   for(int i=1;i<=10000;i++){
-    File target=new File(base,i==1?name:name+" ("+i+")");if(Files.exists(target.toPath(),LinkOption.NOFOLLOW_LINKS))continue;
-    ImportProgress.check();
-    try{Files.move(tmp.toPath(),target.toPath());return rel.isEmpty()?target:new File(target,rel);}catch(FileAlreadyExistsException ignored){}
-   }
-   throw new IOException("Không tạo được thư mục ASAR");
-  }finally{FilesUtil.remove(tmp);}
+ static Game discover(File sourceRoot,File unused)throws Exception{
+  File a=locate(sourceRoot);return a==null?null:discoverFile(sourceRoot,a);
  }
- /** Linked scans inspect headers only; extraction starts only after user
-  * selects an ASAR candidate. Existing managed copies are reused. */
- static Game discover(File sourceRoot,File base)throws Exception{
-  File a=locate(sourceRoot);if(a==null)return null;
-  File existing=existing(sourceRoot,a,base);if(existing!=null){Game g=Game.detect(existing);g.title=sourceRoot.getName();g.linked=false;return g;}
-  if(!isTyrano(a))throw new IOException("ASAR không chứa game TyranoScript (Electron thông thường không được hỗ trợ)");
-  Game g=new Game(sourceRoot.getName(),"TyranoScript",sourceRoot,"");g.pendingAsar=true;return g;
+ static Game discoverFile(File sourceRoot,File a)throws Exception{
+  File root=sourceRoot.getCanonicalFile();File archive=a.getCanonicalFile();
+  if(!archive.getPath().startsWith(root.getPath()+File.separator)||!archive.equals(a.getAbsoluteFile()))throw new IOException("Đường dẫn ASAR không an toàn");
+  Reader reader=new Reader(archive);
+  Game g=new Game(root.getName(),"TyranoScript",root,reader.layout.webPrefix+"index.html");
+  g.asar=root.toPath().relativize(archive.toPath()).toString().replace(File.separatorChar,'/');
+  g.linked=true;return g;
  }
- private static String identity(File a)throws IOException{return UUID.nameUUIDFromBytes(a.getCanonicalPath().getBytes(StandardCharsets.UTF_8)).toString();}
- private static File existing(File sourceRoot,File a,File base)throws IOException{
-  if(base==null||!base.isDirectory())return null;
-  String fingerprint=identity(a),name=ImportNames.base(sourceRoot.getName(),false);
-  File[] dirs=base.listFiles(f->f.isDirectory()&&(f.getName().equals(name)||f.getName().startsWith(name+" (")));
-  if(dirs!=null)for(File candidate:dirs){File found=findMaterialized(candidate,fingerprint,0);if(found!=null)return found;}
-  return null;
- }
- static synchronized File materialize(File sourceRoot,File base)throws Exception{
-  File a=locate(sourceRoot);if(a==null)throw new IOException("Không tìm thấy app.asar");
-  File existing=existing(sourceRoot,a,base);if(existing!=null)return existing;
-  File managed=base.getCanonicalFile(),source=sourceRoot.getCanonicalFile();
-  if(managed.equals(source)||managed.getPath().startsWith(source.getPath()+File.separator))throw new IOException("Thư mục đích nằm trong game gốc; không thể giải nén an toàn");
-  GameFolders.prepare(managed);
-  return stage(a,companion(a),managed,ImportNames.base(sourceRoot.getName(),false),identity(a));
- }
- static Game prepare(Game pending,File base)throws Exception{
-  if(!pending.pendingAsar)return pending;
-  File web=materialize(pending.root(),base);
-  Game g=Game.detect(web);if(g==null||!"TyranoScript".equals(g.engine))throw new IOException("Không tìm được game TyranoScript đã giải nén");
-  g.title=pending.title;g.id=pending.id;g.port=pending.port;g.linked=false;return g;
- }
- private static File findMaterialized(File dir,String identity,int depth)throws IOException{
-  if(Files.isSymbolicLink(dir.toPath()))return null;
-  File marker=new File(dir,SOURCE_MARKER);
-  if(marker.isFile()&&!Files.isSymbolicLink(marker.toPath())&&marker.length()<=4200){
-   String[] fields=new String(Files.readAllBytes(marker.toPath()),StandardCharsets.UTF_8).split("\\n",2);
-   if(fields.length==2&&identity.equals(fields[0])){
-    File web=fields[1].isEmpty()?dir:ArchivePath.destination(dir,fields[1]);
-    Game g=Game.detect(web);if(g!=null&&"TyranoScript".equals(g.engine))return web;
-   }
+ // SAF may require copying an opaque container to accessible storage. Copy
+ // only the ASAR bytes (and declared loose companions), never packed entries.
+ static File copyContainer(File archive,File sourceCompanion,File dest)throws Exception{
+  Reader reader=null;
+  if(sourceCompanion!=null)reader=new Reader(archive);
+  else {try(RandomAccessFile rf=new RandomAccessFile(archive,"r")){Layout l=layout(rf);if(l.webPrefix==null)throw new IOException("ASAR không chứa game TyranoScript");for(Entry e:l.entries)if(e.unpacked)throw new IOException("Chọn thư mục chứa ASAR và .unpacked");}}
+  File result=ArchivePath.newOutput(dest,"app.asar");
+  FilesUtil.phase("Đang sao chép ASAR nguyên vẹn (không giải nén)");ImportProgress.expect(archive.length());
+  try(InputStream in=new FileInputStream(archive);OutputStream out=new FileOutputStream(result)){FilesUtil.copy(in,out);}
+  if(reader!=null)for(Entry e:reader.layout.entries)if(e.unpacked){
+   File f=ArchivePath.newOutput(companion(result),e.name);
+   try(InputStream in=reader.open(e,0,e.size);OutputStream out=new FileOutputStream(f)){FilesUtil.copy(in,out);}
   }
-  return null;
+  ImportProgress.finish();return null;
  }
 }

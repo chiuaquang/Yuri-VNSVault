@@ -12,7 +12,7 @@ final class LiveTranslationSession implements Closeable {
  interface Transport {String http(String url,String body,String auth)throws Exception;String mlkit(String text,String from,String to)throws Exception;String offline(String provider,String text,String from,String to)throws Exception;default String detect(String sample)throws Exception{return "und";}default String bing(String text,String from,String to)throws Exception{throw new IOException("Bing test transport not configured");}}
  private final Transport transport;
  private final BingWeb bing=new BingWeb();
- android.content.Context offlineContext;final File file;File backupFile,patchDirectory;Game patchGame;final String source,target,provider,model,style,glossary;
+ android.content.Context offlineContext;final File file;File backupFile,patchDirectory;Game patchGame,nativePatchGame;File nativePatchDownloads;final String source,target,provider,model,style,glossary;
  final ReentrantLock lock=new ReentrantLock();
  volatile boolean enabled=true;volatile String error="";volatile HttpURLConnection connection;volatile String effectiveSource="";
  private final LiveAutoLanguage automaticLanguage=new LiveAutoLanguage();
@@ -146,7 +146,7 @@ final class LiveTranslationSession implements Closeable {
    LinkedHashMap<String,String> dict=ManualDictionary.update(file,original,translated);
    cache.clear();cache.putAll(dict);translatedValues.clear();translatedValues.addAll(dict.values());
    if(backupFile!=null)try{yuri.vnsvault.shared.TranslationStorage.write(backupFile,new JSONObject(dict).toString());}catch(Exception ignored){}
-   if(patchGame!=null&&patchDirectory!=null)MvPatchWriter.request(patchGame,patchDirectory,dict);
+   if(patchGame!=null&&patchDirectory!=null)MvPatchWriter.request(patchGame,patchDirectory,dict);requestNativePatch();
    return dict;
   }finally{lock.unlock();}
  }
@@ -237,6 +237,10 @@ final class LiveTranslationSession implements Closeable {
    Map<String,String> latest=ManualDictionary.read(file);yuri.vnsvault.shared.TranslationStorage.write(dest,new JSONObject(latest).toString());
   }}catch(Exception ignored){}},1500,java.util.concurrent.TimeUnit.MILLISECONDS);
  }
+ void configureNativePatch(Game game,File downloads){
+  nativePatchGame=game;nativePatchDownloads=downloads;requestNativePatch();
+ }
+ private void requestNativePatch(){if(nativePatchGame!=null&&file!=null)AssistConfig.requestNativePatch(nativePatchGame,file,source,target,nativePatchDownloads);}
  void save(Map<String,String> incoming)throws Exception{
   if(!enabled||file==null)return;
   synchronized(ManualDictionary.class){
@@ -244,7 +248,7 @@ final class LiveTranslationSession implements Closeable {
    // The atomic merge already read and validated the durable dictionary. Reuse
    // its result rather than parsing the whole JSON a second time for every line.
    cache.clear();cache.putAll(merged);translatedValues.clear();translatedValues.addAll(merged.values());diskStamp=file.lastModified();diskSize=file.length();
-   if(patchGame!=null&&patchDirectory!=null)MvPatchWriter.request(patchGame,patchDirectory,cache);
+   if(patchGame!=null&&patchDirectory!=null)MvPatchWriter.request(patchGame,patchDirectory,cache);requestNativePatch();
   }
   scheduleMirror();
  }

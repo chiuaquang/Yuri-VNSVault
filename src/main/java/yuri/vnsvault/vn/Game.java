@@ -1,12 +1,14 @@
 package yuri.vnsvault.vn;
 import java.io.*;import java.util.*;import org.json.*;
 final class Game {
- String id,title,engine,path,entry,cover="",category="",notes="",creator="",workId="",releaseDate="",description="",source="",remoteCover="",tags="",previewUrls="[]"; boolean favorite,linked,pendingAsar; long last,minutes; int port;
+ String id,title,engine,path,entry,cover="",category="",notes="",creator="",workId="",releaseDate="",description="",source="",remoteCover="",tags="",previewUrls="[]",asar=""; boolean favorite,linked; long last,minutes; int port;
  Game(String t,String e,File p,String ent){id=UUID.randomUUID().toString();title=t;engine=e;path=p.getAbsolutePath();entry=ent;port=20000+new Random().nextInt(35000);}
- Game(JSONObject j){id=j.optString("id");title=j.optString("title");engine=j.optString("engine");path=j.optString("path");entry=j.optString("entry");cover=j.optString("cover");category=j.optString("category");notes=j.optString("notes");creator=j.optString("creator");workId=j.optString("workId");releaseDate=j.optString("releaseDate");description=j.optString("description");source=j.optString("source");remoteCover=j.optString("remoteCover");tags=j.optString("tags");previewUrls=j.optString("previewUrls","[]");favorite=j.optBoolean("favorite");linked=j.optBoolean("linked",false);last=j.optLong("last");minutes=j.optLong("minutes");port=j.optInt("port",24567);}
- JSONObject json() throws JSONException {return new JSONObject().put("id",id).put("title",title).put("engine",engine).put("path",path).put("entry",entry).put("cover",cover).put("category",category).put("notes",notes).put("creator",creator).put("workId",workId).put("releaseDate",releaseDate).put("description",description).put("source",source).put("remoteCover",remoteCover).put("tags",tags).put("previewUrls",previewUrls).put("favorite",favorite).put("linked",linked).put("last",last).put("minutes",minutes).put("port",port);}
+ Game(JSONObject j){id=j.optString("id");title=j.optString("title");engine=j.optString("engine");path=j.optString("path");entry=j.optString("entry");asar=j.optString("asar","");cover=j.optString("cover");category=j.optString("category");notes=j.optString("notes");creator=j.optString("creator");workId=j.optString("workId");releaseDate=j.optString("releaseDate");description=j.optString("description");source=j.optString("source");remoteCover=j.optString("remoteCover");tags=j.optString("tags");previewUrls=j.optString("previewUrls","[]");favorite=j.optBoolean("favorite");linked=j.optBoolean("linked",false);last=j.optLong("last");minutes=j.optLong("minutes");port=j.optInt("port",24567);}
+ JSONObject json() throws JSONException {return new JSONObject().put("id",id).put("title",title).put("engine",engine).put("path",path).put("entry",entry).put("asar",asar).put("cover",cover).put("category",category).put("notes",notes).put("creator",creator).put("workId",workId).put("releaseDate",releaseDate).put("description",description).put("source",source).put("remoteCover",remoteCover).put("tags",tags).put("previewUrls",previewUrls).put("favorite",favorite).put("linked",linked).put("last",last).put("minutes",minutes).put("port",port);}
  File root(){return new File(path);}
- File webRoot(){File ent=new File(root(),entry);return entry.contains("/")?ent.getParentFile():root();}
+ boolean packedAsar(){return engine.equals("TyranoScript")&&!asar.isEmpty();}
+ String storageKey(){return packedAsar()?GameFolders.key(new File(root(),asar)):GameFolders.key(root());}
+ File webRoot(){if(packedAsar())return root();File ent=new File(root(),entry);return entry.contains("/")?ent.getParentFile():root();}
  static boolean has(File f,String name){File x=new Probe(f).find(name);return x!=null&&x.isFile();}
  // Match Windows-style case-insensitive filenames without walking asset files.
  static final class Probe {
@@ -83,7 +85,7 @@ final class Game {
   String base=allowed.getPath(),path=f.getPath();if(!(path.equals(base)||path.startsWith(base+File.separator))||!visited.add(GameFolders.key(f))||GameFolders.skip(f)||new File(f,".yuri-import-incomplete").exists())return;
   Game g=detect(f);
   if(g!=null&&!"HTML5".equals(g.engine)){g.linked=true;out.add(g);return;}
-  if(managed!=null&&Asar.locate(f)!=null)try{
+  if(Asar.locate(f)!=null)try{
    Game packed=Asar.discover(f,managed);if(packed!=null){out.add(packed);return;}
   }catch(InterruptedIOException e){throw e;}catch(Exception e){errors.add(new IOException("Không thể nhập ASAR "+f.getName()+": "+e.getMessage(),e));return;}
   if(g!=null){g.linked=true;out.add(g);return;}
@@ -92,5 +94,5 @@ final class Game {
   Arrays.sort(dirs,Comparator.comparing(File::getName,String.CASE_INSENSITIVE_ORDER));
   for(File child:dirs){ImportProgress.check();if(child.isHidden()||GameFolders.skip(child)||child.getName().toLowerCase(Locale.ROOT).endsWith(".asar.unpacked"))continue;String childPath;try{childPath=child.getCanonicalPath();}catch(IOException|SecurityException e){continue;}if(!childPath.startsWith(base+File.separator))continue;if(SKIP_SCAN.contains(child.getName().toLowerCase(Locale.ROOT))&&detect(child)==null)continue;scanFast(allowed,child,out,depth+1,visited,managed,errors);}
  }
- static void scan(File f,List<Game> out,int depth)throws IOException{ImportProgress.check();if(depth>4||out.size()>=500||new File(f,".yuri-import-incomplete").exists())return;Game g=detect(f);if(g!=null&&!"HTML5".equals(g.engine)){out.add(g);return;}try{File unpacked=Asar.extractTyrano(f);if(unpacked!=null){g=detect(unpacked);if(g!=null){g.title=f.getName();out.add(g);return;}}}catch(InterruptedIOException e){throw e;}catch(Exception e){throw new IOException("Không thể nhập ASAR "+f.getName()+": "+e.getMessage(),e);}if(g!=null){out.add(g);return;}ImportProgress.check();File[] files=f.listFiles();if(files!=null)for(File d:files)if(d.isDirectory()&&!d.isHidden()&&!d.getName().toLowerCase(Locale.ROOT).endsWith(".asar.unpacked"))scan(d,out,depth+1);}
+ static void scan(File f,List<Game> out,int depth)throws IOException{ImportProgress.check();if(depth>4||out.size()>=500||new File(f,".yuri-import-incomplete").exists())return;Game g=detect(f);if(g!=null&&!"HTML5".equals(g.engine)){out.add(g);return;}try{Game packed=Asar.discover(f,null);if(packed!=null){out.add(packed);return;}}catch(InterruptedIOException e){throw e;}catch(Exception e){throw new IOException("Không thể nhập ASAR "+f.getName()+": "+e.getMessage(),e);}if(g!=null){out.add(g);return;}ImportProgress.check();File[] files=f.listFiles();if(files!=null)for(File d:files)if(d.isDirectory()&&!d.isHidden()&&!d.getName().toLowerCase(Locale.ROOT).endsWith(".asar.unpacked"))scan(d,out,depth+1);}
 }
