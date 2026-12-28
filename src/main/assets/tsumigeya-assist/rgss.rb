@@ -960,12 +960,24 @@ module TsumigeyaRuntime
     end
     # Read upcoming visible event parameters only. Never run an event, evaluate
     # script commands, alter a branch, or replace the interpreter's list.
-    def prefetch_candidates(list, from, keys, limit, deadline)
+    def prefetch_candidates(list, from, keys, limit, deadline, depth=0)
       return unless list.is_a?(Array)
       (list[from,128] || []).each do |command|
         break if keys.size>=limit || Process.clock_gettime(Process::CLOCK_MONOTONIC)>=deadline
         params=command.parameters
         next unless params.is_a?(Array)
+        # XP/VX often call a shared dialogue scene using command 117.
+        # Inspect the already loaded common-event list once; never execute
+        # commands or recurse through unbounded nested event calls.
+        if depth==0 && %w[XP VX].include?(@config['edition']) && command.code==117 &&
+            defined?($data_common_events) && $data_common_events.is_a?(Array) &&
+            params[0].is_a?(Integer) && params[0]>0
+          common=$data_common_events[params[0]]
+          if common && common.respond_to?(:list)
+            prefetch_candidates(common.list,0,keys,limit,deadline,1)
+          end
+          next
+        end
         candidates=case command.code
         when 401,405 then [params[0]]
         when 101 then @config['edition']=='XP' ? [params[0]] : []
@@ -1027,7 +1039,56 @@ module TsumigeyaRuntime
     rescue StandardError
       nil
     end
+    def legacy_primary_interpreter
+      root=if @config['edition']=='XP'
+        $game_system.map_interpreter if defined?($game_system) && $game_system && $game_system.respond_to?(:map_interpreter)
+      else
+        $game_map.interpreter if defined?($game_map) && $game_map && $game_map.respond_to?(:interpreter)
+      end
+      return nil unless root && root.instance_variable_get(:@list).is_a?(Array)
+      # Child interpreters are the foreground common events. Keep their
+      # upcoming lines ahead of unrelated looping/parallel map events.
+      4.times do
+        child=root.instance_variable_get(:@child_interpreter)
+        break unless child && child.instance_variable_get(:@list).is_a?(Array)
+        root=child
+      end
+      root
+    rescue StandardError
+      nil
+    end
+    def prefetch_legacy_event(interpreter, setup=false)
+      return unless @config['translation'] && (@config['live'] || @config['auto']) && @config['displayMode']!='original'
+      return unless %w[XP VX].include?(@config['edition'])
+      primary=legacy_primary_interpreter
+      return if primary && !primary.equal?(interpreter)
+      list=interpreter.instance_variable_get(:@list)
+      index=interpreter.instance_variable_get(:@index)
+      return unless list.is_a?(Array) && index.is_a?(Integer) && index>=0 && index<list.length
+      now=Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      signature=[interpreter.object_id,list.object_id,index]
+      previous=@legacy_ahead_position
+      same_event=previous && previous[0,2]==signature[0,2]
+      return if same_event && previous[2]==index && (!setup || (@legacy_ahead_time && now-@legacy_ahead_time<0.10))
+      # New foreground event setup is not throttled behind the last map or
+      # parallel event. Repeated updates on the same list remain budgeted.
+      return if same_event && !setup && @legacy_ahead_time && now-@legacy_ahead_time<0.10
+      if defined?($game_map) && $game_map
+        map_id=$game_map.respond_to?(:map_id) ? $game_map.map_id : $game_map.object_id
+        if @ahead_map_id!=map_id
+          @ahead_map_id=map_id; @map_ahead=[]
+        end
+      end
+      @legacy_ahead_position=signature; @legacy_ahead_time=now
+      keys=[]
+      prefetch_candidates(list,index,keys,40,now+0.003)
+      @event_ahead=keys
+      publish_prefetch
+    rescue StandardError
+      nil
+    end
     def prefetch_event(interpreter)
+      return prefetch_legacy_event(interpreter) if %w[XP VX].include?(@config['edition'])
       return unless @config['translation'] && (@config['live'] || @config['auto']) && @config['displayMode'] != 'original'
       list=interpreter.instance_variable_get(:@list)
       index=interpreter.instance_variable_get(:@index)
@@ -1055,7 +1116,24 @@ module TsumigeyaRuntime
       return if @prefetch_class==klass.object_id
       @prefetch_class=klass.object_id
       original=klass.instance_method(:execute_command)
+      legacy=%w[XP VX].include?(@config['edition'])
+      setup=klass.instance_method(:setup) if legacy && (klass.method_defined?(:setup) || klass.private_method_defined?(:setup))
+      setup_private=setup && klass.private_method_defined?(:setup)
       klass.prepend(Module.new do
+        if setup
+          define_method(:setup) do |*args,&block|
+            return setup.bind(self).call(*args,&block) if @yuri_prefetch_setup
+            begin
+              @yuri_prefetch_setup=true
+              result=super(*args,&block)
+              TsumigeyaRuntime.prefetch_legacy_event(self,true)
+              result
+            ensure
+              @yuri_prefetch_setup=false
+            end
+          end
+          private :setup if setup_private
+        end
         define_method(:execute_command) do |*args,&block|
           return original.bind(self).call(*args,&block) if @yuri_prefetch_running
           begin
@@ -1543,13 +1621,18 @@ module TsumigeyaRuntime
         publish_caption(false)
         return
       end
-      if complete && changed && !translated.empty? && plain_page_redraw(result)
+      # Legacy pages are already rendered while the provider works. A safe
+      # literal page can repaint each completed row, leaving only truly
+      # unresolved rows in the source language. Never replay event commands.
+      partial_legacy=legacy && !complete && result!=@current_dialogue[:raw]
+      if changed && ((complete && !translated.empty?) || partial_legacy) && plain_page_redraw(result)
         @current_dialogue[:shown_result]=result.dup
         @current_dialogue[:vietnamese_font]=vietnamese_text?(result)
-        @current_dialogue[:late]=false
-        @current_dialogue[:caption_pending]=false
+        @current_dialogue[:late]=!complete
+        pending=!complete && @current_dialogue[:provider_active]
+        @current_dialogue[:caption_pending]=pending
         @current_dialogue[:caption_text]=translated
-        publish_caption(false)
+        publish_caption(!!pending,!!pending,'')
         return
       end
       @current_dialogue[:late]=!complete || (changed && !translated.empty? && (!@current_dialogue[:finished] || (@current_dialogue[:legacy] && !legacy_page_finished?(@current_dialogue))))
@@ -2168,7 +2251,7 @@ module TsumigeyaRuntime
       @extract_requested = true if next_config['translation'] && !@config['translation']
       @visual_dirty = true if next_config['translation'] != @config['translation'] || next_config['displayMode'] != @config['displayMode']
       if (@config['live'] || @config['auto']) && !(next_config['live'] || next_config['auto'])
-        @prefetch_keys=nil; @prefetch_position=nil; @event_ahead=nil; @map_ahead=nil
+        @prefetch_keys=nil; @prefetch_position=nil; @legacy_ahead_position=nil; @event_ahead=nil; @map_ahead=nil
         write('prefetch.json',[])
       end
       if next_config['translation']!=@config['translation'] || next_config['displayMode']!=@config['displayMode']

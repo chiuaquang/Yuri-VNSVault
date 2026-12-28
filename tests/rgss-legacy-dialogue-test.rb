@@ -26,6 +26,13 @@ class Game_Message
   def clear;@texts=[];end
   def has_text?;!@texts.empty?;end
 end
+LegacyCommand=Struct.new(:code,:parameters)
+class Game_Interpreter
+  attr_reader :calls,:list
+  def initialize;@calls=0;end
+  def setup(list,event_id=0);@list=list;@index=0;:setup_result;end
+  def execute_command;@calls+=1;true;end
+end
 class Window_Base; end
 class Window_Message < Window_Base
   attr_reader :drawn,:updates,:contents
@@ -53,6 +60,20 @@ Dir.mktmpdir do |dir|
   TsumigeyaRuntime.instance_variable_set(:@last,0);Graphics.update
   %w[XP VX].each do |edition|
     TsumigeyaRuntime.instance_variable_get(:@config)['edition']=edition
+    primary=Game_Interpreter.new
+    $game_system=Struct.new(:map_interpreter).new(primary)
+    $game_map=Struct.new(:interpreter,:map_id).new(primary,1)
+    $data_common_events=[nil,Struct.new(:list).new([LegacyCommand.new(401,["Shared #{edition} dialogue"]),LegacyCommand.new(355,['secret_script()'])])]
+    upcoming=[LegacyCommand.new(117,[1]),LegacyCommand.new(401,["Upcoming #{edition} dialogue"]),LegacyCommand.new(102,[["Continue #{edition}"]]),LegacyCommand.new(355,['skip_code()'])]
+    check("#{edition} setup preserves original result, prepares dialogue before executing any event",primary.setup(upcoming)==:setup_result && primary.calls==0)
+    early_keys=JSON.parse(File.read(File.join(dir,'prefetch.json')))
+    check("#{edition} main event and loaded common event dialogue predicted, no script",early_keys.first(3)==["Shared #{edition} dialogue","Upcoming #{edition} dialogue","Continue #{edition}"])
+    secondary=Game_Interpreter.new
+    secondary.setup([LegacyCommand.new(401,["Parallel #{edition} event"])])
+    secondary.execute_command
+    check("#{edition} parallel event cannot replace active foreground prediction",JSON.parse(File.read(File.join(dir,'prefetch.json')))==early_keys && secondary.calls==1 && primary.calls==0)
+    check("#{edition} prefetch does not change original commands",upcoming[0].parameters==[1] && upcoming[1].parameters==["Upcoming #{edition} dialogue"])
+    $game_system=$game_map=$data_common_events=nil
     line="Hello #{edition} player"
     $game_temp.message_text=edition=='XP' ? line : nil
     $game_message.texts=edition=='VX' ? [line] : []
@@ -166,6 +187,20 @@ Dir.mktmpdir do |dir|
     check("#{edition} saved translation still shown with live provider disabled",saved_only.drawn==[saved_value] && saved_only.updates==1)
     TsumigeyaRuntime.instance_variable_get(:@config)['live']=true
 
+    # First draw uses saved lines immediately, even though the rest of the
+    # page is unresolved. New rows update an active plain page one at a time.
+    one="First #{edition}";two="Next #{edition}";three="Last #{edition}"
+    File.write(File.join(dir,'dialogue-response.json'),JSON.generate({'source'=>'en','target'=>'vi','translations'=>{one=>'Đầu'}}))
+    $game_temp.message_text=edition=='XP' ? [one,two,three].join("\n") : nil
+    $game_message.texts=edition=='VX' ? [one,two,three] : []
+    mixed=Window_Message.new;mixed.update
+    check("#{edition} partially translated page uses saved target on first draw",mixed.drawn.first=="Đầu\n#{two}\n#{three}")
+    File.write(File.join(dir,'dialogue-response.json'),JSON.generate({'source'=>'en','target'=>'vi','translations'=>{one=>'Đầu',two=>'Tiếp'}}))
+    TsumigeyaRuntime.instance_variable_set(:@last,0);Graphics.update
+    check("#{edition} next translated row repaints immediately without waiting for all rows",mixed.contents.drawn.last(3)==['Đầu','Tiếp',three] && mixed.contents.cleared.size==1)
+    File.write(File.join(dir,'dialogue-response.json'),JSON.generate({'source'=>'en','target'=>'vi','translations'=>{one=>'Đầu',two=>'Tiếp',three=>'Cuối'}}))
+    TsumigeyaRuntime.instance_variable_set(:@last,0);Graphics.update
+    check("#{edition} final row replaces source without restarting event",mixed.contents.drawn.last(3)==['Đầu','Tiếp','Cuối'] && mixed.contents.cleared.size==2 && mixed.updates==1)
     missing="Late #{edition} line"
     $game_temp.message_text=edition=='XP' ? missing : nil
     $game_message.texts=edition=='VX' ? [missing] : []
