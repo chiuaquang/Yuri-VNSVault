@@ -75,7 +75,14 @@ public final class QuickGameMenu extends FrameLayout {
         // A light scrim catches outside taps only on the labelled tools page;
         // closing it restores the exact gamepad/pointer state via toolsListener.
         toolScrim=new View(ctx);toolScrim.setBackgroundColor(0x50000000);toolScrim.setContentDescription("Chạm ngoài để đóng menu");
-        toolScrim.setOnClickListener(v->close());addView(toolScrim,0,new FrameLayout.LayoutParams(-1,-1));
+        toolScrim.setOnClickListener(v->close());
+        // Consume the full outside gesture; dispatch the click on UP so the
+        // dismiss cannot post behind a subsequent gameplay tap.
+        toolScrim.setOnTouchListener((v,e)->{
+            if(e.getActionMasked()==android.view.MotionEvent.ACTION_UP)v.performClick();
+            return true;
+        });
+        addView(toolScrim,0,new FrameLayout.LayoutParams(-1,-1));
         panel.bringToFront();panel.setBackground(rounded(0xFA242831,0xFF454A57,18));panel.setElevation(dp(9));panel.setPadding(dp(14),dp(12),dp(14),dp(12));panel.setClickable(true);
         int screenW=getWidth()>0?getWidth():getResources().getDisplayMetrics().widthPixels,screenH=getHeight()>0?getHeight():getResources().getDisplayMetrics().heightPixels;
         int availableW=Math.max(dp(100),screenW-dp(20)),availableH=Math.max(dp(100),screenH-dp(20));
