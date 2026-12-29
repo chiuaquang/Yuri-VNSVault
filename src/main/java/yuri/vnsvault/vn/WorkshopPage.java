@@ -1,5 +1,7 @@
 package yuri.vnsvault.vn;
 import java.util.*;
+import java.io.File;
+import org.json.JSONArray;
 import java.util.function.BiPredicate;
 
 /** Work on a background thread: scan once, keep only 20 rows plus the last
@@ -7,18 +9,24 @@ import java.util.function.BiPredicate;
 final class WorkshopPage {
  static final int LIMIT=20;
  static final class Result {
-  final int page,matches,done,total;
+  final int page,matches,done,total,excluded,unchanged;
   final List<String> rows;
-  Result(int p,int m,int d,int t,List<String> r){page=p;matches=m;done=d;total=t;rows=r;}
+  Result(int p,int m,int d,int t,int e,int u,List<String> r){page=p;matches=m;done=d;total=t;excluded=e;unchanged=u;rows=r;}
  }
  static Result build(Map<String,String> catalog,Map<String,String> dict,String query,int requested,boolean includeExtra,BiPredicate<String,String> safe){
-  int page=Math.max(0,requested),count=0,done=0;
+  return build(catalog,dict,query,requested,includeExtra,safe,Collections.emptySet());
+ }
+ static Result build(Map<String,String> catalog,Map<String,String> dict,String query,int requested,boolean includeExtra,BiPredicate<String,String> safe,Set<String> sourceSkips){
+  int page=Math.max(0,requested),count=0,done=0,total=0,excluded=0,unchanged=0;
   long start=(long)page*LIMIT;
   ArrayList<String> rows=new ArrayList<>(LIMIT);ArrayDeque<String> tail=new ArrayDeque<>(LIMIT);
   String q=query.toLowerCase(Locale.ROOT);
   for(Map.Entry<String,String> entry:catalog.entrySet()){
    TranslationCore.checkInterrupted();String key=entry.getKey(),translated=dict.get(key);
-   if(translated!=null)done++;
+   if(!safe.test(key,entry.getValue()))continue;
+   if(translated!=null){done++;total++;if(key.equals(translated))unchanged++;}
+   else if(sourceSkips.contains(key))excluded++;
+   else total++;
    if(!matches(key,translated,q))continue;
    if(count>=start&&count<start+LIMIT)rows.add(key);
    if(tail.size()==LIMIT)tail.removeFirst();tail.addLast(key);count++;
@@ -31,7 +39,20 @@ final class WorkshopPage {
   }
   int last=count==0?0:(count-1)/LIMIT;
   if(page>last){page=last;rows.clear();int skip=tail.size()-(count-page*LIMIT);for(String key:tail)if(skip--<=0)rows.add(key);}
-  return new Result(page,count,done,catalog.size(),rows);
+  return new Result(page,count,done,total,excluded,unchanged,rows);
  }
+ // Exact language-skip keys are private metadata, never written into the
+ // game or translation dictionary. An explicit rerun rechecks these keys.
+ static File skippedFile(File dictionary){return new File(new File(dictionary.getParentFile().getParentFile(),"source-skips-v1"),dictionary.getName());}
+ static Set<String> readSourceSkips(File dictionary){
+  File file=skippedFile(dictionary);if(!file.isFile())return Collections.emptySet();
+  try{JSONArray rows=new JSONArray(TranslationCore.read(file));if(rows.length()>100000)return Collections.emptySet();Set<String> result=new HashSet<>();for(int i=0;i<rows.length();i++){String row=rows.optString(i,"");if(!row.isEmpty())result.add(row);}return Collections.unmodifiableSet(result);}
+  catch(Exception e){return Collections.emptySet();}
+ }
+ static void saveSourceSkips(File dictionary,Set<String> skipped)throws Exception{
+  if(skipped.size()>100000)throw new java.io.IOException("Danh sách bỏ qua quá lớn");
+  yuri.vnsvault.shared.TranslationStorage.write(skippedFile(dictionary),new JSONArray(skipped).toString());
+ }
+ static double percent(int done,int total,int excluded){return total==0?(excluded>0?100:0):100.0*Math.min(done,total)/total;}
  private static boolean matches(String key,String value,String q){return q.isEmpty()||key.toLowerCase(Locale.ROOT).contains(q)||(value!=null&&value.toLowerCase(Locale.ROOT).contains(q));}
 }

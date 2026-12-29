@@ -61,5 +61,35 @@ public final class WorkshopCacheTest{
   check(page.rows.size()==4&&page.page==5000&&page.done==80000&&page.total==100003,"100k rows: bounded final page, preserved translated count");
   WorkshopPage.Result search=WorkshopPage.build(c,dict,"Câu đã dịch 79999",0,true,(x,y)->true);
   check(search.matches==1&&search.rows.get(0).equals("Dialogue number 79999"),"Search includes translation; no full result list");
+  // Reproduce the two different counts seen in a completed 19k-row MV job.
+  LinkedHashMap<String,String> gameRows=new LinkedHashMap<>(),savedRows=new LinkedHashMap<>();
+  Set<String> excluded=new HashSet<>();
+  for(int i=0;i<19322;i++){String key="Game dialogue "+i;gameRows.put(key,"Map001.json");if(i<19277)savedRows.put(key,i<1250?key:"Câu đã dịch "+i);else excluded.add(key);}
+  File pair=TranslationLanguage.dictionary(dir,"yukine-fixture","en","vi");
+  WorkshopPage.saveSourceSkips(pair,excluded);
+  Set<String> restored=WorkshopPage.readSourceSkips(pair);
+  check(restored.equals(excluded)&&!pair.exists(),"Source skips persist separately; no fake dictionary entries");
+  WorkshopPage.Result finished=WorkshopPage.build(gameRows,savedRows,"",0,false,(x,y)->true,restored);
+  check(finished.done==19277&&finished.total==19277&&finished.excluded==45&&finished.unchanged==1250&&WorkshopPage.percent(finished.done,finished.total,finished.excluded)==100,"Exact 19277/19322 discrepancy: completed eligible rows 100%; 45 excluded separately");
+  WorkshopPage.Result legacy=WorkshopPage.build(gameRows,savedRows,"",0,false,(x,y)->true);
+  check(legacy.total==19322&&legacy.done==19277&&legacy.excluded==0&&WorkshopPage.percent(legacy.done,legacy.total,0)<100,"Legacy counters alone never mark unknown missing rows as skipped");
+  check(WorkshopPage.readSourceSkips(TranslationLanguage.dictionary(dir,"yukine-fixture","auto","vi")).isEmpty()&&WorkshopPage.readSourceSkips(TranslationLanguage.dictionary(dir,"yukine-fixture","en","ja")).isEmpty(),"Source skips isolated by game and language pair");
+  String excludedKey="Game dialogue 19277";savedRows.put(excludedKey,"Câu hiệu đính");
+  WorkshopPage.Result edited=WorkshopPage.build(gameRows,savedRows,"",0,false,(x,y)->true,restored);
+  check(edited.done==19278&&edited.total==19278&&edited.excluded==44,"Manual or live translation takes precedence over earlier language skip");
+  gameRows.put("New missing dialogue","Map002.json");gameRows.put("100 + textSize * 10","Plugin");
+  WorkshopPage.Result next=WorkshopPage.build(gameRows,savedRows,"",0,false,(x,y)->!x.startsWith("100 +"),restored);
+  check(next.total-next.done==1&&next.excluded==44&&WorkshopPage.percent(next.done,next.total,next.excluded)<100,"New missing text stays pending; technical formula never counted or translated");
+  WorkshopPage.Result allSkipped=WorkshopPage.build(Collections.singletonMap("Foreign text","Map"),Collections.emptyMap(),"",0,false,(x,y)->true,Collections.singleton("Foreign text"));
+  check(allSkipped.total==0&&allSkipped.done==0&&allSkipped.excluded==1&&WorkshopPage.percent(0,0,1)==100&&WorkshopPage.percent(0,0,0)==0,"Entirely foreign catalog reports no eligible rows; empty scan stays zero");
+
+  Set<String> reclassified=new HashSet<>();int[] classificationRequests={0};
+  AutoTranslationQueue.Result retried=AutoTranslationQueue.run(gameRows.keySet().stream().filter(x->!x.startsWith("100 +")&&!x.equals("New missing dialogue")).toList(),1,lines->{
+   String line=lines.get(0);if(savedRows.containsKey(line))throw new AssertionError("Already saved row was requested again");
+   classificationRequests[0]++;reclassified.add(line);return Collections.singletonList(null);
+  },new AutoTranslationQueue.Store(){public boolean has(String line){return savedRows.containsKey(line)||reclassified.contains(line);}public void accept(Map<String,String> result){throw new AssertionError("Excluded text must not be saved as translation");}},
+  new AutoTranslationQueue.Control(){public void await(){}public void backoff(long delay,String reason){throw new AssertionError("Language skip is not a provider failure");}public void report(int retries,int failed,String reason){}});
+  check(retried.remaining==0&&classificationRequests[0]==44&&reclassified.size()==44,"Explicit retry visits only missing text; detected foreign rows never enter dictionary");
+
  }
 }

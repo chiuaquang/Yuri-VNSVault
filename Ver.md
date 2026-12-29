@@ -6,6 +6,7 @@ Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 - Sửa lỗi `ReferenceError: Textsize is not defined` khi plugin MessageSkip sử dụng công thức thời gian chờ. Bộ chuyển mã escape dùng chung của engine không còn tự dịch văn bản kỹ thuật; chuyển dịch sang điểm hiển thị, giữ nguyên công thức, biến, plugin và game gốc.
 - Lọc biểu thức số học/điều kiện trước khi gửi model, đọc từ điển cũ hoặc xuất bản dịch; các câu hợp lệ đã lưu vẫn hiển thị ngay. Không cần xóa từ điển hay dịch lại game.
 - Chi tiết tác phẩm → Cấu hình → Nhật ký lỗi lần trước cho MV/MZ: ghi nhận ngay lỗi màn hình game, loại lỗi JavaScript, tên script tương đối và dòng lỗi nếu có. Sao chép nhật ký, không lưu URL, API key, hội thoại hoặc đường dẫn tuyệt đối.
+- Đồng nhất tiến độ Xưởng Việt hóa với hàng chờ: phân biệt mục đã có kết quả, giữ nguyên, khác ngôn ngữ gốc và còn thiếu. Lưu chính xác mục khác ngôn ngữ riêng theo cặp; lần chạy lại chỉ kiểm tra mục chưa có bản dịch, không ép dịch mã game.
 - Kiểm tra hồi quy với mô phỏng lỗi plugin, bộ nhớ đệm lỗi và hai engine; cần kiểm chứng chơi trên Android.
 
 ## 0.2.62 — Ưu tiên bản dịch đã có ngay khi hiển thị
