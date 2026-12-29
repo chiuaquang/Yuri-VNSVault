@@ -79,9 +79,87 @@ module YuriRgssBoot
     rescue StandardError
       nil
     end
-    # Only record raises at the battle boundary or SystemExit. Native
-    # mkxp-z treats SystemExit as a normal return, so it can hide the exact
-    # source of a silent exit. Do NOT suppress or rescue game exceptions.
+    # Games may rescue a missing resource at their outer scene loop, print
+    # the error, then run a final script containing ordinary exit(0). Preserve
+    # a bounded, sanitized trace of the missing file; never suppress SystemExit
+    # or replace a game file on the strength of a diagnostic.
+    def section_number(frame)
+      f=error_text(frame,220)
+      if f =~ /\A\{(\d+)\}(?::\d+)?/ || f =~ /\ASection(\d+)(?::\d+)?/i || f =~ /\A(\d{3,5}):.*:\d+:/
+        $1.to_i
+      end
+    end
+    def trace_frames(error)
+      Array(error.backtrace).first(4).map do |frame|
+        f=error_text(frame,220)
+        if f =~ /\A(\{\d+\}|Section\d+)(?::(\d+))?/i
+          "#{$1}:#{$2}"
+        elsif f =~ /\A(\d{3,5}):.*:(\d+):/
+          "Section#{$1}:#{$2}"
+        else
+          f.sub(%r{\A.*/},'')
+        end
+      end.join(" <- ")
+    end
+    def game_missing_print(error)
+      return unless error.is_a?(Errno::ENOENT)
+      # The game's own rescue is active, not a speculative file probe. Save
+      # the original exception while its message box is being displayed.
+      main=caller_locations(1,12).map{|loc| section_number(loc.to_s)}.compact.last
+      return unless main
+      @reported_missing={error: error, section: main}
+      note("Game reports missing file at Section#{main}; retained for exit diagnosis")
+    rescue StandardError
+      nil
+    end
+    def watch_missing_print
+      return if @print_hooked
+      @print_hooked=true
+      # Keep original visibility and output, including C-backed RGSS print
+      # (often a message box). Capturing $! here also covers dialogs left
+      # visible for a long time before the game's explicit final exit.
+      mod=Module.new do
+        def print(*args, &block)
+          YuriRgssBoot.game_missing_print($!)
+          super(*args,&block)
+        end
+      end
+      private_mod=Module.new do
+        include mod
+        private :print
+      end
+      Kernel.prepend(private_mod)
+      Kernel.singleton_class.prepend(mod)
+    rescue StandardError
+      nil
+    end
+    def remember_missing(error)
+      @missing_notes ||= 0
+      return unless @load_active || @load_pending
+      @latest_load_missing=error
+      return if @missing_notes>=12
+      @missing_notes+=1
+      # Checkpoint is bounded and shows phase + script location, not private
+      # paths or saved text. User-exported fatal error contains original error.
+      note("Ruby save/load missing file at #{trace_frames(error)}")
+    end
+    def record_zero_exit_missing(error)
+      section=Array(error.backtrace).map{|frame|section_number(frame)}.compact.first
+      report=@reported_missing
+      # Caught ENOENT printed in the same/adjacent final script before exit:
+      # this is evidence from the actual game's own error handler. Don't
+      # reinterpret unrelated handled misses as crashes on normal shutdown.
+      if report && section && [report[:section],report[:section]+1].include?(section)
+        note("Zero exit after game's missing-file report")
+        record_exception(report[:error])
+        @reported_missing=nil
+      elsif @latest_load_missing && (@load_active || @load_pending)
+        note("Zero exit while loading save; preceding missing-file exception retained")
+        note("Missing-file precursor is not proof of the cause: #{trace_frames(@latest_load_missing)}")
+      end
+    rescue StandardError
+      nil
+    end
     def watch_exit
       return unless defined?(TracePoint)
       @raise_count=0
@@ -90,8 +168,7 @@ module YuriRgssBoot
           error=event.raised_exception
           system_exit=error.is_a?(SystemExit)
           fatal_class=error.is_a?(SystemStackError) || error.is_a?(NoMemoryError)
-          # A custom script may catch a critical exception or show a dialog
-          # itself then exit. Record bounded classes and section locations.
+          remember_missing(error) if error.is_a?(Errno::ENOENT)
           next unless system_exit || fatal_class || (@battle_active && @raise_count<24)
           @raise_count+=1 unless system_exit
           kind=error.class.name
@@ -102,24 +179,95 @@ module YuriRgssBoot
                   else
                     ""
                   end
-          frames=Array(error.backtrace).first(4).map do |frame|
-            # Numeric script section and line only, or a bounded method label.
-            f=error_text(frame,220)
-            if f =~ /\A(\{\d+\}|Section\d+)(?::(\d+))?/i
-              "#{$1}:#{$2}"
-            elsif f =~ /\A(\d{3,5}):.*:(\d+):/
-              "Section#{$1}:#{$2}"
-            else
-              f.sub(%r{\A.*/},'')
-            end
-          end.join(" <- ")
-          note("Ruby raise #{kind}#{details} at #{frames}")
-          record_exception(error) if fatal_class || (system_exit && error.status!=0)
+          note("Ruby raise #{kind}#{details} at #{trace_frames(error)}")
+          if fatal_class || (system_exit && error.status!=0)
+            record_exception(error)
+          elsif system_exit
+            record_zero_exit_missing(error)
+          end
         rescue StandardError
           nil
         end
       end
       @raise_watch.enable
+      watch_missing_print
+    rescue StandardError
+      nil
+    end
+    def install_save_probes
+      return if @save_probes_installed
+      @save_probes_installed=true
+      @save_probes=[]
+      targets=[]
+      if defined?(::Scene_File)
+        [:do_load,:read_save_data,:determine_savefile].each{|m|targets << [::Scene_File,m,false]}
+      end
+      if defined?(::Scene_Load)
+        [:on_decision,:read_save_data,:do_load,:on_load_success].each{|m|targets << [::Scene_Load,m,false]}
+      end
+      if defined?(::DataManager)
+        [:load_game,:load_game_without_rescue,:extract_save_contents].each{|m|targets << [::DataManager,m,true]}
+      end
+      targets << [::Window_SaveFile,:load_gamedata,false] if defined?(::Window_SaveFile)
+      targets << [::Scene_Map,:start,false] if defined?(::Scene_Map)
+      [defined?(::Scene_Title) && ::Scene_Title, defined?(::Scene_End) && ::Scene_End].each do |klass|
+        targets << [klass,:command_shutdown,false] if klass
+      end
+      targets.each do |klass,name,singleton|
+        begin
+          method=singleton ? klass.method(name) : klass.instance_method(name)
+          label="#{klass.name}.#{name}"
+          probe=TracePoint.new(:call,:return) do |event|
+            begin
+              next unless event.method_id==name
+              entering=event.event==:call
+              if name==:command_shutdown
+                if entering
+                  @load_active=false
+                  @load_pending=false
+                  @latest_load_missing=nil
+                  @reported_missing=nil
+                end
+                next
+              end
+              if name==:start
+                next unless @load_pending
+                if !entering
+                  @load_pending=false
+                  @latest_load_missing=nil
+                end
+              elsif [:do_load,:on_decision,:load_game,:load_game_without_rescue].include?(name)
+                if entering
+                  @load_active=true
+                  @load_pending=true
+                  @latest_load_missing=nil
+                else
+                  @load_active=false
+                  if event.return_value==false
+                    @load_pending=false
+                    @latest_load_missing=nil
+                  end
+                end
+              elsif name==:load_gamedata || name==:determine_savefile
+                # Save selection may probe an empty slot or draw the saved
+                # thumbnail. Report entry only; no persistent failure state.
+              end
+              @save_notes ||= 0
+              if @save_notes < 60
+                note("Save/load #{label} #{entering ? 'enter' : 'leave'}")
+                @save_notes+=1
+              end
+            rescue StandardError
+              nil
+            end
+          end
+          probe.enable(target: method)
+          @save_probes << probe
+        rescue StandardError
+          nil
+        end
+      end
+      note("Save/load probes installed: #{@save_probes.length}") unless @save_probes.empty?
     rescue StandardError
       nil
     end
@@ -199,6 +347,7 @@ module YuriRgssBoot
             # section 311. Install before the final sections execute.
             if expected && index>=expected-2
               install_battle_probes
+              install_save_probes
               # Common windows are defined by this point, before the main
               # splash/confirmation screen can paint characters individually.
               if defined?(TsumigeyaRuntime)
