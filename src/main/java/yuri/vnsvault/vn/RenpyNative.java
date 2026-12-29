@@ -37,7 +37,7 @@ final class RenpyNative {
     try{Map<String,String> nativeRows=RenpyLocalization.readVietnamese(g,source);if(!nativeRows.isEmpty())ManualDictionary.mergeMissing(dictionary,nativeRows);}catch(Exception ignored){}
    }
   }
-  if("vi".equals(target))RenpyLocalization.reconcileBeforeLaunch(g,dictionary,source);
+  RenpyLocalization.reconcileBeforeLaunch(g,dictionary,source,target);
   SharedPreferences p=c.getSharedPreferences("translation",0);
   boolean saved=dictionary.isFile()&&dictionary.length()>2,explicit=p.contains(g.id),enabled=explicit?p.getBoolean(g.id,false):saved;
   // Inferred enablement with an existing dictionary must never start a paid

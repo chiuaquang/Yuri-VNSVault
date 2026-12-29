@@ -197,31 +197,33 @@ final class RenpyLocalization {
  static synchronized void writeIfSelected(android.content.Context c,Game g,Map<String,String> values,String source)throws IOException{if(selected(c,g,source))write(g,values,source);}
  private static void drain(Game g){ExportJob job;synchronized(queued){job=queued.remove(g.id);}try{if(job!=null)writeIfSelected(job.context,g,job.rows,job.source);}catch(Exception ignored){}finally{synchronized(queued){if(queued.containsKey(g.id))EXPORT.schedule(()->drain(g),3,java.util.concurrent.TimeUnit.SECONDS);else scheduled.remove(g.id);}}}
  static synchronized String exportSaved(android.content.Context c,Game g)throws Exception{
-  String source=AssistConfig.source(c,g);Map<String,String> merged=new LinkedHashMap<>();
+  String source=AssistConfig.source(c,g);if(!selected(c,g,source))throw new IOException("Xuất RPY cần tiếng Việt đích");Map<String,String> merged=new LinkedHashMap<>();
   // Public runtime JSON is written by the companion before its notification. The main app's
   // reviewed dictionary takes precedence over matching live entries.
   File visible=yuri.vnsvault.shared.TranslationStorage.renpy(g.root(),source,"vi");mergeJson(visible,merged);
   try{mergeJson(yuri.vnsvault.shared.TranslationStorage.downloadExisting(android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS),g.title,g.id,source,"vi"),merged);}catch(Exception ignored){}
   mergeJson(TranslationLanguage.dictionary(c.getFilesDir(),g.id,source,"vi"),merged);
-  if(merged.isEmpty())throw new IOException("Không tìm thấy câu dịch đã lưu");File dir=languageDir(g.root(),"vietnamese");Result result=writeResult(g,merged,source);return result.files.size()+" file .rpy"+(result.fallback>0?" • "+result.fallback+" câu cache chưa khớp ID thoại":"")+" • "+dir.getAbsolutePath();
+  if(merged.isEmpty())throw new IOException("Không tìm thấy câu dịch đã lưu");if(!selected(c,g,source))throw new IOException("Cặp ngôn ngữ đã thay đổi");File dir=languageDir(g.root(),"vietnamese");Result result=writeResult(g,merged,source);return result.files.size()+" file .rpy"+(result.fallback>0?" • "+result.fallback+" câu cache chưa khớp ID thoại":"")+" • "+dir.getAbsolutePath();
  }
  static void mergeJson(File file,Map<String,String> out)throws Exception{if(!file.isFile())return;org.json.JSONObject json=new org.json.JSONObject(TranslationCore.read(file));for(Iterator<String> it=json.keys();it.hasNext();){String key=it.next();Object value=json.opt(key);if(value instanceof String&&TranslationCore.valid(key,(String)value))out.put(key,(String)value);}}
  static synchronized Result writeResult(Game g,Map<String,String> dict)throws IOException{return writeResult(g,dict,"en");}
  /** A prelaunch repair only needs a scan of the current target, not the full game.
   * Rebuild when legacy/unmatched policy or duplicate keys/IDs involve Yuri's
   * files. External translation files are authoritative and never modified. */
- static synchronized void reconcileBeforeLaunch(Game g,File dictionary,String source)throws Exception{
-  File dir=languageDir(g.root(),"vietnamese");if(!dir.isDirectory())return;
+ static synchronized void reconcileBeforeLaunch(Game g,File dictionary,String source)throws Exception{reconcileBeforeLaunch(g,dictionary,source,"vi");}
+ static synchronized void reconcileBeforeLaunch(Game g,File dictionary,String source,String targetLanguage)throws Exception{
+  boolean vietnamese="vi".equals(targetLanguage);File dir=languageDir(g.root(),"vietnamese");if(!dir.isDirectory())return;
   List<Script> target=scripts(dir,"vietnamese");String mark=sourceMark(source);boolean repair=false;
   Map<String,Boolean> keys=new HashMap<>(),ids=new HashMap<>();
   for(Script s:target){
-   if(s.generated&&!s.blocks.isEmpty()&&(s.lines.length<2||!s.lines[1].equals(mark)))repair=true;
+   if(s.generated&&s.blocks.isEmpty())dropCompiledSibling(dir,s.file);
+   if(vietnamese&&s.generated&&!s.blocks.isEmpty()&&(s.lines.length<2||!s.lines[1].equals(mark)))repair=true;
    for(Block b:s.blocks)if(b.id.equals("strings")){for(Entry e:b.entries){Boolean before=keys.putIfAbsent(e.oldKey,s.generated);if(before!=null&&(before||s.generated))repair=true;}}
    else{Boolean before=ids.putIfAbsent(b.id,s.generated);if(before!=null&&(before||s.generated))repair=true;}
   }
   if(!repair)return;
-  Map<String,String> dict=ManualDictionary.read(dictionary);
-  if(dict.isEmpty()||compiledOnly(dir,0)){
+  Map<String,String> dict=Collections.emptyMap();if(vietnamese)try{dict=ManualDictionary.read(dictionary);}catch(Exception ignored){} // Keep malformed cache untouched.
+  if(!vietnamese||dict.isEmpty()||compiledOnly(dir,0)){
    // With no selected dictionary or an opaque external RPYC, do not invent
    // mappings. Preserve the old generated RPY outside the loadable extensions.
    Result empty=new Result();retireUnmatchedGenerated(empty,target,mark,true);applyResult(dir,empty,source);return;
@@ -237,7 +239,8 @@ final class RenpyLocalization {
   if(oldMark.equals(mark)&&!removing||!previous.contains("translate vietnamese "))return;
   String label=oldMark.equals(ENGLISH_MARK)?"en":oldMark.startsWith("# Yuri source policy: ")?oldMark.substring("# Yuri source policy: ".length()):"legacy";
   if(!label.matches("[A-Za-z0-9_-]{1,32}"))label="legacy";
-  File backup=safe(dir,new File(dest.getPath()+".yuri-"+label+".bak"));
+  File adjacent=safe(dir,new File(dest.getPath()+".yuri-"+label+".bak"));if(adjacent.isFile())return; // Keep historical backup format intact.
+  String relative=dir.toURI().relativize(dest.toURI()).getPath();File backup=safe(dir,new File(new File(dir,"Yuri"),relative+".yuri-"+label+".bak"));
   if(!backup.exists())TranslationStorage.write(backup,previous);
  }
  private static void applyResult(File dir,Result result,String source)throws IOException{

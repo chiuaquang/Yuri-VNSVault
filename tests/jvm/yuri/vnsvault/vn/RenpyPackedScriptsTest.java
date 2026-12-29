@@ -49,7 +49,7 @@ public class RenpyPackedScriptsTest {
   check(activeOwners(target,"A hidden original line.")==2,"Fixture reproduces duplicate RenPy string owners before launch");
   RenpyLocalization.reconcileBeforeLaunch(g,enDict,"en");
   check(activeOwners(target,"A hidden original line.")==1&&Files.readString(oldPacked.toPath()).contains("Dòng tiếng Anh đã dịch."),"Launch heals stale Auto fallback before entering packed English");
-  check(!legacyCompiled.exists()&&Files.readString(new File(legacyFallback.getPath()+".yuri-legacy.bak").toPath()).equals(legacy),"Retire owned legacy source and invalidate its compiled sibling, preserve previous RPY");
+  check(!legacyCompiled.exists()&&Files.readString(new File(target,"Yuri/yuri_runtime_strings.rpy.yuri-legacy.bak").toPath()).equals(legacy),"Retire owned legacy source and invalidate its compiled sibling, preserve previous RPY");
   check(Files.readString(manual.toPath()).equals(manualBody),"Launch does not alter an external native Vietnamese script");
   check(Files.readString(autoDict.toPath()).equals(oldAuto)&&Files.readString(enDict.toPath()).equals(oldEnglish),"Both source-pair dictionaries are preserved byte-for-byte");
   RenpyLocalization.writeResult(g,ManualDictionary.read(autoDict),"auto");

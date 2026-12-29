@@ -35,7 +35,7 @@ public class RenpyLocalizationTest {
   ok(RenpyLocalization.readVietnamese(sg).isEmpty(),"Legacy generated Spanish translation is not imported as English");
   Map<String,String> mixed=new LinkedHashMap<>();mixed.put("Hola mundo","Sai nguồn");mixed.put("Salir","Sai nguồn");
   RenpyLocalization.write(sg,mixed);
-  ok(!TranslationCore.read(oldScript).contains("start_id")&&new File(oldScript.getPath()+".yuri-legacy.bak").isFile(),"Legacy output disabled and backed up when only Spanish cache is available");
+  ok(!TranslationCore.read(oldScript).contains("start_id")&&new File(oldScript.getParentFile(),"Yuri/chapter.rpy.yuri-legacy.bak").isFile(),"Legacy output disabled and backed up when only Spanish cache is available");
   mixed.put("Hello world","Xin chào thế giới");mixed.put("Exit","Thoát");RenpyLocalization.write(sg,mixed);
   String good=TranslationCore.read(oldScript);
   ok(good.contains("# n \"Hello world\"")&&good.contains("n \"Xin chào thế giới\"")&&!good.contains("Hola mundo")&&!good.contains("Sai nguồn"),"Export English comment and translate only English key");
