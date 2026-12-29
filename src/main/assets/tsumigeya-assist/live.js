@@ -21,6 +21,8 @@ function useful(t){
  return typeof t==='string'&&t.length<=4096&&/\p{L}/u.test(t.replace(/\\[A-Za-z]+(?:\[[^\]]*\])?|\{[^}]+\}|\[[^\]]+\]|【[A-Z]{1,8}\d{1,8}[A-Z]*】|\b(?:[A-Za-z]{1,8}\d{1,8}[A-Za-z]{0,5}|B?\d{1,4}F)\b/g,''))&&!/^\s*(?:\/\/|#|@)/.test(t)&&!/^\S*[_$]\S*$/.test(t)&&!(/\.(?:png|jpg|ogg|wav|json|js|rvdata2?)$/i.test(t));
 }
 function known(t){if(typeof t!=='string')return null;if(manual.has(t))return manual.get(t);if(localCache.has(t))return localCache.get(t);if(localTargets.has(t))return t;return assist&&assist.knownText?assist.knownText(t):null;}
+function displayKnown(t){if(typeof t!=='string')return null;if(localTargets.has(t)||(assist&&assist.isTranslatedText&&assist.isTranslatedText(t)))return t;return known(t);}
+function renderResolved(self,orig,args){return assist&&assist.withRawRender?assist.withRawRender(function(){return orig.apply(self,args);}):orig.apply(self,args);}
 function remember(t,value){
  if(typeof t!=='string'||!useful(t))return;
  recent.delete(t);recent.set(t,typeof value==='string'?value:'');
@@ -193,7 +195,7 @@ function executeOriginal(it,kind,fn,args){
 }
 function substitute(){
  if(gameMode()!=='translated'||!window.$gameMessage)return;
- try{var tx=$gameMessage._texts||[];for(var i=0;i<tx.length;i++){var tr=known(tx[i]);if(tr!==null)tx[i]=tr;}var ch=$gameMessage._choices||[];for(var j=0;j<ch.length;j++){var c=known(ch[j]);if(c!==null)ch[j]=c;}}catch(_){}
+ try{var tx=$gameMessage._texts||[];for(var i=0;i<tx.length;i++){var tr=displayKnown(tx[i]);if(tr!==null)tx[i]=tr;}var ch=$gameMessage._choices||[];for(var j=0;j<ch.length;j++){var c=displayKnown(ch[j]);if(c!==null)ch[j]=c;}}catch(_){}
 }
 function install(){
  if(!window.Game_Interpreter||!window.Window_Base||!window.Game_Message)return false;
@@ -203,16 +205,18 @@ function install(){
  });});
  wrap(Game_Message.prototype,'clear',function(orig,args){activeTexts=[];activeChoices=[];activeSpeaker='';refreshPending=false;return orig.apply(this,args);});
  wrap(Game_Message.prototype,'add',function(orig,args){
-  var a=Array.prototype.slice.call(args),t=a[0],position=executing&&executing.pos<executing.texts.length?executing.pos++:-1,source=position>=0?executing.texts[position]:t,covered=position>=0&&executing.covered[position];
-  if(gameMode()!=='original'&&manual.has(source))a[0]=manual.get(source);
-  else if(gameMode()==='translated'&&!covered){var tr=known(source);if(tr!==null)a[0]=tr;else if(enabled&&useful(source))enqueue(source,true);}
-  var index=this._texts?this._texts.length:0,r=orig.apply(this,a);
+  var a=Array.prototype.slice.call(args),t=a[0],position=executing&&executing.pos<executing.texts.length?executing.pos++:-1,source=position>=0?executing.texts[position]:t,covered=position>=0&&executing.covered[position],resolved=covered;
+  if(gameMode()!=='original'&&manual.has(source)){a[0]=manual.get(source);resolved=true;}
+  else if(gameMode()==='translated'&&!covered){var tr=known(source);if(tr!==null){a[0]=tr;resolved=true;}else if(enabled&&useful(source))enqueue(source,true);}
+  // The cached or block result is already translated; the nested saved
+  // message hook must not look up that translated value a second time.
+  var index=this._texts?this._texts.length:0,r=gameMode()==='translated'&&resolved?renderResolved(this,orig,a):orig.apply(this,a);
   activeTexts[index]=source;remember(source,this._texts&&this._texts.length>index&&this._texts[index]!==source?this._texts[index]:exact(source));return r;
  });
  wrap(Game_Message.prototype,'setChoices',function(orig,args){
   var a=Array.prototype.slice.call(args);activeChoices=executing&&executing.choices?executing.choices.slice():(a[0]||[]).slice();
-  if(gameMode()!=='original')a[0]=(a[0]||[]).map(function(t,i){var key=activeChoices[i];return manual.has(key)?manual.get(key):gameMode()==='translated'&&known(key)!==null?known(key):t;});
-  var r=orig.apply(this,a);activeChoices.forEach(function(t,i){var displayed=this._choices&&this._choices[i];remember(t,displayed===t?exact(t):displayed);},this);return r;
+  if(gameMode()!=='original')a[0]=(a[0]||[]).map(function(t,i){var key=activeChoices[i];if(manual.has(key))return manual.get(key);if(gameMode()==='translated'){var value=known(key);if(value!==null)return value;if(assist&&assist.translate)return assist.translate(t,false);}return t;});
+  var r=gameMode()==='translated'?renderResolved(this,orig,a):orig.apply(this,a);activeChoices.forEach(function(t,i){var displayed=this._choices&&this._choices[i];remember(t,displayed===t?exact(t):displayed);},this);return r;
  });
  wrap(Game_Message.prototype,'setSpeakerName',function(orig,args){
   var a=Array.prototype.slice.call(args),t=executing&&executing.speaker?executing.speaker:a[0];activeSpeaker=t;
@@ -224,7 +228,8 @@ function install(){
  if(window.Window_ChoiceList)wrap(Window_ChoiceList.prototype,'start',function(orig,args){substitute();return orig.apply(this,args);});
  if(window.Window_ScrollText)wrap(Window_ScrollText.prototype,'startMessage',function(orig,args){substitute();return orig.apply(this,args);});
  ['drawText','drawTextEx'].forEach(function(name){wrap(Window_Base.prototype,name,function(orig,args){
-  var a=Array.prototype.slice.call(args),t=a[0];if(gameMode()==='translated'&&typeof t==='string'){var tr=known(t);if(tr!==null)a[0]=tr;else if(enabled&&useful(t)&&!isMessage(this)){windows.add(this);enqueue(t,false);}}
+  if(assist&&assist.isRawRender&&assist.isRawRender())return orig.apply(this,args);
+  var a=Array.prototype.slice.call(args),t=a[0];if(gameMode()==='translated'&&typeof t==='string'){var tr=displayKnown(t);if(tr!==null){a[0]=tr;return renderResolved(this,orig,a);}else if(enabled&&useful(t)&&!isMessage(this)){windows.add(this);enqueue(t,false);}}
   return orig.apply(this,a);
  });});
  return true;

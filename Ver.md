@@ -2,6 +2,12 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
+## 0.2.64 — Sửa chữ thoại MV/MZ bị dịch từng ký tự
+- Sửa lỗi ký tự bị thay thành từ khi vẽ thoại (ví dụ tên Yukine thành Yuktôine). Chỉ dịch văn bản hoàn chỉnh trước khi hiển thị; ký tự và đoạn đệm do engine vẽ được giữ nguyên, đo chiều rộng đúng với chữ vẽ.
+- Ngăn dịch lại kết quả đã lưu trong các lớp hiển thị, lựa chọn và thoại trực tiếp; giữ nguyên font, mã điều khiển, công thức plugin và dữ liệu game gốc.
+- Xuống dòng sau khi engine và plugin đã thiết lập khung thoại, đo theo chiều rộng bitmap thật và lề; giữ mã tên nhân vật, giọng thoại, escape và cài đặt tắt xuống dòng.
+- Đối chiếu với đúng mã engine MV và từ điển người dùng cung cấp; bản dịch cũ vẫn sử dụng, không cần xóa hoặc dịch lại. Kiểm thử trên thiết bị thực vẫn cần xác nhận.
+
 ## 0.2.63 — Bảo vệ mã plugin và nhật ký lỗi RPG Maker MV/MZ
 - Sửa lỗi `ReferenceError: Textsize is not defined` khi plugin MessageSkip sử dụng công thức thời gian chờ. Bộ chuyển mã escape dùng chung của engine không còn tự dịch văn bản kỹ thuật; chuyển dịch sang điểm hiển thị, giữ nguyên công thức, biến, plugin và game gốc.
 - Lọc biểu thức số học/điều kiện trước khi gửi model, đọc từ điển cũ hoặc xuất bản dịch; các câu hợp lệ đã lưu vẫn hiển thị ngay. Không cần xóa từ điển hay dịch lại game.

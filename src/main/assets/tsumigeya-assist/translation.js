@@ -13,13 +13,18 @@
         var selectedFont = opts.selectedFont === true;
         var mvFontName = 'YuriSelectedFont', mvFontStyle = null, mvFontUrl = '';
         var fontSizeExplicit = opts.fontSizeExplicit === true;
-        var scaling = new WeakSet();
+        var scaling = new WeakSet(), startingMessages=new WeakSet(), rawRenderDepth = 0;
+        function withRawRender(fn) { rawRenderDepth++; try { return fn(); } finally { rawRenderDepth--; } }
+        // Bitmap receives both full labels and individual glyphs. A glyph is
+        // never a translation unit, even if a dictionary contains that letter.
+        function singleGlyph(t) { return typeof t==='string' && /^\P{M}\p{M}*$/u.test(t); }
+        function isTranslatedText(t) { return typeof t==='string' && !!(targets[t] || targets[t.replace(/^[ \t]+|[ \t]+$/g,'')]); }
         var wordWrap = opts.wordWrap !== false;
         function widthScale(x) { return typeof x === "number" && isFinite(x) ? Math.max(0.5, Math.min(1, x)) : 1; }
         var wrapWidth = widthScale(opts.wrapWidth);
         var displayMode = (opts.displayMode === 'bilingual' || opts.displayMode === 'original') ? opts.displayMode : 'translated';
         var NO_LINE_START = /^[，。！？、；：）】》」』”’.,!?;:\)\]\}\-—…]/;
-        var ESCAPE_RE = /^([\\\x1b][A-Za-z]+(?:\[[^\]\r\n]*\])?|[\\\x1b][{}.!|><^$\\])/;
+        var ESCAPE_RE = /^([\\\x1b][A-Za-z]+(?:\[[^\]\r\n]*\]|<[^<>\r\n]*>)?|[\\\x1b][{}.!|><^$\\])/;
 
         // Keep only linguistic game text; never feed editor IDs, comments,
         // paths or standalone control placeholders to translation providers.
@@ -256,8 +261,9 @@
             return safePair(text,result)?result:null;
         }
         var lookupMemo=new Map();
-        function lookup(text) {
+        function lookup(text,visual) {
             if(typeof text!=='string')return text;
+            if(visual&&isTranslatedText(text))return text;
             var saved=exactStored(text);if(saved!==null)return saved;
             if(targets[text])return text;
             if(lookupMemo.has(text)){var value=lookupMemo.get(text);if(value===text&&!captureSuppressed)capture(text);return value;}
@@ -266,7 +272,7 @@
                 var lines = text.split('\n');
                 var anyChanged = false;
                 var mapped = lines.map(function (line) {
-                    var out = lookup(line);
+                    var out = lookup(line,visual);
                     if (out !== line) anyChanged = true;
                     return out;
                 });
@@ -280,10 +286,10 @@
             return value;
         }
 
-        function translate(text, isDialogue) {
+        function translate(text, isDialogue, visual) {
             if (typeof text !== 'string') return text;
-            if (displayMode === 'original') return text;
-            var out = lookup(text);
+            if (displayMode === 'original' || rawRenderDepth) return text;
+            var out = lookup(text,visual);
             if (isDialogue && displayMode === 'bilingual' && out !== text) {
                 return out + '\n' + text;
             }
@@ -405,6 +411,9 @@
         }
 
         assist.translate = translate;
+        assist.isRawRender = function(){return rawRenderDepth>0;};
+        assist.withRawRender = withRawRender;
+        assist.isTranslatedText = isTranslatedText;
         assist.replaceDictionary = function (next) { if (next && !Array.isArray(next) && typeof next === "object") addDictionary(next); };
         assist.dictionaryCount = function () { return dictionarySize; };
         assist.exactText = exactStored;
@@ -528,9 +537,9 @@
         }
         function fitting(original) {
             return function (text, x, y, maxWidth) {
-                var self=this, args = Array.prototype.slice.call(arguments), translated = translate(text, false);
+                var self=this, args = Array.prototype.slice.call(arguments), translated = rawRenderDepth||singleGlyph(text)?text:translate(text, false, true);
                 args[0] = translated;
-                return withScaledFont(self, function () {
+                return withRawRender(function(){return withScaledFont(self, function () {
                     // Preserve all arguments and the native vertical baseline.
                     // Fit labels newly enlarged by a replacement face too.
                     if (typeof translated !== 'string' || translated.length <= 1 || !(maxWidth > 0) || (!selectedFont && ((translated === text && !targets[text]) || displayMode === 'original')))
@@ -546,7 +555,7 @@
                         }
                     }
                     return original.apply(self, args);
-                });
+                });});
             };
         }
         function install() {
@@ -566,57 +575,94 @@
             var rawMeasureTextWidth = Bitmap.prototype.measureTextWidth;
             hook(Bitmap.prototype, 'measureTextWidth', function (original) { return function (text) {
                 var self=this;
-                return withScaledFont(self,function(){ return original.call(self, translate(text, false)); });
+                var measured=rawRenderDepth||singleGlyph(text)?text:translate(text,false,true);
+                return withScaledFont(self,function(){ return original.call(self, measured); });
             }; });
+            function reflowMessage(self,text,state) {
+                if(!wordWrap||!(fontSizeExplicit||displayMode!=='original')||typeof text!=='string'||!self.contents||typeof self.contentsWidth!=='function')return text;
+                var width=self.contentsWidth();
+                if(typeof self.contents.width==='number'&&self.contents.width>0)width=Math.min(width,self.contents.width);
+                if(!(width>0))return text;
+                var faceOffset=(window.$gameMessage&&typeof $gameMessage.faceName==='function'&&$gameMessage.faceName())?168:0;
+                if(state){
+                    var left=typeof state.left==='number'?state.left:typeof state.startX==='number'?state.startX:state.x;
+                    if(typeof left==='number'&&isFinite(left))faceOffset=state.rtl?width-left:left;
+                }else if(typeof self.newLineX==='function'){
+                    try{var offset=self.newLineX({rtl:false});if(isFinite(offset)&&offset>=0)faceOffset=offset;}catch(ignored){}
+                }
+                var maxW=width-Math.max(0,faceOffset)-4;
+                if(!(maxW>16))return text;
+                var originalSize=self.contents.fontSize,baseSize=originalSize;
+                // Native startMessage has reset the actual font, including game
+                // plugins. The pre-start conversion fallback uses standard size.
+                if(!state){
+                    if(typeof self.standardFontSize==='function')baseSize=self.standardFontSize();
+                    else if(window.$gameSystem&&typeof $gameSystem.mainFontSize==='function')baseSize=$gameSystem.mainFontSize();
+                }
+                var scale=effectiveScale();
+                if(typeof baseSize==='number'&&scale!==1)baseSize=Math.max(Math.min(8,baseSize),Math.round(baseSize*scale));
+                try{return wrapText(text,maxW,function(part,size){
+                    if(typeof size==='number')self.contents.fontSize=size;
+                    return rawMeasureTextWidth.call(self.contents,part);
+                },window.ImageManager&&(ImageManager.iconWidth||ImageManager._iconWidth||32)+2,baseSize);}
+                catch(ignored){return text;}
+                finally{self.contents.fontSize=originalSize;}
+            }
+            if(window.Window_Message)hook(Window_Message.prototype,'startMessage',function(original){return function(){
+                var self=this,args=arguments,result;
+                // Avoid inserting line breaks into a raw name/voice command
+                // before plugins convert it. Wrap the actual ready-to-draw text.
+                startingMessages.add(self);
+                try{result=original.apply(self,args);}finally{startingMessages.delete(self);}
+                var state=self._textState;
+                if(state&&state.index===0&&typeof state.text==='string'){
+                    var wrapped=reflowMessage(self,state.text,state);
+                    if(wrapped!==state.text){
+                        state.text=wrapped;
+                        if(typeof self.calcTextHeight==='function'){
+                            try{state.height=withRawRender(function(){return self.calcTextHeight(state,false);});}catch(ignored){}
+                        }
+                    }
+                }
+                return result;
+            };});
             // Convert escape sequences is a public engine utility, NOT a
             // rendering API. Plugins also use it for formulas, file names,
             // commands and conditions. Translate at real visual call sites.
-            ['drawTextEx','textSizeEx'].forEach(function(key){
+            // Translate only at full-text visual entry points. Native MV
+            // typewriters draw one glyph at a time; MZ flushes text-state
+            // buffers. Both must measure/draw the already resolved text raw.
+            ['drawText','drawTextEx','textSizeEx'].forEach(function(key){
                 hook(Window_Base.prototype,key,function(original){return function(text){
-                    var args=Array.prototype.slice.call(arguments);
-                    if(typeof text==='string')args[0]=translate(text,false);
-                    return original.apply(this,args);
+                    var self=this,args=Array.prototype.slice.call(arguments);
+                    if(typeof text==='string'&&!rawRenderDepth)args[0]=translate(text,false,true);
+                    return withRawRender(function(){return original.apply(self,args);});
                 };});
             });
+            ['processNormalCharacter','processCharacter','flushTextState','processAllText'].forEach(function(key){
+                hook(Window_Base.prototype,key,function(original){return function(){
+                    var self=this,args=arguments;
+                    return withRawRender(function(){return original.apply(self,args);});
+                };});
+            });
+            if(window.Window_Message)hook(Window_Message.prototype,'updateMessage',function(original){return function(){
+                var self=this,args=arguments;
+                return withRawRender(function(){return original.apply(self,args);});
+            };});
             hook(Window_Base.prototype, 'convertEscapeCharacters', function (original) { return function (text) {
                 var gm=window.$gameMessage, onDialogue=window.Window_Message&&this instanceof window.Window_Message;
                 var onScroll=window.Window_ScrollText&&this instanceof window.Window_ScrollText;
                 // The stock message renderer converts exactly its current
                 // allText(). Arbitrary conversions in any window stay raw.
-                if(!(onDialogue||onScroll)||typeof text!=='string')return original.apply(this,arguments);
+                if(rawRenderDepth||!(onDialogue||onScroll)||typeof text!=='string')return original.apply(this,arguments);
                 var active=gm&&(typeof gm.allText==='function'?gm.allText():Array.isArray(gm._texts)?gm._texts.join('\n'):null);
                 if(text!==active||hasFormulaLine(text))return original.apply(this,arguments);
-                var translated = translate(text, false);
+                var translated = translate(text, false, true);
                 var args=Array.prototype.slice.call(arguments);args[0]=translated;
                 var converted = original.apply(this,args);
-                if (wordWrap && (fontSizeExplicit || displayMode !== 'original') && window.Window_Message && this instanceof window.Window_Message && this.contents && typeof this.contentsWidth === 'function') {
-                    var faceOffset = (window.$gameMessage && typeof $gameMessage.faceName === 'function' && $gameMessage.faceName()) ? 168 : 0;
-                    if (typeof this.newLineX === 'function') {
-                        try { var offset=this.newLineX({rtl:false}); if (Number.isFinite(offset) && offset>=0) faceOffset=offset; } catch (ignored) {}
-                    }
-                    var maxW = this.contentsWidth() - faceOffset - 4;
-                    if (maxW > 80) {
-                        var self = this;
-                        var originalSize = self.contents.fontSize;
-                        // Native rendering resets fonts after conversion; use
-                        // the message's standard size rather than the previous
-                        // page's last temporary size where possible.
-                        var baseSize = originalSize;
-                        if (typeof self.standardFontSize === 'function') { baseSize = self.standardFontSize(); }
-                        else if (window.$gameSystem && typeof $gameSystem.mainFontSize === 'function') { baseSize = $gameSystem.mainFontSize(); }
-                        var scale=effectiveScale();
-                        if (typeof baseSize === 'number' && scale !== 1) {
-                            baseSize = Math.max(Math.min(8,baseSize), Math.round(baseSize * scale));
-                        }
-                        try {
-                            converted = wrapText(converted, maxW, function (s, size) {
-                                if (typeof size === 'number') self.contents.fontSize = size;
-                                return rawMeasureTextWidth.call(self.contents, s);
-                            }, window.ImageManager && (ImageManager.iconWidth || ImageManager._iconWidth || 32) + 2, baseSize);
-                        } catch (ignored) { /* Keep original converted text if custom measurement fails. */ }
-                        finally { self.contents.fontSize = originalSize; }
-                    }
-                }
+                // Normal startMessage has a more accurate actual text-state
+                // width after plugins finish placement and size changes.
+                if(onDialogue&&!startingMessages.has(this))converted=reflowMessage(this,converted,null);
                 return converted;
             }; });
             if (window.Window_Command) hook(Window_Command.prototype, 'addCommand', function (original) { return function () {
