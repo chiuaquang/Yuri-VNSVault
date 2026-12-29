@@ -16,3 +16,11 @@ g++ -std=c++11 -w -include cstdarg -DENABLE_ENGLISH -ffunction-sections -fdata-s
 "$work/tokens" "$work/game/" "$fixture"
 g++ -std=c++11 -w -include cstdarg -DENABLE_ENGLISH -ffunction-sections -fdata-sections -Wl,--gc-sections -I "$r" tests/ons-live-token-test.cpp "$r/ScriptHandler.cpp" "$r/ScriptDecoder.cpp" "$r/sjis2utf16.cpp" -o "$work/live"
 "$work/live" "$work/game/" "$fixture"
+
+# Parse the actual generated native patch (no live dictionary) to ensure a
+# Latin translation of raw CJK is recognized as text, not a command.
+if [ "$#" -ge 2 ]; then
+  exported="$(realpath "$2")"
+  g++ -std=c++11 -w -include cstdarg -DENABLE_ENGLISH -ffunction-sections -fdata-sections -Wl,--gc-sections -I "$r" tests/ons-native-export-token-test.cpp "$r/ScriptHandler.cpp" "$r/ScriptDecoder.cpp" "$r/sjis2utf16.cpp" -o "$work/native-export"
+  "$work/native-export" "$exported/"
+fi

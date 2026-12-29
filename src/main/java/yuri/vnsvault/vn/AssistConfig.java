@@ -88,15 +88,17 @@ final class AssistConfig {
    return stamp==legacy.lastModified()&&length==legacy.length()&&old.equals(TranslationCore.read(legacy))&&legacy.delete();
   }catch(Exception ignored){return false;}}
  }
- static boolean nativeScenario(Game g){return "TyranoScript".equals(g.engine)||"RPG Maker 2000/2003".equals(g.engine);}
+ static boolean nativeScenario(Game g){return "TyranoScript".equals(g.engine)||"RPG Maker 2000/2003".equals(g.engine)||"NScripter".equals(g.engine);}
  static File downloads(){try{return android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS);}catch(RuntimeException e){return null;}}
  static void requestNativePatch(Game g,File dictionary,String from,String to,File downloads){
   if("TyranoScript".equals(g.engine))TyranoPatchWriter.request(g,dictionary,from,to,downloads);
   else if("RPG Maker 2000/2003".equals(g.engine))EasyRpgPatchWriter.request(g,dictionary,from,to,downloads);
+  else if("NScripter".equals(g.engine))OnsPatchWriter.request(g,dictionary,from,to,downloads);
  }
  static File writeNativePatch(Game g,File dictionary,String from,String to,File downloads)throws Exception{
   if("TyranoScript".equals(g.engine))return TyranoPatchWriter.writeNow(g,dictionary,from,to,downloads);
   if("RPG Maker 2000/2003".equals(g.engine))return EasyRpgPatchWriter.writeNow(g,dictionary,from,to,downloads);
+  if("NScripter".equals(g.engine))return OnsPatchWriter.writeNow(g,dictionary,from,to,downloads);
   throw new IOException("Engine không hỗ trợ xuất file bản dịch này");
  }
  static void scheduleMv(Context c,Game g,java.util.Map<String,String> dict){

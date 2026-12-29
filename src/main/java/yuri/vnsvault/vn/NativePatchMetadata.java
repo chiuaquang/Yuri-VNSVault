@@ -12,7 +12,7 @@ import java.util.*;
 final class NativePatchMetadata {
  private NativePatchMetadata(){}
  static final String FOLDER="Yuri";
- static final String KS=".yuri-ks-",LCF=".yuri-easy-lcf-";
+ static final String KS=".yuri-ks-",LCF=".yuri-easy-lcf-",ONS=".yuri-ons-";
  private static final String HASH="[0-9a-f]{64}";
  static final class Entry{
   final File output,marker;final String old,next;final boolean ambiguous;
@@ -60,7 +60,7 @@ final class NativePatchMetadata {
   return NativePatchOutput.destination(root,path);
  }
  static Entry prepare(File root,String relative,String prefix,String next,long max)throws IOException{
-  if(!next.matches(HASH)||(!KS.equals(prefix)&&!LCF.equals(prefix)))throw new IOException("Dấu bản dịch không hợp lệ");
+  if(!next.matches(HASH)||(!KS.equals(prefix)&&!LCF.equals(prefix)&&!ONS.equals(prefix)))throw new IOException("Dấu bản dịch không hợp lệ");
   File out=NativePatchOutput.destination(root,relative),mark=marker(root,relative,prefix);
   File legacy=new File(out.getParentFile(),prefix+out.getName());
   if(out.exists()&&(!out.isFile()||out.length()>max))throw new IOException("Tệp bản dịch hiện có không an toàn: "+out.getName());

@@ -2,6 +2,12 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
+## 0.2.68 — Xuất bản dịch Auto cho mọi engine
+- Lấy lại từ điển nguồn–đích đã lưu ở thời điểm bấm xuất, không dùng danh sách cũ đang mở trong Xưởng Việt hóa, không gọi model dịch lại.
+- MV/MZ xuất data JSON; XP/VX/VX Ace xuất Data gốc (.rxdata/.rvdata/.rvdata2); EasyRPG xuất ZIP LCF thật (.lmu/.ldb/.lmt và INI UTF-8); Tyrano thống nhất quét và xuất .ks từ thư mục lồng và ASAR; ONScripter/NScripter bổ sung xuất script .txt/.dat trực tiếp và ZIP.
+- Đối chiếu text đích trong file đã xuất. Mục thoại động, encoding không biểu diễn được hoặc mã game cần bảo vệ vẫn giữ trong từ điển; không ghi đè game hoặc save.
+- Giữ mặc định Auto và các cặp ngôn ngữ cũ; chưa xác minh gameplay trên điện thoại thực.
+
 ## 0.2.67 — Xuất đầy đủ bản dịch Auto Ren’Py
 - Khi xuất .rpy hoặc patch ZIP, đối chiếu các câu Auto đã lưu với script gốc và bản địa hóa có sẵn trong game, kể cả nội dung RPYC/RPA. Xuất theo đường dẫn script và ID thoại/khóa old thực tế; không gửi lại câu đã dịch cho model.
 - Giữ các câu chưa xác định được ID an toàn trong yuri_runtime_strings.rpy; không tự dựng lệnh game hoặc tạo ID giả. Loại trùng ID và khóa old; giữ nguyên bản dịch riêng, dữ liệu gốc và từ điển từng cặp.

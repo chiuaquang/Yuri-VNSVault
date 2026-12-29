@@ -23,7 +23,7 @@ public final class OnsLiveProvider extends ContentProvider {
    try{
     live.configureOffline(c);
     if(LiveChoices.configuredService(provider))live.configurePaid(ModelSettings.get(c,provider));
-    try{live.backupFile=AssistConfig.backupFile(c,game);}catch(Exception ignored){}
+    try{live.configureNativePatch(game,AssistConfig.downloads());}catch(Exception ignored){}
     ready=true;
    }finally{if(!ready)live.close();}
   }
