@@ -95,6 +95,8 @@ public class RgssAssistUiTest {
    String report=org.robolectric.Shadows.shadowOf(dialog).getMessage().toString();
    assertTrue(report.contains(engine)&&report.contains("Textsize is not defined")&&report.contains("js/plugins/TestFont.js · dòng 42")&&report.contains("Chưa ghi nhận kết thúc"));
    dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+   // AlertDialog posts its button listener to the main Handler. Drain it before reading clipboard.
+   org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
    android.content.ClipboardManager clipboard=(android.content.ClipboardManager)a.getSystemService(android.content.Context.CLIPBOARD_SERVICE);
    assertNotNull(clipboard.getPrimaryClip());assertEquals(report,clipboard.getPrimaryClip().getItemAt(0).getText().toString());
    session.finish(WebGameDiagnostics.State.USER_QUIT);WebGameDiagnostics.awaitWrites();
