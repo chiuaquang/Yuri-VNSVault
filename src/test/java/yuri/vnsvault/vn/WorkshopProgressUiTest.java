@@ -27,7 +27,7 @@ public class WorkshopProgressUiTest {
   AutoTranslationService.Snapshot legacy=new AutoTranslationService.Snapshot(key,"complete","",2,2,0,0,0,1,0,1);
   context.getSharedPreferences("auto_translation_jobs",0).edit().putString(key,legacy.json().toString()).commit();
   Intent launch=new Intent(context,TranslatorActivity.class).putExtra("game",g.json().toString());
-  var first=Robolectric.buildActivity(TranslatorActivity.class,launch).setup();
+  org.robolectric.android.controller.ActivityController<TranslatorActivity> first=Robolectric.buildActivity(TranslatorActivity.class,launch).setup();
   TranslatorActivity a=first.get();waitForPage(a);
   assertTrue(a.stats.getText().toString(),a.stats.getText().toString().contains("2 / 3 mục đã xử lý"));
   assertTrue(a.autoStatus.getText().toString().contains("1 mục chưa xác minh"));
@@ -35,7 +35,7 @@ public class WorkshopProgressUiTest {
   WorkshopPage.saveSourceSkips(dictionary,Collections.singleton("Bonjour tout le monde"));
   AutoTranslationService.Snapshot current=new AutoTranslationService.Snapshot(key,"complete","",2,2,0,0,0,1,1,2);
   context.getSharedPreferences("auto_translation_jobs",0).edit().putString(key,current.json().toString()).commit();
-  var second=Robolectric.buildActivity(TranslatorActivity.class,launch).setup();
+  org.robolectric.android.controller.ActivityController<TranslatorActivity> second=Robolectric.buildActivity(TranslatorActivity.class,launch).setup();
   a=second.get();waitForPage(a);
   String stats=a.stats.getText().toString();
   assertTrue(stats,stats.contains("2 / 2 mục đã xử lý")&&stats.contains("100.0%")&&stats.contains("1 ngoài ngôn ngữ gốc")&&stats.contains("1 giữ nguyên"));
