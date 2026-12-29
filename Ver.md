@@ -2,6 +2,11 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
+## 0.2.65 — Sửa bản dịch Ren’Py khi đổi ngôn ngữ nguồn
+- Ren’Py: sửa lỗi trùng khóa `old` hoặc ID thoại khi người dùng đã dịch Auto–Việt rồi chuyển sang Anh–Việt (và chuyển lại). Kiểm tra các file đã được Yuri tạo trước khi chạy; tái tạo đúng cặp đang chọn, không ghi đè bản dịch riêng của game.
+- Giữ từ điển từng cặp ngôn ngữ, giữ bản RPY cũ tại thư mục Yuri khi cần; loại bỏ cache RPYC cũ thuộc file do Yuri tạo. Không xóa bản dịch hay save game gốc.
+- Chặn tác vụ xuất bản dịch của cặp cũ ghi đè cặp đang dùng. Kiểm thử đúng trình tự Auto → English → Auto và cảnh báo xung đột, chưa kiểm chứng trên điện thoại thực.
+
 ## 0.2.64 — Sửa chữ thoại MV/MZ bị dịch từng ký tự
 - Sửa lỗi ký tự bị thay thành từ khi vẽ thoại (ví dụ tên Yukine thành Yuktôine). Chỉ dịch văn bản hoàn chỉnh trước khi hiển thị; ký tự và đoạn đệm do engine vẽ được giữ nguyên, đo chiều rộng đúng với chữ vẽ.
 - Ngăn dịch lại kết quả đã lưu trong các lớp hiển thị, lựa chọn và thoại trực tiếp; giữ nguyên font, mã điều khiển, công thức plugin và dữ liệu game gốc.

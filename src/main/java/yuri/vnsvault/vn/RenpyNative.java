@@ -25,7 +25,7 @@ final class RenpyNative {
   final String source,target,uri;final boolean enabled,only,hasPref;
   LaunchState(String s,String t,String u,boolean on,boolean d,boolean h){source=s;target=t;uri=u;enabled=on;only=d;hasPref=h;}
  }
- static LaunchState prepareLaunchState(Context c,Game g){
+ static LaunchState prepareLaunchState(Context c,Game g)throws Exception{
   String source=AssistConfig.source(c,g),target=AssistConfig.target(c,g);
   AssistConfig.restoreForLaunch(c,g,source,target);
   File dictionary=TranslationLanguage.dictionary(c.getFilesDir(),g.id,source,target);
@@ -37,6 +37,7 @@ final class RenpyNative {
     try{Map<String,String> nativeRows=RenpyLocalization.readVietnamese(g,source);if(!nativeRows.isEmpty())ManualDictionary.mergeMissing(dictionary,nativeRows);}catch(Exception ignored){}
    }
   }
+  RenpyLocalization.reconcileBeforeLaunch(g,dictionary,source,target);
   SharedPreferences p=c.getSharedPreferences("translation",0);
   boolean saved=dictionary.isFile()&&dictionary.length()>2,explicit=p.contains(g.id),enabled=explicit?p.getBoolean(g.id,false):saved;
   // Inferred enablement with an existing dictionary must never start a paid
@@ -44,7 +45,7 @@ final class RenpyNative {
   boolean only=p.getBoolean(g.id+"-dictionary-only",!explicit&&saved);
   return new LaunchState(source,target,saved?"content://yuri.vnsvault.renpy.dictionary/"+g.id+"/"+source+"/"+target:null,enabled,only,explicit||saved);
  }
- static Intent prepareLaunch(Context c,Game g){
+ static Intent prepareLaunch(Context c,Game g)throws Exception{
   LaunchState state=prepareLaunchState(c,g);SharedPreferences p=c.getSharedPreferences("translation",0);
   Intent i=new Intent().setClassName(PACKAGE,PACKAGE+".LaunchActivity").putExtra("GAME_PATH",g.path).putExtra("GAME_NAME",g.title).putExtra("GAME_ID",g.id).putExtra("RUNTIME_OVERRIDE",runtimeOverride(c,g)).putExtra("SOURCE_LANG",state.source).putExtra("TARGET_LANG",state.target).putExtra("LIVE_CHOICE",liveChoice(c,g)).putExtra("USE_TRANSLATION",state.enabled).putExtra("DICTIONARY_ONLY",state.only).putExtra("HAS_TRANSLATION_PREF",state.hasPref).putExtra("USE_TRAINER",p.getBoolean(g.id+"-trainer",false)).putExtra("FONT_SCALE",Math.max(50,Math.min(150,p.getInt(g.id+"-renpy-font-scale",100))));
   if(state.uri!=null)i.putExtra("DICTIONARY_URI",state.uri);YuriFonts.Entry font=YuriFonts.selected(c,g);if(font!=null)i.putExtra("FONT_URI","content://yuri.vnsvault.renpy.dictionary/"+g.id+"/font").putExtra("FONT_ID",font.id).putExtra("FONT_LABEL",font.family);
@@ -60,7 +61,7 @@ final class RenpyNative {
     Map<String,String> existing=ManualDictionary.read(dest);Map<String,String> added=new LinkedHashMap<>();Iterator<String> keys=incoming.keys();
     while(keys.hasNext()){String k=keys.next(),v=incoming.optString(k,"");if(!k.isEmpty()&&!v.isEmpty()&&!k.equals(v)&&!existing.containsKey(k)&&TranslationCore.valid(k,v))added.put(k,v);}
     if(added.isEmpty())return 0;Map<String,String> merged=ManualDictionary.mergeMissing(dest,added);if(source.equals(AssistConfig.source(c,g))&&target.equals(AssistConfig.target(c,g)))try{AssistConfig.mirrorDictionary(c,g);}catch(Exception ignored){}
-    if("vi".equals(target))try{RenpyLocalization.schedule(g,merged,source);}catch(Exception ignored){}return added.size();
+    if("vi".equals(target)&&source.equals(AssistConfig.source(c,g))&&target.equals(AssistConfig.target(c,g)))try{RenpyLocalization.schedule(c,g,merged,source);}catch(Exception ignored){}return added.size();
    }
   }catch(Exception ignored){}return 0;
  }

@@ -100,7 +100,7 @@ final class TranslationShareUi {
       .putBoolean(a.g.id+"-dictionary-only",true).commit();
     try{AssistConfig.mirrorDictionary(a,a.g);}catch(Exception ignored){}
     AssistConfig.scheduleMv(a,a.g,merged);
-    if(a.g.engine.equals("Ren'Py")&&"vi".equals(b.target))RenpyLocalization.schedule(a.g,merged,b.source);
+    if(a.g.engine.equals("Ren'Py")&&"vi".equals(b.target))RenpyLocalization.schedule(a,a.g,merged,b.source);
     a.runOnUiThread(()->{
      a.busy=false;if(a.isFinishing())return;
      a.toast("Đã thêm "+added+" câu, giữ bản cũ; đã bật bản dịch. Mở game để chơi, không cần dịch lại.");
