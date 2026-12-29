@@ -144,20 +144,28 @@ jobs:
           path: build/outputs/apk/release/*-unsigned.apk
           if-no-files-found: error
           retention-days: 7
-      - name: Cache exact Robolectric Android 14 SDK from Maven Central
+      - name: Restore verified Robolectric Android 14 SDK cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric/android-all-instrumented/14-robolectric-10818077-i7
+          key: robolectric-android14-10818077-i7-sha512-7cdc0b13
+      - name: Prepare exact Robolectric Android 14 SDK
         shell: bash
         run: |
           set -euo pipefail
           version=14-robolectric-10818077-i7
           jar=android-all-instrumented-$version.jar
           dest="$HOME/.m2/repository/org/robolectric/android-all-instrumented/$version"
+          sha=7cdc0b1306e7865f1acd25a363073149654caee5b8e278c5ae37ff4724185724eff39f0b0111800b521e640bb28698d9d2e655134a801569a0f07470e7b5f455
           mkdir -p "$dest"
-          # The previous parallel test download got HTTP 429. Retrieve once,
-          # back off on transient errors, authenticate the exact SDK checksum.
-          curl -fL --retry 0 --connect-timeout 20 --max-time 120 \
-            "https://repo.maven.apache.org/maven2/org/robolectric/android-all-instrumented/$version/$jar" -o "$dest/$jar.tmp"
-          echo "7cdc0b1306e7865f1acd25a363073149654caee5b8e278c5ae37ff4724185724eff39f0b0111800b521e640bb28698d9d2e655134a801569a0f07470e7b5f455  $dest/$jar.tmp" | sha512sum -c -
-          mv "$dest/$jar.tmp" "$dest/$jar"
+          # Use a public Maven Central mirror while the primary is rate-limited.
+          # Pin the exact previously verified SDK; never accept a different JAR.
+          if ! echo "$sha  $dest/$jar" | sha512sum -c -; then
+            curl -fL --retry 0 --connect-timeout 20 --max-time 150 \
+              "https://maven-central.storage-download.googleapis.com/maven2/org/robolectric/android-all-instrumented/$version/$jar" -o "$dest/$jar.tmp"
+            echo "$sha  $dest/$jar.tmp" | sha512sum -c -
+            mv "$dest/$jar.tmp" "$dest/$jar"
+          fi
           preview="$PWD/build/robolectric-home/.m2/repository/org/robolectric/android-all-instrumented/$version"
           mkdir -p "$preview"
           cp "$dest/$jar" "$preview/$jar"
