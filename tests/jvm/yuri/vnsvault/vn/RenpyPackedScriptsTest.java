@@ -47,6 +47,17 @@ public class RenpyPackedScriptsTest {
    String body=entry==null?"":new String(zip.getInputStream(entry).readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);
    check(body.contains("translate french strings:")&&body.contains("old \"The garden is open.\"")&&body.contains("new \"Le jardin ouvre.\"")&&!body.contains("translate vietnamese"),"Auto to French ZIP builds the correct native target blocks without replacing original key");
   }
+  Map<String,String> liveAuto=new LinkedHashMap<>();liveAuto.put("A saved English dialogue [name].","Một câu thoại đã lưu [name].");liveAuto.put("The English localized line.","Dòng bản địa hóa đã dịch.");liveAuto.put("A dialogue with other commands.","Thoại có lệnh khác.");liveAuto.put("Different English dialogue.","Tiếng Anh đã dịch.");liveAuto.put("Bonjour tout le monde.","Tiếng Pháp đã dịch.");
+  RenpyLocalization.Result mapped=RenpyLocalization.generate(g,liveAuto,false,"auto");
+  String nativeQuest=mapped.files.get("yuri_generated/packed/quest.rpy"),fallbackText=mapped.files.get("yuri_runtime_strings.rpy");
+  check(nativeQuest!=null&&nativeQuest.contains("translate vietnamese intro_safe_one:")&&nativeQuest.contains("translate vietnamese intro_safe_two:")&&nativeQuest.contains("hero \"Một câu thoại đã lưu [name].\""),"Auto exports every verified localized dialogue ID in the source script instead of a single fallback");
+  check(nativeQuest.contains("old \"A hidden original line.\"")&&nativeQuest.contains("new \"Dòng bản địa hóa đã dịch.\""),"Auto maps localized string back to engine original key");
+  check(!nativeQuest.contains("translate vietnamese complex_dialogue:")&&!nativeQuest.contains("dangerous_expression")&&fallbackText.contains("Thoại có lệnh khác."),"Multi-command blocks are not reconstructed; keep saved text in fallback");
+  check(!nativeQuest.contains("translate vietnamese same_id_conflict:")&&fallbackText.contains("Tiếng Anh đã dịch.")&&fallbackText.contains("Tiếng Pháp đã dịch."),"Conflicting localized ID mappings do not choose an arbitrary translation or duplicate IDs");
+  File autoMappedDir=RenpyLocalization.languageDir(g.root(),"vietnamese");RenpyLocalization.writeResult(g,liveAuto,"auto");
+  Map<String,String> reimport=RenpyLocalization.readVietnamese(g,"auto");
+  check("Một câu thoại đã lưu [name].".equals(reimport.get("A saved English dialogue [name]."))&&"Dòng bản địa hóa đã dịch.".equals(reimport.get("The English localized line.")),"Auto native RPY reimport restores the original cache keys from provenance");
+  FilesUtil.remove(autoMappedDir);
   File target=new File(root,"game/tl/vietnamese");target.mkdirs();
   File legacyFallback=new File(target,"yuri_runtime_strings.rpy"),legacyCompiled=new File(target,"yuri_runtime_strings.rpyc");
   String legacy=RenpyLocalization.MARK+"\n# Live dictionary fallback: not a dialogue-ID mapping.\ntranslate vietnamese strings:\n    old \"A hidden original line.\"\n    new \"Dòng Auto cũ.\"\n";

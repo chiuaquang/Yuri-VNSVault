@@ -2,6 +2,11 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
+## 0.2.67 — Xuất đầy đủ bản dịch Auto Ren’Py
+- Khi xuất .rpy hoặc patch ZIP, đối chiếu các câu Auto đã lưu với script gốc và bản địa hóa có sẵn trong game, kể cả nội dung RPYC/RPA. Xuất theo đường dẫn script và ID thoại/khóa old thực tế; không gửi lại câu đã dịch cho model.
+- Giữ các câu chưa xác định được ID an toàn trong yuri_runtime_strings.rpy; không tự dựng lệnh game hoặc tạo ID giả. Loại trùng ID và khóa old; giữ nguyên bản dịch riêng, dữ liệu gốc và từ điển từng cặp.
+- Kiểm thử đối chiếu nội dung bản dịch đã lưu, xuất và nhập lại .rpy, xung đột ID, chuyển Auto/English. Chưa xác minh gameplay trên điện thoại thực.
+
 ## 0.2.66 — Phát hiện ngôn ngữ riêng và sửa xuất patch Ren’Py
 - Giữ lựa chọn Auto và ngôn ngữ cụ thể trên tất cả engine. Thêm nút Tự động phát hiện ngôn ngữ: gợi ý một ngôn ngữ cụ thể từ văn bản gốc, người dùng xác nhận trước khi đổi nguồn. Không tự sửa hoặc dịch game.
 - Ren’Py: Xuất patch ZIP dùng đúng ngôn ngữ nguồn đã chọn (kể cả Auto) và đúng ngôn ngữ đích để tạo .rpy dưới tl/<ngôn ngữ> với khóa gốc; giữ nguyên từ điển và bản dịch các cặp khác.

@@ -145,7 +145,7 @@ final class TranslationCore {
  }
  static byte[] ns(File f,Mapper m)throws Exception{return OnsScript.transform(f,m::map,null).bytes;}
  static Object json(File f)throws Exception{return new JSONTokener(read(f)).nextValue();}
- static final class Catalog{LinkedHashMap<String,String> context=new LinkedHashMap<>();ArrayList<String> errors=new ArrayList<>();final Set<String> rejected=new HashSet<>();final Map<String,Set<String>> packedOldKeys=new HashMap<>();boolean migrated;}
+ static final class Catalog{LinkedHashMap<String,String> context=new LinkedHashMap<>();ArrayList<String> errors=new ArrayList<>();final Set<String> rejected=new HashSet<>();final Map<String,Set<String>> packedOldKeys=new HashMap<>();final Map<String,List<RenpyPackedScripts.DialogueRef>> packedDialogue=new LinkedHashMap<>();final Map<String,List<RenpyPackedScripts.StringRef>> packedStrings=new LinkedHashMap<>();int packedRefCount;boolean migrated;}
  static void appendEnglishLocalization(Game g,Catalog c)throws Exception{if(!g.engine.startsWith("Ren'Py"))return;File root=new Game.Probe(g.root()).find("game/tl");if(root==null||!root.isDirectory())return;File[] langs=root.listFiles();if(langs==null)return;for(File lang:langs)if(lang.isDirectory()&&(lang.getName().equalsIgnoreCase("english")||lang.getName().equalsIgnoreCase("en"))){ArrayList<File> fs=new ArrayList<>();walkRpy(lang,fs,0);for(File f:fs){checkInterrupted();ren(f,(t,ctx)->{if(RenpySourceFilter.englishScript(t))c.context.putIfAbsent(t,"English localization • "+ctx);return t;},true);}}}
  static Catalog extract(Game g){
   checkInterrupted();Catalog c=new Catalog();

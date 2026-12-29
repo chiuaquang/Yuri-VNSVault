@@ -83,18 +83,19 @@ final class RenpyLocalization {
   List<Script> out=new ArrayList<>();if(!dir.isDirectory())return out;List<File> fs=new ArrayList<>();collect(dir,dir,fs,0);Set<String> allowed=new HashSet<>();for(String l:langs)allowed.add(l.toLowerCase(Locale.ROOT));
   for(File f:fs){TranslationCore.checkInterrupted();Script s=new Script(f,dir.toURI().relativize(f.toURI()).getPath(),TranslationCore.read(f));
    for(int i=0;i<s.lines.length;i++){String line=s.lines[i];Matcher h=HEADER.matcher(line);if(!h.matches()||!allowed.contains(h.group(1).toLowerCase(Locale.ROOT)))continue;
-    int j=i+1,skipIndent=-1;String old=null,pendingAlias=null;int pendingAliasLine=-1;List<Entry> entries=new ArrayList<>();
+    int j=i+1,skipIndent=-1;String old=null,pendingAlias=null,pendingStringAlias=null;int pendingAliasLine=-1;List<Entry> entries=new ArrayList<>();
     for(;j<s.lines.length;j++){String l=s.lines[j],t=l.trim();int depth=indent(l);if(!t.isEmpty()&&depth==0&&!t.startsWith("#"))break;
      if(t.isEmpty())continue;
      if(skipIndent>=0&&depth<=skipIndent&&!t.startsWith("#"))skipIndent=-1;
      if(skipIndent>=0)continue;
      if(t.matches("(?:python|init(?: +python)?)(?: +[^:]+)? *:.*")){skipIndent=depth;continue;}
      if(t.startsWith("#")&&!h.group(2).equals("strings")){Entry comment=dialogue(t.substring(1).trim(),j);pendingAlias=comment==null?null:comment.text;pendingAliasLine=comment==null?-1:j;continue;}
+     if(t.startsWith("# Yuri source: ")&&h.group(2).equals("strings")&&s.generated&&s.lines.length>1&&s.lines[1].equals(sourceMark("auto"))){Entry comment=dialogue(t.substring("# Yuri source: ".length()),j);pendingStringAlias=comment==null?null:comment.text;continue;}
      if(t.startsWith("#")||t.startsWith("$"))continue;
      Entry e;
      if(h.group(2).equals("strings")){
       if(t.startsWith("old ")){e=statement(s.lines,j,s.lines.length,null,"old",false);old=e==null?null:e.text;if(e!=null)j=e.lastLine;}
-      else if(t.startsWith("new ")&&old!=null){e=statement(s.lines,j,s.lines.length,old,"new",false);if(e!=null){entries.add(e);j=e.lastLine;}old=null;}
+      else if(t.startsWith("new ")&&old!=null){e=statement(s.lines,j,s.lines.length,old,"new",false);if(e!=null){if(pendingStringAlias!=null)e.alias=pendingStringAlias;entries.add(e);j=e.lastLine;}old=null;pendingStringAlias=null;}
      }else{e=statement(s.lines,j,s.lines.length,null,null,false);if(e!=null){e.alias=pendingAlias;e.aliasLine=pendingAliasLine;entries.add(e);j=e.lastLine;pendingAlias=null;pendingAliasLine=-1;}}
     }
     Block b=new Block(h.group(2),i,j);b.entries.addAll(entries);s.blocks.add(b);i=j-1;
@@ -129,6 +130,9 @@ final class RenpyLocalization {
     String header=s.lines.length>1?s.lines[1]:"";
     if(header.startsWith("# Yuri source policy:")&&!header.equals(marker))continue;
     if("en".equals(sourceLanguage)&&(!source.isEmpty()||localizedPacked)&&!s.strictEnglish)continue;
+   }if("auto".equals(sourceLanguage)&&s.generated&&s.lines.length>1&&s.lines[1].equals(sourceMark("auto"))){
+    for(Block b:s.blocks)for(Entry e:b.entries){String sourceKey=e.alias!=null?e.alias:e.oldKey;if(sourceKey!=null&&!sourceKey.equals(e.text)&&TranslationCore.valid(sourceKey,e.text))out.put(sourceKey,e.text);}
+    continue;
    }for(Block b:s.blocks){if(b.id.equals("strings")){for(Entry e:b.entries){Entry src=sourceStrings.get(e.oldKey);if(src==null&&packedAliases.containsKey(e.oldKey)&&TranslationCore.valid(packedAliases.get(e.oldKey),e.text))out.put(packedAliases.get(e.oldKey),e.text);
      else if(src==null&&(source.isEmpty()&&!localizedPacked||s.relative.endsWith("yuri_runtime_strings.rpy")||s.relative.startsWith("yuri_generated/packed/")&&packed.context.containsKey(e.oldKey))&&e.oldKey!=null&&!e.oldKey.equals(e.text)&&TranslationCore.valid(e.oldKey,e.text))out.put(e.oldKey,e.text);else add(out,src,e);}}else {List<Entry> lines=sourceBlocks.get(b.id);if(lines!=null&&lines.size()==b.entries.size())for(int i=0;i<lines.size();i++)add(out,lines.get(i),b.entries.get(i));}}}return out;}
  static void add(Map<String,String> out,Entry src,Entry dst){if(src!=null&&!src.effective().equals(dst.text)&&TranslationCore.valid(src.effective(),dst.text))out.put(src.effective(),dst.text);}
@@ -149,6 +153,7 @@ final class RenpyLocalization {
    // Base-language games need no tl/english folder. Export portable string translations,
    // while dialogue continues to use the live dictionary (native dialogue IDs require generated localization).
    if(!localized)for(File f:TranslationCore.files(g)){if(!f.getName().endsWith(".rpy"))continue;String rel=g.root().getCanonicalFile().toURI().relativize(f.getCanonicalFile().toURI()).getPath();if(rel.startsWith("game/"))rel=rel.substring(5);StringBuilder body=new StringBuilder(MARK).append("\n").append(sourceMark).append("\ntranslate ").append(targetId).append(" strings:\n");int[] count={0};TranslationCore.ren(f,(original,ctx)->{String value=lookup.get(original);if(value==null){String legacy=lookup.get(encode(original,(char)39));if(legacy==null)legacy=lookup.get(encode(original,(char)34));if(legacy!=null)value=decode(legacy);}if(TranslationCore.valid(original,value)&&!original.equals(value)&&occupiedKeys.add(original)){body.append("    old \"").append(encode(original,'\"')).append("\"\n    new \"").append(encode(value,'\"')).append("\"\n\n");count[0]++;matched.add(normalized(original));}return original;});if(count[0]>0){String path="yuri_generated/"+rel;File dest=safe(dir,new File(dir,path));if(!preserveExisting||(!dest.exists()&&!new File(dest.getPath()+"c").exists())||owned.contains(path))r.files.put(path,body.toString());}}
+   if("auto".equals(sourceLanguage))RenpyAutoExport.append(g,r,packed,dir,lookup,occupiedIds,occupiedKeys,matched,owned,preserveExisting,sourceMark,targetId);
    appendPackedFiles(r,dir,packed,lookup,matched,occupiedKeys,owned,preserveExisting,sourceMark,targetId);
    if(!localized)appendRuntimeFallback(r,dir,dict,matched,occupiedKeys,owned,preserveExisting,sourceMark,targetId);
    retireUnmatchedGenerated(r,target,sourceMark,preserveExisting);return r;
@@ -172,7 +177,7 @@ final class RenpyLocalization {
     body.append("    old \"").append(encode(old,'"')).append("\"\n    new \"").append(encode(value,'"')).append("\"\n\n");matched.add(normalized(text));result.fallback++;
    }
   }
-  for(Map.Entry<String,StringBuilder> e:files.entrySet())result.files.put(e.getKey(),e.getValue().toString());
+  for(Map.Entry<String,StringBuilder> e:files.entrySet())result.files.merge(e.getKey(),e.getValue().toString(),(a,b)->a+"\n"+b);
  }
  private static String sourceMark(String source){return source.equals("en")?ENGLISH_MARK:"# Yuri source policy: "+source;}
  private static String retired(String mark){return MARK+"\n"+mark+"\n# No approved translations remain in this source file.\n";}

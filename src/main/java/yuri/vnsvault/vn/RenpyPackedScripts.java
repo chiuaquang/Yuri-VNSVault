@@ -134,6 +134,29 @@ final class RenpyPackedScripts {
   MatcherHelper check=new MatcherHelper(s);return check.valid?RenpyLocalization.decode(s.substring(1,s.length()-1)):"";}
  static final class MatcherHelper {final boolean valid;MatcherHelper(String s){valid=RenpyLocalization.QUOTE.matcher(s).matches();}}
  static void row(TranslationCore.Catalog c,String t,String context){if(c.context.size()<200000&&TranslationCore.safeSource(t,context))c.context.putIfAbsent(t,context);}
+ /** Verified native ID and simple say shape. Do not reconstruct Python,
+  * arbitrary expressions, attributes, arguments or multi-command blocks. */
+ static final class DialogueRef {
+  final String path,id,text,who,transition; final boolean interact;
+  DialogueRef(String p,String i,String t,String w,String x,boolean n){path=p;id=i;text=t;who=w;transition=x;interact=n;}
+  String statement(String translated){return "    "+(who.isEmpty()?"":who+" ")+"\""+RenpyLocalization.encode(translated,'"')+"\""+(interact?"":" nointeract")+(transition.isEmpty()?"":" with "+transition)+"\n";}
+ }
+ static final class StringRef {
+  final String path,old,text;
+  StringRef(String p,String o,String t){path=p;old=o;text=t;}
+ }
+ static boolean empty(Object o){return o==null||o instanceof List&&((List<?>)o).isEmpty()||o instanceof Object[]&&((Object[])o).length==0||o instanceof String&&((String)o).isEmpty();}
+ static boolean safeName(String s){return s.matches("[A-Za-z_][A-Za-z0-9_.]*");}
+ static void dialogue(TranslationCore.Catalog c,Node translate,Node say,String path,String context){
+  Object speaker=field(say,"who");if(speaker!=null&&!(speaker instanceof String)&&!(speaker instanceof byte[]))return;
+  String id=str(field(translate,"identifier")),text=str(field(say,"what")),who=str(speaker);
+  if(!id.matches("[A-Za-z_][A-Za-z0-9_]*")||!TranslationCore.safeSource(text,context)||!who.isEmpty()&&!safeName(who)&&!RenpyLocalization.QUOTE.matcher(who).matches())return;
+  if(!empty(field(say,"attributes"))||!empty(field(say,"temporary_attributes"))||!empty(field(say,"arguments"))||!empty(field(say,"atl")))return;
+  if(say!=translate&&!empty(field(say,"identifier"))||Boolean.TRUE.equals(field(say,"explicit_identifier")))return;
+  Object transitionValue=field(say,"with_");String transition=expr(transitionValue);if(transitionValue!=null&&(transition.isEmpty()||!safeName(transition)))return;
+  Object interact=field(say,"interact");if(interact!=null&&!(interact instanceof Boolean))return;if(c.packedDialogue.size()>=200000&&!c.packedDialogue.containsKey(text))return;
+  List<DialogueRef> refs=c.packedDialogue.computeIfAbsent(text,k->new ArrayList<>());if(refs.size()<2048&&c.packedRefCount<250000){refs.add(new DialogueRef(path,id,text,who,transition,!Boolean.FALSE.equals(interact)));c.packedRefCount++;}
+ }
  static final Set<String> AST_SKIP=new HashSet<>(Arrays.asList("next","after","filename","linenumber","arguments","parameters","code","expression","condition","who","what","old","new","identifier","alternate","language","name","with_","rollback","bytecode"));
  static class Work {final Object o;Work(Object o){this.o=o;}}
  static void scanAst(Object pickle,boolean localized,Set<String> languages,String path,TranslationCore.Catalog c)throws IOException{
@@ -142,11 +165,16 @@ final class RenpyPackedScripts {
   int n=0;while(!q.isEmpty()){if(++n%2048==0)TranslationCore.checkInterrupted();if(n>1000000)throw new IOException("AST quá lớn");Object x=q.removeLast().o;if(x==null||x instanceof String||x instanceof byte[]||x instanceof Number||x instanceof Global||!seen.add(x))continue;
    if(x instanceof Node){Node a=(Node)x;String kind=a.kind;String lang=str(field(a,"language")).toLowerCase(Locale.ROOT);Object line=field(a,"linenumber");if(!(line instanceof Number)){List<?> loc=array(field(a,"location"));if(loc.size()>1)line=loc.get(1);}String context=path+":"+Math.max(1,line instanceof Number?((Number)line).intValue():1);
     if((kind.equals("renpy.ast.Translate")||kind.equals("renpy.ast.TranslateSay")||kind.equals("renpy.ast.TranslateString"))&&(!lang.isEmpty()&&!languages.contains(lang)||localized&&lang.isEmpty()))continue;
+    if(kind.equals("renpy.ast.Translate")){List<?> block=array(field(a,"block"));if(block.size()==1&&block.get(0) instanceof Node&&((Node)block.get(0)).kind.equals("renpy.ast.Say"))dialogue(c,a,(Node)block.get(0),path,context);}
+    if(kind.equals("renpy.ast.TranslateSay"))dialogue(c,a,a,path,context);
     if(kind.equals("renpy.ast.Say")||kind.equals("renpy.ast.TranslateSay"))row(c,str(field(a,"what")),context);
     else if(kind.equals("renpy.ast.Menu"))for(Object it:array(field(a,"items"))){List<?> parts=array(it);if(!parts.isEmpty())row(c,str(parts.get(0)),context);}
     else if(kind.equals("renpy.ast.TranslateString")&&localized){
      String text=str(field(a,"new")),old=str(field(a,"old"));row(c,text,context);
-     if(c.context.containsKey(text)&&!old.isEmpty())c.packedOldKeys.computeIfAbsent(text,k->new LinkedHashSet<>()).add(old);
+     if(c.context.containsKey(text)&&!old.isEmpty()){
+      c.packedOldKeys.computeIfAbsent(text,k->new LinkedHashSet<>()).add(old);
+      List<StringRef> refs=c.packedStrings.computeIfAbsent(text,k->new ArrayList<>());if(refs.size()<2048&&c.packedRefCount<250000){refs.add(new StringRef(path,old,text));c.packedRefCount++;}
+     }
     }
     else if(kind.equals("renpy.sl2.slast.SLDisplayable")){
      String name=str(field(a,"name"));Object d=field(a,"displayable");String function=d instanceof Global?((Global)d).name:"";
@@ -208,14 +236,24 @@ final class RenpyPackedScripts {
   for(Map.Entry<String,String> row:from.context.entrySet())into.context.putIfAbsent(row.getKey(),row.getValue());
   into.errors.addAll(from.errors);
   for(Map.Entry<String,Set<String>> row:from.packedOldKeys.entrySet())into.packedOldKeys.computeIfAbsent(row.getKey(),k->new LinkedHashSet<>()).addAll(row.getValue());
+  for(Map.Entry<String,List<DialogueRef>> row:from.packedDialogue.entrySet())into.packedDialogue.computeIfAbsent(row.getKey(),k->new ArrayList<>()).addAll(row.getValue());
+  for(Map.Entry<String,List<StringRef>> row:from.packedStrings.entrySet())into.packedStrings.computeIfAbsent(row.getKey(),k->new ArrayList<>()).addAll(row.getValue());
  }
- static boolean append(Game g,TranslationCore.Catalog c,boolean local,Set<String> names)throws IOException{
+ static boolean append(Game g,TranslationCore.Catalog c,boolean local,Set<String> names)throws IOException{return appendMatched(g,c,local,names,null);}
+ static void mergeMatched(TranslationCore.Catalog into,TranslationCore.Catalog from,Set<String> keys){
+  if(keys==null){merge(into,from);return;}into.errors.addAll(from.errors);
+  for(String key:keys){if(from.context.containsKey(key))into.context.putIfAbsent(key,from.context.get(key));
+   if(from.packedOldKeys.containsKey(key))into.packedOldKeys.computeIfAbsent(key,k->new LinkedHashSet<>()).addAll(from.packedOldKeys.get(key));
+   if(from.packedDialogue.containsKey(key))into.packedDialogue.computeIfAbsent(key,k->new ArrayList<>()).addAll(from.packedDialogue.get(key));
+   if(from.packedStrings.containsKey(key))into.packedStrings.computeIfAbsent(key,k->new ArrayList<>()).addAll(from.packedStrings.get(key));}
+ }
+ static boolean appendMatched(Game g,TranslationCore.Catalog c,boolean local,Set<String> names,Set<String> matches)throws IOException{
   File root=new Game.Probe(g.root()).find("game");if(root==null||!root.isDirectory())return false;Map<String,Source> files=new LinkedHashMap<>();List<File> archives=new ArrayList<>();walk(root,root,local,names,files,archives,0);
   for(File f:archives)try{archive(f,local,names,files);}catch(java.util.concurrent.CancellationException e){throw e;}catch(Exception e){if(!local)c.errors.add(f.getName()+": "+e.getMessage());}
   boolean has=!files.isEmpty();int failures=0;
   String cacheKey=root.getCanonicalPath()+"|"+local+"|"+String.join(",",new TreeSet<>(names));StringBuilder stamp=new StringBuilder();
   for(Source f:files.values())stamp.append(f.path).append('|').append(f.file.length()).append('|').append(f.file.lastModified()).append(';');
-  String signature=stamp.toString();synchronized(CACHE){Cached hit=CACHE.get(cacheKey);if(hit!=null&&hit.stamp.equals(signature)){merge(c,hit.catalog);return has;}}
+  String signature=stamp.toString();synchronized(CACHE){Cached hit=CACHE.get(cacheKey);if(hit!=null&&hit.stamp.equals(signature)){mergeMatched(c,hit.catalog,matches);return has;}}
   TranslationCore.Catalog decoded=new TranslationCore.Catalog();
   for(Source f:files.values()){TranslationCore.checkInterrupted();String p=f.path,lower=p.toLowerCase(Locale.ROOT);if(lower.endsWith(".rpyc")&&files.containsKey(p.substring(0,p.length()-1)))continue;
    // Loose .rpy is handled by the existing parser to preserve original line paths.
@@ -223,6 +261,6 @@ final class RenpyPackedScripts {
    try{byte[] b=f.read();if(lower.endsWith(".rpyc"))scanAst(new Reader(pickleData(b)).read(),local,names,p,decoded);
     else TranslationCore.renText(new String(b,StandardCharsets.UTF_8),p,(t,ctx)->{row(decoded,t,ctx);return t;},local,names);
    }catch(java.util.concurrent.CancellationException e){throw e;}catch(Exception e){if(failures++<10)decoded.errors.add(p+": "+e.getMessage());}
-  }merge(c,decoded);if(decoded.errors.isEmpty()&&decoded.context.size()<=100000)synchronized(CACHE){CACHE.put(cacheKey,new Cached(signature,decoded));while(CACHE.size()>2)CACHE.remove(CACHE.keySet().iterator().next());}return has;
+  }mergeMatched(c,decoded,matches);if(decoded.errors.isEmpty()&&decoded.context.size()<=100000)synchronized(CACHE){CACHE.put(cacheKey,new Cached(signature,decoded));while(CACHE.size()>2)CACHE.remove(CACHE.keySet().iterator().next());}return has;
  }
 }
