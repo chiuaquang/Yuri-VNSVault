@@ -46,6 +46,7 @@ public class RgssAssistUiTest {
    // Actual button in Chi tiết tác phẩm, not a synthetic form.
    a.detail(g);View help=described(a.findViewById(android.R.id.content),"Trainer và trợ giúp");assertNotNull(engines[i],help);
    help.performClick();AlertDialog panel=ShadowAlertDialog.getLatestAlertDialog();
+   assertNotNull(engines[i],find(panel.getWindow().getDecorView(),"Tự động phát hiện ngôn ngữ"));
    assertEquals("Tiếng Anh ▾",((TextView)described(panel.getWindow().getDecorView(),"Ngôn ngữ nguồn")).getText().toString());
    selectLanguage(panel,"Ngôn ngữ nguồn","auto",true);
    selectLanguage(panel,"Ngôn ngữ đích","ja",false);

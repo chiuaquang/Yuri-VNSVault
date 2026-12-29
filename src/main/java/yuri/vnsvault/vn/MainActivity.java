@@ -406,10 +406,11 @@ public class MainActivity extends Activity {
  // other controls. Both runtime and workshop use AssistConfig's pair keys.
  AssistConfig.LanguagePair assistLanguagePair(Game g,LinearLayout panel){
   AssistConfig.LanguagePair pair=new AssistConfig.LanguagePair(this,g);
+  final TextView[] sourceChoice={null};
   for(boolean source:new boolean[]{true,false}){
    String title=source?"Ngôn ngữ nguồn":"Ngôn ngữ đích";
    TextView button=ui.button(TranslationLanguage.label(source?pair.from:pair.to)+" ▾",null,()->{},false);
-   button.setContentDescription(title);
+   button.setContentDescription(title);if(source)sourceChoice[0]=button;
    button.setOnClickListener(v->{
     if(AutoTranslationService.runningGame(g)){toast("Hãy dừng tác vụ đang chạy trước khi đổi ngôn ngữ");return;}
     new AlertDialog.Builder(this).setTitle(title)
@@ -422,6 +423,13 @@ public class MainActivity extends Activity {
    });
    LinearLayout r=row();r.addView(ui.label(title,12,MUTED,true),new LinearLayout.LayoutParams(0,-2,.42f));r.addView(button,new LinearLayout.LayoutParams(0,-2,.58f));ui.add(panel,r,6);
   }
+  ui.add(panel,ui.button("Tự động phát hiện ngôn ngữ","translate",()->{
+   if(AutoTranslationService.runningGame(g)){toast("Hãy dừng tác vụ đang chạy trước khi đổi ngôn ngữ");return;}
+   GameLanguageDetection.show(this,g,pair.to,code->{
+    if(AutoTranslationService.runningGame(g)||!TranslationLanguage.explicitPair(code,pair.to)||sourceChoice[0]==null||!sourceChoice[0].isAttachedToWindow())return;
+    pair.from=code;sourceChoice[0].setText(TranslationLanguage.label(code)+" ▾");
+   });
+  },false),6);
   ui.add(panel,ui.label("Từ điển lưu riêng từng cặp ngôn ngữ. Bấm Lưu để áp dụng; Xưởng Việt hóa dùng cùng cặp đã lưu.",12,MUTED,false),4);
   return pair;
  }

@@ -8,6 +8,7 @@ final class TranslationLanguage {
  static final String[] LABELS={"Tiếng Việt","Tiếng Anh","Tiếng Nhật","Tiếng Trung giản thể","Tiếng Trung phồn thể","Tiếng Hàn","Tiếng Thái","Tiếng Indonesia","Tiếng Pháp","Tiếng Đức","Tiếng Tây Ban Nha","Tiếng Bồ Đào Nha","Tiếng Nga","Tiếng Ý","Tiếng Ả Rập","Tiếng Hindi","Tiếng Mã Lai","Tiếng Hà Lan","Tiếng Ba Lan","Tiếng Thổ Nhĩ Kỳ","Tiếng Ukraina"};
  static final String[] ENGLISH={"Vietnamese","English","Japanese","Simplified Chinese","Traditional Chinese","Korean","Thai","Indonesian","French","German","Spanish","Portuguese","Russian","Italian","Arabic","Hindi","Malay","Dutch","Polish","Turkish","Ukrainian"};
  static String normalize(String code,boolean source){if(source&&AUTO.equals(code))return AUTO;for(String c:CODES)if(c.equals(code))return c;return source?AUTO:DEFAULT_TARGET;}
+ static boolean explicitPair(String source,String target){return Arrays.asList(CODES).contains(source)&&Arrays.asList(CODES).contains(target)&&!source.equals(target);}
  static String label(String code){if(AUTO.equals(code))return "Tự nhận diện";int i=Arrays.asList(CODES).indexOf(code);return i<0?LABELS[0]:LABELS[i];}
  static String english(String code){if(AUTO.equals(code))return "automatically detected source language";int i=Arrays.asList(CODES).indexOf(code);return i<0?ENGLISH[0]:ENGLISH[i];}
  static String[] choices(boolean source){if(!source)return LABELS.clone();String[] out=new String[LABELS.length+1];out[0]=label(AUTO);System.arraycopy(LABELS,0,out,1,LABELS.length);return out;}

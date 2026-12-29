@@ -2,6 +2,11 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
+## 0.2.66 — Phát hiện ngôn ngữ riêng và sửa xuất patch Ren’Py
+- Giữ lựa chọn Auto và ngôn ngữ cụ thể trên tất cả engine. Thêm nút Tự động phát hiện ngôn ngữ: gợi ý một ngôn ngữ cụ thể từ văn bản gốc, người dùng xác nhận trước khi đổi nguồn. Không tự sửa hoặc dịch game.
+- Ren’Py: Xuất patch ZIP dùng đúng ngôn ngữ nguồn đã chọn (kể cả Auto) và đúng ngôn ngữ đích để tạo .rpy dưới tl/<ngôn ngữ> với khóa gốc; giữ nguyên từ điển và bản dịch các cặp khác.
+- Kiểm thử hồi quy lựa chọn nguồn và xuất patch. Chưa xác minh gameplay trên thiết bị thực.
+
 ## 0.2.65 — Sửa bản dịch Ren’Py và chẩn đoán nạp save RGSS
 - Ren’Py: sửa lỗi trùng khóa `old` hoặc ID thoại khi người dùng đã dịch Auto–Việt rồi chuyển sang Anh–Việt (và chuyển lại). Kiểm tra các file đã được Yuri tạo trước khi chạy; tái tạo đúng cặp đang chọn, không ghi đè bản dịch riêng của game.
 - Giữ từ điển từng cặp ngôn ngữ, giữ bản RPY cũ tại thư mục Yuri khi cần; loại bỏ cache RPYC cũ thuộc file do Yuri tạo. Không xóa bản dịch hay save game gốc.

@@ -28,10 +28,25 @@ public class RenpyPackedScriptsTest {
   check(result.files.keySet().containsAll(Arrays.asList("yuri_generated/packed/chapters/script.rpy","yuri_generated/packed/chapters/second.rpy","yuri_generated/packed/chapters/source.rpy")),"Packed translation exports individual .rpy files by source name");
   RenpyLocalization.Result french=RenpyLocalization.generate(g,Collections.singletonMap("Le jardin est ouvert.","Vườn mở cửa."),false,"fr");
   check(french.files.get("yuri_generated/packed/scene.rpy").contains("old \"The garden is open.\""),"Compiled named language string export keeps engine original old key");
+  File frenchZip=new File(root,"fr-vi-patch.zip");RenpyLocalization.zip(g,Collections.singletonMap("Le jardin est ouvert.","Vườn mở cửa."),frenchZip,"fr");
+  try(java.util.zip.ZipFile zip=new java.util.zip.ZipFile(frenchZip)){java.util.zip.ZipEntry entry=zip.getEntry("game/tl/vietnamese/yuri_generated/packed/scene.rpy");check(entry!=null&&new String(zip.getInputStream(entry).readAllBytes(),java.nio.charset.StandardCharsets.UTF_8).contains("# Yuri source policy: fr"),"ZIP uses selected French source and actual native old key");}
   // Regression: v0.2.64 legacy Auto runtime fallback had no source policy.
   // An English packed localization emits the same engine old key.
   File englishCompiled=new File(root,"game/tl/english/quest.rpyc");englishCompiled.getParentFile().mkdirs();
   Files.copy(new File(root,"english-switch.fixture").toPath(),englishCompiled.toPath());
+  // Export via Auto even when an English localization exists: use the same
+  // base catalog as the active Auto dictionary, not tl/english.
+  File autoZip=new File(root,"auto-vi-patch.zip");RenpyLocalization.zip(g,translated,autoZip,"auto");
+  try(java.util.zip.ZipFile zip=new java.util.zip.ZipFile(autoZip)){
+   java.util.zip.ZipEntry entry=zip.getEntry("game/tl/vietnamese/yuri_generated/packed/chapters/script.rpy");
+   check(entry!=null&&new String(zip.getInputStream(entry).readAllBytes(),java.nio.charset.StandardCharsets.UTF_8).contains("# Yuri source policy: auto"),"Auto ZIP uses base script even with English tl present");
+  }
+  File autoFrenchZip=new File(root,"auto-fr-patch.zip");RenpyLocalization.zip(g,Collections.singletonMap("The garden is open.","Le jardin ouvre."),autoFrenchZip,"auto","fr");
+  try(java.util.zip.ZipFile zip=new java.util.zip.ZipFile(autoFrenchZip)){
+   java.util.zip.ZipEntry entry=zip.getEntry("game/tl/french/yuri_generated/packed/chapters/script.rpy");
+   String body=entry==null?"":new String(zip.getInputStream(entry).readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);
+   check(body.contains("translate french strings:")&&body.contains("old \"The garden is open.\"")&&body.contains("new \"Le jardin ouvre.\"")&&!body.contains("translate vietnamese"),"Auto to French ZIP builds the correct native target blocks without replacing original key");
+  }
   File target=new File(root,"game/tl/vietnamese");target.mkdirs();
   File legacyFallback=new File(target,"yuri_runtime_strings.rpy"),legacyCompiled=new File(target,"yuri_runtime_strings.rpyc");
   String legacy=RenpyLocalization.MARK+"\n# Live dictionary fallback: not a dialogue-ID mapping.\ntranslate vietnamese strings:\n    old \"A hidden original line.\"\n    new \"Dòng Auto cũ.\"\n";

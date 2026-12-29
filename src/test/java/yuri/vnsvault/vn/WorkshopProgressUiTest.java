@@ -29,6 +29,7 @@ public class WorkshopProgressUiTest {
   Intent launch=new Intent(context,TranslatorActivity.class).putExtra("game",g.json().toString());
   org.robolectric.android.controller.ActivityController<TranslatorActivity> first=Robolectric.buildActivity(TranslatorActivity.class,launch).setup();
   TranslatorActivity a=first.get();waitForPage(a);
+  assertTrue(hasText(a.findViewById(android.R.id.content),"Tự động phát hiện ngôn ngữ"));
   assertTrue(a.stats.getText().toString(),a.stats.getText().toString().contains("2 / 3 mục đã xử lý"));
   assertTrue(a.autoStatus.getText().toString().contains("1 mục chưa xác minh"));
   first.pause().stop().destroy();
@@ -43,6 +44,11 @@ public class WorkshopProgressUiTest {
   assertTrue(a.autoStatus.getText().toString().contains("1 ngoài ngôn ngữ gốc"));
   assertEquals(2,ManualDictionary.read(dictionary).size());
   second.pause().stop().destroy();
+ }
+ private boolean hasText(android.view.View view,String wanted){
+  if(view instanceof android.widget.TextView&&wanted.contentEquals(((android.widget.TextView)view).getText()))return true;
+  if(view instanceof android.view.ViewGroup){android.view.ViewGroup group=(android.view.ViewGroup)view;for(int i=0;i<group.getChildCount();i++)if(hasText(group.getChildAt(i),wanted))return true;}
+  return false;
  }
  private void waitForPage(TranslatorActivity a)throws Exception{
   for(int i=0;i<200;i++){Shadows.shadowOf(Looper.getMainLooper()).idle();if(a.catalog!=null&&a.visibleCatalog==a.catalog&&!a.viewBuilding&&!a.busy)return;Thread.sleep(20);}
