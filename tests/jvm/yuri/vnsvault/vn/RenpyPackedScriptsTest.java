@@ -28,5 +28,45 @@ public class RenpyPackedScriptsTest {
   check(result.files.keySet().containsAll(Arrays.asList("yuri_generated/packed/chapters/script.rpy","yuri_generated/packed/chapters/second.rpy","yuri_generated/packed/chapters/source.rpy")),"Packed translation exports individual .rpy files by source name");
   RenpyLocalization.Result french=RenpyLocalization.generate(g,Collections.singletonMap("Le jardin est ouvert.","Vườn mở cửa."),false,"fr");
   check(french.files.get("yuri_generated/packed/scene.rpy").contains("old \"The garden is open.\""),"Compiled named language string export keeps engine original old key");
+  // Regression: v0.2.64 legacy Auto runtime fallback had no source policy.
+  // An English packed localization emits the same engine old key.
+  File englishCompiled=new File(root,"game/tl/english/quest.rpyc");englishCompiled.getParentFile().mkdirs();
+  Files.copy(new File(root,"english-switch.fixture").toPath(),englishCompiled.toPath());
+  File target=new File(root,"game/tl/vietnamese");target.mkdirs();
+  File legacyFallback=new File(target,"yuri_runtime_strings.rpy"),legacyCompiled=new File(target,"yuri_runtime_strings.rpyc");
+  String legacy=RenpyLocalization.MARK+"\n# Live dictionary fallback: not a dialogue-ID mapping.\ntranslate vietnamese strings:\n    old \"A hidden original line.\"\n    new \"Dòng Auto cũ.\"\n";
+  Files.writeString(legacyFallback.toPath(),legacy);Files.writeString(legacyCompiled.toPath(),"stale compiled Yuri cache");
+  Map<String,String> englishDict=Collections.singletonMap("The English localized line.","Dòng tiếng Anh đã dịch.");
+  File autoDict=TranslationLanguage.dictionary(privateDir,g.id,"auto","vi");
+  File enDict=TranslationLanguage.dictionary(privateDir,g.id,"en","vi");
+  ManualDictionary.mergeMissing(autoDict,Collections.singletonMap("A hidden original line.","Dòng Auto cũ."));
+  ManualDictionary.mergeMissing(enDict,englishDict);
+  String oldAuto=Files.readString(autoDict.toPath()),oldEnglish=Files.readString(enDict.toPath());
+  File manual=new File(target,"my-translation.rpy");String manualBody="translate vietnamese strings:\n    old \"Private manual key.\"\n    new \"Giữ bản dịch riêng.\"\n";
+  Files.writeString(manual.toPath(),manualBody);
+  File oldPacked=new File(target,"yuri_generated/packed/quest.rpy");oldPacked.getParentFile().mkdirs();
+  Files.writeString(oldPacked.toPath(),RenpyLocalization.MARK+"\n"+RenpyLocalization.ENGLISH_MARK+"\ntranslate vietnamese strings:\n    old \"A hidden original line.\"\n    new \"Dòng tiếng Anh đã dịch.\"\n");
+  check(activeOwners(target,"A hidden original line.")==2,"Fixture reproduces duplicate RenPy string owners before launch");
+  RenpyLocalization.reconcileBeforeLaunch(g,enDict,"en");
+  check(activeOwners(target,"A hidden original line.")==1&&Files.readString(oldPacked.toPath()).contains("Dòng tiếng Anh đã dịch."),"Launch heals stale Auto fallback before entering packed English");
+  check(!legacyCompiled.exists()&&Files.readString(new File(legacyFallback.getPath()+".yuri-legacy.bak").toPath()).equals(legacy),"Retire owned legacy source and invalidate its compiled sibling, preserve previous RPY");
+  check(Files.readString(manual.toPath()).equals(manualBody),"Launch does not alter an external native Vietnamese script");
+  check(Files.readString(autoDict.toPath()).equals(oldAuto)&&Files.readString(enDict.toPath()).equals(oldEnglish),"Both source-pair dictionaries are preserved byte-for-byte");
+  RenpyLocalization.writeResult(g,ManualDictionary.read(autoDict),"auto");
+  check(activeOwners(target,"A hidden original line.")==1&&Files.readString(legacyFallback.toPath()).contains("# Yuri source policy: auto"),"Switch back to Auto: fallback has selected source marker and packed English is retired");
+  RenpyLocalization.writeResult(g,ManualDictionary.read(enDict),"en");
+  check(activeOwners(target,"A hidden original line.")==1&&!Files.readString(legacyFallback.toPath()).contains("old \"A hidden original line.\""),"Direct export also switches Auto to packed English without duplicate");
+  // No selected dictionary: clear only generated mappings even if the user
+  // has an opaque standalone compiled translation.
+  File unknownCompiled=new File(target,"external.rpyc");Files.writeString(unknownCompiled.toPath(),"external opaque");
+  RenpyLocalization.reconcileBeforeLaunch(g,new File(root,"no-dictionary"),"ja");
+  check(activeOwners(target,"A hidden original line.")==0&&Files.readString(unknownCompiled.toPath()).equals("external opaque")&&Files.readString(manual.toPath()).equals(manualBody),"Unknown compiled translations survive launch; only stale generated rows retired");
+
+ }
+ static int activeOwners(File target,String key)throws IOException{
+  int count=0;for(RenpyLocalization.Script script:RenpyLocalization.scripts(target,"vietnamese"))
+   for(RenpyLocalization.Block block:script.blocks)if("strings".equals(block.id))
+    for(RenpyLocalization.Entry entry:block.entries)if(key.equals(entry.oldKey))count++;
+  return count;
  }
 }

@@ -45,6 +45,18 @@ public final class RenpySavedLaunchTest {
    prefs.edit().putBoolean(g.id,true).putBoolean(g.id+"-dictionary-only",false).commit();
    RenpyNative.LaunchState live=RenpyNative.prepareLaunchState(ctx,g);
    ok(live.enabled&&!live.only,"RenPy existing explicit live mode unchanged");
+
+   File vi=new File(gameRoot,"game/tl/vietnamese");vi.mkdirs();File fallback=new File(vi,"yuri_runtime_strings.rpy");
+   Files.writeString(fallback.toPath(),RenpyLocalization.MARK+"\n# Legacy Auto fallback\ntranslate vietnamese strings:\n    old \"Hello world\"\n    new \"Bản Auto cũ\"\n");
+   File current=new File(vi,"yuri_generated/script.rpy");current.getParentFile().mkdirs();
+   Files.writeString(current.toPath(),RenpyLocalization.MARK+"\n"+RenpyLocalization.ENGLISH_MARK+"\ntranslate vietnamese strings:\n    old \"Hello world\"\n    new \"Xin chào\"\n");
+   prefs.edit().putString(g.id+"-source-lang","auto").commit();
+   RenpyLocalization.schedule(ctx,g,java.util.Collections.singletonMap("Hello world","Bản Auto cũ"),"auto");
+   prefs.edit().putString(g.id+"-source-lang","en").commit();
+   RenpyNative.prepareLaunchState(ctx,g);
+   ok(!Files.readString(fallback.toPath()).contains("old \"Hello world\"")&&Files.readString(current.toPath()).contains("Xin chào"),"Companion launch preflight repairs duplicate legacy Auto translation before engine load");
+   Thread.sleep(3500);
+   ok(!Files.readString(fallback.toPath()).contains("old \"Hello world\"")&&Files.readString(current.toPath()).contains("Xin chào")&&!Files.readString(current.toPath()).contains("Bản Auto cũ"),"Queued export of previous source cannot reactivate old translations after pair switch");
    prefs.edit().putString(g.id+"-target-lang","ja").commit();
    RenpyNative.LaunchState other=RenpyNative.prepareLaunchState(ctx,g);
    ok(other.target.equals("ja")&&other.uri==null,"RenPy does not apply Vietnamese cache to Japanese target pair");

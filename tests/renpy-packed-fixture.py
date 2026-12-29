@@ -67,3 +67,7 @@ archive(game/"archive.rpa",{
 (game/"loose.rpyc").write_bytes(rpyc([node("Say",what="A loose compiled statement."),node("Say",what="日本語だけの台詞です。")],4))
 (game/"both.rpyc").write_bytes(rpyc([node("Say",what="Stale duplicate compiled dialogue.")],2))
 (game/"both.rpy").write_text('label start:\n    "Prefer fresh source."\n',encoding="utf-8")
+
+# A packed English source introduced after the baseline assertions. This
+# recreates a switch from Auto to an explicitly selected compiled localization.
+(root/"english-switch.fixture").write_bytes(rpyc([node("TranslateString",language="english",old="A hidden original line.",new="The English localized line.")],2))
