@@ -149,30 +149,48 @@ jobs:
         with:
           path: ~/.m2/repository/org/robolectric/android-all-instrumented/14-robolectric-10818077-i7
           key: robolectric-android14-10818077-i7-sha512-7cdc0b13
-      - name: Prepare exact Robolectric Android 14 SDK
+      - name: Restore verified Robolectric Android 15 SDK cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric/android-all-instrumented/15-robolectric-12650502-i7
+          key: robolectric-android15-12650502-i7-sha512-87bdd034
+      - name: Prepare exact Robolectric runtime and compile SDK offline
         shell: bash
         run: |
           set -euo pipefail
-          version=14-robolectric-10818077-i7
-          jar=android-all-instrumented-$version.jar
-          dest="$HOME/.m2/repository/org/robolectric/android-all-instrumented/$version"
-          sha=7cdc0b1306e7865f1acd25a363073149654caee5b8e278c5ae37ff4724185724eff39f0b0111800b521e640bb28698d9d2e655134a801569a0f07470e7b5f455
-          mkdir -p "$dest"
-          # Use a public Maven Central mirror while the primary is rate-limited.
-          # Pin the exact previously verified SDK; never accept a different JAR.
-          if ! echo "$sha  $dest/$jar" | sha512sum -c -; then
-            curl -fL --retry 0 --connect-timeout 20 --max-time 150 \
-              "https://maven-central.storage-download.googleapis.com/maven2/org/robolectric/android-all-instrumented/$version/$jar" -o "$dest/$jar.tmp"
-            echo "$sha  $dest/$jar.tmp" | sha512sum -c -
-            mv "$dest/$jar.tmp" "$dest/$jar"
-          fi
-          preview="$PWD/build/robolectric-home/.m2/repository/org/robolectric/android-all-instrumented/$version"
-          mkdir -p "$preview"
-          cp "$dest/$jar" "$preview/$jar"
+          offline="$PWD/build/robolectric-deps"
+          mkdir -p "$offline"
+          prepare() {
+            local version="$1" sha="$2"
+            local jar="android-all-instrumented-$version.jar"
+            local dest="$HOME/.m2/repository/org/robolectric/android-all-instrumented/$version"
+            mkdir -p "$dest"
+            if ! echo "$sha  $dest/$jar" | sha512sum -c -; then
+              curl -fL --retry 0 --connect-timeout 20 --max-time 180 \
+                "https://maven-central.storage-download.googleapis.com/maven2/org/robolectric/android-all-instrumented/$version/$jar" -o "$dest/$jar.tmp"
+              echo "$sha  $dest/$jar.tmp" | sha512sum -c -
+              mv "$dest/$jar.tmp" "$dest/$jar"
+            fi
+            cp "$dest/$jar" "$offline/$jar"
+          }
+          prepare 14-robolectric-10818077-i7 7cdc0b1306e7865f1acd25a363073149654caee5b8e278c5ae37ff4724185724eff39f0b0111800b521e640bb28698d9d2e655134a801569a0f07470e7b5f455
+          prepare 15-robolectric-12650502-i7 87bdd0341838f5f630e1ff412ab29cb2f06e0f8cb7751f14679d11b4ee6084873001f8f6a8581ae6e139fa7c9a654b632412827430f984ebecc3c2588674f7e7
+          # SDK 34 is the test runtime; compile SDK 35 also supplies framework resources.
+          # Force Robolectric's documented local dependency resolver for this CI run.
+          cat >> build.gradle <<'GRADLE'
+          tasks.withType(Test).configureEach {
+            systemProperty 'robolectric.offline', 'true'
+            systemProperty 'robolectric.dependency.dir', layout.buildDirectory.dir('robolectric-deps').get().asFile.absolutePath
+          }
+          GRADLE
       - name: Verify simulated Android controls and language selectors
         run: |
           chmod +x gradlew
           timeout 12m ./gradlew --no-daemon --console=plain :testReleaseUnitTest --tests 'yuri.vnsvault.vn.ReleaseUpdateUiTest' --tests 'yuri.vnsvault.vn.UpdateNotificationJobTest' --tests 'yuri.vnsvault.vn.RgssAssistUiTest' --tests 'yuri.vnsvault.vn.WorkshopProgressUiTest'
+      - name: Print precise failing test messages
+        if: failure()
+        run: |
+          grep -h '<failure message=' build/test-results/testReleaseUnitTest/*.xml | cut -c1-900 || true
       - name: Upload test reports
         if: always()
         uses: actions/upload-artifact@v4
