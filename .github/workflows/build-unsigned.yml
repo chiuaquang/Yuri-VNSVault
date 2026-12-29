@@ -1,0 +1,207 @@
+name: Verify Yuri v0.2.68 native Auto export on all engines
+on:
+  push:
+    branches: [ci/yuri-v0.2.68-native-auto]
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Await embedded native library verification
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: timeout 20m gh run watch 52230649216 --repo chiuaquang/Yuri-VNSVault --exit-status --interval 15
+      - name: Download verified relocated EasyRPG runtime
+        uses: actions/download-artifact@v4
+        with:
+          name: yuri55-runtime-source
+          path: ${{ runner.temp }}/easy-artifact
+          github-token: ${{ github.token }}
+          run-id: '52230649216'
+      - name: Stage integrated EasyRPG source and libraries
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/easy-runtime"
+          tar -xzf "$RUNNER_TEMP/easy-artifact/yuri55-runtime-source.tar.gz" -C "$RUNNER_TEMP/easy-runtime"
+          python3 third_party/yuri-easy-native/embedded/stage-embedded.py "$PWD" "$RUNNER_TEMP/easy-runtime"
+      - name: Restore repository binary resources
+        run: python3 restore-packed-assets.py && python3 tools/prepare-game-cab.py
+      - name: Restore verified unchanged native libraries from v0.2.52
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fL --retry 1 --retry-max-time 180 --max-time 180 https://github.com/chiuaquang/Yuri-VNSVault/releases/download/v0.2.52/Yuri-VNSVault-v0.2.52-arm64.apk -o /tmp/yuri-previous.apk
+          echo '8502365258215c3a250fbeb706914607e9db4a2f4b4707c364c1524f37534e1a  /tmp/yuri-previous.apk' | sha256sum -c -
+          python3 - <<'PY'
+          import zipfile,pathlib,hashlib
+          expected={
+              'libSDL2.so':'49b7e6bb7927a7afb663ee76aba53b4bc9a7ca8bdf43cc5a5c3d00b29e15b133',
+              'libSDL2_image.so':'1a06cbd898a61d7880bf5c123fcc0801d71ddcf414b4f4dffe8c5cdf99601cf4',
+              'libSDL2_sound.so':'8e03b98be2cf402bbd5ebbfbc45fd63ef8459375a8cd7e158cdccb2739cb3327',
+              'libSDL2_ttf.so':'ba6aa6999fed7e412a07b66824686a8d6d86e26634edbba95cf2d086aae36189',
+              'libmkxp-z.so':'3fa6f0d7e490fd44ba79431c3993a3d014198fb26da8144c6e7be6034df6a9d6',
+              'libopenal.so':'278e92229850ecc0bf05990462098156f056bcfd49932f5606bd8a012d0ee13f',
+              'libruby.so':'8c45b1fe43699ce28c45b6598d29dc035be0ee0ddc06b7ae1e4b3128084eae07'}
+          p=pathlib.Path('src/main/lib/arm64-v8a');p.mkdir(parents=True,exist_ok=True)
+          native=pathlib.Path('mkxp-runtime/src/main/jniLibs/arm64-v8a');native.mkdir(parents=True,exist_ok=True)
+          with zipfile.ZipFile('/tmp/yuri-previous.apk') as z:
+              for n in z.namelist():
+                  if n.startswith('lib/arm64-v8a/') and n.endswith('.so'):
+                      name=n.rsplit('/',1)[-1]
+                      if name.startswith(('libggml','libllama','libmtmd','libyrtp','libyuri')):
+                          (p/name).write_bytes(z.read(n))
+                      if name in expected:
+                          data=z.read(n);assert hashlib.sha256(data).hexdigest()==expected[name],name
+                          (native/name).write_bytes(data)
+              for name,sha in expected.items():
+                  assert hashlib.sha256((native/name).read_bytes()).hexdigest()==sha,name
+          PY
+      - name: Build ONScripter saved-translation native runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          ndk="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-}}"
+          if [ ! -f "$ndk/build/cmake/android.toolchain.cmake" ]; then
+            ndk="$(find "${ANDROID_HOME}/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n1)"
+          fi
+          bash tools/prepare-ons-translation.sh "$ndk"
+      - name: Verify required SDK and remove signing only for this CI checkout
+        run: |
+          set -euo pipefail
+          sdk="$RUNNER_TEMP/android-sdk"
+          mkdir -p "$sdk/platforms" "$sdk/build-tools" "$RUNNER_TEMP/buildtools"
+          curl -fL --retry 1 --retry-max-time 180 --max-time 180 https://dl.google.com/android/repository/platform-35_r02.zip -o "$RUNNER_TEMP/platform.zip"
+          curl -fL --retry 1 --retry-max-time 180 --max-time 180 https://dl.google.com/android/repository/build-tools_r35_linux.zip -o "$RUNNER_TEMP/build-tools.zip"
+          unzip -q "$RUNNER_TEMP/platform.zip" -d "$sdk/platforms"
+          unzip -q "$RUNNER_TEMP/build-tools.zip" -d "$RUNNER_TEMP/buildtools"
+          mv "$RUNNER_TEMP/buildtools/android-15" "$sdk/build-tools/35.0.0"
+          test -f "$sdk/platforms/android-35/android.jar"
+          test -x "$sdk/build-tools/35.0.0/aapt2"
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
+          python3 - <<'PY'
+          from pathlib import Path
+          p=Path('build.gradle')
+          s=p.read_text()
+          assert 'signingConfig signingConfigs.dev' in s
+          p.write_text(s.replace('signingConfig signingConfigs.dev','signingConfig null'))
+          PY
+      - name: Run JVM and Ren'Py regression tests
+        run: |
+          curl -fL --retry 1 --retry-max-time 180 --max-time 180 https://repo.maven.apache.org/maven2/org/eclipse/jdt/ecj/3.39.0/ecj-3.39.0.jar -o "$RUNNER_TEMP/ecj.jar"
+          curl -fL --retry 1 --retry-max-time 180 --max-time 180 https://repo.maven.apache.org/maven2/org/json/json/20240303/json-20240303.jar -o "$RUNNER_TEMP/json.jar"
+          tar -xzf third_party/cabextract/cabextract-1.12.tar.gz -C "$RUNNER_TEMP"
+          (cd "$RUNNER_TEMP/cabextract-1.12" && ./configure --disable-shared && make -j2)
+          CABEXTRACT_TEST_BIN="$RUNNER_TEMP/cabextract-1.12/cabextract" ANDROID_JAR="$ANDROID_HOME/platforms/android-35/android.jar" ECJ_JAR="$RUNNER_TEMP/ecj.jar" JSON_JAR="$RUNNER_TEMP/json.jar" bash tests/run-jvm.sh
+          ECJ_JAR="$RUNNER_TEMP/ecj.jar" JSON_JAR="$RUNNER_TEMP/json.jar" bash tests/run-archive-decoder.sh
+          bash tests/run-easy-live-settings.sh "$RUNNER_TEMP/ecj.jar" "$RUNNER_TEMP/json.jar"
+          python3 tests/native-hook-test.py
+          python3 tests/native-trainer-test.py
+          python3 tests/native-font-global-test.py
+          python3 tests/native-translation-performance-test.py
+          python3 tests/renpy-live2d-atlas-test.py
+          node tests/mv-formula-safety-test.js
+          node tests/mv-render-fragments-test.js
+          node tests/mv-error-log-test.js
+          node tests/runtime-translation-test.js
+          node tests/saved-dictionary-boot-test.js
+          node tests/live-translation-test.js
+          node tests/live-late-dialogue-test.js
+          node tests/tyrano-live-test.js
+          node tests/tyrano-panel-layout-test.js
+          node tests/tyrano-save-test.js
+          node tests/easyrpg-boot-test.js
+          node tests/tyrano-appearance-test.js
+          python3 tests/ons-menu-contract-test.py
+          ruby tests/rgss-dialogue-test.rb
+          ruby tests/rgss-legacy-dialogue-test.rb
+          for edition in XP VX "VX Ace"; do ruby tests/rgss-screen-wrap-test.rb "$edition"; done
+          ruby tests/rgss-save-compat-test.rb
+          ruby tests/rgss-save-exit-test.rb
+          ruby tests/rgss-battle-trace-test.rb
+          ruby tests/rgss-custom-bitmap-test.rb
+          ruby tests/rgss-performance-test.rb
+          ruby tests/rgss-translation-test.rb
+          ruby tests/rgss-trainer-test.rb
+      - name: Compile and package unsigned APK
+        run: chmod +x gradlew && ./gradlew --no-daemon --console=plain :packageRelease
+      - name: Verify one APK contains isolated EasyRPG and legacy engines
+        run: |
+          set -euo pipefail
+          apk=$(find build/outputs/apk/release -name '*-unsigned.apk' -print -quit)
+          python3 third_party/yuri-easy-native/embedded/tests/verify-apk.py "$apk"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | grep -E "^package:|^application-label:|^native-code:"
+      - name: Upload unsigned verification artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Yuri-VNSVault-v0.2.68-native-auto-unsigned
+          path: build/outputs/apk/release/*-unsigned.apk
+          if-no-files-found: error
+          retention-days: 7
+      - name: Restore verified Robolectric Android 14 SDK cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric/android-all-instrumented/14-robolectric-10818077-i7
+          key: robolectric-android14-10818077-i7-sha512-7cdc0b13
+      - name: Restore verified Robolectric Android 15 SDK cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric/android-all-instrumented/15-robolectric-12650502-i7
+          key: robolectric-android15-12650502-i7-sha512-87bdd034
+      - name: Prepare exact Robolectric runtime and compile SDK offline
+        shell: bash
+        run: |
+          set -euo pipefail
+          offline="$PWD/build/robolectric-deps"
+          mkdir -p "$offline"
+          prepare() {
+            local version="$1" sha="$2"
+            local jar="android-all-instrumented-$version.jar"
+            local dest="$HOME/.m2/repository/org/robolectric/android-all-instrumented/$version"
+            mkdir -p "$dest"
+            if ! echo "$sha  $dest/$jar" | sha512sum -c -; then
+              curl -fL --retry 0 --connect-timeout 20 --max-time 180 \
+                "https://maven-central.storage-download.googleapis.com/maven2/org/robolectric/android-all-instrumented/$version/$jar" -o "$dest/$jar.tmp"
+              echo "$sha  $dest/$jar.tmp" | sha512sum -c -
+              mv "$dest/$jar.tmp" "$dest/$jar"
+            fi
+            cp "$dest/$jar" "$offline/$jar"
+          }
+          prepare 14-robolectric-10818077-i7 7cdc0b1306e7865f1acd25a363073149654caee5b8e278c5ae37ff4724185724eff39f0b0111800b521e640bb28698d9d2e655134a801569a0f07470e7b5f455
+          prepare 15-robolectric-12650502-i7 87bdd0341838f5f630e1ff412ab29cb2f06e0f8cb7751f14679d11b4ee6084873001f8f6a8581ae6e139fa7c9a654b632412827430f984ebecc3c2588674f7e7
+          # SDK 34 is the test runtime; compile SDK 35 also supplies framework resources.
+          # Force Robolectric's documented local dependency resolver for this CI run.
+          cat >> build.gradle <<'GRADLE'
+          tasks.withType(Test).configureEach {
+            systemProperty 'robolectric.offline', 'true'
+            systemProperty 'robolectric.dependency.dir', layout.buildDirectory.dir('robolectric-deps').get().asFile.absolutePath
+          }
+          GRADLE
+      - name: Verify simulated Android controls and language selectors
+        run: |
+          chmod +x gradlew
+          timeout 12m ./gradlew --no-daemon --console=plain :testReleaseUnitTest --tests 'yuri.vnsvault.vn.ReleaseUpdateUiTest' --tests 'yuri.vnsvault.vn.UpdateNotificationJobTest' --tests 'yuri.vnsvault.vn.RgssAssistUiTest' --tests 'yuri.vnsvault.vn.WorkshopProgressUiTest' --tests 'yuri.vnsvault.vn.NativeExportUiTest'
+      - name: Print precise failing test messages
+        if: failure()
+        run: |
+          grep -h '<failure message=' build/test-results/testReleaseUnitTest/*.xml | cut -c1-900 || true
+      - name: Upload test reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Yuri-v0.2.68-native-auto-ui-results
+          path: |
+            build/test-results/testReleaseUnitTest/*.xml
+            build/controls-preview/*.png
+            build/update-demo/*.png
+          if-no-files-found: warn
+          retention-days: 7
