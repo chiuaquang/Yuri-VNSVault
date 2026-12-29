@@ -72,6 +72,35 @@ public class RgssAssistUiTest {
   }
   a.finish();
  }
+ @Test public void mvMzPreviousErrorLogVisibleAndCopyableWithoutGameCrash()throws Exception{
+  MainActivity a=Robolectric.buildActivity(MainActivity.class).setup().get();
+  for(String engine:new String[]{"RPG Maker MV","RPG Maker MZ"}){
+   Game g=new Game("Log test",engine,new File(a.getCacheDir(),engine),"index.html");
+   WebGameDiagnostics.Session session=WebGameDiagnostics.begin(a.getFilesDir(),g.id,
+     engine.endsWith("MV")?WebGameDiagnostics.RuntimeKind.RPG_MV:WebGameDiagnostics.RuntimeKind.RPG_MZ,34,"0.2.62",123);
+   assertNotNull(session);
+   session.consoleError("ReferenceError: Textsize is not defined\n at f (http://127.0.0.1:24567/js/plugins/TestFont.js:42:2)","http://127.0.0.1:24567/js/rpg_managers.js",11);
+   WebGameDiagnostics.awaitWrites();
+   a.detail(g);View config=find(a.findViewById(android.R.id.content),"Cấu hình");assertNotNull(config);config.performClick();
+   View log=find(a.findViewById(android.R.id.content),"Nhật ký lỗi lần trước");assertNotNull(engine,log);
+   AlertDialog old=ShadowAlertDialog.getLatestAlertDialog();log.performClick();
+   AlertDialog dialog=null;
+   for(int attempt=0;attempt<100;attempt++){
+    org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+    dialog=ShadowAlertDialog.getLatestAlertDialog();
+    if(dialog!=null&&dialog!=old&&dialog.isShowing())break;
+    Thread.sleep(20);
+   }
+   assertNotNull(dialog);assertNotSame(old,dialog);
+   String report=org.robolectric.Shadows.shadowOf(dialog).getMessage().toString();
+   assertTrue(report.contains(engine)&&report.contains("Textsize is not defined")&&report.contains("js/plugins/TestFont.js · dòng 42")&&report.contains("Chưa ghi nhận kết thúc"));
+   dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+   android.content.ClipboardManager clipboard=(android.content.ClipboardManager)a.getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+   assertNotNull(clipboard.getPrimaryClip());assertEquals(report,clipboard.getPrimaryClip().getItemAt(0).getText().toString());
+   session.finish(WebGameDiagnostics.State.USER_QUIT);WebGameDiagnostics.awaitWrites();
+  }
+  a.finish();
+ }
  private View described(View v,String label){if(label.contentEquals(v.getContentDescription()==null?"":v.getContentDescription()))return v;if(v instanceof ViewGroup){ViewGroup group=(ViewGroup)v;for(int i=0;i<group.getChildCount();i++){View x=described(group.getChildAt(i),label);if(x!=null)return x;}}return null;}
  @Test public void inGameFontAndWordWrapControlsWriteRunningConfig()throws Exception{
   MainActivity a=Robolectric.buildActivity(MainActivity.class).setup().get();Game g=new Game("Live layout","RPG Maker VX Ace",new File(a.getCacheDir(),"vx-live"),"");

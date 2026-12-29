@@ -24,10 +24,38 @@
         // Keep only linguistic game text; never feed editor IDs, comments,
         // paths or standalone control placeholders to translation providers.
         var SAFE_TOKEN = /\\(?:[A-Za-z]+(?:\[[^\]\r\n]*\])?|#\[[^\]\r\n]*\]|[^\r\n])|#(?:[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})\b|%\{[^{}\r\n]+\}|\{\{[^{}\r\n]*\}\}|\{[^{}\r\n]*\}|\[[^\[\]\r\n]*\]|<[/!?]?[A-Za-z_][^<>\r\n]*>|%(?:\([^)]+\))?(?:\d+\$)?[#0 +\-]*[0-9]*(?:\.[0-9]+)?[sdifoxXegc%]|%\d+|\$[A-Za-z_][A-Za-z_0-9]*(?:\.[A-Za-z_][A-Za-z_0-9]*)*|【[A-Z]{1,8}[-_]?\d{1,8}[A-Z]*】|[①-⑳◆◇■□]|\b(?:[A-Za-z]{1,8}\d{1,8}[A-Za-z]{0,5}|B?\d{1,4}F|[A-Za-z]{1,8}[-_]\d{1,8}|[A-Za-z0-9]+(?:_[A-Za-z0-9-]+)+)\b|(?:https?:\/\/|file:\/\/)[^\s<>]+|(?:img|audio|Graphics|Audio|Data|Scripts|game|www|assets|plugins|tl)\/[\w.\/-]+|\b[\w-]+\.(?:png|jpe?g|webp|gif|bmp|ogg|m4a|wav|mp3|js|json|rb|rpyc?|rpa|rvdata2?|rxdata|exe|dll|ini|zip|rar)\b/g;
+        // Plugin parameters can be arithmetic expressions passed to
+        // convertEscapeCharacters before eval(). Never translate identifiers,
+        // even if an old dictionary already contains a corrupted translation.
+        var EXP_TOKEN = /[ \t]+|(?:[A-Za-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z_$][A-Za-z0-9_$]*|\[[0-9]+\])*|[0-9]+(?:\.[0-9]+)?|\.[0-9]+)|[+*/%<>=!&|?:-]{1,3}|[()]/y;
+        function formulaLike(text) {
+            if(typeof text!=='string'||text.length>2048)return false;
+            var t=text.trim();
+            if (!/[A-Za-z_$]/.test(t)||!/[+*/%<>=!&|?:-]/.test(t))return false;
+            // Ordinary hyphenated words ("Well-being") are not expressions.
+            if(!/[+*/%<>=!&|?:]/.test(t)&&!/(?:[0-9.$_]|[a-z][A-Z]|[ \t]-[ \t])/.test(t))return false;
+            var pos=0,depth=0,binary=false,operand=true;
+            while(pos<t.length){
+                EXP_TOKEN.lastIndex=pos;var match=EXP_TOKEN.exec(t);
+                if(!match)return false;
+                var token=match[0];pos=EXP_TOKEN.lastIndex;
+                if(/^[ \t]/.test(token))continue;
+                if(token==='('){if(!operand)return false;depth++;continue;}
+                if(token===')'){if(operand||--depth<0)return false;continue;}
+                if(/^[+*/%<>=!&|?:-]/.test(token)){
+                    if(operand){if(!/^[+!-]{1,2}$/.test(token))return false;}
+                    else{binary=true;operand=true;}
+                    continue;
+                }
+                if(!operand)return false;operand=false;
+            }
+            return binary&&!operand&&depth===0;
+        }
+        function hasFormulaLine(text){return text.split(/\r\n|\r|\n/).some(formulaLike);}
         function safeText(text) {
             if (typeof text!=='string'||!text.trim()||text.length>8192) return false;
             var t=text.trim();
-            if (/^(?:\/\/|#|@|\/\*|\$[A-Za-z_]|[A-Za-z_$][\w.$\[\]']*\s*(?:=|\+=|-=|==|=>)\s*.+|[A-Za-z_][\w.:]*\s*\([^)]*\)\s*;?)$/s.test(t) ||
+            if (hasFormulaLine(t)||/^(?:\/\/|#|@|\/\*|\$[A-Za-z_]|[A-Za-z_$][\w.$\[\]']*\s*(?:=|\+=|-=|==|=>)\s*.+|[A-Za-z_][\w.:]*\s*\([^)]*\)\s*;?)$/s.test(t) ||
                 /^(?:\/\/|[#@]|\/\*)/.test(t)||/^(?:[-—]{2,}|[◆◇■□①-⑳]).*(?:[-—]{2,}|[◆◇■□①-⑳])$/s.test(t)||
                 /^\S*[_$]\S*$/.test(t)||/^(?:battlebacks?[12]?|autotiles|tilesets)$/i.test(t)||
                 /^\S+\.(?:png|jpg|ogg|wav|json|js|rvdata2?)$/i.test(t))return false;
@@ -35,7 +63,7 @@
             return /\p{L}/u.test(rest)&&!/^\S*[_$]\S*$/.test(rest);
         }
         function safePair(src,dst) {
-            if(!safeText(src)||typeof dst!=='string'||!dst.trim()||dst.length>16384)return false;
+            if(!safeText(src)||typeof dst!=='string'||!dst.trim()||dst.length>16384||hasFormulaLine(dst))return false;
             return JSON.stringify(src.match(SAFE_TOKEN)||[])===JSON.stringify(dst.match(SAFE_TOKEN)||[]) &&
                 JSON.stringify(src.match(/\r\n|\r|\n/g)||[])===JSON.stringify(dst.match(/\r\n|\r|\n/g)||[]);
         }
@@ -540,9 +568,27 @@
                 var self=this;
                 return withScaledFont(self,function(){ return original.call(self, translate(text, false)); });
             }; });
+            // Convert escape sequences is a public engine utility, NOT a
+            // rendering API. Plugins also use it for formulas, file names,
+            // commands and conditions. Translate at real visual call sites.
+            ['drawTextEx','textSizeEx'].forEach(function(key){
+                hook(Window_Base.prototype,key,function(original){return function(text){
+                    var args=Array.prototype.slice.call(arguments);
+                    if(typeof text==='string')args[0]=translate(text,false);
+                    return original.apply(this,args);
+                };});
+            });
             hook(Window_Base.prototype, 'convertEscapeCharacters', function (original) { return function (text) {
+                var gm=window.$gameMessage, onDialogue=window.Window_Message&&this instanceof window.Window_Message;
+                var onScroll=window.Window_ScrollText&&this instanceof window.Window_ScrollText;
+                // The stock message renderer converts exactly its current
+                // allText(). Arbitrary conversions in any window stay raw.
+                if(!(onDialogue||onScroll)||typeof text!=='string')return original.apply(this,arguments);
+                var active=gm&&(typeof gm.allText==='function'?gm.allText():Array.isArray(gm._texts)?gm._texts.join('\n'):null);
+                if(text!==active||hasFormulaLine(text))return original.apply(this,arguments);
                 var translated = translate(text, false);
-                var converted = original.call(this, translated);
+                var args=Array.prototype.slice.call(arguments);args[0]=translated;
+                var converted = original.apply(this,args);
                 if (wordWrap && (fontSizeExplicit || displayMode !== 'original') && window.Window_Message && this instanceof window.Window_Message && this.contents && typeof this.contentsWidth === 'function') {
                     var faceOffset = (window.$gameMessage && typeof $gameMessage.faceName === 'function' && $gameMessage.faceName()) ? 168 : 0;
                     if (typeof this.newLineX === 'function') {

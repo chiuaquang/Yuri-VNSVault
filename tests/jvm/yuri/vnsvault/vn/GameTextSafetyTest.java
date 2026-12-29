@@ -16,6 +16,11 @@ public class GameTextSafetyTest {
         String[] denied={"【T01】 B1F","【T01】 2F","【D07】 B1F","A12","Map003","B2F","2F","x_code","hero_hp","立ち絵H(特定)_ハコ-","---開始1---","◆◆戦闘カットイン文章②◆◆","①Hイベント開始①","\\CE[148]","\\SE[ba__ガラスが割れる1]","foo.png","Graphics/Characters/Actor1","// marker","$game_variables[2] = 1","let x = 3","battlebacks2","<name>"};
         for(int i=0;i<denied.length;i++)if(TranslationCore.useful(denied[i]))throw new AssertionError("Standalone code accepted at index "+i);
         ok(true,"Reject standalone map IDs, paths, annotations and engine expressions");
+        for(String formula:new String[]{"100 + textSize * 10","base + rate * 2","(textSize + 1) * 10","speed - 1","value >= 5","foo.bar + 1","a ? b : c","Hello world\n100 + textSize * 10"}){
+            if(TranslationCore.useful(formula)||TranslationCore.valid(formula,formula.replace("textSize","Textsize")))throw new AssertionError("Executable arithmetic accepted: "+formula);
+        }
+        ok(true,"MZ/MV plugin arithmetic and mixed code lines rejected before provider, cache or export");
+        ok(!TranslationCore.valid("Normal label","100 + textSize * 10")&&TranslationCore.useful("Well-being")&&TranslationCore.useful("I have 10 apples + 2 oranges."),"Reject executable output without discarding legitimate UI and dialogue");
         String[] rubyCode={"if $game_switches[1]","unless @finished","SceneManager::Scene_Map","RPG::Actor","module Graphics","def refresh","Audio.bgm_play \"Theme\"","return true","foo();","Hello world\n$game_variables[3] = 4","battleback 2"};
         for(String code:rubyCode)if(TranslationCore.useful(code))throw new AssertionError("Ruby or mixed script accepted: "+code);
         ok(true,"Reject Ruby commands and embedded executable lines, not only JavaScript");

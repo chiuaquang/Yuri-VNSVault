@@ -27,13 +27,37 @@ public final class GameTextSafety {
     // and UI labels such as "End" or "Return" remain visible text.
     private static final Pattern RUBY_STATEMENT = Pattern.compile(
             "(?s)^(?:(?:if|unless|elsif|while|until|case|when|return|yield)\\s+(?:[$@][A-Za-z_].*|(?:true|false|nil)\\b.*|[A-Za-z_]\\w*(?:::[A-Za-z_]\\w*)+.*|[A-Za-z_][\\w.]*\\s*(?:==|!=|<=|>=|=>).*)|(?:module|class)\\s+[A-Z][\\w:]*(?:\\s*<.*)?|def\\s+[a-z_][\\w.!?=]*(?:\\([^)]*\\))?|[A-Z]\\w*(?:::[A-Za-z_]\\w*)+(?:\\.[A-Za-z_]\\w*[!?]?)?;?|(?:[A-Za-z_][\\w]*\\.)+[A-Za-z_]\\w*[!?]?\\s+(?:[$@].*|['\"].*|[0-9]+(?:\\s*,.*)?)|(?:end|else|begin|rescue|ensure)\\s*;)$");
+    // Arithmetic/condition parameters such as 100 + textSize * 10 are
+    // executable code, not dialogue. Whole-expression matching avoids
+    // blocking ordinary sentences that mention operators or hyphenated words.
+    private static final Pattern EXP_TOKEN=Pattern.compile("[ \\t]+|(?:[A-Za-z_$][A-Za-z0-9_$]*(?:\\.[A-Za-z_$][A-Za-z0-9_$]*|\\[[0-9]+\\])*|[0-9]+(?:\\.[0-9]+)?|\\.[0-9]+)|[+*/%<>=!&|?:-]{1,3}|[()]");
+    private static final Pattern EXP_IDENTIFIER=Pattern.compile("[A-Za-z_$]"), EXP_OPERATOR=Pattern.compile("[+*/%<>=!&|?:-]"), EXP_NON_HYPHEN=Pattern.compile("[+*/%<>=!&|?:]"), EXP_HYPHEN_MARKER=Pattern.compile("[0-9.$_]|[a-z][A-Z]|[ \\t]-[ \\t]");
+    private static boolean formulaLike(String text){
+        if(text.length()>2048||!EXP_IDENTIFIER.matcher(text).find()||!EXP_OPERATOR.matcher(text).find())return false;
+        if(!EXP_NON_HYPHEN.matcher(text).find()&&!EXP_HYPHEN_MARKER.matcher(text).find())return false;
+        Matcher lexer=EXP_TOKEN.matcher(text);int pos=0,depth=0;boolean binary=false,operand=true;
+        while(pos<text.length()){
+            if(!lexer.region(pos,text.length()).lookingAt())return false;
+            String token=lexer.group();pos=lexer.end();char ch=token.charAt(0);
+            if(ch==' '||ch=='\t')continue;
+            if(token.equals("(")){if(!operand)return false;depth++;continue;}
+            if(token.equals(")")){if(operand||--depth<0)return false;continue;}
+            if(" +*/%<>=!&|?:-".indexOf(ch)>=0){
+                if(operand){if(!token.matches("[+!-]{1,2}"))return false;}
+                else{binary=true;operand=true;}
+                continue;
+            }
+            if(!operand)return false;operand=false;
+        }
+        return binary&&!operand&&depth==0;
+    }
     private static boolean codeLine(String value){
         if(value==null)return false;
         for(String row:value.split("[\\r\\n]",-1)){
             String trimmed=row.trim();
             // An unchanged standalone interpolation may occupy its own dialogue line.
             if(PROTECTED.matcher(trimmed).matches())continue;
-            if(!trimmed.isEmpty()&&(SCRIPT.matcher(trimmed).matches()||RUBY_STATEMENT.matcher(trimmed).matches()))return true;
+            if(!trimmed.isEmpty()&&(SCRIPT.matcher(trimmed).matches()||RUBY_STATEMENT.matcher(trimmed).matches()||formulaLike(trimmed)))return true;
         }
         return false;
     }

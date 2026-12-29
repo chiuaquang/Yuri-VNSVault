@@ -8,26 +8,29 @@ import java.nio.file.*;
 import java.text.SimpleDateFormat;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.regex.*;
 
 /** A bounded, app-private previous/current session report. No game text,
- * console message, URL, source path, save contents or provider credentials
- * are persisted. All writes run on one background worker, never render/UI. */
+ * raw console message, URL, absolute source path, save contents or provider credentials
+ * are persisted. MV/MZ retain only bounded relative script names and missing identifiers. All writes run on one background worker, never render/UI. */
 final class WebGameDiagnostics {
     static final String MISSING="Chưa có nhật ký lỗi của trò chơi này. Hãy mở game một lần để ghi nhận phiên chơi.";
     private static final int LIMIT=32*1024,MAX_ERRORS=24,MAX_STAGES=16;
     private static final ExecutorService DISK=Executors.newSingleThreadExecutor(r->{Thread t=new Thread(r,"web-game-diagnostics");t.setDaemon(true);return t;});
-    enum RuntimeKind {TYRANO_ASAR,TYRANO_LOOSE,EASY_WASM}
+    enum RuntimeKind {TYRANO_ASAR,TYRANO_LOOSE,EASY_WASM,RPG_MV,RPG_MZ}
     enum Stage {PREPARE,SERVER_READY,LAUNCH_CHECKED,WEBVIEW_CREATED,COOKIE_READY,PAGE_LOADING,PAGE_FINISHED,TYRANO_READY,RETRY}
     enum State {ACTIVE,USER_QUIT,START_FAILED,RENDER_CRASH,RENDER_KILLED,ACTIVITY_DESTROYED,CONFIG_CHANGED}
     enum ErrorKind {START_IO,START_SECURITY,START_CONFIG,START_OTHER,WEB_ERROR,HTTP_ERROR,JS_TYPE,JS_REFERENCE,JS_SYNTAX,JS_RANGE,JS_URI,JS_EVAL,JS_NETWORK,JS_REJECTION,JS_RESOURCE,JS_OTHER}
     enum Resource {DOCUMENT,SCRIPT,SCENARIO,IMAGE,AUDIO,FONT,DATA,WASM,OTHER}
 
-    static boolean supports(Game g){return g!=null&&("TyranoScript".equals(g.engine)||"RPG Maker 2000/2003".equals(g.engine));}
+    static boolean isMvMz(Game g){return g!=null&&("RPG Maker MV".equals(g.engine)||"RPG Maker MZ".equals(g.engine));}
+    static boolean supports(Game g){return g!=null&&(isMvMz(g)||"TyranoScript".equals(g.engine)||"RPG Maker 2000/2003".equals(g.engine));}
+    private static boolean rpg(RuntimeKind k){return k==RuntimeKind.RPG_MV||k==RuntimeKind.RPG_MZ;}
     static Session begin(Context c,Game g){
         if(!supports(g))return null;
         String version="";
         try{version=c.getPackageManager().getPackageInfo(c.getPackageName(),0).versionName;}catch(Exception ignored){}
-        RuntimeKind kind="TyranoScript".equals(g.engine)?(g.packedAsar()?RuntimeKind.TYRANO_ASAR:RuntimeKind.TYRANO_LOOSE):RuntimeKind.EASY_WASM;
+        RuntimeKind kind="RPG Maker MV".equals(g.engine)?RuntimeKind.RPG_MV:"RPG Maker MZ".equals(g.engine)?RuntimeKind.RPG_MZ:"TyranoScript".equals(g.engine)?(g.packedAsar()?RuntimeKind.TYRANO_ASAR:RuntimeKind.TYRANO_LOOSE):RuntimeKind.EASY_WASM;
         return begin(c.getFilesDir(),g.id,kind,android.os.Build.VERSION.SDK_INT,version,android.os.Process.myPid());
     }
     static Session begin(File root,String id,RuntimeKind kind,int sdk,String version,int pid){
@@ -68,13 +71,13 @@ final class WebGameDiagnostics {
         }finally{Files.deleteIfExists(temp);}
     }
     static final class Session {
-        private final File root;private final String id,token=UUID.randomUUID().toString();
+        private final File root;private final RuntimeKind runtimeKind;private final String id,token=UUID.randomUUID().toString();
         private final JSONObject current=new JSONObject();
         private final JSONArray checkpoints=new JSONArray(),errors=new JSONArray();
         private final Map<String,JSONObject> unique=new LinkedHashMap<>();
         private State state=State.ACTIVE;private String pending;private boolean queued;
         Session(File root,String id,RuntimeKind kind,int sdk,String appVersion,int pid)throws Exception{
-            this.root=root;this.id=id;
+            this.root=root;this.id=id;this.runtimeKind=kind;
             current.put("session",token).put("runtime",kind.name()).put("sdk",Math.max(0,sdk)).put("version",version(appVersion)).put("pid",Math.max(0,pid))
                 .put("started",System.currentTimeMillis()).put("state",state.name()).put("checkpoints",checkpoints).put("errors",errors).put("omitted",0);
             checkpoints.put(new JSONObject().put("stage",Stage.PREPARE.name()).put("time",System.currentTimeMillis()));
@@ -109,9 +112,12 @@ final class WebGameDiagnostics {
             }catch(Exception ignored){}
         }
         synchronized void error(ErrorKind kind,Resource resource,boolean main,int code,int line){
+            error(kind,resource,main,code,line,"","");
+        }
+        private synchronized void error(ErrorKind kind,Resource resource,boolean main,int code,int line,String script,String missing){
             if(state!=State.ACTIVE||kind==null||resource==null)return;
             code=Math.max(-999,Math.min(999,code));line=Math.max(0,Math.min(1000000,line));
-            String key=kind.name()+":"+resource.name()+":"+main+":"+code+":"+line;
+            String key=kind.name()+":"+resource.name()+":"+main+":"+code+":"+line+":"+script+":"+missing;
             try{
                 JSONObject record=unique.get(key);
                 if(record!=null){
@@ -121,6 +127,7 @@ final class WebGameDiagnostics {
                 }
                 if(errors.length()>=MAX_ERRORS){int n=Math.min(9999,current.optInt("omitted",0)+1);current.put("omitted",n);if(n<=64&&(n&(n-1))==0)submit(false);return;}
                 record=new JSONObject().put("kind",kind.name()).put("resource",resource.name()).put("main",main).put("code",code).put("line",line).put("count",1).put("time",System.currentTimeMillis());
+                if(!script.isEmpty())record.put("script",script);if(!missing.isEmpty())record.put("missing",missing);
                 unique.put(key,record);errors.put(record);submit(false);
             }catch(Exception ignored){}
         }
@@ -134,8 +141,41 @@ final class WebGameDiagnostics {
             error(kind,Resource.OTHER,true,0,0);finish(State.START_FAILED);
         }
         void webError(boolean http,boolean main,int code,String url){error(http?ErrorKind.HTTP_ERROR:ErrorKind.WEB_ERROR,resource(url,main),main,code,0);}
-        void consoleError(String message,String source,int line){error(consoleKind(message),resource(source,false),false,0,line);}
+        void consoleError(String message,String source,int line){
+            ErrorKind kind=consoleKind(message);
+            if(!rpg(runtimeKind)){error(kind,resource(source,false),false,0,line);return;}
+            String bounded=message==null?"":message.substring(0,Math.min(8192,message.length()));
+            Matcher location=LOCAL_FRAME.matcher(bounded);
+            boolean printer=bounded.startsWith("[Yuri MV/MZ error screen] ");
+            String script="";int actualLine=printer?0:line;
+            // Stack traces from SceneManager.catchException give the offending
+            // plugin, not the console.error call site in rpg_managers.js.
+            while(location.find()){
+                String candidate=safeScript(location.group(1));
+                if(!candidate.isEmpty()){script=candidate;actualLine=Integer.parseInt(location.group(2));break;}
+            }
+            if(script.isEmpty()&&!printer){
+                Matcher origin=LOCAL_SOURCE.matcher(source==null?"":source.substring(0,Math.min(2048,source.length())));
+                if(origin.matches())script=safeScript(origin.group(1));
+            }
+            String missing="";
+            if(kind==ErrorKind.JS_REFERENCE){Matcher ref=MISSING_IDENTIFIER.matcher(bounded);if(ref.find())missing=ref.group(1);}
+            error(kind,script.isEmpty()?resource(source,false):Resource.SCRIPT,false,0,actualLine,script,missing);
+        }
     }
+    // Only local WebView script paths, never host URLs, query strings, external
+    // links, game-root paths, or untrusted free-form console messages.
+    private static final String SCRIPT_PATH="((?:www/)?js/(?:[A-Za-z0-9_ .()-]{1,80}/){0,5}[A-Za-z0-9_ .()-]{1,100}\\.m?js|__yuri_assist__/[a-z-]{1,64}\\.js)";
+    private static final Pattern LOCAL_SOURCE=Pattern.compile("^http://127\\.0\\.0\\.1(?::[0-9]{1,5})?/"+SCRIPT_PATH+"(?:[?#].*)?$");
+    private static final Pattern LOCAL_FRAME=Pattern.compile("http://127\\.0\\.0\\.1(?::[0-9]{1,5})?/"+SCRIPT_PATH+":([0-9]{1,7})(?::[0-9]{1,7})?(?=\\s|\\)|$)");
+    private static final Pattern RELATIVE_SCRIPT=Pattern.compile("^"+SCRIPT_PATH+"$");
+    private static final Pattern MISSING_IDENTIFIER=Pattern.compile("ReferenceError:[ \\t\\r\\n]*([A-Za-z_$][A-Za-z0-9_$]{0,63}) is not defined(?:[\\s.]|$)");
+    private static String safeScript(String raw){
+        if(raw==null||raw.length()>160||!RELATIVE_SCRIPT.matcher(raw).matches())return "";
+        for(String part:raw.split("/"))if(part.equals(".")||part.equals(".."))return "";
+        return raw;
+    }
+    private static String safeIdentifier(String raw){return raw!=null&&raw.matches("[A-Za-z_$][A-Za-z0-9_$]{0,63}")?raw:"";}
     // Only fixed classification labels leave these functions, never the input.
     static ErrorKind consoleKind(String text){
         String x=text==null?"":text.substring(0,Math.min(240,text.length()));
@@ -147,7 +187,7 @@ final class WebGameDiagnostics {
         if(x.contains("EvalError"))return ErrorKind.JS_EVAL;
         if(x.contains("NetworkError"))return ErrorKind.JS_NETWORK;
         if(x.contains("Unhandled")||x.contains("Uncaught (in promise)"))return ErrorKind.JS_REJECTION;
-        if(x.contains("Failed to load resource"))return ErrorKind.JS_RESOURCE;
+        if(x.contains("Failed to load resource")||x.contains("[Yuri MV/MZ error screen] Loading Error"))return ErrorKind.JS_RESOURCE;
         return ErrorKind.JS_OTHER;
     }
     static Resource resource(String url,boolean main){
@@ -176,7 +216,7 @@ final class WebGameDiagnostics {
     }
     private static String time(long ms){return ms<=0?"không rõ":new SimpleDateFormat("yyyy-MM-dd HH:mm:ss",Locale.ROOT).format(new Date(ms));}
     private static <T extends Enum<T>> T parse(Class<T> cls,String raw){try{return Enum.valueOf(cls,raw);}catch(Exception ignored){return null;}}
-    private static String runtime(RuntimeKind k){return k==RuntimeKind.TYRANO_ASAR?"TyranoScript · ASAR":k==RuntimeKind.TYRANO_LOOSE?"TyranoScript · thư mục":"EasyRPG · WebAssembly";}
+    private static String runtime(RuntimeKind k){return k==RuntimeKind.RPG_MV?"RPG Maker MV":k==RuntimeKind.RPG_MZ?"RPG Maker MZ":k==RuntimeKind.TYRANO_ASAR?"TyranoScript · ASAR":k==RuntimeKind.TYRANO_LOOSE?"TyranoScript · thư mục":"EasyRPG · WebAssembly";}
     private static String stageName(Stage s){switch(s){case PREPARE:return "Chuẩn bị runtime";case SERVER_READY:return "Máy chủ game sẵn sàng";case LAUNCH_CHECKED:return "Kiểm tra điều kiện khởi chạy xong";case WEBVIEW_CREATED:return "WebView đã tạo";case COOKIE_READY:return "Phiên truy cập nội bộ sẵn sàng";case PAGE_LOADING:return "Đang tải trang game";case PAGE_FINISHED:return "WebView đã tải trang";case TYRANO_READY:return "TyranoScript đã khởi tạo trình chạy";case RETRY:return "Người dùng yêu cầu tải lại";default:return "";}}
     private static String stateName(State s){
         if(s==null||s==State.ACTIVE)return "Chưa ghi nhận kết thúc (có thể vẫn đang chơi hoặc tiến trình bị dừng; không đủ căn cứ xác định crash).";
@@ -192,18 +232,23 @@ final class WebGameDiagnostics {
         JSONArray stages=s.optJSONArray("checkpoints");
         if(stages!=null)for(int i=0;i<Math.min(MAX_STAGES,stages.length());i++){JSONObject row=stages.optJSONObject(i);if(row==null)continue;Stage stage=parse(Stage.class,row.optString("stage"));if(stage!=null)out.append(time(row.optLong("time",0))).append(" ").append(stageName(stage)).append('\n');}
         JSONArray errors=s.optJSONArray("errors");
-        out.append("\nLỗi đã ghi nhận (chỉ loại lỗi và mã kỹ thuật):\n");
+        out.append(rpg(kind)?"\nLỗi đã ghi nhận (loại lỗi, tệp script và dòng nếu có):\n":"\nLỗi đã ghi nhận (chỉ loại lỗi và mã kỹ thuật):\n");
         if(errors==null||errors.length()==0)out.append("Không có lỗi được ghi.\n");
         else for(int i=0;i<Math.min(MAX_ERRORS,errors.length());i++){
             JSONObject row=errors.optJSONObject(i);if(row==null)continue;ErrorKind e=parse(ErrorKind.class,row.optString("kind"));Resource r=parse(Resource.class,row.optString("resource"));if(e==null||r==null)continue;
             out.append(time(row.optLong("time",0))).append(" ").append(e.name()).append(" · ").append(r.name());
             if(row.optBoolean("main",false))out.append(" · trang chính");
             if(row.optInt("code",0)!=0)out.append(" · mã ").append(Math.max(-999,Math.min(999,row.optInt("code"))));
+            if(rpg(kind)){
+                String script=safeScript(row.optString("script")),missing=safeIdentifier(row.optString("missing"));
+                if(!missing.isEmpty()&&e==ErrorKind.JS_REFERENCE)out.append(" · ReferenceError: ").append(missing).append(" is not defined");
+                if(!script.isEmpty())out.append(" · ").append(script);
+            }
             if(row.optInt("line",0)>0)out.append(" · dòng ").append(Math.min(1000000,row.optInt("line")));
             out.append(" · ").append(Math.max(1,Math.min(9999,row.optInt("count",1)))).append(" lần\n");
         }
         int omitted=Math.max(0,Math.min(9999,s.optInt("omitted",0)));if(omitted>0)out.append("Đã giới hạn thêm ").append(omitted).append(" lỗi.\n");
-        out.append("Không thu thập hội thoại, đường dẫn, URL, nội dung console, API key hoặc save game.");
+        out.append(rpg(kind)?"Không lưu hội thoại, đường dẫn tuyệt đối, URL, nội dung console đầy đủ, API key hoặc save game. Hãy kiểm tra nhật ký trước khi chia sẻ.":"Không thu thập hội thoại, đường dẫn, URL, nội dung console, API key hoặc save game.");
     }
     // Host regression tests wait for queued writes; never used by game UI.
     static void awaitWrites()throws Exception{DISK.submit(()->{}).get(10,TimeUnit.SECONDS);}

@@ -64,21 +64,22 @@ class WindowMessage extends MessageBase {
     newLineX(){return 0;}
     standardFontSize(){return 24;}
 }
-const ctx3={...ctx,TsumigeyaAssist:assist3,Bitmap:SizedBitmap,Window_Base:MessageBase,Window_Message:WindowMessage,Game_Message:class {add(t){this.text=t;}setChoices(){} }};
+let activeMessage="";
+const ctx3={...ctx,TsumigeyaAssist:assist3,Bitmap:SizedBitmap,Window_Base:MessageBase,Window_Message:WindowMessage,$gameMessage:{allText:()=>activeMessage,faceName:()=>""},Game_Message:class {add(t){this.text=t;}setChoices(){} }};
 ctx3.window=ctx3;vm.runInNewContext(source,ctx3);
 const win=new WindowMessage();
 for (const sizeCode of ['\x1b{','\x1bFS[36]']) {
     const input=sizeCode+'abcdefghijklm nop';
-    const actual=win.convertEscapeCharacters(input);
+    activeMessage=input;const actual=win.convertEscapeCharacters(input);
     assert(actual.includes('\n'),'native message wraps enlarged font');
     assert(actual.replace(sizeCode,'').split('\n').every(s=>s.length*9<=96),'enlarged glyphs fit native width');
     assert.equal(actual.replace(/\n/g,'').replace(/ /g,''),input.replace(/ /g,''),'escape and every glyph retained');
     assert.equal(win.contents.fontSize,48,'measurement restores prior game font');
 }
 const pages='Before\fAfter';
-assert.equal(win.convertEscapeCharacters(pages),pages,'explicit page boundary survives');
+activeMessage=pages;assert.equal(win.convertEscapeCharacters(pages),pages,'explicit page boundary survives');
 const positioned='\x1bPX[10]abcdefghijklm nop';
-assert.equal(win.convertEscapeCharacters(positioned),positioned,'absolute-position plugin text left unchanged');
+activeMessage=positioned;assert.equal(win.convertEscapeCharacters(positioned),positioned,'absolute-position plugin text left unchanged');
 console.log('PASS native MV/MZ inline sizes and page/control boundaries');
 const fontAssist={read:()=>({}),options:{displayMode:'original',selectedFont:true,fontFamily:'YuriSelectedFont'},errors:[]};
 class FontBitmap {

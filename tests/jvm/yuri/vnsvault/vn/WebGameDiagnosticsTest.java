@@ -42,6 +42,40 @@ public final class WebGameDiagnosticsTest {
         Session easy=begin(root,"easy-fixture",RuntimeKind.EASY_WASM,37,"0.2.57",555);
         easy.finish(State.RENDER_KILLED);awaitWrites();
         ok(report(root,"easy-fixture").contains("EasyRPG · WebAssembly")&&report(root,"easy-fixture").contains("hệ thống dừng")&&!report(root,"tyrano-fixture").contains("EasyRPG"),"EasyRPG WASM has separate per-game report and renderer termination reason");
+        ok(supports(new Game("MV fixture","RPG Maker MV",root,"www/index.html"))&&supports(new Game("MZ fixture","RPG Maker MZ",root,"index.html"))&&!supports(new Game("VX fixture","RPG Maker VX",root,"")),"MV and MZ diagnostics use the same web reporting entry point");
+        Session mv=begin(root,"mv-fixture",RuntimeKind.RPG_MV,37,"0.2.62",701);
+        mv.stage(Stage.PAGE_FINISHED);
+        mv.consoleError("ReferenceError: Textsize is not defined\n    at plugin (http://127.0.0.1:24567/js/plugins/WindowText.js:125:17)\n    at SceneManager (http://127.0.0.1:24567/js/rpg_managers.js:88:2)", "http://127.0.0.1:24567/js/rpg_managers.js",88);
+        mv.consoleError("[Yuri MV/MZ error screen] ReferenceError: Textsize is not defined","http://127.0.0.1:24567/index.html",87);
+        mv.consoleError("TypeError: "+secret,"http://127.0.0.1:24567/js/plugins/BadPlugin.js?token="+secret,200);
+        // Error remains visible without the process crashing or activity closing.
+        awaitWrites();String mvReport=report(root,"mv-fixture"),mvDisk=Files.readString(new File(dir,"mv-fixture.json").toPath());
+        ok(mvReport.contains("RPG Maker MV")&&mvReport.contains("ReferenceError: Textsize is not defined")&&mvReport.contains("js/plugins/WindowText.js · dòng 125")&&mvReport.contains("Chưa ghi nhận kết thúc")&&!mvReport.contains("dòng 87"),"MV records visible error and precise first local stack frame before exiting");
+        ok(mvReport.contains("js/plugins/BadPlugin.js · dòng 200")&&!mvReport.contains(secret)&&!mvDisk.contains(secret)&&!mvDisk.contains("127.0.0.1")&&!mvDisk.contains("token="),"MV report keeps safe relative plugin name, never raw stack, query, credentials or dialogue");
+        Session mz=begin(root,"mz-fixture",RuntimeKind.RPG_MZ,37,"0.2.62",702);
+        mz.consoleError("TypeError: "+secret+"\n at bad (https://external.example/js/plugins/SECRET.js:45:1)","http://127.0.0.1:24567/js/../PrivateFile.js",12);
+        mz.consoleError("Uncaught SyntaxError: unexpected token","http://127.0.0.1:24567/www/js/plugins/Story.js",48);
+        mz.finish(State.USER_QUIT);awaitWrites();String mzReport=report(root,"mz-fixture");
+        ok(mzReport.contains("RPG Maker MZ")&&mzReport.contains("www/js/plugins/Story.js · dòng 48")&&mzReport.contains("Người dùng chủ động thoát game")&&!mzReport.contains("PrivateFile.js")&&!mzReport.contains("external.example")&&!mzReport.contains("SECRET.js"),"MZ reports script failures without external or traversing paths");
+        // Exercise the real guarded HTTP response that PlayerActivity loads.
+        android.content.Context ctx=new android.content.Context(new File(root,"app"),new File("src/main/assets"));
+        android.os.Environment.downloads=new File(root,"Download");
+        for(String engine:new String[]{"MV","MZ"}){
+            File gameDir=new File(root,engine);
+            String scriptName=engine.equals("MV")?"js/rpg_core.js":"js/rmmz_core.js";
+            String original="<html><head><script src=\""+scriptName+"\"></script></head><body></body></html>";
+            String js="// engine script fixture";
+            SavedTranslationLaunchTest.write(new File(gameDir,"index.html"),original);
+            SavedTranslationLaunchTest.write(new File(gameDir,scriptName),js);
+            Game game=Game.detect(gameDir);
+            try(LocalServer server=SavedTranslationLaunchTest.openTestServer(ctx,game,true)){
+                java.net.HttpURLConnection html=server.openLocal(server.host()+"/index.html","GET",java.util.Collections.emptyMap());
+                String result;try{result=CoreTest.body(html);}finally{html.disconnect();}
+                ok(result.contains("__YuriRpgErrorObserver")&&result.indexOf("__YuriRpgErrorObserver")<result.indexOf("src=\""+scriptName),engine+" observer loaded before original game scripts even with live translation disabled");
+                java.net.HttpURLConnection originalScript=server.openLocal(server.host()+"/"+scriptName,"GET",java.util.Collections.emptyMap());
+                try{ok(CoreTest.body(originalScript).equals(js)&&Files.readString(new File(gameDir,"index.html").toPath()).equals(original),engine+" launch diagnostics never rewrite original HTML or JS");}finally{originalScript.disconnect();}
+            }
+        }
         Session noisy=begin(root,"burst",RuntimeKind.TYRANO_ASAR,37,"invalid SECRET version",666);
         for(int i=0;i<200;i++)noisy.consoleError("SyntaxError: "+secret,"http://private/"+i+".js",i);
         noisy.finish(State.CONFIG_CHANGED);awaitWrites();

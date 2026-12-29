@@ -2,6 +2,12 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
+## 0.2.63 — Bảo vệ mã plugin và nhật ký lỗi RPG Maker MV/MZ
+- Sửa lỗi `ReferenceError: Textsize is not defined` khi plugin MessageSkip sử dụng công thức thời gian chờ. Bộ chuyển mã escape dùng chung của engine không còn tự dịch văn bản kỹ thuật; chuyển dịch sang điểm hiển thị, giữ nguyên công thức, biến, plugin và game gốc.
+- Lọc biểu thức số học/điều kiện trước khi gửi model, đọc từ điển cũ hoặc xuất bản dịch; các câu hợp lệ đã lưu vẫn hiển thị ngay. Không cần xóa từ điển hay dịch lại game.
+- Chi tiết tác phẩm → Cấu hình → Nhật ký lỗi lần trước cho MV/MZ: ghi nhận ngay lỗi màn hình game, loại lỗi JavaScript, tên script tương đối và dòng lỗi nếu có. Sao chép nhật ký, không lưu URL, API key, hội thoại hoặc đường dẫn tuyệt đối.
+- Kiểm tra hồi quy với mô phỏng lỗi plugin, bộ nhớ đệm lỗi và hai engine; cần kiểm chứng chơi trên Android.
+
 ## 0.2.62 — Ưu tiên bản dịch đã có ngay khi hiển thị
 - Kiểm tra GitHub ngay khi mở ứng dụng; nếu cửa sổ chưa sẵn sàng, thử lại khi có tiêu điểm hoặc sau khoảng 2 giây, không chờ 10 phút. Vẫn tôn trọng giới hạn truy cập GitHub và không gọi liên tục.
 - Bảng cập nhật hiện tại thư viện nếu có bản mới. Chỉ tạm hoãn khi người dùng chọn Để sau; vuốt thông báo nổi không làm mất bảng cập nhật khi mở Yuri.
