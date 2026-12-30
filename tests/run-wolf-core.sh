@@ -18,3 +18,6 @@ ${CXX:-c++} -std=c++20 -O2 "$root/wolf-runtime/tests/LooseDataSafetyTest.cpp" "$
 "$out/yuri-wolf-loose-safety-test"
 ${CXX:-c++} -std=c++20 -O2 "$root/wolf-runtime/tests/Utf16Utf8Test.cpp" -o "$out/yuri-wolf-unicode-test"
 "$out/yuri-wolf-unicode-test"
+
+${CXX:-c++} -std=c++20 -O2 "$root/wolf-runtime/tests/ByteLruTest.cpp" -o "$out/yuri-wolf-lru-test"
+"$out/yuri-wolf-lru-test"

@@ -58,6 +58,7 @@ class GameView(private val host: LaunchActivity, opened: Long, fps: Int) : View(
     private external fun fontInfo(handle: Long): ByteArray
     private external fun submitText(handle: Long, text: String)
     private external fun setHeldKeys(handle: Long, mask: Int)
+    private external fun clearPointer(handle: Long)
 
     private var handle = opened
     private val frame = frameSize(handle).let { size ->
@@ -108,6 +109,8 @@ class GameView(private val host: LaunchActivity, opened: Long, fps: Int) : View(
     private var latchedUntil = 0L
     private var frameScheduled = false
     private var renderedFirst = false
+    private var titleProgressReported = 0
+    private var firstPointerReported = false
     private val next: Runnable = Runnable {
         frameScheduled = false
         val now = SystemClock.uptimeMillis()
@@ -265,6 +268,7 @@ class GameView(private val host: LaunchActivity, opened: Long, fps: Int) : View(
         clearLatch()
         heldKeys.clear()
         pointer.clear()
+        if (handle != 0L) clearPointer(handle)
         wheelPending = 0
         wheelRemainder = 0f
         syncHeldKeys()
@@ -309,13 +313,25 @@ class GameView(private val host: LaunchActivity, opened: Long, fps: Int) : View(
             }
             lastTick = now
             framePacer.rendered(now)
-            val point = if (replay != null) replayPointer else pointer.read(gameTime)
+            val point = if (replay != null) replayPointer else pointer.read()
             val wheel = wheelPending
             wheelPending = 0 // one delivery per host frame; core keeps it until a logical tick
+            val renderStart = SystemClock.uptimeMillis()
             state = JSONObject(render(handle, frame, gameTime, input,
                 point.x, point.y, point.buttons, wheel).decodeToString())
+            framePacer.sample(SystemClock.uptimeMillis() - renderStart)
             if (!renderedFirst) { renderedFirst = true; host.checkpoint("Đã vẽ khung hình đầu tiên") }
             recordIssues()
+            val openingFrame = state.optInt("openingFrame", -1)
+            val bucket = when { openingFrame >= 600 -> 3; openingFrame >= 360 -> 2; openingFrame >= 120 -> 1; else -> 0 }
+            if (bucket > titleProgressReported) {
+                titleProgressReported = bucket
+                host.checkpoint("WOLF tiến trình tiêu đề: frame $openingFrame")
+            }
+            if (!firstPointerReported && point.buttons != 0) {
+                firstPointerReported = true
+                host.checkpoint("WOLF đã chuyển thao tác chạm đến runtime")
+            }
             if (state.optBoolean("quit")) {
                 if (BuildConfig.DEBUG && replay != null) Log.e("WolfTAS","FAIL ${replay?.position} unexpected exit")
                 host.finish()
@@ -336,7 +352,7 @@ class GameView(private val host: LaunchActivity, opened: Long, fps: Int) : View(
             }
             if (replay == null && state.has("textInput")) showTextInput(state.optInt("textInput", 32))
             invalidate()
-            if (replay != null || state.optBoolean("active") || heldKeys.direction >= 0 || latchedKey >= 0) scheduleFrame()
+            if (replay != null || state.optBoolean("active") || pointer.hasPending || heldKeys.direction >= 0 || latchedKey >= 0) scheduleFrame()
             else if (state.has("map")) postDelayed(next, 180)
         } catch (e: Exception) {
             if (BuildConfig.DEBUG && replay != null) Log.e("WolfTAS","FAIL ${replay?.position} ${e.message}")
@@ -745,7 +761,7 @@ class GameView(private val host: LaunchActivity, opened: Long, fps: Int) : View(
                     point(event, 0, buttons(event, 0))
                 else -> return super.onGenericMotionEvent(event)
             }
-            if (pointer.hover(sample)) update(-1)
+            if (pointer.hover(sample)) scheduleFrame()
             return true
         }
         return super.onGenericMotionEvent(event)
@@ -797,14 +813,14 @@ class GameView(private val host: LaunchActivity, opened: Long, fps: Int) : View(
                         val confirm = down.buttons == 1 && !state.has("options") &&
                             !state.optBoolean("usesPointer")
                         if (confirm) touches[id] = 5
-                        update(if (confirm) 5 else -1)
+                        if (confirm) update(5) else scheduleFrame()
                     }
                 }
             }
             MotionEvent.ACTION_MOVE -> {
                 for (i in 0 until event.pointerCount) {
                     val id = event.getPointerId(i)
-                    if (pointer.move(id, point(event, i, buttons(event, i)))) update(-1)
+                    if (pointer.move(id, point(event, i, buttons(event, i)))) scheduleFrame()
                     val previous = touches[id] ?: continue
                     if (previous != -1 && previous !in directionKeys) continue
                     val key = play.direction(event.getX(i), event.getY(i), previous) ?: -1
@@ -827,7 +843,7 @@ class GameView(private val host: LaunchActivity, opened: Long, fps: Int) : View(
                 val released = touches.remove(id)
                 val pointerUp = pointer.up(id, point(event, index, 0))
                 syncHeldKeys()
-                if (pointerUp) update(-1)
+                if (pointerUp) scheduleFrame()
                 else if (released != null && released in directionKeys) {
                     if (frameScheduled && state.optBoolean("canWalk")) invalidate()
                     else update(touches.values.lastOrNull { it in directionKeys } ?: -1)
@@ -838,6 +854,7 @@ class GameView(private val host: LaunchActivity, opened: Long, fps: Int) : View(
             }
             MotionEvent.ACTION_CANCEL -> {
                 pointer.clear()
+                if (handle != 0L) clearPointer(handle)
                 touches.clear()
                 syncHeldKeys()
                 if (replay == null) update(-1) else invalidate()

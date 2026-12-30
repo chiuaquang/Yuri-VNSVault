@@ -1,5 +1,6 @@
 #include "map_scene.hpp"
 #include "utf16_utf8.hpp"
+#include "byte_lru.hpp"
 #include <jni.h>
 #include <android/bitmap.h>
 #include <android/log.h>
@@ -172,6 +173,34 @@ bool looks_like_resource_name(std::span<const uint8_t> bytes) {
     });
 }
 
+// Text size queries run on the same host thread as the WOLF VM.
+jclass caption_class=nullptr;
+jmethodID caption_measure_method=nullptr;
+std::array<int,2> measure_caption(const TitlePicture& spec) {
+    JNIEnv* env=nullptr;
+    if (!java_vm || !caption_class || !caption_measure_method ||
+        java_vm->GetEnv(reinterpret_cast<void**>(&env),JNI_VERSION_1_6)!=JNI_OK)
+        return {};
+    json rows=json::array();
+    for (const auto& row:spec.rows_text) {
+        json runs=json::array();
+        for (const auto& run:row.runs) {
+            if (run.icon>=0) runs.push_back(json{{"icon",""}});
+            else if (run.font) runs.push_back(json{{"text",run.text},{"font",run.font}});
+            else runs.push_back(run.text);
+        }
+        rows.push_back({runs,row.size,row.x,row.y,row.align,row.spacing,row.outline,row.smooth,row.color});
+    }
+    const auto layout=json{spec.caption_width,spec.caption_height,rows}.dump();
+    auto bytes=env->NewByteArray(jsize(layout.size()));
+    if (!bytes) { if (env->ExceptionCheck()) env->ExceptionClear(); return {}; }
+    env->SetByteArrayRegion(bytes,0,jsize(layout.size()),reinterpret_cast<const jbyte*>(layout.data()));
+    jint size=env->CallStaticIntMethod(caption_class,caption_measure_method,bytes);
+    env->DeleteLocalRef(bytes);
+    if (env->ExceptionCheck()) { env->ExceptionClear();return {}; }
+    return {int(uint32_t(size)>>16),int(uint32_t(size)&0xffff)};
+}
+
 void install_codecs(JNIEnv* env) {
     if (!java_vm && env->GetJavaVM(&java_vm) != JNI_OK)
         throw std::runtime_error("Cannot initialize Java VM");
@@ -191,6 +220,16 @@ void install_codecs(JNIEnv* env) {
         if (!alternate_filenames_method)
             throw std::runtime_error("TextCodec.alternateFilenames is unavailable");
     }
+    if (!caption_class) {
+        auto local=env->FindClass("com/tyranor/runtime/wolf/CaptionRaster");
+        if (!local) throw std::runtime_error("CaptionRaster class unavailable");
+        caption_class=static_cast<jclass>(env->NewGlobalRef(local));
+        env->DeleteLocalRef(local);
+        if (!caption_class) throw std::runtime_error("CaptionRaster global reference failed");
+        caption_measure_method=env->GetStaticMethodID(caption_class,"measureLayout","([B)I");
+        if (!caption_measure_method) throw std::runtime_error("Caption measurement unavailable");
+    }
+    set_caption_measurer(measure_caption);
     auto_decode_method = legacy_decode_method; // reset for every session
     set_text_decoder([](std::span<const uint8_t> bytes) {
         return decode_auto_with_java(bytes);
@@ -537,7 +576,7 @@ struct Session {
     uint16_t held_keys = 0;
     std::optional<World> opening;
     int chosen_at = 0;
-    std::map<std::string, Image> textures;
+    wolf::ByteLru<std::string,Image> textures{96ull*1024*1024,4096};
     std::map<int,std::string> icons;
     json text_runs(const std::vector<TextRun>& runs) {
         json result = json::array();
@@ -564,33 +603,17 @@ struct Session {
         }
         return result;
     }
-    std::map<std::string, Image> captions;
-    size_t caption_pixels = 0;
+    wolf::ByteLru<std::string,Image> captions{8ull*1024*1024,128};
+    static size_t image_bytes(const Image& image) { return image.pixels.size()*sizeof(uint32_t); }
     const Image& caption(JNIEnv* env, const TitlePicture& spec) {
         json rows = json::array();
         for (const auto& row : spec.rows_text)
             rows.push_back({text_runs(row.runs),row.size,row.x,row.y,row.align,row.spacing,row.outline,row.smooth,row.color});
         const auto key = json{spec.caption_width,spec.caption_height,rows}.dump();
-        if (auto it = captions.find(key); it != captions.end()) return it->second;
-        if (captions.size() >= 128 || caption_pixels >= 2*1024*1024) {
-            captions.clear();
-            caption_pixels = 0;
-        }
-        const auto& image = captions.try_emplace(key,env,key).first->second;
-        caption_pixels += image.pixels.size();
-        return image;
+        return captions.get(key,[&]{ return Image(env,key); },image_bytes);
     }
-    size_t pixels = 0;
     const Image& texture(const std::string& name) {
-        auto found = textures.find(name);
-        if (found != textures.end()) return found->second;
-        if (pixels > 24 * 1024 * 1024) {
-            textures.clear();
-            pixels = 0;
-        }
-        auto& image = textures.try_emplace(name, picture_asset(data, name)).first->second;
-        pixels += image.pixels.size();
-        return image;
+        return textures.get(name,[&]{ return Image(picture_asset(data,name)); },image_bytes);
     }
 
     fs::path game_root;
@@ -816,6 +839,31 @@ struct Session {
             }
         }
     }
+    // Constant-color scanline: the RGB/opacity conversion is invariant
+    // across every destination pixel. Precompute once, including mode.
+    static void blend_solid_row(uint32_t* dst,int count,uint32_t src,int mode,const BlendLut& lut) {
+        const int sa=src>>24;
+        if (!sa) return;
+        const int a=lut.alpha[sa], inv=255-a;
+        const int r=lut.src[0][src&255],g=lut.src[1][(src>>8)&255],b=lut.src[2][(src>>16)&255];
+        if (mode==0 && a==255) {
+            std::fill_n(dst,count,0xff000000u|uint32_t(r)|(uint32_t(g)<<8)|(uint32_t(b)<<16));
+            return;
+        }
+        if (mode==3) {
+            const int mr=inv+r,mg=inv+g,mb=inv+b;
+            for(int i=0;i<count;++i) {
+                const auto d=dst[i];
+                const uint32_t rr=std::min(255,div255(int(d&255)*mr+127));
+                const uint32_t gg=std::min(255,div255(int((d>>8)&255)*mg+127));
+                const uint32_t bb=std::min(255,div255(int((d>>16)&255)*mb+127));
+                dst[i]=0xff000000u|rr|(gg<<8)|(bb<<16);
+            }
+        } else {
+            for(int i=0;i<count;++i) blend_lut(dst[i],src,mode,lut);
+        }
+    }
+
     static void blend(uint32_t& dst, uint32_t src, int opacity, int mode,
                       const std::array<int,3>& tone = {100,100,100}) {
         if (!(src >> 24) || !opacity) return;
@@ -836,6 +884,8 @@ struct Session {
         dst = result;
     }
 
+    std::vector<int> layer_columns;
+    std::vector<uint32_t> layer_row;
     bool draw_layers(Buffer& screen, int tick, json& out, const World* vm) {
         const auto& config = title.startup;
         const int width = screen.width, height = screen.height;
@@ -858,10 +908,10 @@ struct Session {
             const auto dx = offset(f.speed_x, fog->w), dy = offset(f.speed_y, fog->h);
             const BlendLut lut(std::clamp(f.opacity, 0, 255), {100, 100, 100});
             const int mode = f.blend;
-            std::vector<int> sx_map(static_cast<size_t>(width));
+            auto& sx_map=layer_columns; sx_map.resize(static_cast<size_t>(width));
             for (int x = 0; x < width; ++x)
                 sx_map[size_t(x)] = (x * config.width / width - dx + fog->w) % fog->w;
-            std::vector<uint32_t> tmp_row(static_cast<size_t>(width));
+            auto& tmp_row=layer_row; tmp_row.resize(static_cast<size_t>(width));
             const int fog_op = std::clamp(f.opacity, 0, 255);
             const std::array<int,3> unit_tone = {100, 100, 100};
             for (int y = 0; y < height; ++y) {
@@ -878,13 +928,14 @@ struct Session {
             if (!fog_drawn && spec.id >= 0) { draw_fog(); fog_drawn = true; }
             if (frame < spec.start || spec.scale <= 0 || spec.scale_y <= 0) continue;
             const int opacity = spec.alpha(frame);
-            active |= frame - spec.start < spec.duration;
+            active |= frame - spec.start < spec.duration || spec.color_animated(frame);
+            const auto tone=spec.effective_tone(frame);
             if (vm) out["layers"].push_back(spec.id);
             if (spec.empty_shape()) continue;
             if (spec.file.empty() && spec.rows_text.empty()) continue;
             if (replay_mode && spec.file.empty() && opacity > 0)
                 out["captions"][std::to_string(spec.id)] = spec.text;
-            if (spec.window_width > 0 && spec.file.front() == '<') {
+            if (spec.window_width > 0 && !spec.file.empty() && spec.file.front() == '<') {
                 const auto proc = parse_procedural_window(spec.file);
                 if (proc.kind == ProceduralWindow::Kind::none) continue;
                 const int sw = spec.window_width, sh = spec.window_height;
@@ -896,6 +947,36 @@ struct Session {
                 const int x0 = clip_x(left), x1 = clip_x(left+dw);
                 const int y0 = clip_y(top), y1 = clip_y(top+dh);
                 if (!opacity || x0 == x1 || y0 == y1) continue;
+                // Large procedural gradients/squares are common as menu
+                // backgrounds. Generate one scanline and use the same
+                // integer row blender as sprites, rather than dividing and
+                // branching for each pixel of a 1280x720 rectangle.
+                using Kind = ProceduralWindow::Kind;
+                if (proc.kind == Kind::square || proc.kind == Kind::grad_x || proc.kind == Kind::grad_y) {
+                    const int count = x1-x0;
+                    auto& row_pixels=layer_row;
+                    row_pixels.resize(static_cast<size_t>(count));
+                    const BlendLut lut(opacity,tone);
+                    auto color=[&](int pos,int len) {
+                        uint32_t pixel=0xff000000u;
+                        for(int c=0;c<3;++c)
+                            pixel |= uint32_t(int(proc.start_rgb[c]) -
+                                (int(proc.start_rgb[c])-int(proc.end_rgb[c]))*pos/len) << (8*c);
+                        return pixel;
+                    };
+                    if (proc.kind == Kind::grad_x)
+                        for(int x=x0;x<x1;++x)
+                            row_pixels[size_t(x-x0)]=color(int((x-left)*sw/dw),sw);
+                    for(int y=y0;y<y1;++y) {
+                        auto* dst=screen.pixels+y*screen.stride+x0;
+                        if (proc.kind == Kind::grad_x)
+                            blend_row_direct(dst,row_pixels.data(),count,opacity,spec.blend,tone,lut);
+                        else
+                            blend_solid_row(dst,count,proc.kind == Kind::grad_y ?
+                                color(int((y-top)*sh/dh),sh) : color(0,1),spec.blend,lut);
+                    }
+                    continue;
+                }
                 for (int y = y0; y < y1; ++y) {
                     const int row = int((y-top) * sh / dh);
                     for (int x = x0; x < x1; ++x) {
@@ -934,20 +1015,11 @@ struct Session {
                                                                                : std::abs(nx - 0.5f) <= 0.5f * (1.0f - ny);
                             if (!inside) continue;
                             src = 0xffffffffu;
-                        } else if (proc.kind == ProceduralWindow::Kind::grad_x ||
-                                   proc.kind == ProceduralWindow::Kind::grad_y) {
-                            const bool horiz = proc.kind == ProceduralWindow::Kind::grad_x;
-                            const int pos = horiz ? col : row;
-                            const int len = horiz ? sw : sh;
-                            const uint8_t r = uint8_t(int(proc.start_rgb[0]) - (int(proc.start_rgb[0]) - int(proc.end_rgb[0])) * pos / len);
-                            const uint8_t g = uint8_t(int(proc.start_rgb[1]) - (int(proc.start_rgb[1]) - int(proc.end_rgb[1])) * pos / len);
-                            const uint8_t b = uint8_t(int(proc.start_rgb[2]) - (int(proc.start_rgb[2]) - int(proc.end_rgb[2])) * pos / len);
-                            src = 0xff000000u | uint32_t(r) | (uint32_t(g) << 8) | (uint32_t(b) << 16);
                         } else {
                             src = 0xff000000u | uint32_t(proc.start_rgb[0]) |
                                   (uint32_t(proc.start_rgb[1]) << 8) | (uint32_t(proc.start_rgb[2]) << 16);
                         }
-                        blend(screen.pixels[y*screen.stride+x], src, opacity, spec.blend, spec.tone);
+                        blend(screen.pixels[y*screen.stride+x], src, opacity, spec.blend, tone);
                     }
                 }
                 continue;
@@ -988,7 +1060,7 @@ struct Session {
                 const int ry0 = clip_y(int64_t(std::floor(cy - ext_y)));
                 const int ry1 = clip_y(int64_t(std::ceil(cy + ext_y)));
                 if (rx0 >= rx1 || ry0 >= ry1) continue;
-                const BlendLut lut(opacity, spec.tone);
+                const BlendLut lut(opacity, tone);
                 const int mode = spec.blend;
                 const double inv_dw = 1.0 / double(dw), inv_dh = 1.0 / double(dh);
                 const double step_px = c * inv_dw, step_py = -s * inv_dh;
@@ -1012,7 +1084,7 @@ struct Session {
 #ifdef WOLF_PERF_LOG
             const auto tl0 = std::chrono::steady_clock::now();
 #endif
-            const BlendLut lut(opacity, spec.tone);
+            const BlendLut lut(opacity, tone);
             const int mode = spec.blend;
             const int count = x1 - x0;
             if (!window && dw == sw && dh == sh) {
@@ -1021,22 +1093,22 @@ struct Session {
                     const int sy = v + int(y - top);
                     blend_row_direct(screen.pixels + y * screen.stride + x0,
                                      image.pixels.data() + sy * image.w + src_x0,
-                                     count, opacity, mode, spec.tone, lut);
+                                     count, opacity, mode, tone, lut);
                 }
             } else {
-                std::vector<int> sx_map(static_cast<size_t>(count));
+                auto& sx_map=layer_columns; sx_map.resize(static_cast<size_t>(count));
                 for (int x = x0; x < x1; ++x) {
                     const int col = int((x - left) * sw / dw);
                     sx_map[size_t(x - x0)] = window ? horizontal->sample(col) : u + col;
                 }
-                std::vector<uint32_t> tmp_row(static_cast<size_t>(count));
+                auto& tmp_row=layer_row; tmp_row.resize(static_cast<size_t>(count));
                 for (int y = y0; y < y1; ++y) {
                     const int row = int((y - top) * sh / dh);
                     const int sy = window ? vertical->sample(row) : v + row;
                     const auto* src_row = image.pixels.data() + sy * image.w;
                     for (int i = 0; i < count; ++i) tmp_row[size_t(i)] = src_row[sx_map[size_t(i)]];
                     blend_row_direct(screen.pixels + y * screen.stride + x0,
-                                     tmp_row.data(), count, opacity, mode, spec.tone, lut);
+                                     tmp_row.data(), count, opacity, mode, tone, lut);
                 }
             }
 #ifdef WOLF_PERF_LOG
@@ -1397,6 +1469,8 @@ struct Session {
                 (out.contains("message") && !window_art["pause"].is_null() && title.window_art.pause.frames > 1))
                 out["active"] = true;
         }
+        if (const World* input = vm ? vm : menu.get(); input && input->pending_pointer_input())
+            out["active"] = true;
         return out;
     }
 };
@@ -1544,6 +1618,15 @@ Java_com_tyranor_runtime_wolf_GameView_submitText(JNIEnv* env, jobject, jlong ha
         session.pending_text=java_utf8(env,text);
         session.pending_text_ready=true;
     }catch(const std::exception& e){fail(env,e);}
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_tyranor_runtime_wolf_GameView_clearPointer(JNIEnv*, jobject, jlong handle) {
+    if (!handle) return;
+    auto& session = *reinterpret_cast<Session*>(handle);
+    if (session.opening) session.opening->clear_pointer();
+    if (session.scene) session.scene->world.clear_pointer();
+    if (session.menu) session.menu->clear_pointer();
 }
 
 extern "C" JNIEXPORT void JNICALL

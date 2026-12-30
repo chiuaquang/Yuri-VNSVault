@@ -830,6 +830,49 @@ int TitlePicture::alpha(int frame) const {
     return int((int64_t(initial_opacity)*(duration-elapsed) + int64_t(target)*elapsed) / duration);
 }
 
+namespace { CaptionMeasurer caption_measurer; }
+void set_caption_measurer(CaptionMeasurer measure) { caption_measurer=std::move(measure); }
+std::array<int,2> TitlePicture::measured_size() const {
+    if (!file.empty() || rows_text.empty()) return {image_width,image_height};
+    if (measured_caption) return *measured_caption;
+    if (caption_measurer) {
+        const auto size=caption_measurer(*this);
+        if (size[0]>0 && size[1]>0 && size[0]<=8192 && size[1]<=8192 &&
+            int64_t(size[0])*size[1]<=2*1024*1024) {
+            measured_caption=size;
+            return size;
+        }
+    }
+    // A headless host without a font rasterizer reports only its declared
+    // layout, never pretends to have exact Android text metrics.
+    return {caption_width,caption_height};
+}
+
+std::array<int,3> TitlePicture::effective_tone(int frame) const {
+    auto result = tone;
+    for (size_t c = 0; c < 3; ++c) {
+        int addition = color_add[c];
+        if (flash_color) {
+            const auto& flash = *flash_color;
+            const int remaining = std::clamp(flash.start + flash.duration - frame,0,flash.duration);
+            if (flash.duration > 0) addition += flash.delta[c] * remaining / flash.duration;
+        }
+        if (blink) {
+            const int period = std::max(1,blink->duration);
+            const int elapsed = std::max(0,frame-blink->start) % (period*2);
+            const int phase = elapsed <= period ? elapsed : period*2-elapsed;
+            addition += blink->delta[c] * phase / period;
+        }
+        result[c] = std::clamp(result[c]+addition,0,200);
+    }
+    return result;
+}
+
+bool TitlePicture::color_animated(int frame) const {
+    return tint.has_value() || color_add_animation.has_value() || blink.has_value() ||
+           (flash_color && frame-flash_color->start < flash_color->duration);
+}
+
 void World::flush_pictures() {
     const int now = title_frame();
     for (auto& layer : startup_pictures) {
@@ -840,14 +883,15 @@ void World::flush_pictures() {
                 layer.tone[c] = tint.from[c] + (tint.to[c]-tint.from[c])*elapsed/tint.duration;
             if (elapsed == tint.duration) layer.tint.reset();
         }
-        if (layer.blink) {
-            const auto& blink = *layer.blink;
-            const int period = std::max(1, blink.duration);
-            const int elapsed = std::max(0, now - blink.start) % (period * 2);
-            const int phase = elapsed <= period ? elapsed : (period * 2 - elapsed);
+        if (layer.color_add_animation) {
+            const auto& effect = *layer.color_add_animation;
+            const int elapsed = std::clamp(now-effect.start,0,effect.duration);
             for (size_t c = 0; c < 3; ++c)
-                layer.tone[c] = std::clamp(blink.base[c] + blink.delta[c] * phase / period, 0, 255);
+                layer.color_add[c] = effect.from[c] + (effect.to[c]-effect.from[c])*elapsed/effect.duration;
+            if (elapsed == effect.duration) layer.color_add_animation.reset();
         }
+        if (layer.flash_color && now-layer.flash_color->start >= layer.flash_color->duration)
+            layer.flash_color.reset();
         if (layer.shift) {
             const auto& sh = *layer.shift;
             const int elapsed = std::clamp(now - sh.start, 0, sh.duration);
@@ -1169,6 +1213,7 @@ bool World::title_picture(const Command& cmd) {
                 layer.offset_y = existing->offset_y;
             }
         }
+        if (args.args[5] == unchanged) layer.pattern = existing ? existing->pattern : 1;
         if (args.args[6] == unchanged) layer.opacity = existing ? existing->opacity : 255;
         if (layer.angle == unchanged) layer.angle = existing ? existing->angle : 0;
         if (zoom_mode == 0) {
@@ -1209,7 +1254,10 @@ bool World::title_picture(const Command& cmd) {
             (layer.blend == 3 && type == 2)) return false;
         if (type == 3 || type == 4) {
             int w = args.args[3], h = args.args[4];
-            if (args.args[5] != 1 || layer.file.empty()) return false;
+            // A simple window always has one pattern. WOLF's "same
+            // value" sentinel is valid for an undivided window on Show.
+            if ((args.args[5] != 1 && args.args[5] != unchanged) || layer.file.empty()) return false;
+            layer.pattern = 1;
             // Legacy projects sometimes append a full-width closing
             // parenthesis to the documented FRAME shape marker. Canonicalize
             // that single verified punctuation suffix for known shapes only;

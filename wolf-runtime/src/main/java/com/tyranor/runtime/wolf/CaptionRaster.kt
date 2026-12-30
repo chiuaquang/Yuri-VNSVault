@@ -166,30 +166,43 @@ object CaptionRaster {
         return x + paint.measureText(text)
     }
 
-    @JvmStatic
-    fun render(bytes: ByteArray): Bitmap {
-        val spec = JSONArray(bytes.decodeToString())
+    private fun prepare(row: JSONArray, paint: Paint) {
+        paint.textSize = row.getInt(1).toFloat()
+        paint.letterSpacing = row.getInt(5) / paint.textSize
+        paint.isAntiAlias = row.getBoolean(7)
+    }
+
+    private fun layoutSize(spec: JSONArray, paint: Paint): Pair<Int,Int> {
         var width = spec.getInt(0).coerceAtLeast(1)
         val height = spec.getInt(1).coerceAtLeast(1)
         val rows = spec.getJSONArray(2)
-        val paint = Paint()
-        fun prepare(row: JSONArray) {
-            paint.textSize = row.getInt(1).toFloat()
-            paint.letterSpacing = row.getInt(5) / paint.textSize
-            paint.isAntiAlias = row.getBoolean(7)
-        }
         for (i in 0 until rows.length()) {
             val row = rows.getJSONArray(i)
-            prepare(row)
+            prepare(row,paint)
             val right = measure(row.getJSONArray(0), paint) + row.getInt(2)
             width = maxOf(width, ceil(right).toInt())
         }
-        require(width <= 8192 && height <= 8192 && width * height <= 2 * 1024 * 1024)
+        require(width <= 8192 && height <= 8192 && width.toLong() * height <= 2 * 1024 * 1024)
+        return width to height
+    }
+
+    @JvmStatic
+    fun measureLayout(bytes: ByteArray): Int {
+        val (width,height) = layoutSize(JSONArray(bytes.decodeToString()),Paint())
+        return (width shl 16) or height
+    }
+
+    @JvmStatic
+    fun render(bytes: ByteArray): Bitmap {
+        val spec = JSONArray(bytes.decodeToString())
+        val rows = spec.getJSONArray(2)
+        val paint = Paint()
+        val (width,height) = layoutSize(spec,paint)
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
         for (i in 0 until rows.length()) {
             val row = rows.getJSONArray(i)
-            prepare(row)
+            prepare(row,paint)
             val runs = row.getJSONArray(0)
             val x = row.getInt(2) + (width - measure(runs, paint)) * row.getInt(4) / 2f
             paint.color = Color.BLACK or row.getInt(8)

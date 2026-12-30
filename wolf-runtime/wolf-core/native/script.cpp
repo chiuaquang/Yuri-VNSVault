@@ -776,9 +776,31 @@ bool World::set_string(const Command& cmd) {
 
 void World::set_pointer(int x, int y, int buttons) {
     const bool inside = x >= 0 && y >= 0 && x < config.width && y < config.height;
-    sys[71] = inside ? x : -1;
-    sys[72] = inside ? y : -1;
-    pending_buttons = inside ? buttons & 7 : 0;
+    x = inside ? x : -1;
+    y = inside ? y : -1;
+    buttons = inside ? buttons & 7 : 0;
+    // Android may deliver DOWN and UP within one logical WOLF tick. Queue
+    // transitions with their own coordinates, instead of overwriting the
+    // unsampled press with the newest hover/release. Movement is coalesced.
+    if (buttons != incoming_buttons) {
+        if (pointer_transitions.size() >= 32) {
+            // Fail safe under an extreme burst: discard oldest unobserved
+            // events, but never leave a button held indefinitely.
+            pointer_transitions.clear();
+        }
+        pointer_transitions.push_back({x, y, buttons});
+    }
+    incoming_x = x; incoming_y = y; incoming_buttons = buttons;
+    if (pointer_transitions.empty()) { sys[71] = x; sys[72] = y; }
+}
+
+void World::clear_pointer() {
+    pointer_transitions.clear();
+    incoming_x = incoming_y = -1; incoming_buttons = 0;
+    sys[71] = sys[72] = -1;
+    pointer_buttons = pressed_buttons = 0;
+    pointer_previous_x = pointer_previous_y = -1;
+    pointer_delta_x = pointer_delta_y = pending_wheel = pointer_wheel = 0;
 }
 
 void World::scroll_pointer(int delta) {
@@ -827,8 +849,8 @@ bool World::pointer_over(const TitlePicture& p) const {
     const int x = sys.at(71), y = sys.at(72);
     if (x < 0 || y < 0 || x >= config.width || y >= config.height) return false;
     // image_width/height already refer to one cell of a divided picture.
-    const int w = p.image_width ? p.image_width : p.caption_width;
-    const int h = p.image_height ? p.image_height : p.caption_height;
+    const auto size=p.measured_size();
+    const int w=size[0], h=size[1];
     if (w <= 0 || h <= 0) return false;
     const int64_t dw = std::max<int64_t>(1, int64_t(w)*p.scale/100);
     const int64_t dh = std::max<int64_t>(1, int64_t(h)*p.scale_y/100);
@@ -865,8 +887,8 @@ int World::picture_value(int id, int property) const {
     switch (property) {
     case 0: return it->x;
     case 1: return it->y;
-    case 2: return it->image_width;
-    case 3: return it->image_height;
+    case 2: return it->measured_size()[0];
+    case 3: return it->measured_size()[1];
     case 4: return it->pattern;
     case 5: return it->alpha(title_frame());
     case 6: return it->angle;
@@ -1691,10 +1713,15 @@ void World::advance_route() {
     // edge must survive repeated polls but not multiple steps in one host tick.
     if (pointer_frame != title_frame()) {
         pointer_frame = title_frame();
-        pressed_buttons = pending_buttons & ~pointer_buttons;
-        pointer_buttons = pending_buttons;
-        const int x = sys.contains(71) ? sys.at(71) : -1;
-        const int y = sys.contains(72) ? sys.at(72) : -1;
+        PointerTransition input{incoming_x,incoming_y,incoming_buttons};
+        if (!pointer_transitions.empty()) {
+            input = pointer_transitions.front();
+            pointer_transitions.pop_front();
+        }
+        pressed_buttons = input.buttons & ~pointer_buttons;
+        pointer_buttons = input.buttons;
+        const int x = input.x, y = input.y;
+        sys[71] = x; sys[72] = y;
         const bool continuous = x >= 0 && y >= 0 && pointer_previous_x >= 0 && pointer_previous_y >= 0;
         pointer_delta_x = continuous ? x - pointer_previous_x : 0;
         pointer_delta_y = continuous ? y - pointer_previous_y : 0;
@@ -2312,16 +2339,18 @@ int World::random_inclusive(int a, int b) {
 bool World::calculate(const Command& cmd) {
     const auto& a = cmd.args;
     const bool range = a.size() == 5 && (a[3] & ~0x700) == 0x10000;
+    const bool range_real = a.size() == 5 && (a[3] & ~0x700) == 0x10002;
     const bool range_scale = a.size() == 5 && (a[3] & ~1) == 0x13302;
     const bool range_product = a.size() == 5 && a[3] == 0x12100;
-    if (range || range_scale || range_product) {
+    if (range || range_real || range_scale || range_product) {
         // The final argument is an inclusive offset, not a count. Real-mode
         // scale multiplies every target by the same precomputed fraction;
         // 0x12100 adds a precomputed product to each destination.
         if (a[4] < 0 || a[4] >= 10000 || a[0] > std::numeric_limits<int>::max()-a[4]) return false;
         int result = value(a[1]);
         const int rhs = value(a[2]);
-        if (range_scale ? rhs == 0 : !assign(result,rhs,range_product ? 3 : 1)) return false;
+        if (range_scale ? rhs == 0 : !range_real && !assign(result,rhs,range_product ? 3 : 1)) return false;
+        const double real_result=double(result)+double(rhs);
         // Stage all results so an invalid last address or arithmetic overflow
         // cannot leave the first part of the range modified.
         std::vector<std::pair<int*,int>> targets;
@@ -2339,6 +2368,24 @@ bool World::calculate(const Command& cmd) {
                 else if (scaled < double(std::numeric_limits<int>::min()) ||
                          scaled > double(std::numeric_limits<int>::max())) return false;
                 next = int(scaled);
+            } else if (range_real) {
+                // Real-intermediate single range with RHS addition. Keep
+                // arithmetic in double until each target is truncated; the
+                // original engine's inclusive range offset is unchanged.
+                double final=double(next);
+                switch ((a[3] >> 8) & 7) {
+                case 0: final=real_result; break;
+                case 1: final+=real_result; break;
+                case 2: final-=real_result; break;
+                case 3: final*=real_result; break;
+                case 4: if (real_result==0) return false; final/=real_result; break;
+                case 5: if (real_result==0) return false; final=std::fmod(final,real_result); break;
+                case 6: final=std::max(final,real_result); break;
+                case 7: final=std::min(final,real_result); break;
+                }
+                if (!std::isfinite(final) || final < double(std::numeric_limits<int>::min()) ||
+                    final > double(std::numeric_limits<int>::max())) return false;
+                next=int(final);
             } else if (!assign(next,result,(a[3] >> 8) & 7)) return false;
             targets.emplace_back(target,next);
         }
