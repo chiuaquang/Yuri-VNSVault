@@ -31,8 +31,27 @@ window.__YuriAfterMvPlugins(function(){
   readFileSync:function(path,options){utf8(options,false);return request('read',path).text;},
   writeFileSync:function(path,text,options){utf8(options,true);if(typeof text!=='string')throw new TypeError('Only text writes are supported');request('write',path,text);}
  });
+ // Pure path arithmetic only; joining a path never grants filesystem access.
+ function joinPath(){
+  var parts=[];
+  for(var i=0;i<arguments.length;i++){
+   if(typeof arguments[i]!=='string')throw new TypeError('Expected path');
+   if(arguments[i])parts.push(arguments[i].replace(/\\/g,'/'));
+  }
+  if(!parts.length)return '.';
+  var joined=parts.join('/'),absolute=joined.charAt(0)==='/',trailing=/\/$/.test(joined),stack=[];
+  joined.split('/').forEach(function(part){
+   if(!part||part==='.')return;
+   if(part==='..'&&stack.length&&stack[stack.length-1]!=='..')stack.pop();
+   else if(part!=='..'||!absolute)stack.push(part);
+  });
+  var result=(absolute?'/':'')+stack.join('/');
+  if(!result)result='.';
+  return trailing&&result.charAt(result.length-1)!=='/'?result+'/':result;
+ }
  var pathApi=Object.freeze({
-  dirname:function(path){if(typeof path!=='string')throw new TypeError('Expected path');var value=path.replace(/\\/g,'/').replace(/\/+$/,'');var end=value.lastIndexOf('/');return end<0?'.':end===0?'/':value.slice(0,end);}
+  dirname:function(path){if(typeof path!=='string')throw new TypeError('Expected path');var value=path.replace(/\\/g,'/').replace(/\/+$/,'');var end=value.lastIndexOf('/');return end<0?'.':end===0?'/':value.slice(0,end);},
+  join:joinPath
  });
  var processApi=Object.freeze({mainModule:Object.freeze({filename:mount+'/index.html'}),versions:Object.freeze({}),cwd:function(){return mount;}});
  var modules=Object.freeze({fs:fs,path:pathApi,process:processApi});

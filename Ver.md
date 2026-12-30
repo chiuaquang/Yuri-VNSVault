@@ -2,6 +2,14 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
+## 0.2.70 — WOLF RPG tích hợp và tương thích lưu game MV
+- Thêm nhận diện WOLF RPG Editor sau giải nén hoặc quét thư mục; runtime ARM64 tích hợp trong cùng APK Yuri (Android 11+), không chạy Game.exe Windows và không cần APK WOLF riêng. Dựa trên wolf-core và Tyranor-Next-WOLF, mã nguồn/giấy phép công khai.
+- WOLF: đọc tên game từ Game.dat hợp lệ, nhận Data và Data.wolf; nạp dữ liệu nền tránh khóa giao diện, giới hạn bộ nhớ đệm ảnh và kích thước dữ liệu, loại đường dẫn/offset archive không an toàn, giải nén theo chỉ mục. Tùy chọn 30/60 FPS dựng hình, giữ nhịp logic gốc; quản lý chuột/cuộn, Unicode chuẩn (ưu tiên UTF-8 theo header WOLF mới) và giải phóng phiên khi đóng hoặc lỗi.
+- Bổ sung tương thích WOLF 2.x với CDB động, lưu WCS chứa hàng mới, tham số common-event trùng lặp hợp lệ, hình FRAME có dấu đóng ngoặc thừa đã xác minh, lệnh trở về từ common event trong title. Nhật ký riêng chỉ lưu mã lệnh/sự kiện/vị trí, không lưu hội thoại, đối số hoặc đường dẫn.
+- Lưu và xuất/khôi phục WCS riêng trong Yuri không sửa save PC .sav; từ chối bản sao thiếu slot nếu checksum lỗi. Kiểm thử logic mẫu WOLF 2.22 đã vào map 1 và chạy thêm 1.200 frame không báo lệnh chưa hỗ trợ; xuất ZIP và khôi phục WCS byte giống gốc.
+- MV: sửa path.join và lưu game chung UTA_CommonSave, thành tựu Torigoya, slot AnotherNewGame; giữ tệp save riêng, đọc lại tên lưu cũ khi xác định được và không mở quyền hệ thống Node/NW.js. Cầu lưu game HTTP giữ slot tốt khi dữ liệu gửi bị ngắt, báo lỗi xóa thực sự, nhật ký không coi 404 của slot chưa tồn tại là lỗi asset.
+- WOLF vẫn thử nghiệm: chưa xác nhận mọi game hoặc hiệu năng trên Android vật lý; Xưởng Việt hóa/Trainer WOLF chưa có. Không yêu cầu xóa dữ liệu hoặc save cũ.
+
 ## 0.2.69 — Tương thích game, Việt hóa và xuất save
 - MV/MZ: nhận dữ liệu đa ngôn ngữ theo thư mục data_<ngôn ngữ> (21 mã nguồn và alias); Auto quét mọi bộ hợp lệ, nguồn cụ thể ưu tiên bộ tương ứng. Xuất đúng cấu trúc thư mục và đối chiếu từng vị trí, không ghi đè file game.
 - Đọc đúng JSON UTF-8 có BOM; không xuất JSON dạng scalar bị lỗi. Bảng N_Localize chỉ dịch trường str theo ngôn ngữ, giữ nguyên khóa jp và danh mục name. Với mẫu MV có lng.txt, đọc đúng ngôn ngữ hiện có hoặc nguồn đã chọn khi chạy qua Android, không giả lập quyền Node.

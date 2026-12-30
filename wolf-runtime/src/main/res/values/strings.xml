@@ -1,0 +1,8 @@
+<resources>
+ <string name="wolf_text_input">Nhập văn bản</string>
+ <string name="pad_settings">Điều khiển ảo</string>
+ <string name="pad_size">Kích thước nút　%1$d%%</string>
+ <string name="pad_position">Vị trí (cao → thấp)　%1$d%%</string>
+ <string name="pad_vibration">Rung phản hồi</string>
+ <string name="pad_reset">Đặt lại</string>
+</resources>

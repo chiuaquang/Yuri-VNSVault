@@ -59,7 +59,7 @@
     <td width="50%" valign="top">
       <p align="center"><img src="docs/features/v0.2.10/03-engines.png" width="220" alt="Quản lý engine trò chơi"></p>
       <b>⚙️ Nhiều engine, một ứng dụng</b><br>
-      <sub>Nhận diện định dạng game và quản lý môi trường chạy RPG Maker, Ren’Py, TyranoScript, EasyRPG và NScripter.</sub>
+      <sub>Nhận diện định dạng game và quản lý môi trường chạy RPG Maker, Ren’Py, TyranoScript, EasyRPG, NScripter và WOLF RPG Editor.</sub>
     </td>
   </tr>
   <tr>
@@ -108,6 +108,9 @@
 | Ren’Py Web / HTML5 | `renpy.js`, `index.html` | WebView |
 | TyranoScript | `index.html`, `tyrano/` | WebView |
 | NScripter | `nscript.dat`, `0.txt`, `00.txt` | ONScripter |
+| WOLF RPG Editor (thử nghiệm) | `Data/BasicData/Game.dat`, `Data/MapData/*.mps` hoặc `Data.wolf` | Native ARM64 tích hợp · Android 11+ |
+
+WOLF có giới hạn tương thích theo phiên bản game, dùng save WCS riêng của runtime; không thay đổi save PC `.sav`. Xưởng Việt hóa/Trainer cho WOLF chưa được hỗ trợ.
 
 <details>
 <summary><b>Phiên bản Ren’Py native</b></summary>
@@ -168,7 +171,7 @@ Có **12 lựa chọn** trong **Cài đặt → Models**, Xưởng Việt hóa v
 
 Yuri VNSVault phát hành theo [GPL-3.0](LICENSE). Mỗi runtime và thành phần bên thứ ba giữ giấy phép riêng; xem [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
-Cảm ơn [Tsumigeya](https://github.com/Yometenma/Tsumigeya), [TrRPG](https://github.com/chiuaquang/TrRPG), [Tyranor-Next](https://github.com/SIRENA-Core/Tyranor-Next), [JoiPad](https://github.com/joiplay/joipad) (MIT), [mkxp-z Android Reworked](https://github.com/BookerRues9/mkxp-z-android-reworked), [RenPlay](https://github.com/Reset171/RenPlay), [MINE-SE](https://github.com/New-Traduction-Club/MINE-SE), [Ren’Py](https://www.renpy.org/), [EasyRPG](https://easyrpg.org/) và [ONScripter Android](https://github.com/matthewn4444/onscripter-engine-android).
+Cảm ơn [Tsumigeya](https://github.com/Yometenma/Tsumigeya), [TrRPG](https://github.com/chiuaquang/TrRPG), [Tyranor-Next](https://github.com/SIRENA-Core/Tyranor-Next), [Tyranor-Next-WOLF](https://github.com/SIRENA-Core/Tyranor-Next-WOLF), [wolf-core](https://github.com/SIRENA-Core/wolf-core), [JoiPad](https://github.com/joiplay/joipad) (MIT), [mkxp-z Android Reworked](https://github.com/BookerRues9/mkxp-z-android-reworked), [RenPlay](https://github.com/Reset171/RenPlay), [MINE-SE](https://github.com/New-Traduction-Club/MINE-SE), [Ren’Py](https://www.renpy.org/), [EasyRPG](https://easyrpg.org/) và [ONScripter Android](https://github.com/matthewn4444/onscripter-engine-android).
 
 ---
 

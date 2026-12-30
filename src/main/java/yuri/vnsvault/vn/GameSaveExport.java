@@ -21,7 +21,7 @@ final class GameSaveExport {
   final File file; final String path,canonical; final BasicFileAttributes attrs;
   Entry(File file,String path)throws IOException{this.file=file;this.path=path;canonical=file.getCanonicalPath();attrs=attributes(file);}
  }
- static boolean supports(String e){return e.startsWith("RPG Maker ")||e.equals("NScripter")||e.equals("TyranoScript")||e.startsWith("Ren'Py");}
+ static boolean supports(String e){return e.startsWith("RPG Maker ")||Game.WOLF.equals(e)||e.equals("NScripter")||e.equals("TyranoScript")||e.startsWith("Ren'Py");}
  private static boolean portable(String path){
   if(path==null||path.isEmpty()||path.length()>768||path.startsWith("/")||path.contains("\\")||path.contains(":"))return false;
   for(String p:path.split("/",-1)){if(p.isEmpty()||p.equals(".")||p.equals("..")||p.startsWith("."))return false;for(int i=0;i<p.length();i++)if(Character.isISOControl(p.charAt(i)))return false;}
@@ -102,6 +102,10 @@ final class GameSaveExport {
    // Yuri's synchronous Tyrano storage preserves original slot structures as
    // JSON keyed by base64url storage name. Exclude tombstones and unrelated files.
    collect(privateSaves,2,(p,f)->tyrano(p),rows,seen,false);
+  }else if(Game.WOLF.equals(engine)){
+   // The native WOLF runtime uses WCS, not Windows .sav. Include stable
+   // game-created private overlays but never the original PC save folder.
+   collect(privateSaves,9,WolfSave::accept,rows,seen,false);
   }else if(engine.equals("NScripter")){
    // savedir is user/game-defined, so retain relative native slot paths.
    collect(game,8,(p,f)->ons(p),rows,seen,false);

@@ -1,6 +1,8 @@
 package yuri.vnsvault.vn;
 import java.io.*;import java.util.*;import org.json.*;
 final class Game {
+ static final String WOLF="WOLF RPG Editor";
+ static final long WOLF_ARCHIVE_MAX=512L*1024*1024;
  String id,title,engine,path,entry,cover="",category="",notes="",creator="",workId="",releaseDate="",description="",source="",remoteCover="",tags="",previewUrls="[]",asar=""; boolean favorite,linked; long last,minutes; int port;
  Game(String t,String e,File p,String ent){id=UUID.randomUUID().toString();title=t;engine=e;path=p.getAbsolutePath();entry=ent;port=20000+new Random().nextInt(35000);}
  Game(JSONObject j){id=j.optString("id");title=j.optString("title");engine=j.optString("engine");path=j.optString("path");entry=j.optString("entry");asar=j.optString("asar","");cover=j.optString("cover");category=j.optString("category");notes=j.optString("notes");creator=j.optString("creator");workId=j.optString("workId");releaseDate=j.optString("releaseDate");description=j.optString("description");source=j.optString("source");remoteCover=j.optString("remoteCover");tags=j.optString("tags");previewUrls=j.optString("previewUrls","[]");favorite=j.optBoolean("favorite");linked=j.optBoolean("linked",false);last=j.optLong("last");minutes=j.optLong("minutes");port=j.optInt("port",24567);}
@@ -49,7 +51,42 @@ final class Game {
   if(p.file("Data/Scripts.rxdata")||p.file("Game.rgssad"))return new Game(f.getName(),"RPG Maker XP",f,"");
   File ren=p.find("game");if(ren!=null&&ren.isDirectory()&&renpyScripts(ren))return new Game(f.getName(),"Ren'Py",f,"");
   for(String name:new String[]{"0.txt","00.txt","nscript.dat","nscr_sec.dat","nscript.___"}){File marker=p.find(name);if(marker!=null&&marker.isFile())return new Game(f.getName(),"NScripter",f,p.relative(marker));}
+  if(wolfProject(f))return new Game(f.getName(),WOLF,f,"");
   return html==null?null:new Game(f.getName(),"HTML5",f,p.relative(html));
+ }
+ // WOLF's legacy binary project format is distinct from RPG Maker. The
+ // embedded native host consumes Data or Data.wolf, never Game.exe.
+ static boolean wolfProject(File f){
+  try {
+   File root=f.getCanonicalFile(),data=new File(root,"Data"),basic=new File(data,"BasicData"),maps=new File(data,"MapData"),config=new File(basic,"Game.dat");
+   if(data.isDirectory()&&data.getCanonicalFile().equals(data)&&basic.isDirectory()&&basic.getCanonicalFile().equals(basic)&&maps.isDirectory()&&maps.getCanonicalFile().equals(maps)&&config.isFile()&&config.getCanonicalFile().equals(config)){
+    File[] children=maps.listFiles();if(children!=null)for(File child:children)if(child.isFile()&&child.getName().toLowerCase(Locale.ROOT).endsWith(".mps")&&child.getCanonicalFile().equals(child))return true;
+   }
+   File packed=new File(root,"Data.wolf");return packed.isFile()&&packed.getCanonicalFile().equals(packed)&&packed.length()>=24;
+  }catch(IOException|SecurityException e){return false;}
+ }
+ // Loose, plain WOLF Game.dat starts with a fixed header, a short config
+ // block, then a length-prefixed string table. Read only its first entry
+ // (title); do not read unrelated fields, encrypted data, or the EXE.
+ static String wolfTitle(File f){
+  try {
+   File config=new File(f.getCanonicalFile(),"Data/BasicData/Game.dat");
+   if(!config.isFile()||!config.getCanonicalFile().equals(config.getAbsoluteFile()))return "";
+   try(DataInputStream in=new DataInputStream(new BufferedInputStream(new FileInputStream(config)))){
+    byte[] signature=new byte[9];in.readFully(signature);
+    if(!Arrays.equals(signature,new byte[]{0,'W',0,0,'O','L',0,'F','M'}))return "";
+    int encoding=in.readUnsignedByte();if(encoding!=0&&encoding!=0x55)return "";
+    int block=Integer.reverseBytes(in.readInt());if(block<8||block>200)return "";
+    byte[] header=new byte[block];in.readFully(header);
+    int count=Integer.reverseBytes(in.readInt());if(count<1||count>10000)return "";
+    int size=Integer.reverseBytes(in.readInt());if(size<2||size>1024)return "";
+    byte[] raw=new byte[size];in.readFully(raw);if(raw[size-1]!=0)return "";
+    java.nio.charset.Charset charset=encoding==0x55?java.nio.charset.StandardCharsets.UTF_8:java.nio.charset.Charset.forName("windows-31j");
+    String title=charset.newDecoder().onMalformedInput(java.nio.charset.CodingErrorAction.REPORT).onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT).decode(java.nio.ByteBuffer.wrap(raw,0,size-1)).toString().trim();
+    if(title.isEmpty()||title.length()>200)return "";for(int i=0;i<title.length();i++)if(Character.isISOControl(title.charAt(i)))return "";
+    return title;
+   }
+  }catch(IOException|RuntimeException e){return "";}
  }
  // Some Android Ren'Py projects keep all scripts below game/chapters or game/scripts.
  static boolean renpyScripts(File gameDir){
@@ -66,7 +103,7 @@ final class Game {
   return false;
  }
  static boolean rgss(String e){return e.equals("RPG Maker XP")||e.equals("RPG Maker VX")||e.equals("RPG Maker VX Ace");}
- static void inferMetadata(Game g){try{java.util.regex.Matcher m=java.util.regex.Pattern.compile("(?i)\\b(?:RJ|VJ)\\d{6,10}\\b").matcher(g.title+" "+g.path);if(g.workId.isEmpty()&&m.find())g.workId=m.group().toUpperCase(Locale.ROOT);File steam=new File(g.root(),"steam_appid.txt");if(g.workId.isEmpty()&&steam.isFile()){String id=TranslationCore.read(steam).trim();if(id.matches("[0-9]+"))g.workId="steam:"+id;}if(!GameCover.valid(g.cover)){File cover=GameCover.findLoose(g);if(cover!=null)g.cover=cover.getAbsolutePath();}if(g.engine.startsWith("RPG Maker M")){File system=new Probe(g.webRoot()).find("data/System.json");if(system!=null&&system.isFile()){String title=new JSONObject(TranslationCore.read(system)).optString("gameTitle");if(!title.trim().isEmpty())g.title=title;}}else if(rgss(g.engine)){File ini=new File(g.root(),"Game.ini");if(ini.isFile())for(String l:TranslationCore.read(ini).split("\\r?\\n"))if(l.startsWith("Title=")&&!l.substring(6).trim().isEmpty())g.title=l.substring(6).trim();}if(g.category.isEmpty()){if(g.engine.startsWith("RPG Maker"))g.category="RPG";else if(g.engine.startsWith("Ren'Py")||g.engine.equals("TyranoScript")||g.engine.equals("NScripter"))g.category="Visual Novel";}}catch(Exception ignored){}}
+ static void inferMetadata(Game g){try{java.util.regex.Matcher m=java.util.regex.Pattern.compile("(?i)\\b(?:RJ|VJ)\\d{6,10}\\b").matcher(g.title+" "+g.path);if(g.workId.isEmpty()&&m.find())g.workId=m.group().toUpperCase(Locale.ROOT);File steam=new File(g.root(),"steam_appid.txt");if(g.workId.isEmpty()&&steam.isFile()){String id=TranslationCore.read(steam).trim();if(id.matches("[0-9]+"))g.workId="steam:"+id;}if(!GameCover.valid(g.cover)){File cover=GameCover.findLoose(g);if(cover!=null)g.cover=cover.getAbsolutePath();}if(g.engine.startsWith("RPG Maker M")){File system=new Probe(g.webRoot()).find("data/System.json");if(system!=null&&system.isFile()){String title=new JSONObject(TranslationCore.read(system)).optString("gameTitle");if(!title.trim().isEmpty())g.title=title;}}else if(WOLF.equals(g.engine)){String title=wolfTitle(g.root());if(!title.isEmpty())g.title=title;}else if(rgss(g.engine)){File ini=new File(g.root(),"Game.ini");if(ini.isFile())for(String l:TranslationCore.read(ini).split("\\r?\\n"))if(l.startsWith("Title=")&&!l.substring(6).trim().isEmpty())g.title=l.substring(6).trim();}if(g.category.isEmpty()){if(g.engine.startsWith("RPG Maker")||WOLF.equals(g.engine))g.category="RPG";else if(g.engine.startsWith("Ren'Py")||g.engine.equals("TyranoScript")||g.engine.equals("NScripter"))g.category="Visual Novel";}}catch(Exception ignored){}}
  static boolean refreshCover(Game g,File coversDir){return GameCover.refresh(g,coversDir);}
  /** Read-only bounded scan. Test the selected root before listing game assets. */
  static final Set<String> SKIP_SCAN=new HashSet<>(Arrays.asList("img","audio","movies","graphics","sound","music","fonts","assets","node_modules","save","saves","cache","renpy","lib","tyrano","js"));

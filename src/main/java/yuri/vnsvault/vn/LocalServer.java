@@ -152,6 +152,41 @@ final class LocalServer implements Closeable {
  static final class UnsafePath extends IOException {UnsafePath(){super("Đường dẫn không an toàn");}}
  static File safePath(File root,String relative)throws IOException{try{return FilesUtil.safe(root,relative);}catch(IOException e){if("Đường dẫn không an toàn".equals(e.getMessage()))throw new UnsafePath();throw e;}}
 
+ // One authenticated save bridge for MV/MZ, Tyrano, and Wasm. A
+ // truncated request never replaces the last complete save or leaves a
+ // temporary file. Deletes report genuine failure rather than fake success.
+ void serveSave(String path,String method,Map<String,String> headers,InputStream in,OutputStream out,boolean head)throws Exception{
+  if(!token.equals(headers.get("x-tsumigeya-token"))){reply(out,403,"text/plain",new byte[0],head);return;}
+  String simple="/__tsumigeya__/save/",packed="/__tsumigeya__/wasm-save/file/";
+  if(path.equals("/__tsumigeya__/wasm-save/list")){
+   if(!method.equals("GET")&&!head){reply(out,405,"text/plain",new byte[0],false);return;}
+   JSONArray rows=new JSONArray();saveList(saves,saves,rows);reply(out,200,"application/json",rows.toString().getBytes(StandardCharsets.UTF_8),head);return;
+  }
+  if(!path.startsWith(simple)&&!path.startsWith(packed)){reply(out,404,"text/plain",new byte[0],head);return;}
+  String relative=path.substring(path.startsWith(simple)?simple.length():packed.length());
+  if(relative.isEmpty()){reply(out,400,"text/plain",new byte[0],head);return;}
+  File f=safePath(saves,relative);
+  if(f.equals(saves.getCanonicalFile()))throw new UnsafePath();
+  if(method.equals("PUT")){
+   long size;try{size=Long.parseLong(headers.getOrDefault("content-length","-1"));}catch(NumberFormatException bad){reply(out,400,"text/plain",new byte[0],false);return;}
+   if(size<0||size>64L*1024*1024){reply(out,413,"text/plain",new byte[0],false);return;}
+   if(f.exists()&&!f.isFile()){reply(out,409,"text/plain",new byte[0],false);return;}
+   File parent=f.getParentFile();if(!parent.isDirectory()&&!parent.mkdirs()&&!parent.isDirectory())throw new IOException("Save directory error");
+   File temp=File.createTempFile("save-",".tmp",parent);
+   try {
+    try(FileOutputStream stream=new FileOutputStream(temp)){byte[] bytes=new byte[65536];while(size>0){int n=in.read(bytes,0,(int)Math.min(bytes.length,size));if(n<0)throw new EOFException();stream.write(bytes,0,n);size-=n;}stream.getFD().sync();}
+    // Same-directory rename is atomic on Android; do not delete old slot first.
+    if(!temp.renameTo(f))throw new IOException("Save replacement failed");
+   }finally{if(temp.exists())temp.delete();}
+   reply(out,200,"text/plain",new byte[0],false);return;
+  }
+  if(method.equals("DELETE")){
+   if(f.exists()&&(!f.isFile()||!f.delete())){reply(out,409,"text/plain",new byte[0],false);return;}
+   reply(out,200,"text/plain",new byte[0],false);return;
+  }
+  if(!method.equals("GET")&&!head){reply(out,405,"text/plain",new byte[0],head);return;}
+  file(out,f,headers,head);
+ }
  static String line(InputStream i)throws IOException{ByteArrayOutputStream b=new ByteArrayOutputStream();int x;while((x=i.read())!=-1&&x!='\n'){if(x!='\r')b.write(x);if(b.size()>16384)throw new IOException();}return x==-1&&b.size()==0?null:b.toString("UTF-8");}
  void handle(Socket s){try(Socket sock=s){s.setSoTimeout(15000);InputStream in=new BufferedInputStream(s.getInputStream());ResponseOutput out=new ResponseOutput(new BufferedOutputStream(s.getOutputStream()));boolean head=false;try{String line=line(in);if(line==null)return;String[] req=line.split(" ");if(req.length<2){reply(out,400,"text/plain; charset=utf-8","Yêu cầu HTTP không hợp lệ".getBytes(StandardCharsets.UTF_8),false);return;}Map<String,String> h=new HashMap<>();for(int n=0;n<100;n++){String l=line(in);if(l==null||l.isEmpty())break;int p=l.indexOf(':');if(p>0)h.put(l.substring(0,p).toLowerCase(Locale.ROOT),l.substring(p+1).trim());}String method=req[0];head=method.equals("HEAD");if(!("127.0.0.1:"+g.port).equals(h.get("host"))||(!req[1].endsWith("?session="+token)&&!validCookie(h.getOrDefault("cookie","")))){reply(out,403,"text/plain",new byte[0],head);return;}String raw=req[1].split("\\?",2)[0];String p=URLDecoder.decode(raw.replace("+","%2B"),"UTF-8");if(p.contains("\u0000")||p.contains("\\")){reply(out,403,"text/plain",new byte[0],head);return;}
  if(p.equals("/__yuri_assist__/mv-node")){
@@ -182,7 +217,9 @@ final class LocalServer implements Closeable {
  }
  if(p.startsWith("/__yuri_assist__/")){String rel=p.substring("/__yuri_assist__/".length());if(rel.equals("config.json")){reply(out,200,"application/json",assistConfig().toString().getBytes(StandardCharsets.UTF_8),head);return;}if(rel.equals("dictionary-state.json")){JSONObject opts=assistConfig();JSONObject st=new JSONObject().put("revision",dictionarySnapshot().revision).put("auto",AutoTranslationRegistry.translating(g,launchSource,launchTarget)).put("enabled",opts.optBoolean("translation")||opts.optBoolean("liveTranslation")).put("liveTranslation",opts.optBoolean("liveTranslation")).put("liveError",opts.optString("liveError","")).put("displayMode",opts.optString("displayMode","translated")).put("sourceLanguage",launchSource).put("targetLanguage",launchTarget);reply(out,200,"application/json",st.toString().getBytes(StandardCharsets.UTF_8),head);return;}if(rel.equals("translations.json")){reply(out,200,"application/json",dictionarySnapshot().body,head);return;}if(!rel.matches("[a-z-]+\\.js")){reply(out,404,"text/plain",new byte[0],head);return;}reply(out,200,"application/javascript",asset("tsumigeya-assist/"+rel),head);return;}
  if(p.equals("/__lx__/capture")&&method.equals("POST")){if(!token.equals(h.get("x-tsumigeya-token"))){reply(out,403,"text/plain",new byte[0],false);return;}int size=Integer.parseInt(h.getOrDefault("content-length","-1"));if(size<1||size>4*1024*1024){reply(out,413,"text/plain",new byte[0],false);return;}byte[] buf=new byte[size];int offset=0;while(offset<size){int n=in.read(buf,offset,size-offset);if(n<0)throw new EOFException();offset+=n;}JSONObject batch=new JSONObject(new String(buf,StandardCharsets.UTF_8));JSONArray items=batch.optJSONArray("texts");if(items==null)items=new JSONArray().put(batch.optString("text"));File save=new File(c.getFilesDir(),"capture/"+g.id+".jsonl");save.getParentFile().mkdirs();synchronized(this){if(save.length()<16L*1024*1024)try(OutputStream file=new FileOutputStream(save,true)){for(int j=0;j<Math.min(items.length(),100);j++){String t=items.optString(j);if(t.length()<=4096&&TranslationCore.useful(t))file.write((new JSONObject().put("text",t).toString()+"\n").getBytes(StandardCharsets.UTF_8));}}}reply(out,200,"text/plain",new byte[0],false);return;}
- if(p.startsWith("/__tsumigeya__/save/")||p.startsWith("/__tsumigeya__/wasm-save/")){if(!token.equals(h.get("x-tsumigeya-token"))){reply(out,403,"text/plain",new byte[0],head);return;}if(p.equals("/__tsumigeya__/wasm-save/list")){JSONArray a=new JSONArray();saveList(saves,saves,a);reply(out,200,"application/json",a.toString().getBytes(StandardCharsets.UTF_8),head);return;}String rel=p.startsWith("/__tsumigeya__/save/")?p.substring("/__tsumigeya__/save/".length()):p.substring("/__tsumigeya__/wasm-save/file/".length());File f=safePath(saves,rel);if(method.equals("PUT")){long size=Long.parseLong(h.getOrDefault("content-length","-1"));if(size<0||size>64L*1024*1024){reply(out,413,"text/plain",new byte[0],false);return;}f.getParentFile().mkdirs();File temp=File.createTempFile("save-",".tmp",f.getParentFile());try(OutputStream o=new FileOutputStream(temp)){byte[] b=new byte[65536];while(size>0){int n=in.read(b,0,(int)Math.min(b.length,size));if(n<0)throw new EOFException();o.write(b,0,n);size-=n;}}if(!temp.renameTo(f)){temp.delete();throw new IOException("Save error");}reply(out,200,"text/plain",new byte[0],false);return;}if(method.equals("DELETE")){if(f.isFile())f.delete();reply(out,200,"text/plain",new byte[0],false);return;}file(out,f,h,head);return;}
+ if(p.startsWith("/__tsumigeya__/save/")||p.startsWith("/__tsumigeya__/wasm-save/")){
+  serveSave(p,method,h,in,out,head);return;
+ }
  if(!method.equals("GET")&&!head){reply(out,405,"text/plain",new byte[0],false);return;}
  if(p.startsWith("/__tsumigeya__/easyrpg/")){String rel=p.substring("/__tsumigeya__/easyrpg/".length());if(rel.equals("index.html")){String html=new String(asset("easyrpg-shell.html"),StandardCharsets.UTF_8);String lang="window.__YURI_EASY_LANGUAGE__="+JSONObject.quote(easyTranslation==null?"":easyTranslation.lang)+";";html=html.replace("<head>","<head><script>window.__TSUMIGEYA_TOKEN__='"+token+"';"+lang+"</script><script>"+new String(asset("wasm-save-bridge.js"),StandardCharsets.UTF_8)+"</script><script>"+new String(asset("yuri-audio-bridge.js"),StandardCharsets.UTF_8)+"</script>");reply(out,200,"text/html",html.getBytes(StandardCharsets.UTF_8),head);return;}if(rel.equals("index.json")||rel.equals("games/default/index.json")){reply(out,200,"application/json",index,head);return;}if(rel.startsWith("games/default/")){String gamePath=rel.substring("games/default/".length());if(easyTranslation!=null){
  File font=easyTranslation.font(gamePath);if(font!=null&&font.isFile()){file(out,font,h,head);return;}byte[] translated=easyTranslation.resource(gamePath);if(translated!=null){reply(out,200,"text/plain; charset=utf-8",translated,head);return;}}

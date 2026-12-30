@@ -19,6 +19,8 @@ public final class GameSaveExportTest {
   try{GameSaveExport.write(eng,game,web,priv,out);throw new AssertionError("expected failure "+eng);}
   catch(IOException e){check(!out.exists(),"failed export creates no ZIP: "+eng);}
  }
+ static long fnv(byte[] bytes){long hash=0xcbf29ce484222325L;for(byte b:bytes)hash=(hash^(b&255))*0x100000001b3L;return hash;}
+ static byte[] wolfSlot(String key)throws IOException{ByteArrayOutputStream payload=new ByteArrayOutputStream();DataOutputStream p=new DataOutputStream(payload);byte[] name=key.getBytes(StandardCharsets.UTF_8);p.writeInt(Integer.reverseBytes(name.length));p.write(name);p.writeInt(0);p.writeInt(0);byte[] b=payload.toByteArray();ByteArrayOutputStream w=new ByteArrayOutputStream();DataOutputStream o=new DataOutputStream(w);o.writeInt(0x57435301);o.writeInt(Integer.reverseBytes((int)fnv(b)));o.write(b);return w.toByteArray();}
  static void run(File base)throws Exception{
   File game=new File(base,"game"),web=new File(game,"www"),priv=new File(base,"private");web.mkdirs();
   File out=new File(base,"out.zip");
@@ -50,6 +52,10 @@ public final class GameSaveExportTest {
   GameSaveExport.write("TyranoScript",game,web,priv,out);rows=contents(out);exact(rows,slots,sf);same(rows,slots,SAVE);same(rows,sf,OTHER);remove(priv);
   put(game,"save1.dat",SAVE);put(game,"custom/save2.dat",OTHER);put(game,"custom/gloval.sav",SAVE);put(game,"envdata",OTHER);put(game,"script.dat",OTHER);put(game,"Data/Save1.rvdata2",OTHER);
   GameSaveExport.write("NScripter",game,web,priv,out);rows=contents(out);exact(rows,"save1.dat","custom/save2.dat","custom/gloval.sav","envdata");same(rows,"custom/save2.dat",OTHER);
+  File origWolf=put(game,"Save/SaveData01.sav",SAVE);String slotKey="Save/SaveData01.sav",slotName=Long.toUnsignedString(fnv(slotKey.getBytes(StandardCharsets.UTF_8)))+".wcs";byte[] wcs=wolfSlot(slotKey);put(priv,slotName,wcs);put(priv,"files/state/custom.dat",OTHER);put(priv,"bad.wcs",SAVE);put(priv,"unrelated.txt",SAVE);
+  GameSaveExport.write(Game.WOLF,game,web,priv,out);rows=contents(out);exact(rows,slotName,"files/state/custom.dat");same(rows,slotName,wcs);check(Arrays.equals(Files.readAllBytes(origWolf.toPath()),SAVE),"WOLF export leaves Windows SAV untouched");
+  File restore=new File(base,"restoredWolf"),stage=new File(base,"tempWolf");try(InputStream in=new FileInputStream(out)){WolfSave.restore(in,restore,stage);}check(WolfSave.validSlot(new File(restore,slotName)),"WOLF valid checksummed slot restored");check(Arrays.equals(Files.readAllBytes(new File(restore,"files/state/custom.dat").toPath()),OTHER),"WOLF private generated save data restored");
+  byte[] corrupt=wcs.clone();corrupt[corrupt.length-1]^=1;put(restore,slotName,corrupt);check(!WolfSave.validSlot(new File(restore,slotName)),"WOLF rejects corrupt slot checksum");put(priv,slotName,corrupt);try{GameSaveExport.write(Game.WOLF,game,web,priv,new File(base,"invalid-wolf.zip"));throw new AssertionError("corrupt WOLF slot silently skipped");}catch(IOException expected){check(expected.getMessage().contains("checksum")&&!new File(base,"invalid-wolf.zip").exists(),"WOLF refuses partial export if recognized slot checksum failed");}remove(priv);remove(new File(game,"Save"));
   // Symlink and invalid path cannot leak another game's save.
   File secret=put(base,"outside/save99.dat",OTHER);Files.createSymbolicLink(new File(game,"linked").toPath(),secret.getParentFile().toPath());
   GameSaveExport.write("NScripter",game,web,priv,out);rows=contents(out);check(rows.size()==4&&!rows.containsKey("linked/save99.dat"),"symlink escape ignored");

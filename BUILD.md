@@ -5,17 +5,23 @@ Toàn bộ mã nguồn văn bản có thể xem ngay tại repository. Tài nguy
 
 ## Build
 
-- Android SDK platform 35, build-tools 35.0.0; JDK 17+; Gradle wrapper 8.9; Android Gradle plugin 8.7.3.
+- Android SDK platform 35, build-tools 35.0.0; JDK 17+; Gradle wrapper 8.9; Android Gradle plugin 8.7.3. Embedded WOLF uses Kotlin 2.0.21, NDK 28.0.13004108 and CMake 3.22.1 (`sdkmanager "ndk;28.0.13004108" "cmake;3.22.1"`).
 - Create `local.properties` with `sdk.dir=/path/to/android-sdk` or set `ANDROID_HOME`.
 - `./build.sh` creates a development keystore if none is present and packages the signed release APK. For an existing install, keep the same private signing key. To sign with a privately held release key, set the environment variables `YURI_SIGNING_STORE`, `YURI_SIGNING_STORE_PASSWORD`, `YURI_SIGNING_ALIAS` and `YURI_SIGNING_KEY_PASSWORD` before building. Never commit these values or the private keystore. The source ZIP does not include a signing key. For lint run `./gradlew lintVitalRelease` separately. Prebuilt runtime libraries are included; see license/provenance.
 - `./tests/run-jvm.sh` uses `ANDROID_JAR`, `ECJ_JAR` (ECJ 3.39.0), `JSON_JAR` (org.json 20240303). Fixtures contain no commercial game files.
+
+## WOLF RPG native module (embedded)
+
+`:wolf-runtime` is a library in the main Yuri APK (not a separate install). Android 11/API30+ is required to launch WOLF only; existing engines retain minSdk26. `./gradlew :wolf-runtime:assembleRelease` builds the library, and the main release build compiles and packages `libwolf_android.so` automatically. The source pins and notices are in `wolf-runtime/README.md` and `wolf-runtime/NOTICE.md`; the upstream LZ4 and nlohmann/json dependency archives are verified by SHA-256. Run `bash tests/run-wolf-core.sh` for independent synthetic native regressions. The optional environment `WOLF_LZ4_ZIP` points to a local verified LZ4 archive. No game file or Windows executable is a build input.
+
+Save ZIP exports WCS and private overlay files, not a Windows save conversion. Game compatibility and frame pacing are experimental; device rendering/playback requires separate testing. The runtime does not provide WOLF translation or Trainer yet.
 
 ## Ren'Py native companion build
 The companion is an independent Android application module (`:renpy-plugin`) so Ren'Py's SDL runtime cannot conflict with mkxp-z or ONScripter. Run `./build-renpy-plugin.sh` or `python3 tools/prepare-renpy-native.py` followed by `./gradlew :renpy-plugin:packageRelease`. The preparation script downloads pinned, verified public upstream engine assets and repacks only ARM64. It does not include game files. Sign both APKs with the same private key. Install both APKs, grant the plugin storage permission, and launch a shared-folder game from Yuri. Version selection supports listed engines only; device testing is still required. See third_party/renplay-native/NOTICE.md for source and license provenance.
 
 ## Install and play
 
-1. Install `Yuri-VNSVault-v0.2.22-arm64.apk` on Android 8+ (ARM64). Package: `yuri.vnsvault.vn`. Project policy: keep `versionCode = 1` in both Gradle and the manifest; increment only `versionName`. Android rejects a normal downgrade from a higher versionCode and cannot upgrade an installation signed with a different key. Export games, saves and dictionaries before removing the old build.
+1. Install `Yuri-VNSVault-v<version>-arm64.apk` on Android 8+ (ARM64). Package: `yuri.vnsvault.vn`. Project policy: keep `versionCode = 1` in both Gradle and the manifest; increment only `versionName`. Android rejects a normal downgrade from a higher versionCode and cannot upgrade an installation signed with a different key. Export games, saves and dictionaries before removing the old build.
 2. The default copy/import destination for all engines is `/storage/emulated/0/Download/Yuri VNSVault`. Grant storage access when prompted. Existing linked folders remain in place. Use the toolbar **+** to link a game folder directly, copy a folder, or import ZIP/7z/RAR or a compatible MV/MZ/Ren’Py APK. APK import extracts compatible game assets, never executes the APK itself. Review detected entries before adding. **Quét thư mục game** can select a game collection, rescan the last selected folder, scan standard Games folders on internal/SD storage with permission, or scan app-managed Games; direct linking reads the files without copying. Grant all-files access only if choosing direct access.
 3. Select a game's gallery card for detail. Use Start game, Save or Assistance. Runtime management lists install state. EasyRPG native SDL3, mkxp-z SDL2 and ONScripter are packaged as separate native libraries in the main APK. EasyRPG uses a private Java/JNI namespace and process. Ren'Py PC requires the companion signed Yuri Ren'Py Plugin APK, which bundles eight local ARM64 engines. Supply legally owned RTP files for games requiring them.
 4. For translation choose Assistance → translation, or the translation destination; enable translation/trainer independently before launch. The original game source is not changed by live helper scripts. Save edits do change the imported save and create a backup.

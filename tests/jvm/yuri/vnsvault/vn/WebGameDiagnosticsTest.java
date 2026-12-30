@@ -12,6 +12,10 @@ public final class WebGameDiagnosticsTest {
     public static void main(String[] args)throws Exception{
         File root=Files.createTempDirectory("web-report").toFile(),dir=new File(root,"web-game-diagnostics");
         ok(!hasReport(root,"tyrano-fixture")&&report(root,"tyrano-fixture").equals(MISSING)&&!dir.exists(),"Web diagnostics missing report is explicit and read-only");
+        String origin="http://127.0.0.1:24567",slot=origin+"/__tsumigeya__/save/common.rpgsave";
+        ok(expectedMissingSave(false,404,"GET",slot,origin)&&expectedMissingSave(false,404,"HEAD",origin+"/__tsumigeya__/save/file1.rmmzsave.bak",origin),"Only normal same-origin missing MV/MZ slots are ignored");
+        ok(!expectedMissingSave(false,404,"GET",origin+"/img/missing.png",origin)&&!expectedMissingSave(false,404,"PUT",slot,origin)&&!expectedMissingSave(true,404,"GET",slot,origin)&&!expectedMissingSave(false,500,"GET",slot,origin),"Real missing assets and save write/server/main-document errors remain visible");
+        ok(!expectedMissingSave(false,404,"GET",slot.replace(":24567",":24568"),origin)&&!expectedMissingSave(false,404,"GET",slot.replace("127.0.0.1","example.com"),origin)&&!expectedMissingSave(false,404,"GET",origin+"/__tsumigeya__/save/../foo.rpgsave",origin),"Other ports, remote origins and traversing paths are never suppressed");
         Session first=begin(root,"tyrano-fixture",RuntimeKind.TYRANO_ASAR,37,"0.2.57",111);
         first.stage(Stage.SERVER_READY);first.stage(Stage.LAUNCH_CHECKED);first.stage(Stage.WEBVIEW_CREATED);first.stage(Stage.COOKIE_READY);
         first.stage(Stage.PAGE_LOADING);first.stage(Stage.PAGE_FINISHED);first.stage(Stage.TYRANO_READY);

@@ -19,6 +19,7 @@ java -jar "$ECJ_JAR" -source 17 -target 17 -encoding UTF-8 -nowarn -cp "build/te
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.MvLocaleBootTest
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.MvNodeCompatTest
 node tests/mv-node-compat-test.js
+node tests/mv-custom-save-test.js
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.EasyRpgPatchWriterTest
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.EasyRpgWebPolicyTest
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.NativePathTest
@@ -85,7 +86,7 @@ java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.SavedTr
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.RenpySavedLaunchTest
 
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.RgssPatchWriterTest
-java -jar "$ECJ_JAR" -source 17 -target 17 -encoding UTF-8 -nowarn -cp "build/test:$JSON_JAR:build/android-stubs.jar" -d build/test src/main/java/yuri/vnsvault/vn/{RgssSaveBackup,GameSaveExport}.java tests/{RgssCustomSaveBackupTest,GameSaveExportTest}.java
+java -jar "$ECJ_JAR" -source 17 -target 17 -encoding UTF-8 -nowarn -cp "build/test:$JSON_JAR:build/android-stubs.jar" -d build/test src/main/java/yuri/vnsvault/vn/{RgssSaveBackup,GameSaveExport,WolfSave}.java tests/{RgssCustomSaveBackupTest,GameSaveExportTest}.java
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.RgssCustomSaveBackupTest
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.GameSaveExportTest
 
@@ -125,6 +126,7 @@ java -cp build/test yuri.vnsvault.vn.WebHeldKeysTest
 java -cp "$JSON_JAR:build/android-stubs.jar:build/test" yuri.vnsvault.vn.BackgroundGameImportTest
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.TyranoLiveLaunchTest
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.WebGameDiagnosticsTest
+java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.WebSaveTransactionTest
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.OnsScriptTest "$PWD/build/test/ons-fixture.bin"
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.OnsLiveTranslationTest
 bash tests/run-ons-saved.sh "$PWD/build/test/ons-fixture.bin" "$PWD/build/test/ons-native-export"

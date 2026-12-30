@@ -25,6 +25,18 @@ final class WebGameDiagnostics {
 
     static boolean isMvMz(Game g){return g!=null&&("RPG Maker MV".equals(g.engine)||"RPG Maker MZ".equals(g.engine));}
     static boolean supports(Game g){return g!=null&&(isMvMz(g)||"TyranoScript".equals(g.engine)||"RPG Maker 2000/2003".equals(g.engine));}
+    // A missing MV/MZ slot is the save bridge's normal "not present"
+    // response. Only exclude a 404 for its own same-origin GET/HEAD; never
+    // hide missing assets, remote requests, save write failures or main pages.
+    static boolean expectedMissingSave(boolean main,int status,String method,String url,String origin){
+        if(main||status!=404||!("GET".equals(method)||"HEAD".equals(method))||url==null||origin==null)return false;
+        try{
+            java.net.URI request=java.net.URI.create(url),local=java.net.URI.create(origin);
+            if(!"http".equals(local.getScheme())||!"127.0.0.1".equals(local.getHost())||local.getPort()<1||!Objects.equals(request.getScheme(),local.getScheme())||!Objects.equals(request.getHost(),local.getHost())||request.getPort()!=local.getPort()||request.getUserInfo()!=null||request.getQuery()!=null||request.getFragment()!=null)return false;
+            String path=request.getPath(),prefix="/__tsumigeya__/save/";if(path==null||!path.startsWith(prefix))return false;
+            String name=path.substring(prefix.length());return !name.contains("/")&&!name.contains("\\")&&name.matches("(?i)[^.][^/]{0,220}\\.(?:rpgsave|rmmzsave)(?:\\.bak)?");
+        }catch(IllegalArgumentException e){return false;}
+    }
     private static boolean rpg(RuntimeKind k){return k==RuntimeKind.RPG_MV||k==RuntimeKind.RPG_MZ;}
     static Session begin(Context c,Game g){
         if(!supports(g))return null;
