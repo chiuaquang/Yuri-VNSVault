@@ -40,8 +40,10 @@ public final class WorkshopCacheTest{
   check(!reopened.migrated&&reopened.rejected.contains("Internal comment")&&reopened==WorkshopCache.readCompatible(dir,"game-old","RPG Maker VX Ace","en"),"Reopen reuses filtered migrated catalog and keeps excluded keys");
   File mv=new File(dir,"catalog-v2/mv-old.json");mv.getParentFile().mkdirs();
   Files.write(mv.toPath(),new JSONObject().put("Start game","Map001.json/event 401/0").put("Not a dialogue","Map001.json/event 355/0").put("Face name","Map001.json/event 101/0").put("Speaker name","Map001.json/event 101/4").toString().getBytes("UTF-8"));
-  TranslationCore.Catalog mvCache=WorkshopCache.readCompatible(dir,"mv-old","RPG Maker MV","auto");
-  check(mvCache.context.size()==2&&mvCache.rejected.size()==2,"MV old cache retains visible dialogue/speaker and blocks scripts/face assets");
+  check(WorkshopCache.readCompatible(dir,"mv-old","RPG Maker MV","auto")==null&&mv.isFile(),"Old MV root-only catalog triggers source-aware rescan and stays on disk");
+  TranslationCore.Catalog mvCache=WorkshopCache.readCatalog(mv);
+  check(mvCache.context.size()==2&&mvCache.rejected.size()==2,"MV legacy cache parser still blocks scripts/face assets");
+  check(!WorkshopCache.catalogFile(dir,"mv-old","RPG Maker MV","auto").equals(WorkshopCache.catalogFile(dir,"mv-old","RPG Maker MV","en")),"MV cache is scoped to source language");
   File renOld=new File(dir,"catalog-v5/ren-en.json");renOld.getParentFile().mkdirs();
   Files.write(renOld.toPath(),new JSONObject().put("Truncated phrase","tl/english/script.rpy:9").toString().getBytes("UTF-8"));
   File renDict=TranslationLanguage.dictionary(dir,"ren","en","vi");ManualDictionary.update(renDict,"Previously translated phrase","Câu đã dịch");

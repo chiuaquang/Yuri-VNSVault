@@ -128,6 +128,7 @@ public final class AllEngineExportTest {
   try{for(String e:Arrays.asList("RPG Maker MV","RPG Maker MZ"))mv(base,privateFiles,e);
    for(String e:Arrays.asList("RPG Maker XP","RPG Maker VX","RPG Maker VX Ace"))rgss(base,privateFiles,e);
    tyrano(base,privateFiles);easy(base,privateFiles);ons(base,privateFiles);repeatedCoverage(base);
+   MvLocalizedDataTest.run(base);
    if(args.length>0){
     File root=root(base,"ONS native parser");Game g=new Game("Parser","NScripter",root,"0.txt");
     put(new File(root,"0.txt"),";mode800\n*define\ngame\n*start\n"+JP+"@\nmov $1,\"Internal string\"\nend\n");

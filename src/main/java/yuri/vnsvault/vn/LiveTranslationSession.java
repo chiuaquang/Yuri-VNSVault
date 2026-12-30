@@ -147,7 +147,7 @@ final class LiveTranslationSession implements Closeable {
    LinkedHashMap<String,String> dict=ManualDictionary.update(file,original,translated);
    cache.clear();cache.putAll(dict);translatedValues.clear();translatedValues.addAll(dict.values());
    if(backupFile!=null)try{yuri.vnsvault.shared.TranslationStorage.write(backupFile,new JSONObject(dict).toString());}catch(Exception ignored){}
-   if(patchGame!=null&&patchDirectory!=null)MvPatchWriter.request(patchGame,patchDirectory,dict);requestNativePatch();
+   if(patchGame!=null&&patchDirectory!=null)MvPatchWriter.request(patchGame,patchDirectory,dict,source);requestNativePatch();
    return dict;
   }finally{lock.unlock();}
  }
@@ -265,7 +265,7 @@ final class LiveTranslationSession implements Closeable {
    // The atomic merge already read and validated the durable dictionary. Reuse
    // its result rather than parsing the whole JSON a second time for every line.
    cache.clear();cache.putAll(merged);translatedValues.clear();translatedValues.addAll(merged.values());diskStamp=file.lastModified();diskSize=file.length();
-   if(patchGame!=null&&patchDirectory!=null)MvPatchWriter.request(patchGame,patchDirectory,cache);requestNativePatch();
+   if(patchGame!=null&&patchDirectory!=null)MvPatchWriter.request(patchGame,patchDirectory,cache,source);requestNativePatch();
   }
   scheduleMirror();
  }

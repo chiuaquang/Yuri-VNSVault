@@ -17,7 +17,7 @@ final class FilesUtil {
  // A user-selected SAF descriptor often represents a regular, seekable file.
  // Read it directly rather than copying multi-gigabyte archives into cache.
  static File extractArchive(Context c,Uri uri,File dest,char[] password)throws Exception {
-  String suffix=archiveSuffix(name(c,uri));android.os.ParcelFileDescriptor descriptor=null;
+  String suffix=archiveSuffix(name(c,uri));android.os.ParcelFileDescriptor descriptor=null;long expectedCopySize=-1;
   if(suffix.equals(".asar")){
    File source=DirectFolder.resolve(c,uri);
    if(source!=null&&source.isFile()&&source.canRead()){return Asar.copyContainer(source,Asar.companion(source),dest);}
@@ -32,7 +32,11 @@ final class FilesUtil {
      if(size>ArchivePath.MAX_BYTES)throw new IOException("Tệp nhập quá lớn");
      try(FileInputStream probe=new FileInputStream(fd)){seekable=probe.getChannel().size()==size;}catch(Exception unavailable){}
     }
-    if(seekable){return decodeFile(fd,suffix,dest,password);}
+    if(seekable){
+     if(!suffix.equals(".rar"))return decodeFile(fd,suffix,dest,password);
+     if(trySeekableRar(fd,dest,password))return null;
+     expectedCopySize=size;
+    }
    }
   }finally{if(descriptor!=null)try{descriptor.close();}catch(IOException ignored){}}
   try(InputStream in=c.getContentResolver().openInputStream(uri)){
@@ -43,10 +47,31 @@ final class FilesUtil {
    File archive=File.createTempFile("game-",suffix,c.getCacheDir());
    try{
     phase("Đang đọc tệp nén từ nguồn không hỗ trợ truy cập trực tiếp");
-    try(OutputStream out=new FileOutputStream(archive)){byte[] b=new byte[FastZipGameImport.BUFFER];long total=0;int count;while((count=in.read(b))!=-1){ImportProgress.bytes(count);total+=count;if(total>ArchivePath.MAX_BYTES)throw new IOException("Tệp nhập quá lớn");out.write(b,0,count);}}
+    copyArchive(in,archive,expectedCopySize);
     phase("Đang giải nén");return decodeFile(archive,suffix,dest,password);
    }finally{archive.delete();}
   }
+ }
+ // Some SAF providers advertise a seekable descriptor but cannot deliver all
+ // RAR metadata correctly through /proc/self/fd. Retry once via a newly opened
+ // stream only after a verified preflight header failure and zero output.
+ static boolean trySeekableRar(File archive,File dest,char[] password)throws Exception{
+  try{decodeFile(archive,".rar",dest,password);return true;}
+  catch(ArchiveHeaderFailure e){String[] existing=dest.list();if(existing==null||existing.length!=0)throw e;return false;}
+ }
+ static void copyArchive(InputStream in,File archive,long expected)throws IOException{
+  byte[] b=new byte[FastZipGameImport.BUFFER];long total=0;int count;
+  if(expected>0)ImportProgress.expect(expected);
+  try(OutputStream out=new FileOutputStream(archive)){
+   while((count=in.read(b))!=-1){
+    ImportProgress.bytes(count);total+=count;
+    if(total>ArchivePath.MAX_BYTES)throw new IOException("Tệp nhập quá lớn");
+    if(expected>0&&total>expected)throw new IOException("Nguồn RAR thay đổi kích thước trong lúc đọc; hãy chọn lại tệp.");
+    out.write(b,0,count);
+   }
+  }
+  if(expected>0&&total!=expected)throw new IOException("RAR chưa tải đầy đủ: đã đọc "+total+" / "+expected+" byte. Hãy tải lại tệp.");
+  if(expected>0)ImportProgress.finish();
  }
  static void phase(String text){ImportProgress p=ImportProgress.CURRENT.get();if(p!=null)p.phase(text);}
  static void decoder(String name,File archive,File dest,char[] password,boolean acceptsPassword)throws Exception{

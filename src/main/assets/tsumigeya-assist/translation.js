@@ -77,7 +77,7 @@
         }
         assist.safeText=safeText;assist.safePair=safePair;
         dictionary=cleanDictionary(dictionary);
-        var dictionarySize=Object.keys(dictionary).length;
+        var dictionarySize=Object.keys(dictionary).length,templateMemo=new Map();
         function indexEntry(key,value) {
             if (typeof value !== 'string') return;
             targets[value] = true;
@@ -87,13 +87,18 @@
                 if(has.call(dictionary,core)&&dictionary[core].replace(/^[ \t]+|[ \t]+$/g,'')!==v||has.call(trimmed,core)&&trimmed[core]!==v)trimmed[core]=null;
                 else trimmed[core]=v;
             }else if(has.call(trimmed,key)&&trimmed[key]!==v)trimmed[key]=null;
-            if (key.indexOf('%') < 0 || !/%\d+/.test(key) || !/%\d+/.test(value)) return;
-            var parts = key.split(/(%\d+)/), names = [], pattern = '^';
+            // RPG Maker and custom localization tables substitute numbered
+            // parameters at runtime. Reuse a saved translation for the expanded
+            // text rather than translating the same template on every value.
+            var placeholder=/(?:%\d+|<value\d*>)/;
+            if(!placeholder.test(key)||!placeholder.test(value))return;
+            var parts=key.split(/(%\d+|<value\d*>)/),names=[],pattern='^';
             // Prevent pathological template regexes from freezing the render
             // thread. Exact dictionary lookups are unaffected.
             if(key.length>512||parts.length>9)return;
+            for(var i=2;i<parts.length-1;i+=2)if(!parts[i])return; // ambiguous adjacent values
             for(var i=0;i<parts.length;i++){
-                if(/^%\d+$/.test(parts[i])){names.push(parts[i]);pattern+='([\\s\\S]+?)';}
+                if(/^(?:%\d+|<value\d*>)$/.test(parts[i])){names.push(parts[i]);pattern+='([\\s\\S]+?)';}
                 else pattern+=parts[i].replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
             }
             try{templates.push({re:new RegExp(pattern+'$'),names:names,target:value,length:key.length,prefix:parts[0],suffix:parts[parts.length-1]});}catch(e){}
@@ -101,7 +106,7 @@
         function reindex() {
             targets=Object.create(null);trimmed=Object.create(null);templates=[];
             Object.keys(dictionary).forEach(function(key){indexEntry(key,dictionary[key]);});
-            templates.sort(function(a,b){return b.length-a.length;});
+            templates.sort(function(a,b){return b.length-a.length;});templateMemo.clear();
         }
         reindex();
 
@@ -232,21 +237,28 @@
             var compact=false;
             Object.keys(missing).forEach(function(text){if(has.call(dictionary,text)||targets[text]){delete missing[text];compact=true;dirty=true;}});
             if(compact){var kept=[];for(var i=missingHead;i<missingOrder.length;i++)if(missing[missingOrder[i]])kept.push(missingOrder[i]);missingOrder=kept;missingHead=0;}
-            lookupMemo.clear();
+            lookupMemo.clear();templateMemo.clear();
             if(refresh&&assist.translationReady)refreshLoaded();
             if(window.__YuriLive&&window.__YuriLive.dictionaryChanged)window.__YuriLive.dictionaryChanged();
         }
 
         function fromTemplate(text) {
+            if(templateMemo.has(text))return templateMemo.get(text);
+            function memo(value){if(text.length<=512){templateMemo.set(text,value);if(templateMemo.size>512)templateMemo.delete(templateMemo.keys().next().value);}return value;}
             for (var i = 0; i < templates.length; i++) {
                 var template=templates[i];if(template.prefix&&!text.startsWith(template.prefix)||template.suffix&&!text.endsWith(template.suffix))continue;var match=template.re.exec(text);
                 if (!match) continue;
-                return template.target.replace(/%(\d+)/g, function (whole, number) {
-                    var slot = template.names.indexOf('%' + number);
-                    return slot >= 0 ? match[slot + 1] : whole;
-                });
+                // Repeated placeholders represent one value; reject a match
+                // where that position differs instead of inventing a value.
+                var values=Object.create(null),valid=true;
+                function slotName(name){return name==='<value>'?'<value1>':name;}
+                template.names.forEach(function(name,n){var slot=slotName(name),actual=match[n+1];if(has.call(values,slot)&&values[slot]!==actual)valid=false;else values[slot]=actual;});
+                if(!valid)continue;
+                return memo(template.target.replace(/%\d+|<value\d*>/g,function(whole){
+                    var slot=slotName(whole);return has.call(values,slot)?values[slot]:whole;
+                }));
             }
-            return null;
+            return memo(null);
         }
 
         function exactStored(text) {
@@ -417,7 +429,7 @@
         assist.replaceDictionary = function (next) { if (next && !Array.isArray(next) && typeof next === "object") addDictionary(next); };
         assist.dictionaryCount = function () { return dictionarySize; };
         assist.exactText = exactStored;
-        assist.knownText = function(text) { var saved=exactStored(text);if(saved!==null)return saved;if(targets[text]||typeof text==='string'&&targets[text.replace(/^[ \t]+|[ \t]+$/g,'')])return text;return null; };
+        assist.knownText = function(text) { var saved=exactStored(text);if(saved!==null)return saved;if(targets[text]||typeof text==='string'&&targets[text.replace(/^[ \t]+|[ \t]+$/g,'')])return text;return templates.length&&typeof text==='string'&&text.length<=4096&&safeText(text)?fromTemplate(text):null; };
         assist.mergeDictionary = function(next) { if(!next||Array.isArray(next)||typeof next!=="object")return;addDictionary(next,false); };
         assist.flushMissing = function () { if(window.TsumigeyaIOSBridge) window.TsumigeyaIOSBridge.syncMissing(Object.keys(missing)); };
         assist.wrapText = wrapText;

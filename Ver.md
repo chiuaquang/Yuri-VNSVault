@@ -2,6 +2,17 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
+## 0.2.69 — Tương thích game, Việt hóa và xuất save
+- MV/MZ: nhận dữ liệu đa ngôn ngữ theo thư mục data_<ngôn ngữ> (21 mã nguồn và alias); Auto quét mọi bộ hợp lệ, nguồn cụ thể ưu tiên bộ tương ứng. Xuất đúng cấu trúc thư mục và đối chiếu từng vị trí, không ghi đè file game.
+- Đọc đúng JSON UTF-8 có BOM; không xuất JSON dạng scalar bị lỗi. Bảng N_Localize chỉ dịch trường str theo ngôn ngữ, giữ nguyên khóa jp và danh mục name. Với mẫu MV có lng.txt, đọc đúng ngôn ngữ hiện có hoặc nguồn đã chọn khi chạy qua Android, không giả lập quyền Node.
+- Xuất ZIP save tại Chi tiết tác phẩm → Lưu game cho 9 engine native và Ren’Py Web; giữ file gốc, cấu trúc khôi phục và thông tin slot, kiểm tra bản sao trước khi lưu. HTML5 tùy game chưa có định dạng save chung.
+- MV/MZ: cài hook Việt hóa sau khi plugin game đã được nạp, trước lúc engine bắt đầu; giữ thẻ WordWrap và mã hiển thị gốc khi dùng bản dịch đã lưu.
+- RAR: nếu descriptor Android báo lỗi header ngay trước giải nén, thử đọc lại đúng một lần qua luồng tệp có kiểm tra kích thước. Không ghi đè dữ liệu đã giải nén hoặc bỏ qua mật khẩu.
+- MV: bổ sung lớp tương thích fs/path/process giới hạn cho dạng plugin enc_lv2d đã xác minh, dùng tài nguyên và ghi công gốc; giữ WebView là trình duyệt, không mở quyền hệ thống, không vô hiệu hóa kiểm tra của game. Nhật ký giải thích các API Node/NW.js chưa được hỗ trợ. Chưa xác nhận gameplay đầy đủ trên Android.
+- MV/MZ/Tyrano WebView: giữ riêng trạng thái phím vật lý/ảo, nhả đúng chủ sở hữu cuối cùng, giải phóng phím khi mất focus và khôi phục toàn màn hình.
+- ONS/NScripter: giữ đúng ID ngón tay, giải phóng input khi hủy/chuyển nền và tránh đợi GL sai thời điểm khi có tác vụ lưu; khôi phục toàn màn hình sau hộp thoại.
+- Cảm ơn **Huc_Zenith (Discord)** đã báo lỗi và **Yae Doro (Telegram)** đã đề xuất tính năng xuất save game.
+
 ## 0.2.68 — Xuất bản dịch Auto cho mọi engine
 - Lấy lại từ điển nguồn–đích đã lưu ở thời điểm bấm xuất, không dùng danh sách cũ đang mở trong Xưởng Việt hóa, không gọi model dịch lại.
 - MV/MZ xuất data JSON; XP/VX/VX Ace xuất Data gốc (.rxdata/.rvdata/.rvdata2); EasyRPG xuất ZIP LCF thật (.lmu/.ldb/.lmt và INI UTF-8); Tyrano thống nhất quét và xuất .ks từ thư mục lồng và ASAR; ONScripter/NScripter bổ sung xuất script .txt/.dat trực tiếp và ZIP.

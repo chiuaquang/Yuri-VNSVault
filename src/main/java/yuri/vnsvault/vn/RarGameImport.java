@@ -29,6 +29,7 @@ final class RarGameImport {
  }
  static void extract(File rar,File dest,char[] password)throws IOException{
   ArchiveOptions options=ArchiveOptions.builder().password(password).maxDictionarySize(256L*1024*1024).build();
+  boolean writing=false;
   try(Archive archive=new IndexedArchive(rar,options)){
    if((password==null||password.length==0)&&archive.isPasswordProtected())throw new ArchivePasswordRequired(false);
    List<FileHeader> files=archive.getFileHeaders();if(files.size()>ArchivePath.MAX_ENTRIES)throw new IOException("RAR quá nhiều tệp");
@@ -36,6 +37,9 @@ final class RarGameImport {
    for(FileHeader h:files){
     ImportProgress.check();if(h.isDirectory()&&("./".equals(h.getFileName())||".".equals(h.getFileName())))continue;String name=ArchivePath.checked(h.getFileName(),true);
     if(!names.add(name))throw new IOException("RAR có đường dẫn trùng");
+    // Junrar can defer a broken FILE header CRC to extraction. Reject in preflight
+    // so a provider-stream retry can never overwrite partially extracted files.
+    if(h.isBrokenHeader())throw new CorruptHeaderException("RAR file header CRC mismatch");
     if(h.isSplitBefore()||h.isSplitAfter())throw new IOException("RAR chia nhiều phần chưa hỗ trợ nhập trực tiếp");
     boolean unix=h.getHostOS()==HostSystem.unix||h.getRar5HostOS()==Rar5HostOS.UNIX;
     int mode=h.getFileAttr()&0170000;
@@ -47,6 +51,7 @@ final class RarGameImport {
     }
    }
    ImportProgress.expect(total);
+   writing=true;
    for(FileHeader h:files){
     ImportProgress.check();if(h.isDirectory()&&("./".equals(h.getFileName())||".".equals(h.getFileName())))continue;String name=ArchivePath.checked(h.getFileName(),true);
     if(h.isDirectory()){ArchivePath.ensureDirectory(ArchivePath.destination(dest,name));continue;}
@@ -62,7 +67,7 @@ final class RarGameImport {
    }
    ImportProgress.finish();
   }catch(WrongPasswordException|InitDeciphererFailedException e){throw new ArchivePasswordRequired(password!=null);}
-  catch(CorruptHeaderException e){if(password!=null)throw new ArchivePasswordRequired(true);throw new IOException("RAR bị lỗi header");}
+  catch(CorruptHeaderException e){if(password!=null)throw new ArchivePasswordRequired(true);if(!writing)throw new ArchiveHeaderFailure("RAR bị lỗi header",e);throw new IOException("RAR bị lỗi header",e);}
   catch(CrcErrorException e){if(password!=null)throw new ArchivePasswordRequired(true);throw new IOException("RAR bị lỗi CRC");}
   catch(UnsupportedDictionarySizeException e){throw new IOException("RAR dùng từ điển nén quá lớn (giới hạn 256 MB) cho bộ nhớ Android.");}
   catch(UnsupportedRarEncryptedException e){throw new IOException("Kiểu mã hóa RAR này chưa được hỗ trợ");}

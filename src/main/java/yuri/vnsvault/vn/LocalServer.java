@@ -9,6 +9,17 @@ final class LocalServer implements Closeable {
  }
  private final Object dictionaryLock=new Object(),liveLock=new Object();private volatile DictionarySnapshot snapshot;
  private final CaseIndex tyranoAssetIndex=new CaseIndex();
+ private MvNodeCompat mvNode;
+ private boolean mvNodeChecked;
+ private synchronized MvNodeCompat mvNodeCompat()throws IOException{
+  if(!mvNodeChecked){
+   if(packed==null&&g.engine.equals("RPG Maker MV")&&MvNodeCompat.supported(content))
+    mvNode=new MvNodeCompat(content,c.getFilesDir(),g.id);
+   mvNodeChecked=true;
+  }
+  return mvNode;
+ }
+
  private long liveGeneration;
  int cachedDictionaryCount(){DictionarySnapshot s=snapshot;return s==null?-1:s.count;}
  DictionarySnapshot dictionarySnapshot()throws Exception{
@@ -63,7 +74,7 @@ final class LocalServer implements Closeable {
     File catalog=WorkshopCache.catalogFile(c.getFilesDir(),g.id,g.engine,launchSource);
     if(catalog.isFile())new Thread(()->{try{TranslationCore.Catalog rows=WorkshopCache.readCatalog(catalog);if(rows!=null&&next.enabled)next.offerCatalogSource(rows.context.keySet());}catch(Exception ignored){}},"live-language-context").start();
    }
-   try{if(AssistConfig.nativeScenario(g))next.configureNativePatch(g,AssistConfig.downloads());else {next.backupFile=AssistConfig.backupFile(c,g);if(g.engine.startsWith("RPG Maker M")){next.patchDirectory=AssistConfig.mvPatchDirectory(c,g);next.patchGame=g;if(next.file.isFile())MvPatchWriter.request(g,next.patchDirectory,next.cache);}}}catch(Exception ignored){}
+   try{if(AssistConfig.nativeScenario(g))next.configureNativePatch(g,AssistConfig.downloads());else {next.backupFile=AssistConfig.backupFile(c,g);if(g.engine.startsWith("RPG Maker M")){next.patchDirectory=AssistConfig.mvPatchDirectory(c,g);next.patchGame=g;if(next.file.isFile())MvPatchWriter.request(g,next.patchDirectory,next.cache,next.source);}}}catch(Exception ignored){}
    synchronized(liveLock){if(!running||liveGeneration!=ticket||!pairCurrent())return false;live=next;liveStartupError="";installed=true;}
    return true;
   }finally{if(!installed)next.close();}
@@ -143,6 +154,17 @@ final class LocalServer implements Closeable {
 
  static String line(InputStream i)throws IOException{ByteArrayOutputStream b=new ByteArrayOutputStream();int x;while((x=i.read())!=-1&&x!='\n'){if(x!='\r')b.write(x);if(b.size()>16384)throw new IOException();}return x==-1&&b.size()==0?null:b.toString("UTF-8");}
  void handle(Socket s){try(Socket sock=s){s.setSoTimeout(15000);InputStream in=new BufferedInputStream(s.getInputStream());ResponseOutput out=new ResponseOutput(new BufferedOutputStream(s.getOutputStream()));boolean head=false;try{String line=line(in);if(line==null)return;String[] req=line.split(" ");if(req.length<2){reply(out,400,"text/plain; charset=utf-8","Yêu cầu HTTP không hợp lệ".getBytes(StandardCharsets.UTF_8),false);return;}Map<String,String> h=new HashMap<>();for(int n=0;n<100;n++){String l=line(in);if(l==null||l.isEmpty())break;int p=l.indexOf(':');if(p>0)h.put(l.substring(0,p).toLowerCase(Locale.ROOT),l.substring(p+1).trim());}String method=req[0];head=method.equals("HEAD");if(!("127.0.0.1:"+g.port).equals(h.get("host"))||(!req[1].endsWith("?session="+token)&&!validCookie(h.getOrDefault("cookie","")))){reply(out,403,"text/plain",new byte[0],head);return;}String raw=req[1].split("\\?",2)[0];String p=URLDecoder.decode(raw.replace("+","%2B"),"UTF-8");if(p.contains("\u0000")||p.contains("\\")){reply(out,403,"text/plain",new byte[0],head);return;}
+ if(p.equals("/__yuri_assist__/mv-node")){
+  if(!method.equals("POST")||!token.equals(h.get("x-tsumigeya-token"))){reply(out,403,"text/plain",new byte[0],false);return;}
+  MvNodeCompat compat=mvNodeCompat();
+  if(compat==null){reply(out,404,"text/plain",new byte[0],false);return;}
+  int size=Integer.parseInt(h.getOrDefault("content-length","-1"));
+  if(size<1||size>MvNodeCompat.MAX_REQUEST){reply(out,413,"text/plain",new byte[0],false);return;}
+  byte[] payload=new byte[size];int offset=0;
+  while(offset<size){int n=in.read(payload,offset,size-offset);if(n<0)throw new EOFException();offset+=n;}
+  JSONObject result=compat.request(new JSONObject(new String(payload,StandardCharsets.UTF_8)));
+  reply(out,200,"application/json; charset=utf-8",result.toString().getBytes(StandardCharsets.UTF_8),false);return;
+ }
  if(p.startsWith("/__yuri_assist__/tyrano-font/")){
   TyranoStyle st=tyranoStyle;
   if(!g.engine.equals("TyranoScript")||!method.equals("GET")&&!head){reply(out,403,"text/plain",new byte[0],head);return;}
@@ -292,7 +314,16 @@ final class LocalServer implements Closeable {
  }
  void serveResource(OutputStream out,String resourcePath,long len,ResourceReader reader,Map<String,String> h,boolean head)throws Exception{
   String name=new File(resourcePath).getName(),typ=mime(name);
- if(g.engine.equals("TyranoScript")&&name.equalsIgnoreCase("libs.js")&&("/"+resourcePath.toLowerCase(Locale.ROOT)).endsWith("/tyrano/libs.js")&&len<=8L*1024*1024){ByteArrayOutputStream js=new ByteArrayOutputStream();try(InputStream in=reader.open(0,len)){FilesUtil.copy(in,js);}js.write('\n');js.write(asset("tyrano-save-bridge.js"));reply(out,200,"application/javascript; charset=utf-8",js.toByteArray(),head);return;}if(name.toLowerCase(Locale.ROOT).endsWith(".html")){String html;if(len>32L*1024*1024)throw new IOException("Tệp HTML quá lớn");try(InputStream in=reader.open(0,len);ByteArrayOutputStream b=new ByteArrayOutputStream()){FilesUtil.copy(in,b);html=b.toString("UTF-8");}if(g.engine.startsWith("Ren'Py"))html=html.replace("navigator.serviceWorker.register(","void(");String injection="<script>window.__TSUMIGEYA_TOKEN__='"+token+"';</script>";injection+="<script>"+new String(asset("yuri-audio-bridge.js"),StandardCharsets.UTF_8)+"</script>";if(g.engine.startsWith("RPG Maker M")&&selectedFont!=null)injection+="<style>@font-face{font-family:YuriSelectedFont;src:url('/__yuri_assist__/selected-font');font-display:swap}</style><link rel=\"preload\" href=\"/__yuri_assist__/selected-font\" as=\"font\" crossorigin>";if(g.engine.startsWith("RPG Maker M")){injection+="<script>"+new String(asset("rm-save-bridge.js"),StandardCharsets.UTF_8)+"</script>";injection+="<script>"+new String(asset("mv-error-log.js"),StandardCharsets.UTF_8)+"</script>"; }if(g.engine.startsWith("RPG Maker M")||g.engine.equals("TyranoScript")||g.engine.equals("HTML5")){JSONObject ac=assistConfig();if(g.engine.startsWith("RPG Maker M")||g.engine.equals("TyranoScript")||ac.getBoolean("cheats")){int tail=html.toLowerCase(Locale.ROOT).lastIndexOf("</body>");String script=(g.engine.equals("TyranoScript")?"<script>"+new String(asset("tyrano-save-bridge.js"),StandardCharsets.UTF_8)+"</script>":"")+"<script src=\"/__yuri_assist__/android-loader.js\"></script>"+(g.engine.startsWith("RPG Maker M")?"<script src=\"/__yuri_assist__/live.js\"></script>":"");html=tail>=0?html.substring(0,tail)+script+html.substring(tail):html+script;}}if(g.engine.startsWith("Ren'Py"))injection+="<script>"+new String(asset("wasm-save-bridge.js"),StandardCharsets.UTF_8)+"</script><script>"+new String(asset("tsumigeya-assist/renpy-wasm-bridge.js"),StandardCharsets.UTF_8)+"</script>";int i=html.toLowerCase(Locale.ROOT).indexOf("<head");int end=i<0?-1:html.indexOf('>',i);html=end>=0?html.substring(0,end+1)+injection+html.substring(end+1):injection+html;reply(out,200,typ,html.getBytes(StandardCharsets.UTF_8),head);return;}
+  // Narrow compatibility for MV projects whose language setting is read from
+  // a plain lng.txt through NW.js. The original file and other APIs stay intact.
+  if(g.engine.startsWith("RPG Maker M")&&name.equalsIgnoreCase("rpg_managers.js")&&("/"+resourcePath.toLowerCase(Locale.ROOT)).endsWith("/js/rpg_managers.js")&&len<=4L*1024*1024){
+   ByteArrayOutputStream manager=new ByteArrayOutputStream();
+   try(InputStream in=reader.open(0,len)){FilesUtil.copy(in,manager);}
+   String original=manager.toString("UTF-8"),adapted=MvLocaleBoot.adapt(g,launchSource,original);
+   reply(out,200,"application/javascript; charset=utf-8",adapted.equals(original)?manager.toByteArray():adapted.getBytes(StandardCharsets.UTF_8),head);return;
+  }
+
+ if(g.engine.equals("TyranoScript")&&name.equalsIgnoreCase("libs.js")&&("/"+resourcePath.toLowerCase(Locale.ROOT)).endsWith("/tyrano/libs.js")&&len<=8L*1024*1024){ByteArrayOutputStream js=new ByteArrayOutputStream();try(InputStream in=reader.open(0,len)){FilesUtil.copy(in,js);}js.write('\n');js.write(asset("tyrano-save-bridge.js"));reply(out,200,"application/javascript; charset=utf-8",js.toByteArray(),head);return;}if(name.toLowerCase(Locale.ROOT).endsWith(".html")){String html;if(len>32L*1024*1024)throw new IOException("Tệp HTML quá lớn");try(InputStream in=reader.open(0,len);ByteArrayOutputStream b=new ByteArrayOutputStream()){FilesUtil.copy(in,b);html=b.toString("UTF-8");}if(g.engine.startsWith("Ren'Py"))html=html.replace("navigator.serviceWorker.register(","void(");String injection="<script>window.__TSUMIGEYA_TOKEN__='"+token+"';</script>";injection+="<script>"+new String(asset("yuri-audio-bridge.js"),StandardCharsets.UTF_8)+"</script>";if(g.engine.startsWith("RPG Maker M")&&selectedFont!=null)injection+="<style>@font-face{font-family:YuriSelectedFont;src:url('/__yuri_assist__/selected-font');font-display:swap}</style><link rel=\"preload\" href=\"/__yuri_assist__/selected-font\" as=\"font\" crossorigin>";if(g.engine.startsWith("RPG Maker M")){injection+="<script>"+new String(asset("mv-plugin-boot.js"),StandardCharsets.UTF_8)+"</script>";if(mvNodeCompat()!=null)injection+="<script>"+new String(asset("mv-node-compat.js"),StandardCharsets.UTF_8)+"</script>";injection+="<script>"+new String(asset("rm-save-bridge.js"),StandardCharsets.UTF_8)+"</script>";injection+="<script>"+new String(asset("mv-error-log.js"),StandardCharsets.UTF_8)+"</script>"; }if(g.engine.startsWith("RPG Maker M")||g.engine.equals("TyranoScript")||g.engine.equals("HTML5")){JSONObject ac=assistConfig();if(g.engine.startsWith("RPG Maker M")||g.engine.equals("TyranoScript")||ac.getBoolean("cheats")){int tail=html.toLowerCase(Locale.ROOT).lastIndexOf("</body>");String script=(g.engine.equals("TyranoScript")?"<script>"+new String(asset("tyrano-save-bridge.js"),StandardCharsets.UTF_8)+"</script>":"")+"<script src=\"/__yuri_assist__/android-loader.js\"></script>"+(g.engine.startsWith("RPG Maker M")?"<script src=\"/__yuri_assist__/live.js\"></script>":"");html=tail>=0?html.substring(0,tail)+script+html.substring(tail):html+script;}}if(g.engine.startsWith("Ren'Py"))injection+="<script>"+new String(asset("wasm-save-bridge.js"),StandardCharsets.UTF_8)+"</script><script>"+new String(asset("tsumigeya-assist/renpy-wasm-bridge.js"),StandardCharsets.UTF_8)+"</script>";int i=html.toLowerCase(Locale.ROOT).indexOf("<head");int end=i<0?-1:html.indexOf('>',i);html=end>=0?html.substring(0,end+1)+injection+html.substring(end+1):injection+html;reply(out,200,typ,html.getBytes(StandardCharsets.UTF_8),head);return;}
  long start=0,end=Math.max(0,len-1);boolean partial=false;String range=h.get("range");if(range!=null&&range.startsWith("bytes=")&&!range.contains(",")){try{String[] q=range.substring(6).split("-",-1);if(q[0].isEmpty()){long suffix=Long.parseLong(q[1]);start=Math.max(0,len-suffix);}else {start=Long.parseLong(q[0]);if(!q[1].isEmpty())end=Math.min(end,Long.parseLong(q[1]));}if(start<0||start>=len||end<start){headers(out,416,typ,0,"Content-Range: bytes */"+len+"\r\n");out.flush();return;}partial=true;}catch(Exception ignored){start=0;end=Math.max(0,len-1);}}
  long count=len==0?0:end-start+1;String extra=partial?"Content-Range: bytes "+start+"-"+end+"/"+len+"\r\n":"";
  if(head){headers(out,partial?206:200,typ,count,extra);out.flush();return;}

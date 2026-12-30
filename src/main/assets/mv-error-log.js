@@ -17,7 +17,16 @@
         // Only the missing variable name is needed for ReferenceError.
         // No raw error dialog or game content is forwarded.
         var detail = String(children[1].textContent || "").trim(), safe = "";
-        if (name === "ReferenceError") {
+        // Some game-specific printers label an uncaught exception as "Error"
+        // and put the complete exception name in the next element. Recognize
+        // only the exact missing-identifier form; never forward dialog text.
+        if (name === "Error") {
+            var wrapped = /^(?:Uncaught )?ReferenceError: ([A-Za-z_$][A-Za-z0-9_$]{0,63}) is not defined\.?$/.exec(detail);
+            if (wrapped) {
+                name = "ReferenceError";
+                safe = wrapped[1] + " is not defined";
+            }
+        } else if (name === "ReferenceError") {
             var match = /^([A-Za-z_$][A-Za-z0-9_$]{0,63}) is not defined\.?$/.exec(detail);
             if (match) safe = match[1] + " is not defined";
         }

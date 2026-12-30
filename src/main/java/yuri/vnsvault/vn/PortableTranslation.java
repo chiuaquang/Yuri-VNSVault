@@ -67,7 +67,7 @@ final class PortableTranslation {
   TranslationCore.Catalog c=new TranslationCore.Catalog();
   boolean localized=false,blocked=false;
   if(g.engine.equals("Ren'Py")&&!"auto".equals(source))try{localized=RenpyLocalization.preferred(g,c,source);}catch(IOException e){blocked=true;}
-  if(!localized&&!blocked)c=TranslationCore.extract(g);
+  if(!localized&&!blocked)c=TranslationCore.extract(g,source);
   TreeSet<String> keys=new TreeSet<>();
   for(String k:c.context.keySet()){TranslationCore.checkInterrupted();if(TranslationCore.useful(k)&&(!Game.rgss(g.engine)||!"en".equals(source)||RenpySourceFilter.englishScript(k)))keys.add(k);}
   MessageDigest digest=MessageDigest.getInstance("SHA-256");
@@ -81,7 +81,7 @@ final class PortableTranslation {
   try{
    File base=(g.engine.equals("Ren'Py")?new Game.Probe(g.root()).find("game"):Game.rgss(g.engine)?g.root():g.webRoot()).getCanonicalFile();
    List<File> files=new ArrayList<>();
-   if(g.engine.equals("Ren'Py"))collectRenpy(base,base,files,0,source);else files.addAll(TranslationCore.files(g));if(Game.rgss(g.engine)){File tes=TesEnglish.main(g);if(tes!=null)files.add(tes);com.hatkid.mkxpz.analyzer.RgssArchive archive=TranslationCore.rgssArchive(g);if(archive!=null){if(archive.file.length()>64*1024*1024)return "";files.add(archive.file);}}
+   if(g.engine.equals("Ren'Py"))collectRenpy(base,base,files,0,source);else files.addAll(TranslationCore.files(g,source));if(Game.rgss(g.engine)){File tes=TesEnglish.main(g);if(tes!=null)files.add(tes);com.hatkid.mkxpz.analyzer.RgssArchive archive=TranslationCore.rgssArchive(g);if(archive!=null){if(archive.file.length()>64*1024*1024)return "";files.add(archive.file);}}
    if(files.isEmpty())return "";
    TreeMap<String,File> paths=new TreeMap<>();
    for(File f:files){

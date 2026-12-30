@@ -36,15 +36,15 @@ final class WorkshopCache {
   * JSON is source -> context metadata in every supported version. Preserve
   * the original cache on disk; revalidate with today's safety rules. */
  static File catalogFile(File files,String id,String engine,String source){
-  boolean pair=engine.startsWith("Ren'Py")||Game.rgss(engine);
-  return new File(files,(engine.startsWith("Ren'Py")?"catalog-renpy-v8/":engine.equals("RPG Maker 2000/2003")?"catalog-easyrpg-v1/":engine.equals("NScripter")?"catalog-ons-v1/":engine.equals("TyranoScript")?"catalog-tyrano-v2/":"catalog-v5/")+id+(pair?"-"+source:"")+".json");
+  boolean mv=engine.startsWith("RPG Maker M"),pair=mv||engine.startsWith("Ren'Py")||Game.rgss(engine);
+  return new File(files,(mv?"catalog-mv-v1/":engine.startsWith("Ren'Py")?"catalog-renpy-v8/":engine.equals("RPG Maker 2000/2003")?"catalog-easyrpg-v1/":engine.equals("NScripter")?"catalog-ons-v1/":engine.equals("TyranoScript")?"catalog-tyrano-v2/":"catalog-v5/")+id+(pair?"-"+source:"")+".json");
  }
  static TranslationCore.Catalog readCompatible(File files,String id,String engine,String source)throws Exception{
   File target=catalogFile(files,id,engine,source);
   synchronized(compatibleCatalogs){Entry<TranslationCore.Catalog> entry=compatibleCatalogs.get(target.getAbsolutePath());if(entry!=null&&entry.matches(target))return entry.value;}
   boolean renpy=engine.startsWith("Ren'Py"),rgss=Game.rgss(engine);
   List<File> choices=new ArrayList<>();choices.add(target);
-  for(String folder:(renpy||engine.equals("RPG Maker 2000/2003")||engine.equals("NScripter")||engine.equals("TyranoScript"))?new String[0]:new String[]{"catalog-v4","catalog-v3","catalog-v2","catalog-v1","catalog"}){
+  for(String folder:(renpy||engine.startsWith("RPG Maker M")||engine.equals("RPG Maker 2000/2003")||engine.equals("NScripter")||engine.equals("TyranoScript"))?new String[0]:new String[]{"catalog-v4","catalog-v3","catalog-v2","catalog-v1","catalog"}){
    if(renpy||rgss)choices.add(new File(files,folder+"/"+id+"-"+source+".json"));
    if(!renpy||source.equals("en")||source.equals("auto"))choices.add(new File(files,folder+"/"+id+".json"));
   }

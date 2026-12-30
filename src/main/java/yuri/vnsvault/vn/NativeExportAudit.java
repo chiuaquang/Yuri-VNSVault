@@ -35,7 +35,7 @@ final class NativeExportAudit {
   final String row,target;Expect(String row,String target){this.row=row;this.target=target;}
  }
  private static String nfc(String s){return Normalizer.normalize(s,Normalizer.Form.NFC);}
- private static void scan(Game game,TranslationCore.Mapper mapper,List<String> errors){
+ private static void scan(Game game,String source,TranslationCore.Mapper mapper,List<String> errors){
   TranslationCore.Mapper add=(t,p)->{TranslationCore.checkInterrupted();return TranslationCore.safeSource(t,p)?mapper.map(t,p):t;};
   if(Game.rgss(game.engine)){
    try{for(RgssPatchWriter.Source f:RgssPatchWriter.sources(game))try{
@@ -46,13 +46,14 @@ final class NativeExportAudit {
   }else if(game.engine.equals("RPG Maker 2000/2003"))EasyRpgTranslation.extractGame(game,add,errors);
   else if(game.engine.equals("TyranoScript"))TyranoPatchWriter.scan(game,add,errors);
   else{
-   for(File f:TranslationCore.files(game))try{
-    if(game.engine.startsWith("RPG Maker M"))TranslationCore.visit(TranslationCore.json(f),f.getName(),add,false);
+   for(File f:TranslationCore.files(game,source))try{
+    if(game.engine.startsWith("RPG Maker M"))TranslationCore.visitMv(f,TranslationCore.json(f),source,add);
     else if(game.engine.equals("NScripter"))TranslationCore.ns(f,add);
    }catch(java.util.concurrent.CancellationException e){throw e;}catch(Exception e){errors.add(f.getName()+": "+e.getMessage());}
   }
  }
- static Result directory(Game original,File patch,Map<String,String> rows,boolean zipped){
+ static Result directory(Game original,File patch,Map<String,String> rows,boolean zipped){return directory(original,patch,rows,zipped,"auto");}
+ static Result directory(Game original,File patch,Map<String,String> rows,boolean zipped,String source){
   Map<String,String> values=targets(rows);List<String> errors=new ArrayList<>();
   try{
    String entry=original.entry;
@@ -60,10 +61,10 @@ final class NativeExportAudit {
    Game generated=new Game(original.title,original.engine,patch,entry);
    Positions sourcePositions=new Positions(),outputPositions=new Positions();
    Map<String,Expect> expected=new HashMap<>();Map<String,Integer> required=new HashMap<>(),matched=new HashMap<>();
-   scan(original,(t,p)->{String position=sourcePositions.position(p),target=values.get(t);if(target!=null){
+   scan(original,source,(t,p)->{String position=sourcePositions.position(p),target=values.get(t);if(target!=null){
     expected.put(position,new Expect(t,target));required.merge(t,1,Integer::sum);
    }return t;},errors);
-   scan(generated,(t,p)->{Expect row=expected.get(outputPositions.position(p));
+   scan(generated,source,(t,p)->{Expect row=expected.get(outputPositions.position(p));
     if(row!=null&&row.target.equals(nfc(t)))matched.merge(row.row,1,Integer::sum);return t;
    },errors);
    int found=0;for(String row:values.keySet()){Integer n=required.get(row);if(n!=null&&n.equals(matched.get(row)))found++;}
@@ -72,7 +73,8 @@ final class NativeExportAudit {
  }
  /** Only inspect our own generated ZIP, bounded so exporting cannot run
   * out of storage or memory on a phone. Do not write into the source game. */
- static Result zip(Game game,File zip,Map<String,String> rows){
+ static Result zip(Game game,File zip,Map<String,String> rows){return zip(game,zip,rows,"auto");}
+ static Result zip(Game game,File zip,Map<String,String> rows,String source){
   File scratch=null;try{
    scratch=Files.createTempDirectory(zip.getCanonicalFile().getParentFile().toPath(),".audit-native-").toFile();
    long total=0;Set<String> names=new HashSet<>();int count=0;
@@ -86,7 +88,7 @@ final class NativeExportAudit {
      try(InputStream in=archive.getInputStream(entry);OutputStream os=new FileOutputStream(out)){byte[] buf=new byte[65536];int n;long read=0;while((n=in.read(buf))!=-1){TranslationCore.checkInterrupted();if((read+=n)>size)throw new IOException("Sai kích thước ZIP");os.write(buf,0,n);}if(read!=size)throw new IOException("Sai kích thước ZIP");}
     }
    }
-   return directory(game,scratch,rows,true);
+   return directory(game,scratch,rows,true,source);
   }catch(java.util.concurrent.CancellationException e){throw e;}catch(Exception e){return new Result(targets(rows).size(),0,1,true);}
   finally{if(scratch!=null)FilesUtil.remove(scratch);}
  }

@@ -75,7 +75,7 @@ final class AssistConfig {
    if(!rows.isEmpty()&&!local.exists())yuri.vnsvault.shared.TranslationStorage.write(local,new JSONObject(rows).toString());
   }catch(Exception ignored){}
  }
- static File mvPatchDirectory(Context c,Game g)throws IOException{File dir=backupFile(c,g).getParentFile();return RenpyLocalization.safe(dir,new File(dir,"patch-"+source(c,g)+"-"+target(c,g)));}
+ static File mvPatchDirectory(Context c,Game g)throws IOException{File dir=backupFile(c,g).getParentFile();return RenpyLocalization.safe(dir,new File(dir,"patch-"+source(c,g)+"-"+target(c,g)+(TranslationCore.hasMvLocalization(g,source(c,g))?"-localized":"")));}
  static void scheduleRgss(Context c,Game g,java.util.Map<String,String> dict){if(!Game.rgss(g.engine))return;try{String from=source(c,g),to=target(c,g);File legacy=adjacentFile(g,from,to),working=TranslationLanguage.dictionary(c.getFilesDir(),g.id,from,to);RgssPatchWriter.request(g,mvPatchDirectory(c,g),dict,"en".equals(from),()->removeMigratedRgssJson(working,legacy));}catch(Exception ignored){}}
  // Old public dictionaries are retired only after native export succeeded
  // and every original entry is verified in the private working dictionary.
@@ -103,7 +103,7 @@ final class AssistConfig {
  }
  static void scheduleMv(Context c,Game g,java.util.Map<String,String> dict){
   if(nativeScenario(g)){String from=source(c,g),to=target(c,g);requestNativePatch(g,TranslationLanguage.dictionary(c.getFilesDir(),g.id,from,to),from,to,downloads());return;}
-  if(Game.rgss(g.engine)){scheduleRgss(c,g,dict);return;}if(!g.engine.startsWith("RPG Maker M"))return;try{MvPatchWriter.request(g,mvPatchDirectory(c,g),dict);}catch(Exception ignored){}
+  if(Game.rgss(g.engine)){scheduleRgss(c,g,dict);return;}if(!g.engine.startsWith("RPG Maker M"))return;try{MvPatchWriter.request(g,mvPatchDirectory(c,g),dict,source(c,g));}catch(Exception ignored){}
  }
  static void restoreVisible(Context c,Game g){restoreForLaunch(c,g,source(c,g),target(c,g));}
  static void restoreForLaunch(Context c,Game g,String source,String target){

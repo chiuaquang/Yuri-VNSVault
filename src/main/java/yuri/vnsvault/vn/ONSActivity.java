@@ -1,11 +1,11 @@
 package yuri.vnsvault.vn;
 import android.app.*;import android.os.*;import android.content.*;import android.graphics.Color;import android.net.Uri;import android.view.*;import android.widget.*;import com.onscripter.ONScripterView;import com.hatkid.mkxpz.ui.QuickGameMenu;import com.onscripter.exception.NativeONSException;import org.json.*;import java.io.*;import java.util.*;
 public class ONSActivity extends Activity {
- ONScripterView game;Game entry;FrameLayout root;boolean exiting=false,paused,auto=false,skip=false;File preparedDictionary,pendingFont;boolean pendingStart,nativeReady,nativeError;int translatedTokens;int[] initialSize=OnsStartup.normal();TextView loading;OnsLiveTranslation direct;OnsLiveClient.Settings liveSettings;boolean directPaused;String directNotice="";ImageButton controlMenu;QuickGameMenu quickMenu;boolean singlePage=false;double fontScale=1.0;OnsSessionLog sessionLog;
+ com.hatkid.mkxpz.RgssGameLock saveLock; ONScripterView game;Game entry;FrameLayout root;boolean exiting=false,paused,auto=false,skip=false;File preparedDictionary,pendingFont;boolean pendingStart,nativeReady,nativeError;int translatedTokens;int[] initialSize=OnsStartup.normal();TextView loading;OnsLiveTranslation direct;OnsLiveClient.Settings liveSettings;boolean directPaused;String directNotice="";ImageButton controlMenu;QuickGameMenu quickMenu;boolean singlePage=false;double fontScale=1.0;OnsSessionLog sessionLog;
  int dp(int a){return Math.round(a*getResources().getDisplayMetrics().density);}
  @Override public void onCreate(Bundle b){
   super.onCreate(b);getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);getWindow().getDecorView().setSystemUiVisibility(5894);root=new FrameLayout(this);root.setBackgroundColor(Color.BLACK);setContentView(root);
-  try{entry=new Game(new JSONObject(getIntent().getStringExtra("game")));sessionLog=OnsSessionLog.begin(this,entry);android.system.Os.setenv("TMPDIR",getCacheDir().getPath(),true);}
+  try{entry=new Game(new JSONObject(getIntent().getStringExtra("game")));saveLock=com.hatkid.mkxpz.RgssGameLock.acquire(this,entry.id);sessionLog=OnsSessionLog.begin(this,entry);android.system.Os.setenv("TMPDIR",getCacheDir().getPath(),true);}
   catch(Exception e){fail(e);return;}
   TextView preparing=new TextView(this);preparing.setText("Đang chuẩn bị NScripter…");preparing.setTextColor(Color.WHITE);preparing.setGravity(Gravity.CENTER);root.addView(preparing,new FrameLayout.LayoutParams(-1,-1));
   new Thread(()->{
@@ -181,7 +181,8 @@ public class ONSActivity extends Activity {
  void confirm(){new AlertDialog.Builder(this).setTitle("Thoát trò chơi?").setMessage("Hãy lưu game trước khi thoát.").setNegativeButton("Tiếp tục",null).setPositiveButton("Thoát",(d,w)->quit()).show();}
  void quit(){if(exiting)return;mark("requested");exiting=true;stopLive();setResult(RESULT_OK);if(game!=null)try{game.exitApp();}catch(Throwable e){finish();}else finish();new Handler().postDelayed(()->{if(!isFinishing())finish();},1500);}
  @Override public void onBackPressed(){if(quickMenu!=null&&quickMenu.back())return;confirm();}
+ @Override public void onWindowFocusChanged(boolean focused){super.onWindowFocusChanged(focused);if(focused&&!exiting)getWindow().getDecorView().setSystemUiVisibility(5894);}
  @Override protected void onPause(){super.onPause();paused=true;if(quickMenu!=null&&quickMenu.isOpen())quickMenu.close();if(direct!=null)direct.pause(true);if(game!=null&&!exiting)game.onPause();}
  @Override protected void onResume(){super.onResume();paused=false;if(direct!=null)direct.pause(directPaused);if(game!=null&&!exiting)game.onResume();else if(pendingStart&&!exiting){pendingStart=false;startGame(pendingFont);pendingFont=null;}}
- @Override protected void onDestroy(){mark("closed");stopLive();if(preparedDictionary!=null)preparedDictionary.delete();super.onDestroy();}
+ @Override protected void onDestroy(){mark("closed");stopLive();if(preparedDictionary!=null)preparedDictionary.delete();if(saveLock!=null)try{saveLock.close();}catch(IOException ignored){}super.onDestroy();}
 }

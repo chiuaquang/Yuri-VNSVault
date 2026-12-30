@@ -241,7 +241,11 @@ final class WebGameDiagnostics {
             if(row.optInt("code",0)!=0)out.append(" · mã ").append(Math.max(-999,Math.min(999,row.optInt("code"))));
             if(rpg(kind)){
                 String script=safeScript(row.optString("script")),missing=safeIdentifier(row.optString("missing"));
-                if(!missing.isEmpty()&&e==ErrorKind.JS_REFERENCE)out.append(" · ReferenceError: ").append(missing).append(" is not defined");
+                if(!missing.isEmpty()&&e==ErrorKind.JS_REFERENCE){
+                    out.append(" · ReferenceError: ").append(missing).append(" is not defined");
+                    if("require".equals(missing)||"process".equals(missing)||"nw".equals(missing))
+                        out.append(" · Plugin có thể cần Node.js/NW.js của máy tính; WebView Android không cung cấp API này.");
+                }
                 if(!script.isEmpty())out.append(" · ").append(script);
             }
             if(row.optInt("line",0)>0)out.append(" · dòng ").append(Math.min(1000000,row.optInt("line")));

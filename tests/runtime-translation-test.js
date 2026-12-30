@@ -126,3 +126,13 @@ allFont.setMvAppearance({selectedFont:false,mvFontUrl:'',fontSizeExplicit:true,f
 assert.equal(any.drawText('Save',0,0,1000,40,'left').face,'30px OriginalGame','live original font and original size restore');
 assert.equal(allFont.getDisplayMode(),'original','font controls do not enable translation');
 console.log('PASS all native MV/MZ text uses live relative font/size, numeric text, nested measurement, original mode and revision font switch');
+
+// A custom locale table expands <value>/<valueN> before rendering; use
+// the stored template and preserve values, without feeding another provider.
+assist.replaceDictionary({'You received <value> coins.':'Bạn nhận <value> xu.','<value1> / <value1> ready':'<value1> / <value1> sẵn sàng','Count %1 items':'Số lượng %1 vật phẩm'});
+assert.equal(assist.knownText('You received 12 coins.'),'Bạn nhận 12 xu.');
+assert.equal(assist.translate('You received 27 coins.',false),'Bạn nhận 27 xu.');
+assert.equal(assist.knownText('7 / 7 ready'),'7 / 7 sẵn sàng');
+assert.equal(assist.knownText('7 / 8 ready'),null);
+assert.equal(assist.knownText('Count 5 items'),'Số lượng 5 vật phẩm');
+console.log('PASS locale-table dynamic values use the saved template without changing values');

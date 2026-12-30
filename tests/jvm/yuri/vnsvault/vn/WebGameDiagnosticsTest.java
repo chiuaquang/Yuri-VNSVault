@@ -48,10 +48,13 @@ public final class WebGameDiagnosticsTest {
         mv.consoleError("ReferenceError: Textsize is not defined\n    at plugin (http://127.0.0.1:24567/js/plugins/WindowText.js:125:17)\n    at SceneManager (http://127.0.0.1:24567/js/rpg_managers.js:88:2)", "http://127.0.0.1:24567/js/rpg_managers.js",88);
         mv.consoleError("[Yuri MV/MZ error screen] ReferenceError: Textsize is not defined","http://127.0.0.1:24567/index.html",87);
         mv.consoleError("TypeError: "+secret,"http://127.0.0.1:24567/js/plugins/BadPlugin.js?token="+secret,200);
+        // Verify the same missing desktop runtime API as the reported MV screen.
+        mv.consoleError("Uncaught ReferenceError: require is not defined\n    at SceneManager.run (http://127.0.0.1:24567/js/plugins/DesktopOnly.js:1076:14)", "http://127.0.0.1:24567/js/plugins/DesktopOnly.js",1076);
         // Error remains visible without the process crashing or activity closing.
         awaitWrites();String mvReport=report(root,"mv-fixture"),mvDisk=Files.readString(new File(dir,"mv-fixture.json").toPath());
         ok(mvReport.contains("RPG Maker MV")&&mvReport.contains("ReferenceError: Textsize is not defined")&&mvReport.contains("js/plugins/WindowText.js · dòng 125")&&mvReport.contains("Chưa ghi nhận kết thúc")&&!mvReport.contains("dòng 87"),"MV records visible error and precise first local stack frame before exiting");
         ok(mvReport.contains("js/plugins/BadPlugin.js · dòng 200")&&!mvReport.contains(secret)&&!mvDisk.contains(secret)&&!mvDisk.contains("127.0.0.1")&&!mvDisk.contains("token="),"MV report keeps safe relative plugin name, never raw stack, query, credentials or dialogue");
+        ok(mvReport.contains("ReferenceError: require is not defined")&&mvReport.contains("Node.js/NW.js")&&mvReport.contains("js/plugins/DesktopOnly.js · dòng 1076"),"MV exposes missing desktop runtime API without suppressing the error");
         Session mz=begin(root,"mz-fixture",RuntimeKind.RPG_MZ,37,"0.2.62",702);
         mz.consoleError("TypeError: "+secret+"\n at bad (https://external.example/js/plugins/SECRET.js:45:1)","http://127.0.0.1:24567/js/../PrivateFile.js",12);
         mz.consoleError("Uncaught SyntaxError: unexpected token","http://127.0.0.1:24567/www/js/plugins/Story.js",48);

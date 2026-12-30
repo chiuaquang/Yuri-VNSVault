@@ -914,7 +914,8 @@ public class GLSurfaceView_SDL extends SurfaceView implements SurfaceHolder.Call
                     }
                     // Release just the old window outside the UI-facing lock.
                     if(unavailable)lifecycle.bind(false,false);
-                    synchronized(this){if(unavailable)mSizeChanged=true;if(needToWait()&&!mDone)wait();}
+                    synchronized(this){if(unavailable)mSizeChanged=true;// A save or other renderer event may have arrived after getEvent() drained. Do not sleep with work already queued.
+                        if(OnsEglLifecycle.shouldAwaitSignal(needToWait(),mDone,!mEventQueue.isEmpty()))wait();}
                 }
                 boolean newContext=!contextNotified;
                 boolean newWindow=changed||!lifecycle.ready();

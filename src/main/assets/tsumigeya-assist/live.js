@@ -6,6 +6,7 @@
  */
 (function(){
 'use strict';
+function boot(){
 if(window.__YuriLive)return;
 var assist=window.TsumigeyaAssist, enabled=false, generation=0, running=false, timer=0;
 var queue=new Map(),cooldown=new Map(),windows=new Set(),localCache=new Map(),localTargets=new Set(),waitLimit=8000,overlay=null;
@@ -22,6 +23,16 @@ function useful(t){
 }
 function known(t){if(typeof t!=='string')return null;if(manual.has(t))return manual.get(t);if(localCache.has(t))return localCache.get(t);if(localTargets.has(t))return t;return assist&&assist.knownText?assist.knownText(t):null;}
 function displayKnown(t){if(typeof t!=='string')return null;if(localTargets.has(t)||(assist&&assist.isTranslatedText&&assist.isTranslatedText(t)))return t;return known(t);}
+// Plugins such as MV's message-core may add <WordWrap> or control codes
+// between the interpreter and Game_Message.add. Keep the decoration while
+// looking up the original line; never feed the injected tag to the provider.
+function preserveDecoration(incoming,source,translated){
+ if(typeof incoming==='string'&&typeof source==='string'&&source&&incoming!==source){
+  var pos=incoming.indexOf(source);
+  if(pos>=0&&incoming.indexOf(source,pos+source.length)<0)return incoming.slice(0,pos)+translated+incoming.slice(pos+source.length);
+ }
+ return translated;
+}
 function renderResolved(self,orig,args){return assist&&assist.withRawRender?assist.withRawRender(function(){return orig.apply(self,args);}):orig.apply(self,args);}
 function remember(t,value){
  if(typeof t!=='string'||!useful(t))return;
@@ -44,7 +55,7 @@ function applyManual(source,translated){
  try{
   var gm=window.$gameMessage,scene=window.SceneManager&&SceneManager._scene,changed=false,choiceChanged=false;
   if(gm&&gm.isBusy()){
-   activeTexts.forEach(function(t,i){if(t===source&&gm._texts&&i<gm._texts.length){gm._texts[i]=translated;changed=true;}});
+   activeTexts.forEach(function(t,i){if(t===source&&gm._texts&&i<gm._texts.length){gm._texts[i]=preserveDecoration(gm._texts[i],source,translated);changed=true;}});
    activeChoices.forEach(function(t,i){if(t===source&&gm._choices&&i<gm._choices.length){gm._choices[i]=translated;choiceChanged=true;}});
    if(activeSpeaker===source&&"_speakerName" in gm)gm._speakerName=translated;
    var msg=scene&&scene._messageWindow;
@@ -206,8 +217,8 @@ function install(){
  wrap(Game_Message.prototype,'clear',function(orig,args){activeTexts=[];activeChoices=[];activeSpeaker='';refreshPending=false;return orig.apply(this,args);});
  wrap(Game_Message.prototype,'add',function(orig,args){
   var a=Array.prototype.slice.call(args),t=a[0],position=executing&&executing.pos<executing.texts.length?executing.pos++:-1,source=position>=0?executing.texts[position]:t,covered=position>=0&&executing.covered[position],resolved=covered;
-  if(gameMode()!=='original'&&manual.has(source)){a[0]=manual.get(source);resolved=true;}
-  else if(gameMode()==='translated'&&!covered){var tr=known(source);if(tr!==null){a[0]=tr;resolved=true;}else if(enabled&&useful(source))enqueue(source,true);}
+  if(gameMode()!=='original'&&manual.has(source)){a[0]=preserveDecoration(t,source,manual.get(source));resolved=true;}
+  else if(gameMode()==='translated'&&!covered){var tr=known(source);if(tr!==null){a[0]=preserveDecoration(t,source,tr);resolved=true;}else if(enabled&&useful(source))enqueue(source,true);}
   // The cached or block result is already translated; the nested saved
   // message hook must not look up that translated value a second time.
   var index=this._texts?this._texts.length:0,r=gameMode()==='translated'&&resolved?renderResolved(this,orig,a):orig.apply(this,a);
@@ -253,4 +264,9 @@ function status(){
 window.__YuriLive={setEnabled:setEnabled,isEnabled:function(){return enabled;},enqueue:enqueue,editingEntries:editable,applyManual:applyManual,dictionaryChanged:dictionaryChanged,status:status};
 if(assist&&assist.options&&assist.options.liveTranslation)setEnabled(true);
 var tries=0,interval=setInterval(function(){if(install()){clearInterval(interval);dictionaryChanged();}else if(++tries>300)clearInterval(interval);},100);
+}
+// The early head bridge runs these callbacks after all game plugins,
+ // in the registration order (saved dictionary before live translation).
+if(typeof window.__YuriAfterMvPlugins==='function')window.__YuriAfterMvPlugins(boot);
+else boot();
 })();

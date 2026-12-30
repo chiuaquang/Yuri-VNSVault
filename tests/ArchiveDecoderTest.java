@@ -41,6 +41,19 @@ public final class ArchiveDecoderTest {
     File dest=out(work,name+"-plain");ProgressTrace trace=new ProgressTrace();trace.run(()->RarGameImport.extract(new File(fixtures,name),dest,null));trace.known(size(dest),name);
     ok(dest.list()!=null&&dest.list().length>0,name+" ordinary RAR opens without password");
    }
+   // Simulate a provider's broken direct descriptor, with a valid fresh stream.
+   // Deliberately zero the first FILE block header size rather than payload.
+   File goodRar=new File(fixtures,"rar5.rar"),brokenDirect=new File(work,"broken-direct.rar");
+   byte[] archiveBytes=Files.readAllBytes(goodRar.toPath()),corrupt=archiveBytes.clone();
+   corrupt[28]=0;Files.write(brokenDirect.toPath(),corrupt);
+   File recovered=out(work,"rar-stream-recovery");
+   ok(!FilesUtil.trySeekableRar(brokenDirect,recovered,null)&&recovered.list().length==0,"Broken direct RAR header triggers retry before writing");
+   File copied=new File(work,"copied.rar");
+   try(InputStream stream=new FileInputStream(goodRar)){FilesUtil.copyArchive(stream,copied,goodRar.length());}
+   FilesUtil.decodeFile(copied,".rar",recovered,null);
+   ok(size(recovered)==size(new File(work,"rar5.rar-plain")),"Fresh provider stream recovers actual RAR contents");
+   try{FilesUtil.copyArchive(new ByteArrayInputStream(new byte[2]),copied,3);throw new AssertionError("Truncated RAR provider stream accepted");}catch(IOException expected){ok(expected.getMessage().contains("chưa tải đầy đủ"),"Truncated provider stream reports actual byte count");}
+   try{FilesUtil.trySeekableRar(brokenDirect,recovered,null);throw new AssertionError("Unsafe retry over extracted files accepted");}catch(ArchiveHeaderFailure expected){ok(true,"RAR fallback will not retry over nonempty destination");}
    for(String name:new String[]{"rar4-password-junrar.rar","rar5-password-junrar.rar","rar4-encrypted-junrar.rar","rar5-encrypted-junrar.rar"}){
     File rar=new File(fixtures,name);
     password(()->RarGameImport.extract(rar,out(work,name+"-none"),null),false,name+" correctly requests password");
