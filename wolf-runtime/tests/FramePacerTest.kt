@@ -23,4 +23,11 @@ fun main() {
     p.rendered(5000); check(!p.ready(5001) && p.ready(5017)) { "Stall causes render catch-up storm" }
     p.reset(10000); check(p.ready(10000)) { "Resume delays first frame" }
     println("PASS input bursts, stalls and resume preserve responsive scheduling")
+    val auto = FramePacer(0)
+    repeat(11) { auto.sample(16) }; check(auto.fps == 60)
+    auto.sample(16); check(auto.fps == 30)
+    repeat(89) { auto.sample(5) }; check(auto.fps == 30)
+    auto.sample(5); check(auto.fps == 60)
+    val fixed = FramePacer(60); repeat(100) { fixed.sample(50) }; check(fixed.fps == 60)
+    println("PASS adaptive rate reduces render load after sustained slow frames with recovery hysteresis")
 }

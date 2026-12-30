@@ -339,7 +339,8 @@ class Preview {
             if (p.anchor == 1) { dest.x -= dest.w/2; dest.y -= dest.h/2; }
             if (p.anchor == 2 || p.anchor == 4) dest.y -= dest.h;
             if (p.anchor == 3 || p.anchor == 4) dest.x -= dest.w;
-            auto mod = [&](int i){ return Uint8(std::min(255,p.tone[i]*tone[i]*(p.blend == 3 ? opacity : 255)/10000)); };
+            const auto picture_tone=p.effective_tone(vm.title_frame());
+            auto mod = [&](int i){ return Uint8(std::min(255,picture_tone[i]*tone[i]*(p.blend == 3 ? opacity : 255)/10000)); };
             check(SDL_SetTextureColorMod(texture,mod(0),mod(1),mod(2)));
             check(SDL_SetTextureAlphaMod(texture,opacity));
             check(SDL_SetTextureBlendMode(texture,p.blend == 1 ? SDL_BLENDMODE_ADD :

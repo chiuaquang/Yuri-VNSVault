@@ -104,24 +104,23 @@ bool World::effect(const Command& cmd) {
         const int p2 = a.size() > 6 ? value(a[6]) : 0;
         flush_pictures();
         const int now_frame = title_frame();
-        if (kind == 0) { // Picture Flush (signed RGB flash delta -255..255 decaying back to tone)
+        if (kind == 0) { // Signed RGB flash decays independently to zero.
             if (p0 < -255 || p0 > 255 || p1 < -255 || p1 > 255 || p2 < -255 || p2 > 255) return false;
-            for (auto& layer : startup_pictures) {
-                if (first <= layer.id && layer.id <= last && duration > 0)
-                    layer.tint = TitlePicture::Tint{now_frame, duration, {
-                        std::clamp(layer.tone[0] + p0, 0, 200),
-                        std::clamp(layer.tone[1] + p1, 0, 200),
-                        std::clamp(layer.tone[2] + p2, 0, 200)}, layer.tone};
-            }
+            for (auto& layer : startup_pictures)
+                if (first <= layer.id && layer.id <= last) {
+                    if (duration > 0) layer.flash_color = TitlePicture::Blink{now_frame,duration,{p0,p1,p2}};
+                    else layer.flash_color.reset();
+                }
             return true;
         }
-        if (kind == 1) { // ColorCorrect
-            const std::array<int,3> tone{std::clamp(p0, 0, 255), std::clamp(p1, 0, 255), std::clamp(p2, 0, 255)};
+        if (kind == 1) { // WOLF picture color addition: (0,0,0) is neutral.
             if (p0 < -255 || p0 > 255 || p1 < -255 || p1 > 255 || p2 < -255 || p2 > 255) return false;
+            const std::array<int,3> addition{p0,p1,p2};
             for (auto& layer : startup_pictures) {
                 if (first <= layer.id && layer.id <= last) {
-                    if (duration > 0) layer.tint = TitlePicture::Tint{now_frame, duration, layer.tone, tone};
-                    else { layer.tint.reset(); layer.tone = tone; }
+                    if (duration > 0) layer.color_add_animation =
+                        TitlePicture::Tint{now_frame,duration,layer.color_add,addition};
+                    else { layer.color_add_animation.reset(); layer.color_add=addition; }
                 }
             }
             return true;
@@ -145,12 +144,8 @@ bool World::effect(const Command& cmd) {
             for (auto& layer : startup_pictures) {
                 if (first <= layer.id && layer.id <= last) {
                     if (duration > 0 && (p0 != 0 || p1 != 0 || p2 != 0)) {
-                        const auto base = layer.blink ? layer.blink->base : layer.tone;
-                        layer.blink = TitlePicture::Blink{now_frame, duration, base, {p0, p1, p2}};
-                    } else if (layer.blink) {
-                        layer.tone = layer.blink->base;
-                        layer.blink.reset();
-                    }
+                        layer.blink = TitlePicture::Blink{now_frame,duration,{p0,p1,p2}};
+                    } else layer.blink.reset();
                 }
             }
             return true;

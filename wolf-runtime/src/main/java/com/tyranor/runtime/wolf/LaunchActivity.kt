@@ -98,7 +98,7 @@ class LaunchActivity : Activity() {
                 } else {
                     gameFile = ownedFile; gameLock = ownedLock
                     try {
-                        val view = GameView(this, opened, intent.getIntExtra("YURI_WOLF_FPS",60))
+                        val view = GameView(this, opened, intent.getIntExtra("YURI_WOLF_FPS",0))
                         game = view
                         setContentView(view)
                         checkpoint("Runtime WOLF đã nạp dữ liệu")

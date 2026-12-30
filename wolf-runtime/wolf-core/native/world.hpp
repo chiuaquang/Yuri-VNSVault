@@ -2,6 +2,7 @@
 #pragma once
 #include "wolf.hpp"
 #include <map>
+#include <deque>
 #include <unordered_map>
 
 namespace wolf {
@@ -137,6 +138,8 @@ struct World {
     void feed_key(int key); // pulse a key for parallel 123 polling on the next frame
     // Logical game pixels. Button bits are left=1, right=2, middle=4.
     void set_pointer(int x, int y, int buttons);
+    void clear_pointer();
+    bool pending_pointer_input() const { return !pointer_transitions.empty(); }
     void scroll_pointer(int delta); // Accumulate physical wheel steps until next logical frame.
     bool uses_pointer() const { return pointer_query_frame >= title_frame() - 1; }
     void set_held_keys(uint16_t mask); // bitmask of simultaneously held WOLF keys (1 << key)
@@ -213,7 +216,10 @@ private:
     std::array<bool, 200> keyboard_held{};
     int pointer_query_frame = -2;
     int pointer_frame = -1;
-    int pending_buttons = 0, pointer_buttons = 0, pressed_buttons = 0;
+    struct PointerTransition { int x, y, buttons; };
+    std::deque<PointerTransition> pointer_transitions;
+    int incoming_x = -1, incoming_y = -1, incoming_buttons = 0;
+    int pointer_buttons = 0, pressed_buttons = 0;
     int pointer_previous_x = -1, pointer_previous_y = -1;
     int pointer_delta_x = 0, pointer_delta_y = 0;
     int pending_wheel = 0, pointer_wheel = 0;

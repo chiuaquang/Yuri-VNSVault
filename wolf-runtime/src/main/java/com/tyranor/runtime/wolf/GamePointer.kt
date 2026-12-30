@@ -22,63 +22,53 @@ data class PointerSample(val x: Int, val y: Int, val buttons: Int) {
 internal class GamePointer {
     private var owner = -1
     private var sample = PointerSample.Outside
-    private var pressFrame = -1L
-    private var observed = false
-    private var pendingRelease: PointerSample? = null
+    private val transitions = ArrayDeque<PointerSample>()
+    val hasPending: Boolean get() = transitions.isNotEmpty()
+
+    private fun replace(point: PointerSample) {
+        if (sample.buttons != point.buttons) {
+            if (transitions.size >= 32) transitions.clear()
+            transitions.addLast(point)
+        }
+        sample = point
+    }
 
     fun down(id: Int, point: PointerSample): Boolean {
         if (owner != -1 || point == PointerSample.Outside) return false
         owner = id
-        sample = point
-        pressFrame = -1
-        observed = false
-        pendingRelease = null
+        replace(point)
         return true
     }
 
     fun move(id: Int, point: PointerSample): Boolean {
         if (id != owner || point == sample) return false
-        if (point == PointerSample.Outside) clear() else sample = point
+        // Continue owning a drag after crossing the viewport; a second
+        // finger cannot take over. Release outside remains a release.
+        replace(point)
         return true
     }
 
     fun up(id: Int, point: PointerSample): Boolean {
         if (id != owner) return false
         owner = -1
-        if (point == PointerSample.Outside) clear()
-        else if (observed) sample = point.copy(buttons = 0)
-        else pendingRelease = point.copy(buttons = 0)
+        replace(point.copy(buttons = 0))
         return true
     }
 
     fun hover(point: PointerSample): Boolean {
-        if (owner != -1 || sample == point && pendingRelease == null) return false
-        sample = point
-        pendingRelease = null
+        if (owner != -1 || sample == point) return false
+        replace(point)
         return true
     }
 
     fun clear() {
         owner = -1
         sample = PointerSample.Outside
-        pendingRelease = null
-        pressFrame = -1
+        transitions.clear()
     }
 
-    fun read(milliseconds: Long): PointerSample {
-        val frame = milliseconds * 60 / 1000
-        if (owner != -1) {
-            if (pressFrame < 0) pressFrame = frame
-            if (frame != pressFrame) observed = true
-        }
-        val release = pendingRelease ?: return sample
-        // A fast tap can start and end before the VM advances. Keep the
-        // press until the first frame that can observe it, then release.
-        val pressed = sample
-        if (frame != pressFrame) {
-            sample = release
-            pendingRelease = null
-        }
-        return pressed
-    }
+    // Native World owns the logical-frame queue; return one edge per
+    // render even if Android delivered several events before VSYNC.
+    fun read(): PointerSample =
+        if (transitions.isEmpty()) sample else transitions.removeFirst()
 }

@@ -266,13 +266,25 @@ struct TitlePicture {
         std::array<int,3> from, to;
     };
     std::optional<Tint> tint;
+    // Opcode 290 effects are signed additive offsets, independent of the
+    // picture's absolute 0..200 RGB (opcode 150).
+    std::array<int,3> color_add{};
+    std::optional<Tint> color_add_animation;
     struct Blink {
         int start = 0, duration = 0;
-        std::array<int,3> base{}, delta{};
+        std::array<int,3> delta{};
     };
+    std::optional<Blink> flash_color;
     std::optional<Blink> blink;
     int alpha(int frame) const;
+    std::array<int,3> effective_tone(int frame) const;
+    bool color_animated(int frame) const;
+    std::array<int,2> measured_size() const;
+    mutable std::optional<std::array<int,2>> measured_caption;
 };
+// A host measures text with the exact fonts used by its caption rasterizer.
+using CaptionMeasurer = std::function<std::array<int,2>(const TitlePicture&)>;
+void set_caption_measurer(CaptionMeasurer measure);
 struct Fog {
     std::string file;
     int speed_x = 0, speed_y = 0, blend = 0, opacity = 255;
