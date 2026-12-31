@@ -57,7 +57,6 @@ b='''    public void openOrCloseMenu() {
             java.util.List<YuriEasyMenu.Action> tools = new java.util.ArrayList<>();
             if (getIntent().hasExtra("YURI_GAME_ID")) {
                 tools.add(new YuriEasyMenu.Action(YuriEasyMenu.TRANSLATE,"Dịch / Font","Ngôn ngữ, model, xuống dòng",this::openYuriConfiguration));
-                tools.add(new YuriEasyMenu.Action(YuriEasyMenu.INFO,"Yuri AI","Chat và ngữ cảnh",()->{try{android.content.Intent chat=new android.content.Intent();chat.setClassName("yuri.vnsvault.vn","yuri.vnsvault.vn.YuriChatActivity");chat.putExtra("YURI_CHAT_GAME_ID",getIntent().getStringExtra("YURI_GAME_ID"));startActivity(chat);}catch(RuntimeException e){android.widget.Toast.makeText(this,"Không mở được Yuri AI",android.widget.Toast.LENGTH_SHORT).show();}}));
             }
             tools.add(new YuriEasyMenu.Action(YuriEasyMenu.SETTINGS,"Cài đặt","Cài đặt engine EasyRPG",EasyRpgPlayerActivity::openSettings));
             tools.add(new YuriEasyMenu.Action(YuriEasyMenu.INFO,"Báo lỗi","Chọn có chia sẻ log và save",this::confirmYuriReport));

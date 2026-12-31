@@ -26,7 +26,7 @@ public final class AutoTranslationService extends Service {
  }
  static String key(Game game,String source,String target){return game.id+"--"+source+"--"+target;}
  static Snapshot status(Context c,Game game,String source,String target){
-  String key=key(game,source,target);Job job=active;if(job!=null&&job.key.equals(key))return job.snapshot;
+  String key=key(game,source,target);Job job=active;if(job!=null&&job.key.equals(key)){Snapshot s=job.snapshot;if(job.stopped&&!job.finished&&s.running())return new Snapshot(key,"stopping","Đang ngắt kết nối và lưu tiến độ",s.done,s.total,s.retries,s.failed,s.scanErrors,s.unchanged,s.excluded,s.revision);return s;}
   try{String saved=c.getSharedPreferences("auto_translation_jobs",0).getString(key,"");if(saved.isEmpty())return null;Snapshot s=Snapshot.from(key,new JSONObject(saved));if(s.running())return new Snapshot(key,"interrupted","Android đã ngắt tiến trình; bấm tự động dịch để tiếp tục các câu còn thiếu.",s.done,s.total,s.retries,s.failed,s.scanErrors,s.unchanged,s.excluded,s.revision);return s;}catch(Exception ignored){return null;}
  }
  static boolean busy(){Job j=active;return j!=null;}
@@ -37,6 +37,7 @@ public final class AutoTranslationService extends Service {
  static Set<String> currentSourceSkips(Game game,String source,String target){Job j=active;return j!=null&&j.key.equals(key(game,source,target))?j.sourceSkips():null;}
  static void toggle(Game game,String source,String target){Job j=active;if(j!=null&&j.key.equals(key(game,source,target)))j.toggle();}
  static void stop(Game game,String source,String target){Job j=active;if(j!=null&&j.key.equals(key(game,source,target)))j.stop();}
+ static void stopGame(Game game){Job j=active;if(j!=null&&j.game.id.equals(game.id))j.stop();}
  static synchronized Closeable reserveDeletion(Game game)throws IOException{
   if(runningGame(game)||!deletingGames.add(game.id))throw new IOException("Game đang có tác vụ dịch. Hãy dừng trước khi xóa.");
   return ()->{synchronized(AutoTranslationService.class){deletingGames.remove(game.id);}};
@@ -98,7 +99,11 @@ public final class AutoTranslationService extends Service {
   synchronized void recount(){excludedLanguage.removeIf(dictionary::containsKey);int done=0,same=0;for(String s:catalog.keySet()){String v=dictionary.get(s);if(v!=null){done++;if(s.equals(v))same++;}}doneCount=done;unchangedCount=same;}
   synchronized void update(String state,String reason){snapshot=new Snapshot(key,state,reason,doneCount,Math.max(0,catalog.size()-excludedLanguage.size()),retries,failed,scanErrors,unchangedCount,excludedLanguage.size(),revision);persist();}
   synchronized void toggle(){if(stopped||finished)return;paused=!paused;AutoTranslationRegistry.paused=paused;try{AssistConfig.syncRgssConfig(c,game);}catch(Exception ignored){}update(paused?"paused":"running","");notifyAll();}
-  synchronized void stop(){if(stopped||finished)return;stopped=true;paused=false;AutoTranslationRegistry.paused=true;try{AssistConfig.syncRgssConfig(c,game);}catch(Exception ignored){}update("stopping","");notifyAll();LiveTranslationSession s=session;if(s!=null)s.close();Thread t=worker;if(t!=null)t.interrupt();}
+  void stop(){if(stopped||finished)return;stopped=true;paused=false;AutoTranslationRegistry.paused=true;
+   LiveTranslationSession s=session;if(s!=null)s.close();Thread t=worker;if(t!=null)t.interrupt();
+   // Do not block the stop signal behind dictionary merges or config writes.
+   // The worker owns the final durable checkpoint and registry cleanup.
+  }
   synchronized void await()throws InterruptedException{while(paused&&!stopped){checkpoint(true);update("paused","");wait(500);}if(stopped||Thread.currentThread().isInterrupted())throw new InterruptedException("Đã dừng");}
   synchronized void reload()throws Exception{
    if(game.engine.equals("Ren'Py")&&source.equals(AssistConfig.source(c,game))&&target.equals(AssistConfig.target(c,game))&&System.currentTimeMillis()-lastNativeMerge>=15000){lastNativeMerge=System.currentTimeMillis();RenpyNative.mergeCached(c,game);}
@@ -158,7 +163,7 @@ public final class AutoTranslationService extends Service {
   void prepareProvider()throws Exception{
    SharedPreferences p=c.getSharedPreferences("translate_settings",0);
    session=new LiveTranslationSession(null,source,target,provider,indexModel,TranslationPrompt.combine(c,p.getString(game.id+"-prompt","")),p.getString(game.id+"-glossary",""));
-   session.configureOffline(c);if(yuri.vnsvault.shared.LiveChoices.configuredService(provider))session.configurePaid(ModelSettings.get(c,provider));
+   await();session.configureOffline(c);if(yuri.vnsvault.shared.LiveChoices.configuredService(provider))session.configurePaid(ModelSettings.get(c,provider));
    if(provider.equals("mlkit")){
     if(TranslationLanguage.AUTO.equals(source)){
      // Auto means mixed languages. Check only the target at job startup;
@@ -191,7 +196,7 @@ public final class AutoTranslationService extends Service {
      else if(yuri.vnsvault.shared.LiveChoices.ai(provider))out=s.translateAi(missing,catalog);
      else out=Collections.singletonList(s.translateGameText(missing.get(0)));
     }
-    if(out.size()!=missing.size())throw new IOException("API trả sai số câu");
+    await();if(out.size()!=missing.size())throw new IOException("API trả sai số câu");
     for(int i=0;i<missing.size();i++)resolved.put(missing.get(i),out.get(i));
     LinkedHashMap<String,String> accepted=new LinkedHashMap<>();for(String text:batch)if(TranslationCore.valid(text,resolved.get(text)))accepted.put(text,resolved.get(text));
     // Share valid uncheckpointed lines with live requests so they never rebill the same text.
@@ -219,6 +224,7 @@ public final class AutoTranslationService extends Service {
    catch(Exception e){state=stopped?"stopped":"incomplete";reason=ProviderFailure.reason(e);}
    finally{
     if(stopped)state="stopped";
+    Thread.interrupted(); // checkpoint completed rows even when cancellation interrupted the worker
     try{checkpoint(true);reload();}catch(Exception e){state="incomplete";reason=ProviderFailure.reason(e);pending.clear();try{reload();}catch(Exception ignored){}}
     if(doneCount==catalog.size()-excludedLanguage.size()&&!state.equals("stopped")&&pending.isEmpty()){state="complete";reason=scanErrors>0?"Đã xử lý văn bản trích xuất được; vẫn có tệp chưa đọc được.":"";}
     else if(state.equals("complete"))state="incomplete";

@@ -73,7 +73,7 @@ final class AutoTranslationQueue {
     // Keep the same unresolved batch at the front and apply a global backoff.
     for(int i=batch.size()-1;i>=0;i--)if(!store.has(batch.get(i)))queue.addFirst(batch.get(i));
     control.report(retries,failed,lastError);
-    control.backoff(rate(fault)?Math.max(15000,DELAYS[networkStreak]):DELAYS[networkStreak],lastError);
+    control.backoff(rate(fault)?Math.max(fault instanceof ProviderFailure&&((ProviderFailure)fault).busy?60000:15000,DELAYS[networkStreak]):DELAYS[networkStreak],lastError);
     continue;
    }
    if(fault!=null||valid.size()<batch.size()){

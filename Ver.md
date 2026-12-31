@@ -1,3 +1,9 @@
+# v0.2.72 · Gỡ AI Chat
+- Nút Dừng dịch ngay dưới tiến độ Xưởng Việt hóa; ngắt yêu cầu đang chạy trước khi chờ checkpoint, xử lý race lúc khởi động dịch nền và giữ lại các câu đã lưu.
+- Gỡ bong bóng chat, trợ lý, mở chat từ thư viện và runtime trên tất cả engine; giữ Trainer, Việt hóa, từ điển, game và save hiện có.
+- Sửa dịch trực tiếp MV/MZ/Tyrano không nhận provider Yuri DeepSeek Free và Ren’Py chọn nhầm tuyến dịch đơn; giữ nguyên model, mã game và bộ đệm. Relay HTTP 429 chờ trước khi gửi tiếp, không tự đổi model.
+- Yuri DeepSeek Free vẫn dùng model dịch cố định và relay như trước; cấu hình riêng trong Models. Không xóa lịch sử chat cũ trên máy.
+
 # v0.2.71 · Bổ sung Yuri AI
 - Chat nổi avatar Yuri, khung chat 2 chiều, chọn văn bản UTF-8, đề xuất quy tắc xưng hô/ngữ cảnh riêng game và sửa các câu dịch đã lưu (xem trước, duyệt tối đa 100 câu/lượt, giữ key và mã game); người dùng xem và xác nhận trước khi lưu. Không ghi đè file gốc hoặc tự xóa từ điển.
 - Mở Yuri AI từ thư viện và runtime (MV/MZ, RGSS, EasyRPG, NScripter, Tyrano/HTML5, Ren’Py companion, WOLF Beta). Mở trợ lý độc lập ở runtime native; cần thử lại thiết bị thật.

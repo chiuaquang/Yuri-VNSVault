@@ -100,20 +100,7 @@ class LaunchActivity : Activity() {
                     try {
                         val view = GameView(this, opened, intent.getIntExtra("YURI_WOLF_FPS",0))
                         game = view
-                        val panel=android.widget.FrameLayout(this)
-                        panel.addView(view,android.widget.FrameLayout.LayoutParams(-1,-1))
-                        val bubble=android.widget.ImageButton(this)
-                        val icon=resources.getIdentifier("yuri_brand","drawable",packageName)
-                        if(icon!=0)bubble.setImageResource(icon) else bubble.setImageResource(android.R.drawable.ic_dialog_email)
-                        bubble.scaleType=android.widget.ImageView.ScaleType.FIT_CENTER
-                        bubble.contentDescription="Mở Yuri AI"
-                        val bg=android.graphics.drawable.GradientDrawable().apply { shape=android.graphics.drawable.GradientDrawable.OVAL;setColor(0xff087ded.toInt()) }
-                        bubble.background=bg
-                        val size=(48*resources.displayMetrics.density).toInt()
-                        val lp=android.widget.FrameLayout.LayoutParams(size,size,Gravity.TOP or Gravity.RIGHT).apply { topMargin=(82*resources.displayMetrics.density).toInt();rightMargin=(12*resources.displayMetrics.density).toInt() }
-                        panel.addView(bubble,lp)
-                        bubble.setOnClickListener { view.releaseInput();try { startActivity(Intent().setClassName("yuri.vnsvault.vn","yuri.vnsvault.vn.YuriChatActivity").putExtra("YURI_CHAT_GAME_ID",id)) } catch(e:RuntimeException){ android.widget.Toast.makeText(this,"Không mở được Yuri AI",android.widget.Toast.LENGTH_SHORT).show() } }
-                        setContentView(panel)
+                        setContentView(view)
                         checkpoint("Runtime WOLF đã nạp dữ liệu")
                         if (resumed) view.resumeGame()
                     } catch (e: Exception) { disposeView(opened); showError(e); releaseLock(); releaseSession() }

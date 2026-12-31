@@ -58,7 +58,7 @@ final class LocalServer implements Closeable {
  boolean startLive(String provider,String model)throws Exception{
   if(!pairCurrent())throw new IOException("Cặp ngôn ngữ đã thay đổi; hãy mở lại game.");
   if(!liveWebEngine(g))throw new IOException("Dịch trực tiếp web hiện hỗ trợ RPG Maker MV/MZ và TyranoScript");
-  if(!Arrays.asList("index","mlkit","google","ai","cloud","deepl","deeplx","zhiyi","lingva","bing").contains(provider))throw new IOException("Dịch vụ không hợp lệ");
+  if(!yuri.vnsvault.shared.LiveChoices.validProvider(provider))throw new IOException("Dịch vụ không hợp lệ");
   if(!Arrays.asList(IndexTranslate.MODELS).contains(model))model=IndexTranslate.MODELS[1];
   final long ticket;LiveTranslationSession old;
   synchronized(liveLock){ticket=++liveGeneration;old=live;live=null;}if(old!=null)old.close();

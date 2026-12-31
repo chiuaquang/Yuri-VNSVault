@@ -142,6 +142,11 @@ public final class SavedTranslationLaunchTest {
      ok(conf.getBoolean("translation")&&conf.getBoolean("cheats")&&!conf.getBoolean("wordWrap")&&"bilingual".equals(conf.getString("displayMode"))&&Math.abs(conf.getDouble("fontScale")-.61)<.0001,engine+" new panel translation, trainer, font and wrapping reach actual runtime config");
      ok("en".equals(conf.getString("sourceLanguage"))&&"vi".equals(conf.getString("targetLanguage")),engine+" new panel preserves active language pair");
     }
+    RpgAssistSettings.save(p,g.id,false,true,true,true,"yuri-free","bilingual",false,.61f);
+    try(LocalServer free=openTestServer(ctx,g)){
+     ok(free.live!=null&&"yuri-free".equals(free.live.provider)&&free.live.configuredModel.equals("deepseek/deepseek-v4.1-flash-1214-jb")&&response(free,"config.json").getBoolean("liveTranslation"),engine+" Yuri DeepSeek Free direct translation starts with fixed model and no key");
+    }
+    RpgAssistSettings.save(p,g.id,false,true,true,true,providerChoice,"bilingual",false,.61f);
     try(LocalServer skipped=openTestServer(ctx,g,true)){
      JSONObject conf=response(skipped,"config.json");
      ok(skipped.live==null&&!conf.getBoolean("liveTranslation")&&conf.getBoolean("translation")&&"Xin chào".equals(response(skipped,"translations.json").optString("Hello world")),engine+" explicitly skipping missing model enters with saved translation, never starts provider");

@@ -50,7 +50,7 @@ final class OnsLiveClient {
    public boolean busy(){return busy;}
    // The current row always leads, with small adjacent batches; avoid paid
    // prefetching an entire game and never wait for provider on render.
-   public int ahead(){String kind=LiveChoices.provider(settings.choice);return kind.equals("mlkit")?4:kind.equals("ai")||kind.equals("index")?4:2;}
+   public int ahead(){String kind=LiveChoices.provider(settings.choice);return kind.equals("mlkit")?4:LiveChoices.ai(kind)||kind.equals("index")?4:2;}
    public void close()throws IOException{enabled=false;call(app,g,"close",base());}
   };
  }

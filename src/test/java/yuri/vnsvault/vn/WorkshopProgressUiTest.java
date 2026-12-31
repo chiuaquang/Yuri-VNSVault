@@ -45,6 +45,16 @@ public class WorkshopProgressUiTest {
   assertEquals(2,ManualDictionary.read(dictionary).size());
   second.pause().stop().destroy();
  }
+ @Test public void stopSignalsWorkerBeforeDictionaryMonitorIsReleased()throws Exception{
+  Context context=RuntimeEnvironment.getApplication();File root=new File(context.getCacheDir(),"stop-fixture");root.mkdirs();
+  Game g=new Game("Stop fixture","RPG Maker MV",root,"index.html");
+  AutoTranslationService.Job job=new AutoTranslationService.Job(context,g,"en","vi","yuri-free","",20,Map.of("Hello","Dialogue"),0,false);
+  job.session=new LiveTranslationSession(null,"en","vi","yuri-free","","","");
+  Thread worker=new Thread(()->{try{Thread.sleep(10000);}catch(InterruptedException expected){}});job.worker=worker;worker.start();
+  Thread stopper=new Thread(job::stop);
+  synchronized(job){stopper.start();stopper.join(1000);assertFalse("stop must not wait for checkpoint monitor",stopper.isAlive());assertTrue(job.stopped);assertFalse(job.session.enabled);}
+  worker.join(1000);assertFalse("worker interrupted",worker.isAlive());
+ }
  private boolean hasText(android.view.View view,String wanted){
   if(view instanceof android.widget.TextView&&wanted.contentEquals(((android.widget.TextView)view).getText()))return true;
   if(view instanceof android.view.ViewGroup){android.view.ViewGroup group=(android.view.ViewGroup)view;for(int i=0;i<group.getChildCount();i++)if(hasText(group.getChildAt(i),wanted))return true;}

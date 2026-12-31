@@ -42,6 +42,7 @@ public class LibraryRemovalUiTest {
   AlertDialog menu=ShadowAlertDialog.getLatestAlertDialog();
   assertEquals("Xóa khỏi thư viện",menu.getListView().getAdapter().getItem(6).toString());
   assertEquals("Xóa game",menu.getListView().getAdapter().getItem(7).toString());
+  assertEquals("No chat in library menu",8,menu.getListView().getAdapter().getCount());
   return menu;
  }
  private AlertDialog physicalWarning(MainActivity a,Game g)throws Exception{

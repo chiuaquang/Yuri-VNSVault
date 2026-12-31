@@ -14,6 +14,8 @@ public final class LiveChoices {
  public static boolean online(String id){return valid(id)&&!"mlkit".equals(id)&&!localModel(id);}
  public static boolean localModel(String id){return "zhiyi".equals(id)||"lingva".equals(id);}
  public static String provider(String id){return id!=null&&id.startsWith("index")?"index":normalize(id);}
+ /** Strict provider IDs: do not normalize unknown external values. */
+ public static boolean validProvider(String id){if("index".equals(id))return true;for(String choice:IDS)if(!choice.startsWith("index")&&choice.equals(id))return true;return false;}
  public static boolean ai(String id){return "ai".equals(id)||"yuri-free".equals(id);}
  public static boolean configuredService(String id){return ai(id)||"cloud".equals(id)||"deepl".equals(id)||"deeplx".equals(id);}
  public static String model(String id){return "index2".equals(id)?"Index-Translate-2B":"index35".equals(id)?"Index-Translate-35B-A3B":"Index-Translate-9B";}

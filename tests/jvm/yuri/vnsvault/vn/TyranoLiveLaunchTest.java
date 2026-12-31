@@ -109,6 +109,10 @@ public final class TyranoLiveLaunchTest{
 
    ok(bridge(server,"Hello world").length()==0&&SavedTranslationLaunchTest.response(server,"translations.json").has("Hello world"),"Tyrano skip-live preserves saved dictionary");
   }
+  yuri.vnsvault.shared.RpgAssistSettings.save(p,g.id,false,true,true,true,"yuri-free","translated",true,1f);
+  try(LocalServer free=SavedTranslationLaunchTest.openTestServer(c,g)){
+   ok(free.live!=null&&"yuri-free".equals(free.live.provider)&&SavedTranslationLaunchTest.response(free,"config.json").getBoolean("liveTranslation"),"Tyrano Yuri Free direct translation starts");
+  }
   Game other=Game.detect(root);
   try(LocalServer server=SavedTranslationLaunchTest.openTestServer(c,other,true)){
    HttpURLConnection missing=saveRequest(server,"GET",server.token);
