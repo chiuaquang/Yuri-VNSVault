@@ -29,7 +29,7 @@ public final class AllEngineExportTest {
   check(!direct.unavailable&&!packed.unavailable&&direct.found==2&&packed.found==2&&direct.total==2&&packed.total==2&&direct.errors==0&&packed.errors==0,"Actual written target texts verified in directory and ZIP: "+g.engine+" ("+direct.summary()+"; "+packed.summary()+")");
   Map<String,String> dynamic=new LinkedHashMap<>(rows);dynamic.put("A runtime only sentence.","Một câu xuất hiện khi chạy.");
   NativeExportAudit.Result missing=NativeExportAudit.directory(g,root,dynamic,false);
-  check(missing.total==3&&missing.found==2&&missing.summary().contains("chưa xác minh"),"Runtime-only row is not reported as a written native translation: "+g.engine);
+  check(missing.total==3&&missing.found==2&&missing.sourceAbsent==1&&missing.sourcePresentUnverified==0&&missing.summary().contains("2/2")&&missing.summary().contains("chưa xác minh"),"Runtime-only row is not reported as a written native translation: "+g.engine);
  }
  static File root(File base,String name)throws IOException{File f=new File(base,name);if(!f.mkdirs())throw new IOException(name);return f;}
  static void mv(File base,File privateFiles,String engine)throws Exception{
@@ -57,7 +57,7 @@ public final class AllEngineExportTest {
   check(NativeExportAudit.directory(g,patch,rows,false).found==2,"All repeated source locations initially verified");
   Files.copy(new File(root,"data/Map003.json").toPath(),new File(patch,"data/Map003.json").toPath(),StandardCopyOption.REPLACE_EXISTING);
   NativeExportAudit.Result incomplete=NativeExportAudit.directory(g,patch,rows,false);
-  check(incomplete.found==1&&incomplete.total==2,"Repeated source in another map and identical destination cannot hide a missing occurrence");
+  check(incomplete.found==1&&incomplete.total==2&&incomplete.sourceAbsent==0&&incomplete.sourcePresentUnverified==1&&incomplete.summary().contains("cần kiểm tra"),"Repeated source in another map and identical destination cannot hide a missing occurrence");
   Files.copy(new File(root,"data/Map002.json").toPath(),new File(patch,"data/Map002.json").toPath(),StandardCopyOption.REPLACE_EXISTING);
   check(NativeExportAudit.directory(g,patch,rows,false).found==0,"One target elsewhere never falsely verifies the other two source locations");
  }

@@ -1,4 +1,5 @@
 # v0.2.73 · Khôi phục câu dịch còn thiếu
+- Tất cả thao tác xuất Patch ZIP, từ điển JSON, lưu JSON cạnh game, data và gói bản dịch đều có thông báo nền. ZIP/JSON hiển thị tiến độ ghi thật, dùng từ điển đã lưu mới nhất. Báo số mục có vị trí tĩnh xác minh được và phân biệt các mục chỉ còn trong từ điển với mục tĩnh chưa khớp.
 - Xưởng Việt hóa: lập chỉ mục danh sách một lần theo game/ngôn ngữ và giữ các thẻ đang hiển thị; Trang trước/Trang sau chỉ lấy 20 mục; công tắc Chỉ hiện câu chưa dịch đổi ngay giữa hai chỉ mục. Không đọc lại toàn bộ từ điển hoặc quét mã game, cả khi dịch nền.
 - Ren’Py: ghi nhớ xác nhận loader gốc theo ID game, fingerprint và runtime; không hỏi lặp khi không thay đổi. Bitter Rain và AD Rework đã được người dùng kiểm tra chạy trên A17.
 - Ưu tiên lưu mẫu thông báo RPG Maker chuẩn tại máy trước khi tạo phiên API, kể cả HTTP 401/429; không gửi key riêng tới relay miễn phí mặc định. Lỗi xác thực chỉ dừng các câu thực sự cần dịch vụ.

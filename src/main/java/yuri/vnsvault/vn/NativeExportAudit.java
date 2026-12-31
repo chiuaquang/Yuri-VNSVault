@@ -13,13 +13,16 @@ import java.util.zip.*;
 final class NativeExportAudit {
  private NativeExportAudit(){}
  static final class Result{
-  final int total,found,errors;final boolean unavailable;
-  Result(int total,int found,int errors,boolean unavailable){this.total=total;this.found=found;this.errors=errors;this.unavailable=unavailable;}
+  final int total,found,errors,sourceAbsent,sourcePresentUnverified,sourceReadErrors;final boolean unavailable;
+  Result(int total,int found,int errors,boolean unavailable){this(total,found,errors,unavailable,-1,-1,errors);}
+  Result(int total,int found,int errors,boolean unavailable,int absent,int incomplete,int sourceErrors){this.total=total;this.found=found;this.errors=errors;this.unavailable=unavailable;sourceAbsent=absent;sourcePresentUnverified=incomplete;sourceReadErrors=sourceErrors;}
   String summary(){
    if(unavailable)return "Chưa đối chiếu được văn bản trong tệp xuất; bản dịch đã lưu vẫn giữ nguyên.";
-   return "Đối chiếu đủ vị trí text đã dịch: "+found+"/"+total+" mục dịch đã thay đổi."
-     +(found<total?" "+(total-found)+" mục chưa xác minh trong file game (thoại động, định dạng hoặc mã bảo vệ); giữ bản dịch để dùng khi chơi.":"")
-     +(errors>0?" Có "+errors+" lỗi đọc dữ liệu.":"");
+   StringBuilder message=new StringBuilder("Mục dịch có thay đổi: ").append(total).append(".\nTrong patch: ").append(found).append('/').append(total-sourceAbsent).append(" mục có vị trí tĩnh đã xác minh.");
+   if(sourceAbsent>0)message.append("\n").append(sourceAbsent).append(" mục chưa xác minh vị trí tĩnh trong ").append(sourceReadErrors>0?"phần dữ liệu gốc đọc được":"dữ liệu gốc đủ điều kiện").append("; vẫn lưu trong từ điển, có thể dùng khi chơi. Xuất gói bản dịch để mang theo từ điển.");
+   if(sourcePresentUnverified>0)message.append("\n").append(sourcePresentUnverified).append(" mục có vị trí gốc nhưng chưa xác minh đủ trong patch; cần kiểm tra.");
+   if(errors>0)message.append("\nCó ").append(errors).append(" lỗi đọc dữ liệu; số liệu chưa đầy đủ.");
+   return message.toString();
   }
  }
  private static Map<String,String> targets(Map<String,String> rows){
@@ -64,11 +67,12 @@ final class NativeExportAudit {
    scan(original,source,(t,p)->{String position=sourcePositions.position(p),target=values.get(t);if(target!=null){
     expected.put(position,new Expect(t,target));required.merge(t,1,Integer::sum);
    }return t;},errors);
+   int sourceErrors=errors.size();
    scan(generated,source,(t,p)->{Expect row=expected.get(outputPositions.position(p));
     if(row!=null&&row.target.equals(nfc(t)))matched.merge(row.row,1,Integer::sum);return t;
    },errors);
    int found=0;for(String row:values.keySet()){Integer n=required.get(row);if(n!=null&&n.equals(matched.get(row)))found++;}
-   return new Result(values.size(),found,errors.size(),false);
+   return new Result(values.size(),found,errors.size(),false,values.size()-required.size(),required.size()-found,sourceErrors);
   }catch(java.util.concurrent.CancellationException e){throw e;}catch(Exception e){return new Result(values.size(),0,1,true);}
  }
  /** Only inspect our own generated ZIP, bounded so exporting cannot run

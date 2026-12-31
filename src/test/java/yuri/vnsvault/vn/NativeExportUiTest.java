@@ -54,9 +54,25 @@ public class NativeExportUiTest {
   // The ZIP button may be clicked after another provider row is saved.
   ManualDictionary.update(dictionary,fr,"Xin chào mọi người");
   assertFalse(a.dict.containsKey(fr));File zip=new File(context.getCacheDir(),"native-ui-"+UUID.randomUUID()+".zip");
-  a.onActivityResult(a.PATCH,android.app.Activity.RESULT_OK,new Intent().setData(Uri.fromFile(zip)));waitFor(a,false);
+  a.onActivityResult(a.PATCH,android.app.Activity.RESULT_OK,new Intent().setData(Uri.fromFile(zip)));
+  Intent patchStart=Shadows.shadowOf(RuntimeEnvironment.getApplication()).getNextStartedService();
+  assertNotNull(patchStart);assertEquals(TranslationExportService.START,patchStart.getAction());assertTrue(TranslationExportService.running(g));
+  TranslationExportService patchService=Robolectric.buildService(TranslationExportService.class).create().get();patchService.onStartCommand(patchStart,0,1);waitFor(a,false);
+  assertNotNull(Shadows.shadowOf(nm).getNotification(TranslationExportService.RESULT_NOTIFICATION));
+  assertEquals("Yuri • Đã xuất bản dịch",Shadows.shadowOf(nm).getNotification(TranslationExportService.RESULT_NOTIFICATION).extras.getCharSequence(android.app.Notification.EXTRA_TITLE));
+  assertFalse(TranslationExportService.running(g));
   try(ZipFile z=new ZipFile(zip)){assertTrue(new String(z.getInputStream(z.getEntry("data/Map003.json")).readAllBytes(),StandardCharsets.UTF_8).contains("Xin chào mọi người"));}
   assertTrue(new String(Files.readAllBytes(new File(data,"Map003.json").toPath()),StandardCharsets.UTF_8).contains(fr));assertEquals(3,ManualDictionary.read(dictionary).size());
+  // Export dictionary also sees a freshly reviewed row rather than stale UI.
+  ManualDictionary.update(dictionary,fr,"Xin chào tất cả mọi người");
+  File json=new File(context.getCacheDir(),"dictionary-"+UUID.randomUUID()+".json");
+  a.onActivityResult(a.EXPORT,android.app.Activity.RESULT_OK,new Intent().setData(Uri.fromFile(json)));
+  Intent jsonStart=Shadows.shadowOf(RuntimeEnvironment.getApplication()).getNextStartedService();
+  assertNotNull(jsonStart);assertTrue(TranslationExportService.running(g));
+  TranslationExportService jsonService=Robolectric.buildService(TranslationExportService.class).create().get();jsonService.onStartCommand(jsonStart,0,1);waitFor(a,false);
+  assertEquals("Xin chào tất cả mọi người",new JSONObject(Files.readString(json.toPath())).getString(fr));
+  assertEquals("Yuri • Đã xuất bản dịch",Shadows.shadowOf(nm).getNotification(TranslationExportService.RESULT_NOTIFICATION).extras.getCharSequence(android.app.Notification.EXTRA_TITLE));
+  assertFalse(TranslationExportService.running(g));
   File bundle=new File(context.getCacheDir(),"share-"+UUID.randomUUID()+".zip");
   a.onActivityResult(TranslationShareUi.EXPORT_PACKAGE,android.app.Activity.RESULT_OK,new Intent().setData(Uri.fromFile(bundle)));
   Intent shareStart=Shadows.shadowOf(RuntimeEnvironment.getApplication()).getNextStartedService();
@@ -99,6 +115,29 @@ public class NativeExportUiTest {
   android.app.NotificationManager nm=app.getSystemService(android.app.NotificationManager.class);
   assertNull(Shadows.shadowOf(nm).getNotification(TranslationExportService.NOTIFICATION));
   assertNotNull(Shadows.shadowOf(nm).getNotification(TranslationExportService.RESULT_NOTIFICATION));
+ }
+ @Test public void documentExportShowsByteProgressAndFinishesAfterWorkshopCloses()throws Exception{
+  android.app.Application app=RuntimeEnvironment.getApplication();Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.POST_NOTIFICATIONS);
+  org.robolectric.android.controller.ActivityController<android.app.Activity> controller=Robolectric.buildActivity(android.app.Activity.class).setup();android.app.Activity activity=controller.get();
+  File root=new File(app.getCacheDir(),"document-export-"+UUID.randomUUID());root.mkdirs();Game g=new Game("Document export","RPG Maker MV",root,"index.html");
+  File src=new File(root,"source.json"),dest=new File(root,"destination.json");Files.writeString(src.toPath(),"{\"hello\":\"Xin chào\"}");
+  java.util.concurrent.CountDownLatch started=new java.util.concurrent.CountDownLatch(1),release=new java.util.concurrent.CountDownLatch(1);
+  java.util.concurrent.atomic.AtomicBoolean complete=new java.util.concurrent.atomic.AtomicBoolean(false);
+  TranslationExportService.launch(activity,g,"Đang xuất từ điển JSON",false,progress->{
+   progress.bytes(1,2);started.countDown();if(!release.await(5,java.util.concurrent.TimeUnit.SECONDS))throw new IOException("Timeout");
+   TranslatorActivity.copyExportDocument(app.getContentResolver(),Uri.fromFile(dest),src,progress);return "ok";
+  },(message,ok)->complete.set(ok));
+  Intent intent=Shadows.shadowOf(app).getNextStartedService();assertNotNull(intent);TranslationExportService service=Robolectric.buildService(TranslationExportService.class).create().get();service.onStartCommand(intent,0,1);
+  try{
+   assertTrue(started.await(5,java.util.concurrent.TimeUnit.SECONDS));
+   android.app.NotificationManager nm=app.getSystemService(android.app.NotificationManager.class);android.app.Notification running=Shadows.shadowOf(nm).getNotification(TranslationExportService.NOTIFICATION);
+   assertNotNull(running);assertEquals(1000,running.extras.getInt(android.app.Notification.EXTRA_PROGRESS_MAX));assertEquals(500,running.extras.getInt(android.app.Notification.EXTRA_PROGRESS));assertFalse(running.extras.getBoolean(android.app.Notification.EXTRA_PROGRESS_INDETERMINATE));
+   controller.pause().stop().destroy();assertTrue(TranslationExportService.running(g));
+  }finally{release.countDown();}
+  for(int j=0;j<300&&!complete.get();j++){Shadows.shadowOf(Looper.getMainLooper()).idle();Thread.sleep(10);}
+  assertTrue(complete.get());assertEquals(Files.readString(src.toPath()),Files.readString(dest.toPath()));
+  android.app.NotificationManager nm=app.getSystemService(android.app.NotificationManager.class);
+  assertNull(Shadows.shadowOf(nm).getNotification(TranslationExportService.NOTIFICATION));assertNotNull(Shadows.shadowOf(nm).getNotification(TranslationExportService.RESULT_NOTIFICATION));
  }
  private void waitFor(TranslatorActivity a,boolean initial)throws Exception{
   for(int i=0;i<500;i++){Shadows.shadowOf(Looper.getMainLooper()).idle();if(!a.busy&&(!initial||a.catalog!=null&&a.visibleCatalog==a.catalog&&!a.viewBuilding))return;Thread.sleep(20);}

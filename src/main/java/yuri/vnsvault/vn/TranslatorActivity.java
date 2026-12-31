@@ -202,7 +202,15 @@ final java.util.concurrent.ConcurrentHashMap<String,String> dict=new java.util.c
  }
 
  void reloadRpy(){if(busy||AutoTranslationService.runningGame(g)){toast("Hãy dừng tác vụ đang chạy");return;}if(!"vi".equals(targetLang)){toast("Chọn ngôn ngữ đích Tiếng Việt");return;}busy=true;update();new Thread(()->{try{Map<String,String> loaded=RenpyLocalization.readVietnamese(g,sourceLang);mergeVisibleDictionary(loaded);save();runOnUiThread(()->{busy=false;refresh();toast("Đã nạp "+loaded.size()+" câu từ file .rpy");});}catch(Exception e){runOnUiThread(()->{busy=false;refresh();toast("Không đọc được file .rpy");});}},"reload-rpy").start();}
- void exportVisible(){if(busy){toast("Hãy dừng tác vụ đang chạy");return;}new Thread(()->{try{if(g.engine.equals("Ren'Py"))RenpyNative.mergeCached(this,g);File f=AssistConfig.mirrorDictionary(this,g);runOnUiThread(()->new AlertDialog.Builder(this).setTitle("Đã lưu JSON").setMessage(f.getAbsolutePath()).setPositiveButton("OK",null).show());}catch(Exception e){runOnUiThread(()->toast("Chưa lưu được: "+e.getMessage()+". Dùng Xuất từ điển để chọn thư mục."));}},"export-dictionary").start();}
+ void exportVisible(){
+  if(busy||AutoTranslationService.runningGame(g)||TranslationExportService.running(g)){toast("Hãy dừng tác vụ đang chạy");return;}
+  busy=true;update();final String from=sourceLang,to=targetLang;
+  try{TranslationExportService.launch(this,g,"Đang lưu JSON từ điển",getIntent().getBooleanExtra("privacy",false),progress->{
+   progress.stage("Đang đọc bản dịch đã lưu");if(!from.equals(sourceLang)||!to.equals(targetLang))throw new IOException("Cặp ngôn ngữ đã đổi");
+   refreshExportSnapshot();progress.stage("Đang ghi JSON cạnh game");File f=AssistConfig.mirrorDictionary(this,g);return f.getAbsolutePath();
+  },(message,success)->{busy=false;if(isFinishing()||isDestroyed())return;refresh();if(success)new AlertDialog.Builder(this).setTitle("Đã lưu JSON").setMessage(message).setPositiveButton("OK",null).show();else toast(message+". Dùng Xuất từ điển để chọn thư mục.");});update();}
+  catch(Exception e){busy=false;refresh();toast("Chưa lưu được: "+ProviderFailure.reason(e));}
+ }
  void reloadVisible(){if(busy||AutoTranslationService.runningGame(g)){toast("Hãy dừng tác vụ đang chạy");return;}new AlertDialog.Builder(this).setTitle("Nạp lại JSON đã chỉnh").setMessage("Đóng game trước khi sửa file. Khi nạp, câu dịch hợp lệ sẽ thay câu cũ tương ứng; các câu khác và dữ liệu gốc được giữ.").setNegativeButton("Hủy",null).setPositiveButton("Nạp",(d,w)->{busy=true;update();new Thread(()->{try{
   File from=AssistConfig.existingBackupFile(this,g);
   if(!from.isFile())throw new IOException("Không tìm thấy JSON cũ đã lưu; dùng Nhập bản dịch để chọn file khác.");
@@ -219,14 +227,66 @@ final java.util.concurrent.ConcurrentHashMap<String,String> dict=new java.util.c
     .setPositiveButton("Game khác / chỉ câu khớp",(d,w)->{if(catalog==null||catalog.context.isEmpty()){toast("Hãy trích xuất văn bản game trước để đối chiếu.");return;}pick(IMPORT_MATCH);})
     .setNeutralButton("Cùng trò chơi",(d,w)->pick(IMPORT)).setNegativeButton("Hủy",null).show();
  }
+ boolean pinExportDocument(Uri uri,int flags){
+  if(!"content".equals(uri.getScheme())||(flags&Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)==0||(flags&Intent.FLAG_GRANT_WRITE_URI_PERMISSION)==0)return false;
+  try{
+   for(UriPermission permission:getContentResolver().getPersistedUriPermissions())if(uri.equals(permission.getUri())&&permission.isWritePermission())return false;
+   getContentResolver().takePersistableUriPermission(uri,Intent.FLAG_GRANT_WRITE_URI_PERMISSION);return true;
+  }catch(Exception ignored){return false;}
+ }
+ void releaseExportDocument(Uri uri,boolean pinned){
+  if(pinned)try{getContentResolver().releasePersistableUriPermission(uri,Intent.FLAG_GRANT_WRITE_URI_PERMISSION);}catch(Exception ignored){}
+ }
+ static void copyExportDocument(android.content.ContentResolver resolver,Uri dest,File source,TranslationExportService.Progress progress)throws Exception{
+  long total=source.length(),done=0;if(total<=0)throw new IOException("File xuất không hợp lệ hoặc rỗng");
+  progress.stage("Đang ghi file đã chọn");progress.bytes(0,total);
+  try(InputStream in=new FileInputStream(source);OutputStream out=resolver.openOutputStream(dest,"wt")){
+   if(out==null)throw new IOException("Không mở được file đích");
+   byte[] buffer=new byte[128*1024];int count;
+   while((count=in.read(buffer))!=-1){TranslationCore.checkInterrupted();out.write(buffer,0,count);done+=count;if(done<total)progress.bytes(done,total);}
+   out.flush();
+  }
+  if(done!=total)throw new IOException("Chưa ghi đủ dữ liệu file xuất");progress.bytes(done,total);
+ }
+ void exportPickedDocument(int request,Uri uri,int flags){
+  if(busy||AutoTranslationService.runningGame(g)||TranslationExportService.running(g)){toast("Hãy dừng tác vụ đang chạy");return;}
+  final boolean patch=request==PATCH;final String from=sourceLang,to=targetLang;
+  final boolean pinned=pinExportDocument(uri,flags);final android.content.Context app=getApplicationContext();
+  busy=true;update();
+  try{TranslationExportService.launch(this,g,patch?"Đang xuất patch ZIP":"Đang xuất từ điển JSON",getIntent().getBooleanExtra("privacy",false),progress->{
+   progress.stage("Đang đọc bản dịch đã lưu");
+   if(!from.equals(sourceLang)||!to.equals(targetLang))throw new IOException("Cặp ngôn ngữ đã đổi; hãy mở lại Xưởng Việt hóa");
+   Map<String,String> snapshot=refreshExportSnapshot();
+   File temp=File.createTempFile("yuri-export-",patch?".zip":".json",app.getCacheDir());
+   try{
+    String detail="";
+    if(patch){
+     progress.stage("Đang tạo patch ZIP");
+     if(g.engine.equals("Ren'Py"))RenpyLocalization.zip(g,snapshot,temp,from,to);
+     else{
+      TranslationCore.exportPatch(g,snapshot,temp,from,progress::entries);
+      progress.stage("Đang đối chiếu patch ZIP");detail=NativeExportAudit.zip(g,temp,snapshot,from).summary();
+     }
+     try(java.util.zip.ZipFile check=new java.util.zip.ZipFile(temp)){if(check.size()==0)throw new IOException("Patch ZIP không chứa dữ liệu");}
+    }else{
+     progress.stage("Đang tạo từ điển JSON");
+     try(OutputStream out=new FileOutputStream(temp)){out.write(new JSONObject(snapshot).toString(2).getBytes(StandardCharsets.UTF_8));}
+     detail="Đã xuất "+snapshot.size()+" mục từ điển.";
+    }
+    copyExportDocument(app.getContentResolver(),uri,temp,progress);
+    return (patch?"Đã lưu patch ZIP.":"Đã lưu từ điển JSON.")+(detail.isEmpty()?"":"\n"+detail)+"\nKhông ghi đè dữ liệu game gốc.";
+   }finally{temp.delete();}
+  },(message,success)->{releaseExportDocument(uri,pinned);busy=false;if(isFinishing()||isDestroyed())return;refresh();if(success)new AlertDialog.Builder(this).setTitle(patch?"Đã xuất patch ZIP":"Đã xuất từ điển").setMessage(message).setPositiveButton("OK",null).show();else toast(message);});update();}
+  catch(Exception e){releaseExportDocument(uri,pinned);busy=false;refresh();toast("Chưa xuất được: "+ProviderFailure.reason(e));}
+ }
  void pick(int req){if(busy||AutoTranslationService.runningGame(g)){toast("Hãy dừng tác vụ đang chạy");return;}Intent i=(req==IMPORT||req==IMPORT_MATCH)?new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*"):new Intent(Intent.ACTION_CREATE_DOCUMENT).setType(req==PATCH?"application/zip":"application/json").putExtra(Intent.EXTRA_TITLE,FilesUtil.clean(g.title)+("-"+sourceLang+"-"+targetLang+(req==PATCH?"-patch.zip":"-dictionary.json")));i.addCategory(Intent.CATEGORY_OPENABLE);startActivityForResult(i,req);}
- @Override protected void onActivityResult(int r,int c,Intent data){super.onActivityResult(r,c,data);if(new TranslationShareUi(this).handle(r,c,data))return;if(c!=RESULT_OK||data==null||data.getData()==null)return;Uri u=data.getData();busy=true;update();new Thread(()->{try{if(r==IMPORT||r==IMPORT_MATCH){Map<String,String> added=new LinkedHashMap<>();int[] counts={0,0};long[] selectedBytes={0};boolean exactRpg=r==IMPORT_MATCH;if(exactRpg&&(catalog==null||catalog.context.isEmpty()))throw new IOException("Hãy trích xuất văn bản game trước để đối chiếu.");
+ @Override protected void onActivityResult(int r,int c,Intent data){super.onActivityResult(r,c,data);if(new TranslationShareUi(this).handle(r,c,data))return;if(c!=RESULT_OK||data==null||data.getData()==null)return;Uri u=data.getData();if(r==PATCH||r==EXPORT){exportPickedDocument(r,u,data.getFlags());return;}if(r!=IMPORT&&r!=IMPORT_MATCH)return;busy=true;update();new Thread(()->{try{if(r==IMPORT||r==IMPORT_MATCH){Map<String,String> added=new LinkedHashMap<>();int[] counts={0,0};long[] selectedBytes={0};boolean exactRpg=r==IMPORT_MATCH;if(exactRpg&&(catalog==null||catalog.context.isEmpty()))throw new IOException("Hãy trích xuất văn bản game trước để đối chiếu.");
  TranslationImport.read(getContentResolver().openInputStream(u),(key,value)->{String ctx=catalog==null?"":catalog.context.getOrDefault(key,"");if(!workshopSource(key,ctx)||!TranslationCore.valid(key,value))return;if(exactRpg&&!catalog.context.containsKey(key)&&!dict.containsKey(key)){counts[1]++;return;}counts[0]++;if(!dict.containsKey(key)&&!added.containsKey(key)){selectedBytes[0]+=JSONObject.quote(key).getBytes(StandardCharsets.UTF_8).length+JSONObject.quote(value).getBytes(StandardCharsets.UTF_8).length+2;if(selectedBytes[0]>32L*1024*1024)throw new IllegalArgumentException("Các câu khớp vượt dung lượng từ điển 32 MB; không thay đổi bản dịch cũ.");added.put(key,value);}});
  int n=added.size(),valid=counts[0],unmatched=counts[1];
  // Persist only the complete validated import, keeping prior edits. Do not
  // mutate the visible dictionary if the storage limit/parse failed.
  if(n>0){Map<String,String> merged=ManualDictionary.mergeMissing(dictFile,added);dict.clear();mergeVisibleDictionary(merged);}
- if(valid>0){try{AssistConfig.mirrorDictionary(this,g);}catch(Exception ignored){}AssistConfig.scheduleMv(this,g,dict);if(g.engine.equals("Ren'Py")&&"vi".equals(targetLang))RenpyLocalization.schedule(this,g,dict,sourceLang);android.content.SharedPreferences pref=getSharedPreferences("translation",0);android.content.SharedPreferences.Editor change=pref.edit().putBoolean(g.id,true).putString(g.id+"-display","translated");if(!pref.contains(g.id))change.putBoolean(g.id+"-dictionary-only",true);change.commit();syncRgssSettings();}int finalN=n,accepted=valid;runOnUiThread(()->{if(accepted>0){if(enableSwitch!=null)enableSwitch.setChecked(true);if(headerStatus!=null)headerStatus.setText("Đã bật");}toast(accepted==0?"Không có mục dịch hợp lệ khớp game.":("Nhập "+finalN+" bản dịch hợp lệ; giữ bản đã sửa, đã bật khi chơi. "+unmatched+" câu không khớp đã bỏ qua."));});}else if(r==EXPORT){try(OutputStream out=getContentResolver().openOutputStream(u)){out.write(new JSONObject(dict).toString(2).getBytes(StandardCharsets.UTF_8));}}else{File t=File.createTempFile("patch-",".zip",getCacheDir());try{Map<String,String> snapshot=refreshExportSnapshot();String audit="";if(g.engine.equals("Ren'Py"))RenpyLocalization.zip(g,snapshot,t,sourceLang,targetLang);else{TranslationCore.exportPatch(g,snapshot,t,sourceLang);audit=NativeExportAudit.zip(g,t,snapshot,sourceLang).summary();}try(InputStream in=new FileInputStream(t);OutputStream out=getContentResolver().openOutputStream(u)){FilesUtil.copy(in,out);}final String result=audit;runOnUiThread(()->{if(!result.isEmpty())new AlertDialog.Builder(this).setTitle("Đã xuất patch ZIP").setMessage(result+"\nKhông ghi đè dữ liệu game gốc.").setPositiveButton("OK",null).show();else toast("Đã xuất patch ZIP");});}finally{t.delete();}}}catch(Exception e){runOnUiThread(()->toast(e.getMessage()));}finally{runOnUiThread(()->{busy=false;refresh();});}}).start();}
+ if(valid>0){try{AssistConfig.mirrorDictionary(this,g);}catch(Exception ignored){}AssistConfig.scheduleMv(this,g,dict);if(g.engine.equals("Ren'Py")&&"vi".equals(targetLang))RenpyLocalization.schedule(this,g,dict,sourceLang);android.content.SharedPreferences pref=getSharedPreferences("translation",0);android.content.SharedPreferences.Editor change=pref.edit().putBoolean(g.id,true).putString(g.id+"-display","translated");if(!pref.contains(g.id))change.putBoolean(g.id+"-dictionary-only",true);change.commit();syncRgssSettings();}int finalN=n,accepted=valid;runOnUiThread(()->{if(accepted>0){if(enableSwitch!=null)enableSwitch.setChecked(true);if(headerStatus!=null)headerStatus.setText("Đã bật");}toast(accepted==0?"Không có mục dịch hợp lệ khớp game.":("Nhập "+finalN+" bản dịch hợp lệ; giữ bản đã sửa, đã bật khi chơi. "+unmatched+" câu không khớp đã bỏ qua."));});}}catch(Exception e){runOnUiThread(()->toast(e.getMessage()));}finally{runOnUiThread(()->{busy=false;refresh();});}}).start();}
  static List<List<String>> csv(String s){char sep=s.indexOf('\t')>=0?'\t':',';ArrayList<List<String>> rows=new ArrayList<>();ArrayList<String> row=new ArrayList<>();StringBuilder f=new StringBuilder();boolean quote=false;for(int i=0;i<s.length();i++){char c=s.charAt(i);if(c=='"'){if(quote&&i+1<s.length()&&s.charAt(i+1)=='"'){f.append('"');i++;}else quote=!quote;}else if(!quote&&c==sep){row.add(f.toString());f.setLength(0);}else if(!quote&&c=='\n'){row.add(f.toString());rows.add(row);row=new ArrayList<>();f.setLength(0);}else if(c!='\r'||quote)f.append(c);}row.add(f.toString());rows.add(row);return rows;}
  void check(){int bad=0;for(Map.Entry<String,String> e:dict.entrySet())if(!TranslationCore.valid(e.getKey(),e.getValue()))bad++;toast(bad==0?"Không phát hiện mất hoặc đổi mã định dạng trong từ điển.":bad+" mục lỗi mã game");}
  LinearLayout settingRow(String title,View value){LinearLayout r=row();TextView l=ui.label(title,12,ui.muted,false);r.addView(l,new LinearLayout.LayoutParams(0,-2,0.45f));r.addView(value,new LinearLayout.LayoutParams(0,-2,0.55f));return r;}

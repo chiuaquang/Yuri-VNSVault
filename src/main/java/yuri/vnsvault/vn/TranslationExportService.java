@@ -14,7 +14,7 @@ public final class TranslationExportService extends Service {
  static final int NOTIFICATION=8250,RESULT_NOTIFICATION=8251;
  interface Work { String run(Progress progress)throws Exception; }
  interface Completion { void done(String message,boolean success); }
- interface Progress { void stage(String message); void files(int done,int total); }
+ interface Progress { void stage(String message); void files(int done,int total); default void entries(int done,int total){} default void bytes(long done,long total){} }
  private static Job active;private Job owned;
  private static final class Job {
   final Game game;final String title;final boolean privacy;final Work work;final Completion callback;
@@ -34,6 +34,11 @@ public final class TranslationExportService extends Service {
     a.requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},79);
   }catch(Exception ignored){}
  }
+ private static String formatBytes(long size){
+  if(size<1024)return size+" B";
+  if(size<1048576)return String.format(Locale.US,"%.1f KiB",size/1024.0);
+  return String.format(Locale.US,"%.1f MiB",size/1048576.0);
+ }
  private NotificationManager manager(){return getSystemService(NotificationManager.class);}
  private void channels(){
   manager().createNotificationChannel(new NotificationChannel(CHANNEL,"Xuất bản dịch Yuri",NotificationManager.IMPORTANCE_LOW));
@@ -42,7 +47,7 @@ public final class TranslationExportService extends Service {
  private Notification notification(Job j,boolean terminal,boolean success,String result){
   String title=terminal?(success?"Yuri • Đã xuất bản dịch":"Yuri • Xuất bản dịch chưa thành công"):j.title;
   String game=j.privacy?"":j.game.title+" • ";
-  String body=game+(terminal?(success?"Tác vụ đã hoàn tất.":"Không hoàn tất. Mở Yuri để thử lại."):j.stage);
+  String body=game+(terminal?(success?j.title.replaceFirst("^Đang ","")+" hoàn tất.":"Không hoàn tất. Mở Yuri để thử lại."):j.stage);
   Notification.Builder b=new Notification.Builder(this,terminal?RESULT_CHANNEL:CHANNEL)
    .setSmallIcon(terminal?android.R.drawable.stat_sys_download_done:android.R.drawable.stat_sys_download)
    .setContentTitle(title).setContentText(body).setStyle(new Notification.BigTextStyle().bigText(body))
@@ -51,7 +56,7 @@ public final class TranslationExportService extends Service {
    Intent open=new Intent(this,TranslatorActivity.class).putExtra("game",j.game.json().toString()).putExtra("privacy",j.privacy).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP);
    b.setContentIntent(PendingIntent.getActivity(this,8250,open,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE));
   }catch(Exception ignored){}
-  if(!terminal)b.setProgress(Math.max(1,j.total),Math.min(j.done,j.total),j.total<=0);
+  if(!terminal){b.setProgress(Math.max(1,j.total),Math.min(j.done,j.total),j.total<=0);if(Build.VERSION.SDK_INT>=31)b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE);}
   return b.build();
  }
  private void update(Job j,boolean force){
@@ -73,6 +78,9 @@ public final class TranslationExportService extends Service {
     message=j.work.run(new Progress(){
      public void stage(String text){j.stage=text;j.done=0;j.total=0;update(j,true);}
      public void files(int done,int total){j.stage="Đang ghi data JSON: "+done+"/"+total+" file";j.done=done;j.total=total;update(j,done==0||done==total);}
+     public void entries(int done,int total){j.stage="Đang nén patch ZIP: "+done+"/"+total+" file";j.done=done;j.total=total;update(j,done==0||done==total);}
+     public void bytes(long done,long total){j.stage="Đang ghi file: "+formatBytes(done)+" / "+formatBytes(total);j.total=total>0?1000:0;j.done=total>0?(int)Math.min(1000,done*1000.0/total):0;update(j,done==0||done==total);}
+
     });success=true;
    }catch(Exception e){message="Chưa xuất được: "+ProviderFailure.reason(e);}
    finally{if(wake!=null&&wake.isHeld())wake.release();}
