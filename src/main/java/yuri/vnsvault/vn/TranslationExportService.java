@@ -79,7 +79,7 @@ public final class TranslationExportService extends Service {
      public void stage(String text){j.stage=text;j.done=0;j.total=0;update(j,true);}
      public void files(int done,int total){j.stage="Đang ghi data JSON: "+done+"/"+total+" file";j.done=done;j.total=total;update(j,done==0||done==total);}
      public void entries(int done,int total){j.stage="Đang nén patch ZIP: "+done+"/"+total+" file";j.done=done;j.total=total;update(j,done==0||done==total);}
-     public void bytes(long done,long total){j.stage="Đang ghi file: "+formatBytes(done)+" / "+formatBytes(total);j.total=total>0?1000:0;j.done=total>0?(int)Math.min(1000,done*1000.0/total):0;update(j,done==0||done==total);}
+     public void bytes(long done,long total){boolean first=j.total<=0;j.stage="Đang ghi file: "+formatBytes(done)+" / "+formatBytes(total);j.total=total>0?1000:0;j.done=total>0?(int)Math.min(1000,done*1000.0/total):0;update(j,first||done==0||done==total);}
 
     });success=true;
    }catch(Exception e){message="Chưa xuất được: "+ProviderFailure.reason(e);}

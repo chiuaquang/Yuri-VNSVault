@@ -107,9 +107,9 @@ public class WorkshopProgressUiTest {
   a.page=565;assertTrue(next.performClick());assertEquals(566,a.page);assertEquals("Trang 567 / 567",a.pageTitle.getText().toString());assertEquals(android.view.View.GONE,a.pageRows.get(19).box.getVisibility());
   assertTrue(next.performClick());assertEquals(566,a.page);
   // Toggle the existing missing-only switch with the worker deliberately busy.
-  assertTrue(a.missingFilter.performClick());assertTrue(a.missingOnly);assertEquals(11297,a.pageIndex.matches);assertEquals(0,a.page);assertSame(first,a.pageRows.get(0));assertEquals(revision,a.viewRevision);
+  a.missingFilter.performClick();assertTrue("actual Switch changed to checked",a.missingFilter.isChecked());assertTrue("missing-only listener executed synchronously",a.missingOnly);assertEquals(11297,a.pageIndex.matches);assertEquals(0,a.page);assertSame(first,a.pageRows.get(0));assertEquals(revision,a.viewRevision);
   for(String key:a.pageIndex.page(0).rows)assertFalse(saved.containsKey(key));
-  assertTrue(a.missingFilter.performClick());assertFalse(a.missingOnly);assertEquals(11322,a.pageIndex.matches);assertEquals(0,a.page);assertEquals(revision,a.viewRevision);
+  a.missingFilter.performClick();assertFalse("actual Switch changed to unchecked",a.missingFilter.isChecked());assertFalse("missing-only listener executed synchronously",a.missingOnly);assertEquals(11322,a.pageIndex.matches);assertEquals(0,a.page);assertEquals(revision,a.viewRevision);
   a.viewBuilding=false;
   a.search.setText("Visible dialogue number 11321");waitForIndexedPage(a);assertEquals(1,a.pageIndex.matches);assertEquals("Trang 1 / 1",a.pageTitle.getText().toString());assertEquals("Visible dialogue number 11321",a.pageRows.get(0).key);assertEquals(android.view.View.GONE,a.pageRows.get(1).box.getVisibility());
   controller.pause().stop().destroy();
