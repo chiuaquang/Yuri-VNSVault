@@ -130,7 +130,11 @@ final class PortableTranslation {
  private static boolean digest(String s){return s.isEmpty()||s.matches("[a-f0-9]{64}");}
  /** Caller may merge companion/workshop caches before exporting this stable snapshot. */
  static int write(Game g,String source,String target,Map<String,String> dict,OutputStream output)throws Exception{
-  checkPair(source,target);Identity id=identity(g,source);
+  return write(g,source,target,dict,output,x->{});
+ }
+ static int write(Game g,String source,String target,Map<String,String> dict,OutputStream output,java.util.function.Consumer<String> progress)throws Exception{
+  checkPair(source,target);progress.accept("Đang đối chiếu dữ liệu game gốc");Identity id=identity(g,source);
+  progress.accept("Đang kiểm tra từ điển");
   LinkedHashMap<String,String> entries=new LinkedHashMap<>();
   for(Map.Entry<String,String> e:dict.entrySet()){TranslationCore.checkInterrupted();if(valid(e.getKey(),e.getValue()))entries.put(e.getKey(),e.getValue());}
   if(entries.isEmpty())throw new IOException("Chưa có bản dịch hợp lệ để chia sẻ.");
@@ -141,6 +145,7 @@ final class PortableTranslation {
   JSONObject manifest=new JSONObject().put("format",FORMAT).put("version",VERSION).put("engine",g.engine).put("title",safeTitle(g.title))
    .put("source",source).put("target",target).put("catalogSha256",id.catalogHash).put("catalogCount",id.keys.size()).put("contentSha256",id.contentHash)
    .put("entries",entries.size()).put("dictionarySha256",sha(data));
+  progress.accept("Đang nén "+entries.size()+" mục bản dịch");
   try(ZipOutputStream zip=new ZipOutputStream(new BufferedOutputStream(output))){
    writeEntry(zip,"manifest.json",manifest.toString().getBytes(StandardCharsets.UTF_8));writeEntry(zip,"dictionary.json",data);
   }

@@ -15,7 +15,7 @@ final class TranslationShareUi {
  TranslationShareUi(TranslatorActivity a){this.a=a;}
  void pick(boolean importing){
   if(!PortableTranslation.supports(a.g)){a.toast("Gói chia sẻ hỗ trợ RPG Maker (MV/MZ/XP/VX/Ace) và Ren’Py.");return;}
-  if(a.busy||autoRunning()){a.toast("Hãy tạm dừng hoặc dừng tác vụ dịch trước khi nhập/xuất gói.");return;}
+  if(a.busy||autoRunning()||TranslationExportService.running(a.g)){a.toast("Hãy tạm dừng hoặc dừng tác vụ dịch trước khi nhập/xuất gói.");return;}
   if(!importing&&a.dict.isEmpty()&&!a.dictFile.isFile()){a.toast("Chưa có bản dịch để chia sẻ.");return;}
   Intent intent=new Intent(importing?Intent.ACTION_OPEN_DOCUMENT:Intent.ACTION_CREATE_DOCUMENT)
     .addCategory(Intent.CATEGORY_OPENABLE).setType(importing?"*/*":"application/zip");
@@ -26,33 +26,38 @@ final class TranslationShareUi {
  boolean handle(int request, int result, Intent data){
   if(request!=IMPORT_PACKAGE&&request!=EXPORT_PACKAGE)return false;
   if(result!=android.app.Activity.RESULT_OK||data==null||data.getData()==null)return true;
-  if(a.busy||autoRunning()){a.toast("Hãy dừng tác vụ đang chạy trước.");return true;}
+  if(a.busy||autoRunning()||TranslationExportService.running(a.g)){a.toast("Hãy dừng tác vụ đang chạy trước.");return true;}
   Uri uri=data.getData();a.busy=true;a.update();a.stats.setText(request==IMPORT_PACKAGE?"Đang kiểm tra gói bản dịch…":"Đang tạo gói bản dịch…");if(a.progress!=null)a.progress.setIndeterminate(true);
   if(request==EXPORT_PACKAGE)export(uri);else read(uri);
   return true;
  }
  private void finish(String message){a.runOnUiThread(()->{a.busy=false;if(!a.isFinishing()){a.refresh();a.toast(message);}});}
  private void export(Uri uri){
-  final String source=a.sourceLang,target=a.targetLang;
-  new Thread(()->{
-   try{
+  final String source=a.sourceLang,target=a.targetLang;final File dictionary=a.dictFile;
+  try{TranslationExportService.launch(a,a.g,"Đang xuất gói bản dịch",a.getIntent().getBooleanExtra("privacy",false),progress->{
+    progress.stage("Đang đọc bản dịch đã lưu");
     if(a.g.engine.equals("Ren'Py"))RenpyNative.mergeCached(a,a.g);
-    Map<String,String> snapshot=ManualDictionary.read(a.dictFile);
+    if(!source.equals(AssistConfig.source(a,a.g))||!target.equals(AssistConfig.target(a,a.g)))throw new IOException("Cặp ngôn ngữ đã đổi; hãy chọn lại.");
+    Map<String,String> snapshot=ManualDictionary.read(dictionary);
     if(snapshot.isEmpty())snapshot=new LinkedHashMap<>(a.dict);
-    int count;
-    try(OutputStream output=a.getContentResolver().openOutputStream(uri,"w")){
-     if(output==null)throw new IOException("Không thể tạo tệp gói chia sẻ.");
-     count=PortableTranslation.write(a.g,source,target,snapshot,output);
-    }
-    final int n=count;
-    a.runOnUiThread(()->{
-     a.busy=false;if(a.isFinishing())return;a.refresh();
-     new AlertDialog.Builder(a).setTitle("Đã xuất gói bản dịch")
-      .setMessage("Đã lưu "+n+" câu. Gói chỉ chứa bản dịch, không chứa game, save hoặc API key. Người nhận cần có bản game tương thích.")
-      .setPositiveButton("Chia sẻ…",(d,w)->share(uri)).setNegativeButton("Xong",null).show();
-    });
-   }catch(Exception e){finish("Không xuất được gói: "+String.valueOf(e.getMessage()));}
-  },"yuri-share-export").start();
+    // Validate and write a local temporary package before opening the chosen
+    // document destination, so a validation failure cannot truncate it.
+    File temp=File.createTempFile("yuri-share-",".zip",a.getCacheDir());
+    try{
+     int count;try(OutputStream output=new FileOutputStream(temp)){count=PortableTranslation.write(a.g,source,target,snapshot,output,progress::stage);}
+     progress.stage("Đang lưu gói ZIP");
+     try(InputStream input=new FileInputStream(temp);OutputStream output=a.getContentResolver().openOutputStream(uri,"w")){
+      if(output==null)throw new IOException("Không thể tạo tệp gói chia sẻ.");
+      FilesUtil.copy(input,output);
+     }
+     return "Đã lưu "+count+" câu. Gói chỉ chứa bản dịch, không chứa game, save hoặc API key. Người nhận cần có bản game tương thích.";
+    }finally{temp.delete();}
+   },(message,success)->{
+    a.busy=false;if(a.isFinishing()||a.isDestroyed())return;a.refresh();
+    if(success)new AlertDialog.Builder(a).setTitle("Đã xuất gói bản dịch").setMessage(message).setPositiveButton("Chia sẻ…",(d,w)->share(uri)).setNegativeButton("Xong",null).show();
+    else a.toast(message);
+   });a.update();}catch(Exception e){finish("Không xuất được gói: "+ProviderFailure.reason(e));}
+
  }
  private void share(Uri uri){
   Intent send=new Intent(Intent.ACTION_SEND).setType("application/zip").putExtra(Intent.EXTRA_STREAM,uri)

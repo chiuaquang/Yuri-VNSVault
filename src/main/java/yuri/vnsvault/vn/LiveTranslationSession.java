@@ -58,6 +58,18 @@ final class LiveTranslationSession implements Closeable {
   Long until=unavailableUntil.get(chosen);
   if(until!=null&&until>System.currentTimeMillis())throw new ProviderFailure.RowDeferred(unavailableReason.get(chosen),false);
  }
+ boolean acceptsExplicitSource(String original,String context)throws Exception{
+  // A validated, explicitly selected localized folder is stronger evidence
+  // than a per-line detector guessing the language of short labels/sounds.
+  // Keep foreign-script text excluded; unqualified or live text still uses
+  // the previous strict detector.
+  if(!TranslationLanguage.AUTO.equals(source)&&source.equals(TranslationCore.localizedContextLanguage(context))){
+   String reliable=LiveAutoLanguage.explicitScript(original);
+   if(reliable.isEmpty())return true;
+   return reliable.equals(source)||("zh".equals(reliable)&&(source.startsWith("zh-")||"ja".equals(source)))||("cyrillic".equals(reliable)&&("ru".equals(source)||"uk".equals(source)));
+  }
+  return acceptsExplicitSource(original);
+ }
  boolean acceptsExplicitSource(String original)throws Exception{
   if(TranslationLanguage.AUTO.equals(source))return true;
   String certain;

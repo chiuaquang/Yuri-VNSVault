@@ -46,6 +46,16 @@ public class LiveAutoLanguageTest {
    JSONObject r=s.translate(lines("The door is locked and I cannot open it.","日本語の台詞です。","Bonjour, je parle français ici."));
    ok(r.getJSONObject("translations").length()==1&&e.from.equals(Collections.singletonList("en")),"Explicit English source never translates recognized Japanese or French");
   }
+  Transport localized=new Transport(){@Override public String detect(String sample){detects++;return "fr";}};
+  try(LiveTranslationSession s=new LiveTranslationSession(null,"en","vi","mlkit","","","",localized)){
+   ok(s.acceptsExplicitSource("Mayonnaise Addiction","lang/en/Items.json/282/name"),"Explicit English pack takes priority over ambiguous short label classifier");
+   ok(s.acceptsExplicitSource("Arf arf arrrf!","lang/en/Map001.json/overlay/1/page/0/slot/1"),"Localized interjection remains eligible rather than falsely excluded");
+   ok(s.acceptsExplicitSource("Open the door. [name]","data_en/Map001.json/event 401"),"Language-specific MV data uses the selected locale");
+   ok(!s.acceptsExplicitSource("日本語の台詞です。","lang/en/Map001.json/overlay/1/page/0/slot/1"),"Genuinely foreign-script dialogue remains excluded from English");
+   ok(!s.acceptsExplicitSource("Привет как дела","lang/en/Map001.json/overlay/1/page/0/slot/1"),"Cyrillic remains foreign in English pack");
+   ok(!s.acceptsExplicitSource("Bonjour le monde","Map001.json/event 401"),"Unqualified mixed game retains strict per-row filtering");
+   ok(!s.acceptsExplicitSource("Bonjour le monde","lang/fr/Map001.json/overlay/1/page/0/slot/1"),"Other language folder cannot override selected source");
+  }
   Transport g=new Transport();
   try(LiveTranslationSession s=new LiveTranslationSession(null,"auto","vi","mlkit","","","",g)){
    s.offerCatalogSource(Arrays.asList("The door is locked and I cannot open it.","More English words in a full sentence."));

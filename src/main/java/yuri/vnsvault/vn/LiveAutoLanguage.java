@@ -47,6 +47,25 @@ final class LiveAutoLanguage {
   if(thai>=Math.max(2,latin))return "th";
   return "";
  }
+ static String explicitScript(String original){
+  String text=clean(original),known=script(text);if(!known.isEmpty())return known;
+  // Han-only text is not enough to distinguish Japanese or Chinese, but
+  // is strong foreign-script evidence when it dominates a Latin pack.
+  int latin=0,han=0,cyrillic=0,arabic=0,devanagari=0;
+  for(int cp:text.codePoints().toArray()){
+   Character.UnicodeScript sc=Character.UnicodeScript.of(cp);
+   if(sc==Character.UnicodeScript.HAN)han++;
+   else if(sc==Character.UnicodeScript.CYRILLIC&&Character.isLetter(cp))cyrillic++;
+   else if(sc==Character.UnicodeScript.ARABIC&&Character.isLetter(cp))arabic++;
+   else if(sc==Character.UnicodeScript.DEVANAGARI&&Character.isLetter(cp))devanagari++;
+   else if(sc==Character.UnicodeScript.LATIN&&Character.isLetter(cp))latin++;
+  }
+  if(han>=Math.max(2,latin))return "zh";
+  if(cyrillic>=Math.max(2,latin))return "cyrillic";
+  if(arabic>=Math.max(2,latin))return "ar";
+  if(devanagari>=Math.max(2,latin))return "hi";
+  return "";
+ }
  private static boolean han(String s){return s.codePoints().anyMatch(c->Character.UnicodeScript.of(c)==Character.UnicodeScript.HAN);}
  private static String normalize(String code){String v=TranslationLanguage.detectedCode(code);return v==null?"":v;}
  private String detectRaw(String evidence,Detector detector,int minimum)throws Exception{

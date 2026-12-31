@@ -140,6 +140,18 @@ final class TranslationCore {
   for(String code:TranslationLanguage.CODES)if(code.equals(base))return code;
   return "";
  }
+ static String localizedContextLanguage(String context){
+  if(context==null)return "";
+  String[] parts=context.split("/",4);
+  if(parts.length<2)return "";
+  if(parts[0].startsWith("data_")&&parts[1].endsWith(".json"))return mvDataLanguage(parts[0]);
+  if(parts[0].equals("lang")){
+   if(parts.length>=3&&parts[2].endsWith(".json"))return mvDataLanguage("data_"+parts[1]);
+   java.util.regex.Matcher m=java.util.regex.Pattern.compile("(?:save_titles|characters)_([a-zA-Z0-9_-]+)\\.json").matcher(parts[1]);
+   if(m.matches())return mvDataLanguage("data_"+m.group(1));
+  }
+  return "";
+ }
  static boolean mvDataFile(String name){
   return name.endsWith(".json")&&(DATABASE.contains(name.substring(0,name.length()-5))||name.matches("Map[0-9]+\\.json"));
  }

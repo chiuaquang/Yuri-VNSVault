@@ -1,4 +1,7 @@
 # v0.2.73 · Khôi phục câu dịch còn thiếu
+- Sửa nhận nhầm mã MV/MZ liền sau chữ/số thành đường dẫn Windows; giữ biến, mã màu và giới hạn số liền kề. Kiểm tra trực tiếp cấu trúc các dòng lỗi từ Princess Quest, không thay đổi dữ liệu game gốc.
+- Khi trích xuất một gói ngôn ngữ đã chọn (lang/en, data_en và các ngôn ngữ tương ứng), ưu tiên ngôn ngữ của thư mục đã xác minh; vẫn phân biệt đoạn có hệ chữ khác rõ ràng. Không loại nhầm tên, nhãn hoặc tiếng cảm thán vì nhận diện từng câu.
+- Xuất file data JSON và xuất gói bản dịch chạy qua tác vụ nền có thông báo; MV/MZ hiển thị số file thực đã ghi, gói ZIP hiển thị các giai đoạn thực. Báo thành công hoặc lỗi sau khi ghi xong; không ghi đè dữ liệu gốc.
 - AI và Index-Translate: thử lại riêng phần văn bản tự nhiên khi model làm sai placeholder hoặc giữ nguyên tiếng Anh; ghép lại mã và xuống dòng gốc, kiểm tra trước khi ghi. Không đổi model tự động, không ghi đè bản dịch đã có.
 - AI yêu cầu kết quả JSON theo ID và giữ các mục hợp lệ ngay cả khi thiếu ID khác; không lệch thứ tự câu.
 - Thêm công tắc Chỉ hiện câu chưa dịch trong Văn bản & bản dịch để tìm và hiệu đính các mục còn sót. Tiến độ không báo hoàn thành nếu còn câu lỗi.

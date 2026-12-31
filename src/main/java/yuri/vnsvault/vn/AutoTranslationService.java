@@ -187,7 +187,7 @@ public final class AutoTranslationService extends Service {
     for(String original:batch){
      String value=dictionary.get(original);if(value==null)value=TranslationReservation.value(file,original);
      if(TranslationCore.valid(original,value))resolved.put(original,value);
-     else if(session.acceptsExplicitSource(original))missing.add(original);
+     else if(session.acceptsExplicitSource(original,catalog.get(original)))missing.add(original);
      else synchronized(this){if(excludedLanguage.add(original))revision++;}
     }
     LiveTranslationSession s=session;List<String> out=Collections.emptyList();

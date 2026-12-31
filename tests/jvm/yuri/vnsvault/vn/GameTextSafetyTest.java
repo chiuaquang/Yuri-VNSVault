@@ -45,6 +45,13 @@ public class GameTextSafetyTest {
         String dynamicResponse="Đã chia ⟦YURI_PH0_0⟧ điểm⟦YURI_PH0_1⟧cho mọi người.";
         ok(dynamicMask.restore(Collections.singletonList(dynamicResponse)).get(0).equals(dynamicResult)&&TranslationCore.valid(dynamic,dynamicResult),"DText provider restore preserves numeric template and exact multiline layout");
         ok(!TranslationCore.valid(dynamic,dynamicResult.replace("<value1>","<value2>"))&&dynamicMask.restore(Collections.singletonList(dynamicResponse.replace("⟦YURI_PH0_0⟧",""))).get(0).isEmpty(),"DText rejects lost or changed numeric placeholder");
+        // Real failure shape: a numeric limit and translated words are
+        // immediately followed by bracketed RPG Maker escapes.
+        String adjacent="\\c[2]Score: \\v[6]/100\\c[0] • Wins: \\v[8]Time(s)\\c[0]";
+        String adjacentVi="\\c[2]Điểm: \\v[6]/100\\c[0] • Thắng: \\v[8]lần\\c[0]";
+        ok(TranslationCore.valid(adjacent,adjacentVi),"Adjacent variable/color escapes no longer misdetected as Windows paths");
+        ok(!TranslationCore.valid(adjacent,adjacentVi.replace("/100","/999")),"Numeric limit beside variable remains protected");
+        ok(TranslationCore.valid("Open C:\\Game\\data.json now","Mở C:\\Game\\data.json ngay")&&!TranslationCore.valid("Open C:\\Game\\data.json now","Mở C:\\Other\\data.json ngay"),"Real Windows file path remains protected");
         String source="Find 【T01】 B1F, [player_name].\\C[27]\r\nThen open img/pictures/door.png.";
         String translated="Tìm 【T01】 B1F, [player_name].\\C[27]\r\nSau đó mở img/pictures/door.png.";
         ok(TranslationCore.valid(source,translated),"Preserve map marker, floor, actor variable, control code, file path and exact newline");

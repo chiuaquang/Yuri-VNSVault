@@ -10,14 +10,17 @@ public final class GameTextSafety {
     private static final String EXT = "(?:png|jpe?g|webp|gif|bmp|ogg|m4a|wav|mp3|mid|avi|mp4|webm|ttf|otf|js|json|rb|rpyc?|rpa|rvdata2?|rxdata|rgss[23]?a|rpgm[vom]|exe|dll|ini|dat|zip|7z|rar)";
     private static final String MARKER = "(?:【[A-Z]{1,8}[-_]?\\d{1,8}[A-Z]*】|\\[[A-Z]{1,8}[-_]?\\d{1,8}[A-Z]*\\]|[①-⑳◆◇■□])";
     private static final String ID = "(?:[A-Za-z]{1,8}\\d{1,8}[A-Za-z]{0,5}|(?:B?\\d{1,4}F)|[A-Za-z]{1,8}[-_]\\d{1,8})";
+    // A Windows-path match must not swallow the backslash of an engine
+    // code followed by a bracket, e.g. 100\\c[0] or Word\\v[7].
     public static final Pattern PROTECTED = Pattern.compile(
             "\\\\(?:[nrt](?=[A-Z])|[A-Za-z]+(?:\\[[^\\]\\r\\n]*\\])?|#\\[[^\\]\\r\\n]*\\]|[^\\r\\n])"+
+            "|/\\d+(?=\\\\[A-Za-z]+\\[)"+
             "|#(?:[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})\\b|%\\{[^{}\\r\\n]+\\}|\\{\\{[^{}\\r\\n]*\\}\\}|\\{[^{}\\r\\n]*\\}|\\[[^\\[\\]\\r\\n]*\\]|<[/!?]?[A-Za-z_][^<>\\r\\n]*>"+
             "|%(?:\\([^)]+\\))?(?:\\d+\\$)?[#0 +\\-]*[0-9]*(?:\\.[0-9]+)?[sdifoxXegc%]|%\\d+|%[SOVU]"+
             "|\\$[A-Za-z_][A-Za-z_0-9]*(?:\\.[A-Za-z_][A-Za-z_0-9]*)*"+
             "|"+MARKER+
             "|(?<![\\p{L}\\p{N}_])(?:[\\p{L}\\p{N}]+(?:_[\\p{L}\\p{N}-]+)+|"+ID+")(?![\\p{L}\\p{N}_])"+
-            "|(?i:(?:https?://|file://)[^\\s<>]+|(?:[A-Za-z]:)?(?:[\\p{L}\\p{N}_-]+\\\\)+[\\p{L}\\p{N}_.-]+|(?:img|audio|Graphics|Audio|Data|Scripts|game|www|assets|plugins|tl)/[\\p{L}\\p{N}_.\\/-]+|(?:[\\p{L}\\p{N}_-]+/){2,}[\\p{L}\\p{N}_.-]+|[\\p{L}\\p{N}_-]+\\."+EXT+")(?![\\p{L}\\p{N}_])");
+            "|(?i:(?:https?://|file://)[^\\s<>]+|(?:[A-Za-z]:)?(?:[\\p{L}\\p{N}_-]+\\\\)+[\\p{L}\\p{N}_.-]+(?![\\p{L}\\p{N}_.\\[\\-])|(?:img|audio|Graphics|Audio|Data|Scripts|game|www|assets|plugins|tl)/[\\p{L}\\p{N}_.\\/-]+|(?:[\\p{L}\\p{N}_-]+/){2,}[\\p{L}\\p{N}_.-]+|[\\p{L}\\p{N}_-]+\\."+EXT+")(?![\\p{L}\\p{N}_])");
     private static final Pattern STANDALONE_ID = Pattern.compile("(?i)(?:"+ID+"|battlebacks?\\s*[12]?|autotiles|tilesets|[a-z][a-z0-9]*_[a-z0-9_-]+)");
     private static final Pattern FILE_NAME = Pattern.compile("(?i)\\S+\\."+EXT+"(?:\\s*)$");
     private static final Pattern SCRIPT = Pattern.compile(

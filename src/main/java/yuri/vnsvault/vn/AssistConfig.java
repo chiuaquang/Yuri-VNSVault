@@ -75,7 +75,8 @@ final class AssistConfig {
    if(!rows.isEmpty()&&!local.exists())yuri.vnsvault.shared.TranslationStorage.write(local,new JSONObject(rows).toString());
   }catch(Exception ignored){}
  }
- static File mvPatchDirectory(Context c,Game g)throws IOException{File dir=backupFile(c,g).getParentFile();return RenpyLocalization.safe(dir,new File(dir,"patch-"+source(c,g)+"-"+target(c,g)+(TranslationCore.hasMvLocalization(g,source(c,g))?"-localized":"")));}
+ static File mvPatchDirectory(Context c,Game g)throws IOException{return mvPatchDirectory(c,g,source(c,g),target(c,g));}
+ static File mvPatchDirectory(Context c,Game g,String from,String to)throws IOException{File dir=(adjacentGame(g)?adjacentFile(g,from,to):yuri.vnsvault.shared.TranslationStorage.download(downloads(),g.title,g.id,from,to)).getParentFile();return RenpyLocalization.safe(dir,new File(dir,"patch-"+from+"-"+to+(TranslationCore.hasMvLocalization(g,from)?"-localized":"")));}
  static void scheduleRgss(Context c,Game g,java.util.Map<String,String> dict){if(!Game.rgss(g.engine))return;try{String from=source(c,g),to=target(c,g);File legacy=adjacentFile(g,from,to),working=TranslationLanguage.dictionary(c.getFilesDir(),g.id,from,to);RgssPatchWriter.request(g,mvPatchDirectory(c,g),dict,"en".equals(from),()->removeMigratedRgssJson(working,legacy));}catch(Exception ignored){}}
  // Old public dictionaries are retired only after native export succeeded
  // and every original entry is verified in the private working dictionary.
