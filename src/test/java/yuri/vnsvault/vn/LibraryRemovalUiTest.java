@@ -94,4 +94,17 @@ public class LibraryRemovalUiTest {
   warning.getButton(AlertDialog.BUTTON_POSITIVE).performClick();idle();assertNull(a.find(g.id));
   Game again=new Game("New detection","RPG Maker MV",g.root(),"index.html");a.registerReviewedGames(Collections.singletonList(again));assertNotNull(a.find(g.id));assertNull(a.find(again.id));assertTrue(a.removedGames().isEmpty());a.finish();
  }
+ @Test public void wolfBetaLabelDoesNotChangeStoredEngineOrOtherGames()throws Exception{
+  MainActivity a=Robolectric.buildActivity(MainActivity.class).setup().get();a.introShowing=false;a.privacy=false;
+  Game wolf=fixture(a,"Wolf beta fixture",false);wolf.engine=Game.WOLF;wolf.creator="Fixture creator";a.save();
+  assertEquals("WOLF RPG Editor",wolf.json().getString("engine"));
+  assertEquals(Game.WOLF,new Game(wolf.json()).engine);
+  assertEquals("WOLF RPG · Beta",a.shortEngine(wolf));
+  assertNotNull(find(a.card(wolf),"WOLF RPG · Beta"));
+  assertNotNull(find(a.listCard(wolf),"WOLF RPG · Beta"));
+  a.detail(wolf);assertNotNull(find(a.findViewById(android.R.id.content),"WOLF RPG Editor · Beta"));
+  a.detailId=null;a.tab="Engine";a.render();assertNotNull(find(a.findViewById(android.R.id.content),"WOLF RPG Editor · Beta"));
+  assertEquals("RPG Maker MV",Game.engineDisplay("RPG Maker MV"));a.finish();
+ }
+
 }

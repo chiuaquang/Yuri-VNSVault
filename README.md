@@ -108,9 +108,9 @@
 | Ren’Py Web / HTML5 | `renpy.js`, `index.html` | WebView |
 | TyranoScript | `index.html`, `tyrano/` | WebView |
 | NScripter | `nscript.dat`, `0.txt`, `00.txt` | ONScripter |
-| WOLF RPG Editor (thử nghiệm) | `Data/BasicData/Game.dat`, `Data/MapData/*.mps` hoặc `Data.wolf` | Native ARM64 tích hợp · Android 11+ |
+| WOLF RPG Editor (Beta) | `Data/BasicData/Game.dat`, `Data/MapData/*.mps` hoặc `Data.wolf` | Native ARM64 tích hợp · Android 11+ |
 
-WOLF có giới hạn tương thích theo phiên bản game, dùng save WCS riêng của runtime; không thay đổi save PC `.sav`. Xưởng Việt hóa/Trainer cho WOLF chưa được hỗ trợ.
+WOLF đang ở giai đoạn Beta, chưa kiểm thử hết mọi game; có giới hạn tương thích theo phiên bản game, dùng save WCS riêng của runtime; không thay đổi save PC `.sav`. Xưởng Việt hóa/Trainer cho WOLF chưa được hỗ trợ.
 
 <details>
 <summary><b>Phiên bản Ren’Py native</b></summary>
