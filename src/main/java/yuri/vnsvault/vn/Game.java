@@ -2,6 +2,7 @@ package yuri.vnsvault.vn;
 import java.io.*;import java.util.*;import org.json.*;
 final class Game {
  static final String WOLF="WOLF RPG Editor";
+ static String engineDisplay(String engine){return WOLF.equals(engine)?WOLF+" · Beta":engine;}
  static final long WOLF_ARCHIVE_MAX=512L*1024*1024;
  String id,title,engine,path,entry,cover="",category="",notes="",creator="",workId="",releaseDate="",description="",source="",remoteCover="",tags="",previewUrls="[]",asar=""; boolean favorite,linked; long last,minutes; int port;
  Game(String t,String e,File p,String ent){id=UUID.randomUUID().toString();title=t;engine=e;path=p.getAbsolutePath();entry=ent;port=20000+new Random().nextInt(35000);}
