@@ -1,0 +1,94 @@
+name: Publish verified Yuri v0.2.73 release
+on:
+  push:
+    branches: [publish/v0.2.73]
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: publish-yuri-v0.2.73
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Download verified main CI APK
+        uses: actions/download-artifact@v4
+        with:
+          name: Yuri-VNSVault-v0.2.73-translation-repair-unsigned
+          path: ${{ runner.temp }}/main
+          github-token: ${{ github.token }}
+          run-id: '52994920229'
+      - name: Download verified RenPy companion CI APK
+        uses: actions/download-artifact@v4
+        with:
+          name: Yuri-RenPy-Plugin-v0.2.73-translation-repair-unsigned
+          path: ${{ runner.temp }}/plugin
+          github-token: ${{ github.token }}
+          run-id: '52994920229'
+      - name: Reconstruct exact pre-signed APKs and verify checksums
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/release"
+          main="$RUNNER_TEMP/main/YuriVNSVault-release-unsigned.apk"
+          plugin="$RUNNER_TEMP/plugin/renpy-plugin-release-unsigned.apk"
+          echo "da1b891b08d89017bf9aa544374b0fce03161c09a9498e97e4d5359cae5b86b7  $main" | sha256sum -c -
+          echo "a7ce431540724b18bfa5a2127410cc5aff7f1e2f724c559820e3504e6c44604b  $plugin" | sha256sum -c -
+          echo '5db54c7f4ac5fb43adbcaea8f6b757fd12167570928f88386af1a9d8359218bc  .release-publish/main-recipe.zlib' | sha256sum -c -
+          echo '32700c8dd465348e703251318105be45f76d57e1fda7ffb28bcc0b48eb3fe4bd  .release-publish/plugin-recipe.zlib' | sha256sum -c -
+          python3 .release-publish/reconstruct.py "$main" .release-publish/main-recipe.zlib "$RUNNER_TEMP/release/Yuri-VNSVault-v0.2.73-arm64.apk"
+          python3 .release-publish/reconstruct.py "$plugin" .release-publish/plugin-recipe.zlib "$RUNNER_TEMP/release/Yuri-RenPy-Plugin-v0.2.73-arm64.apk"
+          cd "$RUNNER_TEMP/release"
+          echo '265c529d15ce0522cacf3783c472a0c6cdd5e1fcd1de9dc2d3613dbb12deb9ea  Yuri-VNSVault-v0.2.73-arm64.apk' | sha256sum -c -
+          echo '294396c3bab44b0f7422c4213a908bdb5ff4fa5b9e0459000db87fb3af0ec0fa  Yuri-RenPy-Plugin-v0.2.73-arm64.apk' | sha256sum -c -
+      - name: Verify both original signing certificates, packages and ABI
+        run: |
+          set -euo pipefail
+          curl -fL --retry 2 https://dl.google.com/android/repository/build-tools_r35_linux.zip -o "$RUNNER_TEMP/build-tools.zip"
+          echo "2cfaa0bbb2336e9ec18ed3ecea84fa2e2af607bc  $RUNNER_TEMP/build-tools.zip" | sha1sum -c -
+          unzip -q "$RUNNER_TEMP/build-tools.zip" -d "$RUNNER_TEMP/bt"
+          bt="$RUNNER_TEMP/bt/android-15"
+          cd "$RUNNER_TEMP/release"
+          for apk in *.apk; do
+            "$bt/zipalign" -c -P 16 4 "$apk"
+            "$bt/apksigner" verify --verbose --print-certs "$apk" | tee "$RUNNER_TEMP/cert.txt"
+            grep -F 'Signer #1 certificate SHA-256 digest: 9c8b15cb490422f403d4ad06a1a62d3171b89f7f0079e6d80164aafb18b531b0' "$RUNNER_TEMP/cert.txt"
+            "$bt/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
+            if [[ "$apk" == Yuri-VNSVault-* ]]; then
+              grep -F "package: name='yuri.vnsvault.vn' versionCode='1' versionName='0.2.73'" "$RUNNER_TEMP/badging.txt"
+            else
+              grep -F "package: name='yuri.vnsvault.renpy' versionCode='1' versionName='0.2.73'" "$RUNNER_TEMP/badging.txt"
+            fi
+            grep -F "native-code: 'arm64-v8a'" "$RUNNER_TEMP/badging.txt"
+          done
+      - name: Create draft on exact source, verify uploaded assets, publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          repo='chiuaquang/Yuri-VNSVault'
+          tag='v0.2.73'
+          source='9a6af80b3d522f7906d0b59f81da0e10f4074f7a'
+          actual=$(git ls-remote origin refs/heads/release/v0.2.73 | cut -f1)
+          test "$actual" = "$source"
+          tag_actual=$(git ls-remote origin refs/tags/"$tag" | cut -f1)
+          test -z "$tag_actual" || test "$tag_actual" = "$source"
+          if gh release view "$tag" --repo "$repo" >/dev/null 2>&1; then
+            echo "Release already exists; refusing to overwrite it"
+            exit 1
+          fi
+          gh release create "$tag" --repo "$repo" --target "$source" --draft --title 'Yuri VNSVault v0.2.73' --notes-file .release-publish/notes.md "$RUNNER_TEMP/release/Yuri-VNSVault-v0.2.73-arm64.apk" "$RUNNER_TEMP/release/Yuri-RenPy-Plugin-v0.2.73-arm64.apk"
+          mkdir -p "$RUNNER_TEMP/redownload"
+          gh release download "$tag" --repo "$repo" --pattern '*.apk' --dir "$RUNNER_TEMP/redownload"
+          cd "$RUNNER_TEMP/redownload"
+          echo '265c529d15ce0522cacf3783c472a0c6cdd5e1fcd1de9dc2d3613dbb12deb9ea  Yuri-VNSVault-v0.2.73-arm64.apk' | sha256sum -c -
+          echo '294396c3bab44b0f7422c4213a908bdb5ff4fa5b9e0459000db87fb3af0ec0fa  Yuri-RenPy-Plugin-v0.2.73-arm64.apk' | sha256sum -c -
+          gh release edit "$tag" --repo "$repo" --draft=false --latest
+          gh release view "$tag" --repo "$repo" --json url,tagName,isDraft,isPrerelease,assets
