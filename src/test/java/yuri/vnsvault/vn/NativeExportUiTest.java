@@ -55,7 +55,8 @@ public class NativeExportUiTest {
   ManualDictionary.update(dictionary,fr,"Xin chào mọi người");
   assertFalse(a.dict.containsKey(fr));
   android.widget.TextView pack=findText(a.getWindow().getDecorView(),TranslatorActivity.packedExportLabel(g));
-  assertNotNull(pack);assertTrue(pack.isShown());pack.performClick();
+  assertNotNull(pack);assertTrue(pack.isShown());
+  android.widget.TextView loose=findText(a.getWindow().getDecorView(),"Xuất các file data JSON đã dịch");assertNotNull(loose);assertSame(pack.getParent(),loose.getParent());android.view.ViewGroup buttons=(android.view.ViewGroup)pack.getParent();assertTrue(buttons.indexOfChild(pack)<buttons.indexOfChild(loose));pack.performClick();
   org.robolectric.shadows.ShadowActivity.IntentForResult picked=Shadows.shadowOf(a).getNextStartedActivityForResult();
   assertNotNull(picked);assertEquals(a.PATCH,picked.requestCode);assertEquals(Intent.ACTION_CREATE_DOCUMENT,picked.intent.getAction());assertEquals("application/zip",picked.intent.getType());
   File zip=new File(context.getCacheDir(),"native-ui-"+UUID.randomUUID()+".zip");
