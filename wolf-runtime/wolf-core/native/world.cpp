@@ -712,6 +712,10 @@ void World::update(uint64_t milliseconds) {
         resume();
         clock = current;
     }
+    if (!unsupported && !talking() && (check_automatic || reserved_common || !reserved_events.empty())) {
+        unsigned budget = 500000;
+        run_commands(budget);
+    }
 }
 
 void World::resume() {
@@ -732,6 +736,7 @@ void World::resume() {
 }
 
 bool World::start_automatic_event() {
+    automatic_map_pending = false;
     if (reserved_common) {
         const auto id = *reserved_common;
         reserved_common.reset();
@@ -774,26 +779,42 @@ bool World::start_automatic_event() {
         check_automatic = true;
         return true;
     }
-    // A page runs once per activation. Recheck after its final command as
-    // it may have enabled another event without changing maps.
+    // WOLF map autoruns repeat while their start condition remains true.
+    // A save dialog or ordinary event may deliberately finish and rely on its
+    // map's autorun to rebuild the menu. Do not mark that page permanently
+    // consumed. Schedule the same page at most once per logical frame; a
+    // page switch can still run immediately, and erased pages never restart.
+    // Preserve the separate title inspector's one-shot discovery behavior.
     const Event* next = nullptr;
     const Page* selected = nullptr;
+    bool deferred = false;
     for (const auto& event : place.map.events) {
         const auto* page = active_page(event);
         if (!page || page->trigger != 1) {
             automatic_pages.erase(event.id);
+            automatic_map_ticks.erase(event.id);
             continue;
         }
         const size_t index = size_t(page - event.pages.data());
-        auto prior = automatic_pages.find(event.id);
-        if (prior != automatic_pages.end() && prior->second == index) continue;
+        if (title_scene) {
+            auto prior = automatic_pages.find(event.id);
+            if (prior != automatic_pages.end() && prior->second == index) continue;
+        } else {
+            auto prior = automatic_map_ticks.find(event.id);
+            if (prior != automatic_map_ticks.end() && prior->second == std::pair{index,clock/1000}) {
+                deferred = true;
+                continue;
+            }
+        }
         if (!next) {
             next = &event;
             selected = page;
-            automatic_pages[event.id] = index;
+            if (title_scene) automatic_pages[event.id] = index;
+            else automatic_map_ticks[event.id] = {index,clock/1000};
         }
     }
-    check_automatic = next != nullptr;
+    automatic_map_pending = !next && deferred;
+    check_automatic = next != nullptr || deferred;
     if (!next) return false;
     event_id = next->id;
     speaker = next->name;
@@ -919,6 +940,8 @@ bool World::transfer_player(PlayerTransfer target) {
     // Finish the caller, including any outstanding common-event returns,
     // before starting the destination's automatic page.
     automatic_pages.clear();
+    automatic_map_ticks.clear();
+    automatic_map_pending = false;
     check_automatic = true;
     return true;
 }

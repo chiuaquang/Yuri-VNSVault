@@ -17,6 +17,7 @@
 #include <map>
 #include <set>
 #include <stdexcept>
+#include <random>
 using namespace wolf;
 
 static std::string convert(std::span<const uint8_t> bytes,const char* from,const char* to="UTF-8"){
@@ -147,6 +148,72 @@ int main(int argc,char**argv)try{
  for(int i=0;i<3;++i)advance(p,t,640,360,10,240,true);
  bool inspection_return=healthy(p)&&p.place.map_id==1&&called(p,208)&&visible_layers(p)>5;
  auto menu=p;int mt=t;
+ // The original save/load UI is an independent natural branch from the
+ // reached map-one return. Write only to a disposable private host directory;
+ // keep original source data and all existing user saves untouched.
+ auto save=p;int st=t;bool save_ui=false,load_ui=false,cold_load=false,second_shift=false;int visitors=0;
+ struct TempSlots {fs::path path;~TempSlots(){std::error_code ec;if(!path.empty())fs::remove_all(path,ec);}} private_slots;
+ auto candidate=fs::temp_directory_path()/("wolf-gatekeeper-test-"+std::to_string(std::random_device{}()));
+ if(!fs::create_directory(candidate)){std::cerr<<"Private test save directory unavailable\n";return 2;}
+ private_slots.path=candidate;fs::permissions(candidate,fs::perms::owner_all,fs::perm_options::replace);save.save_dir=candidate;
+ // Persist the existing startup slot exactly, then the ordinary manual save
+ // UI creates a second slot. Drop the cache before load to exercise disk IO.
+ auto boot_slots=save.slots;for(auto&[key,slot]:boot_slots)if(!save.store_slot(key,std::move(slot)))return 2;
+ auto stat_cell=[](World& v,int field){if(v.db.state.size()<=20)return -999;if(auto* value=v.db.state[20].numeric_cell(0,field))return *value;return -999;};
+ const int prior_day=stat_cell(save,3),prior_day2=stat_cell(save,4),prior_balance=stat_cell(save,0);
+ const unsigned saved_count=save.games_saved,loaded_count=save.games_loaded;
+ advance(save,st,1100,670,10,240,false);advance(save,st,425,160,10,240,false);
+ advance(save,st,640,620,10,240,false);
+ for(int i=0;i<3;++i)advance(save,st,640,360,10,240,true);
+ size_t files=0;for(auto& entry:fs::directory_iterator(candidate))if(entry.is_regular_file()&&entry.path().extension()==".wcs")++files;
+ save_ui=healthy(save)&&save.games_saved==saved_count+1&&files>=2&&save.place.map_id==1&&called(save,208)&&visible_layers(save)>5;
+ if(save_ui){
+    // Change only volatile memory after saving so restoration is observable.
+    if(auto* value=save.db.state[20].numeric_cell(0,0))*value=prior_balance+1;
+    save.slots.clear();
+    advance(save,st,1200,670,10,240,false);advance(save,st,425,160,10,240,false);
+    advance(save,st,640,620,10,240,false);
+    for(int i=0;i<3;++i)advance(save,st,640,360,10,240,true);
+    load_ui=healthy(save)&&save.games_loaded==loaded_count+1&&save.place.map_id==1&&called(save,208)&&visible_layers(save)>5&&stat_cell(save,0)==prior_balance&&stat_cell(save,3)==prior_day&&stat_cell(save,4)==prior_day2;
+ }
+ // New interpreter (no copied runtime state) starts from the original title
+ // and loads the saved slot from private disk through Continue.
+ if(save_ui){
+    auto fresh=read_title(data,candidate);
+    if(fresh.continuation){auto cold=*fresh.continuation;int ct=0;
+       advance(cold,ct,640,360,0,700,false);
+       advance(cold,ct,640,520,10,240,false);
+       advance(cold,ct,425,160,10,240,false);
+       advance(cold,ct,640,620,10,240,false);
+       for(int i=0;i<3;++i)advance(cold,ct,640,360,10,240,true);
+       cold_load=healthy(cold)&&cold.games_loaded==1&&cold.on_map()&&cold.place.map_id==1&&called(cold,208)&&visible_layers(cold)>5&&stat_cell(cold,0)==prior_balance&&stat_cell(cold,3)==prior_day&&stat_cell(cold,4)==prior_day2;
+    }
+ }
+ // Work stage selection and the next inspection shift, all actual input.
+ // This tests day progression, not arbitrary game completion.
+ auto shift=p;int ft=t;
+ // Stabilize generated visitor order only in this disposable host fixture.
+ shift.rng_state=12345;
+ advance(shift,ft,1150,230,10,240,true);advance(shift,ft,550,620,10,240,true);
+ for(int i=0;i<2;++i)advance(shift,ft,640,360,10,240,true);
+ bool stage_menu=healthy(shift)&&shift.place.map_id==11&&called(shift,209);
+ advance(shift,ft,1120,600,10,240,false);
+ for(int i=0;i<2;++i)advance(shift,ft,640,360,10,240,true);
+ for(int i=0;stage_menu&&i<16&&healthy(shift)&&shift.value(2400000)!=3;++i){
+    advance(shift,ft,1150,600,10,240,false);
+    for(int j=0;j<2;++j)advance(shift,ft,640,360,10,240,true);
+    if(!healthy(shift)||!called(shift,212))break;
+    ++visitors;advance(shift,ft,i%2?1180:1050,650,10,240,false);
+    for(int j=0;j<2;++j)advance(shift,ft,640,360,10,240,true);
+ }
+ second_shift=healthy(shift)&&stage_menu&&visitors>=1&&shift.value(2400000)==3&&stat_cell(shift,3)==prior_day+1&&stat_cell(shift,4)==prior_day2+1;
+ // Complete the original post-shift sequence and return to the base map.
+ // This demonstrates the next working day can finish and re-open the hub.
+ for(int i=0;i<8&&healthy(shift)&&shift.place.map_id==11;++i)advance(shift,ft,640,360,10,240,true);
+ for(int i=0;i<2&&healthy(shift);++i)advance(shift,ft,640,360,10,240,true);
+ second_shift&=healthy(shift)&&shift.place.map_id==1&&shift.value(2400000)==0&&called(shift,208)&&visible_layers(shift)>5&&stat_cell(shift,3)==prior_day+1&&stat_cell(shift,4)==prior_day2+1;
+
+
  // The natural next action opens basic-training information, starts lesson
  // two, and advances to its interactive document checkpoint. This branch
  // has not completed the tutorial, and this is not a full game playthrough.
@@ -210,5 +277,6 @@ int main(int argc,char**argv)try{
  }
  std::cout<<"Gatekeeper button routes "<<passed<<"/28; actual timeout jump unwinds old loop: "<<(jump_shape?"PASS":"FAIL")<<"; timeout leaves decision event: "<<(timeout_result?"PASS":"FAIL")<<'\n';
  std::cout<<"Natural inspection return "<<(inspection_return?"PASS":"FAIL")<<"; natural lesson inquiry/result/next person "<<(natural_lesson?"PASS":"FAIL")<<"; controlled unlocked training menu "<<training_pass<<"/7 choices entered; free result+return "<<(free_result&&free_return?"PASS":"FAIL")<<"; exit <=1 visible picture layers "<<exit_sparse<<" frames total, "<<exit_longest<<" consecutive (not pixel rendering)\n";
- return passed==28&&jump_shape&&timeout_result&&inspection_return&&natural_lesson&&menu_reached&&training_pass==7?0:1;
+ std::cout<<"Manual save UI "<<(save_ui?"PASS":"FAIL")<<"; disk load restores state "<<(load_ui?"PASS":"FAIL")<<"; fresh title Continue "<<(cold_load?"PASS":"FAIL")<<"; next inspection shift "<<visitors<<" visitors, day counters advance and hub returns "<<(second_shift?"PASS":"FAIL")<<'\n';
+ return save_ui&&load_ui&&cold_load&&second_shift&&passed==28&&jump_shape&&timeout_result&&inspection_return&&natural_lesson&&menu_reached&&training_pass==7?0:1;
  }catch(const std::exception&e){std::cout<<"Fixture execution failed\n";return 2;}

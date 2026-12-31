@@ -2093,6 +2093,7 @@ bool World::erase_event(const Command& cmd) {
     erased_events.emplace(id,std::move(erased));
     event_motion.erase(id);
     automatic_pages.erase(id);
+    automatic_map_ticks.erase(id);
     std::erase(reserved_events,id);
     return true;
 }

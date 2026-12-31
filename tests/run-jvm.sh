@@ -21,6 +21,7 @@ java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.MvNodeC
 node tests/mv-node-compat-test.js
 node tests/mv-custom-save-test.js
 node tests/mv-optional-steam-test.js
+node tests/mv-dynamic-text-test.js
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.EasyRpgPatchWriterTest
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.EasyRpgWebPolicyTest
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.NativePathTest

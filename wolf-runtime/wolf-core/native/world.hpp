@@ -115,7 +115,7 @@ struct World {
     Point player_half() const { return {2*player.x + motion.remainder.x, 2*player.y + motion.remainder.y}; }
     int player_pattern(int fallback) const;
     int player_opacity() const { return motion.opacity; }
-    bool can_walk() const { return !stopped() && (!talking() || movement_allowed); }
+    bool can_walk() const { return !stopped() && (!talking() || movement_allowed) && !automatic_map_pending; }
     Point player_pixels() const;
     int jump_height() const;
     bool above_tiles = false;
@@ -413,6 +413,12 @@ private:
     bool runtime_sys29_seen = false;
     bool check_automatic = false;
     std::map<uint32_t,size_t> automatic_pages;
+    // A map autorun repeats while its page remains active. Limit each page
+    // to one new start per logical frame, preventing a zero-wait event from
+    // spinning forever on a single host render. The bootstrap title inspector
+    // still tracks its own one-shot page discovery separately.
+    std::map<uint32_t,std::pair<size_t,uint64_t>> automatic_map_ticks;
+    bool automatic_map_pending = false;
     bool start_automatic_event();
     struct PictureChange {
         int first, last, duration;
