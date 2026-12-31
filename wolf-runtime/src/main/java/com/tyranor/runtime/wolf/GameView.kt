@@ -51,6 +51,7 @@ class GameView(private val host: LaunchActivity, opened: Long, fps: Int) : View(
 
     private external fun render(handle: Long, image: Bitmap, time: Long, key: Int,
                                 pointerX: Int, pointerY: Int, buttons: Int, wheel: Int): ByteArray
+    private external fun diagnosticContext(handle: Long): String?
     private external fun frameSize(handle: Long): Int
     private external fun replayCell(handle: Long, table: Int, row: Int, field: Int): Int
     private external fun replayGlobal(handle: Long, index: Int): Int
@@ -81,8 +82,12 @@ class GameView(private val host: LaunchActivity, opened: Long, fps: Int) : View(
     }
     private val failedWindowImages = android.util.LruCache<String,Boolean>(128)
     private val targets = mutableListOf<Pair<RectF, Int>>()
+    private val audioWarnings=LinkedHashSet<String>()
     // TAS can rewind the VM clock. MediaPlayer state is external to the VM.
-    private val sound = if (audio && replay == null) EffectsAudio() else null
+    private val sound = if (audio && replay == null) {
+        try { EffectsAudio { recordAudioWarning(it) } }
+        catch (_: RuntimeException) { recordAudioWarning("AUDIO_DEVICE"); null }
+    } else null
     private var state = JSONObject()
     private val heldKeys = HeldKeys()
     private val pointer = GamePointer()
@@ -278,6 +283,7 @@ class GameView(private val host: LaunchActivity, opened: Long, fps: Int) : View(
         if (!running || handle == 0L || padDialog != null) return
         frameScheduled = false
         removeCallbacks(next)
+        var stage="input"
         try {
             val now = SystemClock.uptimeMillis()
             var input = key
@@ -317,8 +323,10 @@ class GameView(private val host: LaunchActivity, opened: Long, fps: Int) : View(
             val wheel = wheelPending
             wheelPending = 0 // one delivery per host frame; core keeps it until a logical tick
             val renderStart = SystemClock.uptimeMillis()
-            state = JSONObject(render(handle, frame, gameTime, input,
-                point.x, point.y, point.buttons, wheel).decodeToString())
+            stage="render"
+            val frameResult=render(handle, frame, gameTime, input,point.x,point.y,point.buttons,wheel)
+            stage="state"
+            state = JSONObject(frameResult.decodeToString())
             framePacer.sample(SystemClock.uptimeMillis() - renderStart)
             if (!renderedFirst) { renderedFirst = true; host.checkpoint("Đã vẽ khung hình đầu tiên") }
             recordIssues()
@@ -338,6 +346,7 @@ class GameView(private val host: LaunchActivity, opened: Long, fps: Int) : View(
                 return
             }
             val time = gameTime
+            stage="audio"
             if (state.optBoolean("returnedToTitle")) sound?.stopAll()
             sound?.update(time)
             val opening = state.has("openingFrame")
@@ -350,18 +359,29 @@ class GameView(private val host: LaunchActivity, opened: Long, fps: Int) : View(
                     if (cue.optInt(4) != 2 || replay == null && speed == 1) sound?.play(cue, time)
                 }
             }
+            stage="dialog"
             if (replay == null && state.has("textInput")) showTextInput(state.optInt("textInput", 32))
             invalidate()
             if (replay != null || state.optBoolean("active") || pointer.hasPending || heldKeys.direction >= 0 || latchedKey >= 0) scheduleFrame()
             else if (state.has("map")) postDelayed(next, 180)
         } catch (e: Exception) {
-            if (BuildConfig.DEBUG && replay != null) Log.e("WolfTAS","FAIL ${replay?.position} ${e.message}")
-            host.showError(e)
+            if (BuildConfig.DEBUG && replay != null) Log.e("WolfTAS","FAIL ${replay?.position} ${e.javaClass.simpleName}")
+            reportFailure(e,stage)
         } catch (e: OutOfMemoryError) {
-            host.showError(e)
+            reportFailure(e,stage)
         } catch (e: LinkageError) {
-            host.showError(e)
+            reportFailure(e,stage)
         }
+    }
+
+    private fun reportFailure(error: Throwable,stage: String) {
+        val context=if(handle!=0L) runCatching { diagnosticContext(handle) }.getOrNull() else null
+        host.showError(error,stage,context)
+    }
+
+    private fun recordAudioWarning(reason: String) {
+        if (reason in setOf("AUDIO_PREPARE","AUDIO_PLAY","AUDIO_SEEK","AUDIO_CONTROL","AUDIO_SAMPLE","AUDIO_DEVICE","AUDIO_ASSET") &&
+            audioWarnings.add(reason)) host.checkpoint("WOLF âm thanh: $reason")
     }
 
     // Store only bounded numeric diagnostic identifiers, never the game
@@ -376,6 +396,13 @@ class GameView(private val host: LaunchActivity, opened: Long, fps: Int) : View(
             val event = info.optInt(0, -1); val pc = info.optInt(1, -1); val opcode = info.optInt(2, -1)
             if (opcode in 1..99999 && event in 0..1000000 && pc in 0..10000000)
                 emit("$label: lệnh $opcode, sự kiện $event, bước $pc")
+        }
+        if (state.optBoolean("audioAssetWarning")) recordAudioWarning("AUDIO_ASSET")
+        state.optJSONArray("missingPictures")?.let { list ->
+            for (i in 0 until minOf(list.length(),24)) {
+                val picture=list.optInt(i,Int.MIN_VALUE)
+                if(picture in -1000000..1000000) emit("WOLF thiếu tài nguyên ảnh: picture $picture")
+            }
         }
         val opcode = state.optInt("unsupported")
         if (opcode in 1..99999) {
@@ -906,20 +933,25 @@ class GameView(private val host: LaunchActivity, opened: Long, fps: Int) : View(
     }
 }
 
-private class EffectsAudio {
+private class EffectsAudio(private val report: (String) -> Unit) {
     private val pool = SoundPool.Builder().setMaxStreams(12).setAudioAttributes(
         AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME).build()).build()
-    private val tracks = Array(2) { BackgroundTrack() }
+    private val tracks = Array(2) { BackgroundTrack(report=report) }
     private val streams = mutableListOf<BackgroundTrack>()
-    private val loaded = mutableMapOf<String, Int>()
+    private val loaded = LinkedHashMap<String,Int>(32,0.75f,true)
+    // Keep decoded SoundPool effects bounded; long clips are streamed.
+    private val sampleLimit=48
     private val pending = mutableMapOf<Int, MutableList<JSONArray>>()
     private var pausedByHost = false
+    private var closed = false
 
     init {
         pool.setOnLoadCompleteListener { _, id, status ->
-            val queue = pending.remove(id)
-            if (status == 0) queue?.forEach { emit(id,it) }
-            else loaded.values.remove(id)
+            if (!closed) {
+                val queue = pending.remove(id)
+                if (status == 0 && !pausedByHost) queue?.forEach { emit(id,it) }
+                else if (status != 0) { loaded.values.remove(id); report("AUDIO_SAMPLE") }
+            }
         }
     }
 
@@ -930,6 +962,11 @@ private class EffectsAudio {
     }
 
     fun play(effect: JSONArray, time: Long) {
+        if (closed) return
+        try { playCue(effect,time) } catch (_: RuntimeException) { report("AUDIO_SAMPLE") }
+    }
+
+    private fun playCue(effect: JSONArray, time: Long) {
         val channel = effect.optInt(4, 2)
         if (channel in tracks.indices) {
             tracks[channel].play(effect, time)
@@ -940,12 +977,19 @@ private class EffectsAudio {
         // Event audio can include a full song on the SE channel.
         if (effect.optBoolean(6) || effect.optLong(5) > 0 || effect.optLong(7) > 0) {
             if (streams.size >= 12) streams.removeAt(0).release()
-            val stream = BackgroundTrack(loop = false)
+            val stream = BackgroundTrack(loop = false,report=report)
             streams.add(stream)
             stream.play(effect, time)
             return
         }
         val id = loaded.getOrPut(file) {
+            while (loaded.size >= sampleLimit) {
+                val entry=loaded.entries.iterator().next()
+                val old=entry.value
+                loaded.remove(entry.key)
+                pending.remove(old)
+                try { pool.unload(old) } catch (_: RuntimeException) { report("AUDIO_SAMPLE") }
+            }
             val sample = pool.load(file,1)
             if (sample == 0) return
             pending[sample] = mutableListOf()
@@ -958,21 +1002,24 @@ private class EffectsAudio {
     private fun emit(id: Int, effect: JSONArray) {
         val gain = effect.getInt(1)/100f
         val pan = effect.getInt(3)/255f
-        pool.play(id, gain*min(1f,1-pan), gain*min(1f,1+pan), 1, 0,
-            (effect.getInt(2)/100f).coerceIn(0.5f,2f))
+        if (closed || pausedByHost) return
+        try {
+            pool.play(id, gain*min(1f,1-pan), gain*min(1f,1+pan), 1, 0,
+                (effect.getInt(2)/100f).coerceIn(0.5f,2f))
+        } catch (_: RuntimeException) { report("AUDIO_SAMPLE") }
     }
 
     fun stopEffects() {
         streams.forEach { it.release() }
         streams.clear()
         pending.values.forEach { it.clear() }
-        pool.autoPause()
+        try { pool.autoPause() } catch (_: RuntimeException) { report("AUDIO_CONTROL") }
         pausedByHost = false
     }
 
     fun pause() {
         pending.values.forEach { it.clear() }
-        pool.autoPause()
+        try { pool.autoPause() } catch (_: RuntimeException) { report("AUDIO_CONTROL") }
         pausedByHost = true
         streams.forEach { it.pause() }
         tracks.forEach { it.pause() }
@@ -980,7 +1027,7 @@ private class EffectsAudio {
 
     fun resume() {
         if (pausedByHost) {
-            pool.autoResume()
+            try { pool.autoResume() } catch (_: RuntimeException) { report("AUDIO_CONTROL") }
             pausedByHost = false
         }
         streams.forEach { it.resume() }
@@ -993,14 +1040,18 @@ private class EffectsAudio {
     }
 
     fun release() {
+        if (closed) return
+        closed=true
         stopAll()
-        pool.setOnLoadCompleteListener(null)
-        pool.release()
+        try { pool.setOnLoadCompleteListener(null) } catch (_: RuntimeException) { report("AUDIO_CONTROL") }
+        try { pool.release() } catch (_: RuntimeException) { report("AUDIO_CONTROL") }
+        loaded.clear()
+        pending.clear()
     }
 }
 
 // BGM and BGS stream independently. SoundPool truncates long clips.
-private class BackgroundTrack(private val loop: Boolean = true) {
+private class BackgroundTrack(private val loop: Boolean = true, private val report: (String) -> Unit) {
     val finished get() = player == null
     private var fadingOut = false
     private var fadeStart = 0L
@@ -1021,7 +1072,8 @@ private class BackgroundTrack(private val loop: Boolean = true) {
         val remaining = (left.toFloat() / fadeDuration).coerceIn(0f, 1f)
         volume = gain * (if (fadingOut) remaining else 1f - remaining)
         if (left <= 0) fadeDuration = 0
-        if (ready) setVolume()
+        if (ready) try { setVolume() }
+        catch (_: RuntimeException) { report("AUDIO_CONTROL"); release() }
     }
 
     private fun setVolume() {
@@ -1047,10 +1099,10 @@ private class BackgroundTrack(private val loop: Boolean = true) {
         volume = if (fadeDuration > 0) 0f else gain
         rate = cue.getInt(2) / 100f
         if (path == file) return applyPlayback()
-        val next = MediaPlayer()
-        player = next
-        path = file
         try {
+            val next = MediaPlayer()
+            player = next
+            path = file
             next.setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME).build())
             next.setDataSource(file)
             next.isLooping = loop
@@ -1065,23 +1117,28 @@ private class BackgroundTrack(private val loop: Boolean = true) {
             next.setOnPreparedListener { source ->
                 if (player !== source) return@setOnPreparedListener
                 if (seekMs > 0) {
-                    source.setOnSeekCompleteListener { startPrepared(it) }
-                    source.seekTo(seekMs, MediaPlayer.SEEK_CLOSEST)
+                    try {
+                        source.setOnSeekCompleteListener { startPrepared(it) }
+                        source.seekTo(seekMs, MediaPlayer.SEEK_CLOSEST)
+                    } catch (_: RuntimeException) {
+                        report("AUDIO_SEEK")
+                        if(source === player) release()
+                    }
                 } else {
                     startPrepared(source)
                 }
             }
             next.setOnErrorListener { source, what, extra ->
                 if (source === player) {
-                    Log.e("WolfRuntime", "Background playback failed ($what, $extra)")
+                    report("AUDIO_DEVICE")
                     release()
                 }
                 true
             }
             next.prepareAsync()
-        } catch (failure: Exception) {
+        } catch (_: Exception) {
+            report("AUDIO_PREPARE")
             release()
-            throw failure
         }
     }
 
@@ -1093,15 +1150,15 @@ private class BackgroundTrack(private val loop: Boolean = true) {
             current.playbackParams = PlaybackParams().setSpeed(rate).setPitch(rate)
             current.start()
             if (BuildConfig.DEBUG) Log.i("WolfRuntime", "Background playing rate=$rate volume=$gain duration=${current.duration}")
-        } catch (failure: RuntimeException) {
-            Log.e("WolfRuntime", "Cannot start background track", failure)
+        } catch (_: RuntimeException) {
+            report("AUDIO_PLAY")
             release()
         }
     }
 
     fun pause() {
         paused = true
-        if (ready) player?.pause()
+        if (ready) try { player?.pause() } catch (_: RuntimeException) { report("AUDIO_CONTROL"); release() }
     }
 
     fun resume() {
@@ -1115,6 +1172,6 @@ private class BackgroundTrack(private val loop: Boolean = true) {
         player = null
         path = ""
         ready = false
-        previous?.release()
+        try { previous?.release() } catch (_: RuntimeException) { report("AUDIO_CONTROL") }
     }
 }

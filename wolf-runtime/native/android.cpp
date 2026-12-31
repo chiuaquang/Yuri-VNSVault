@@ -2,6 +2,7 @@
 #include "utf16_utf8.hpp"
 #include "byte_lru.hpp"
 #include "quad.hpp"
+#include "optional_asset.hpp"
 #include <jni.h>
 #include <android/bitmap.h>
 #include <android/log.h>
@@ -565,6 +566,25 @@ public:
 };
 
 struct Session {
+    // Error checkpoints contain only constant labels and bounded numeric IDs.
+    enum class Diagnostic { bitmap, input, vm, transition, audio, map, layer, caption, texture, json };
+    Diagnostic diagnostic = Diagnostic::bitmap;
+    int diagnostic_picture = -1;
+    const char* diagnostic_stage() const {
+        switch (diagnostic) {
+            case Diagnostic::bitmap: return "bitmap";
+            case Diagnostic::input: return "input";
+            case Diagnostic::vm: return "vm";
+            case Diagnostic::transition: return "transition";
+            case Diagnostic::audio: return "audio";
+            case Diagnostic::map: return "map";
+            case Diagnostic::layer: return "layer";
+            case Diagnostic::caption: return "caption";
+            case Diagnostic::texture: return "texture";
+            case Diagnostic::json: return "json";
+        }
+        return "unknown";
+    }
 #ifdef WOLF_PERF_LOG
     struct PerfStats {
         int frames = 0;
@@ -579,6 +599,9 @@ struct Session {
     std::optional<World> opening;
     int chosen_at = 0;
     wolf::ByteLru<std::string,Image> textures{96ull*1024*1024,4096};
+    // A missing optional picture must not terminate the interpreter. Cache
+    // failed lookups briefly; still recheck so newly created files can appear.
+    OptionalAssetRetry missing_pictures;
     std::map<int,std::string> icons;
     json text_runs(const std::vector<TextRun>& runs) {
         json result = json::array();
@@ -672,6 +695,18 @@ struct Session {
         prepare_title();
     }
 
+    std::string diagnostic_context() const {
+        const World* w = scene ? &scene->world : opening ? &*opening : menu.get();
+        const auto loc = w ? w->last_command : World::CommandLocation{};
+        return std::string("stage=")+diagnostic_stage()+
+            " map="+std::to_string(w ? w->place.map_id : -1)+
+            " frame="+std::to_string(w ? w->title_frame() : -1)+
+            " event="+std::to_string(loc.owner)+
+            " pc="+std::to_string(loc.pc)+
+            " op="+std::to_string(loc.opcode)+
+            " pic="+std::to_string(diagnostic_picture);
+    }
+
     json window_art;
     json font_specs;
 
@@ -704,8 +739,15 @@ struct Session {
                                   {"path",faces[i].empty() ? std::string{} : utf8(faces[i])}});
         if (int64_t(title.startup.width)*title.startup.height > 4096*2160)
             throw std::runtime_error("WOLF frame exceeds Android texture budget");
-        for (const auto& picture : title.initial_pictures)
-            if (!picture.file.empty() && !picture.file.starts_with('<')) texture(picture.file);
+        missing_pictures.clear();
+        for (const auto& picture : title.initial_pictures) {
+            if (picture.file.empty() || picture.file.starts_with('<') || picture.opacity==0) continue;
+            try { texture(picture.file); }
+            catch (const fs::filesystem_error& error) {
+                if (!optional_asset_missing(error)) throw;
+                // Visible missing layers are reported by draw_layers.
+            }
+        }
         fog.reset();
         if (!title.fog.file.empty()) {
             const auto suffix = title.fog.file.ends_with(".jpg") ? ".jpg" : ".png";
@@ -947,6 +989,7 @@ struct Session {
         bool fog_drawn = false;
         const int frame = vm ? vm->title_frame() : tick;
         for (const auto& spec : vm ? vm->layers() : title.initial_pictures) {
+            diagnostic=Diagnostic::layer; diagnostic_picture=spec.id;
             if (!fog_drawn && spec.id >= 0) { draw_fog(); fog_drawn = true; }
             const auto pose=spec.pose(frame);
             if (frame < spec.start || (!spec.free_transform && (pose.sx <= 0 || pose.sy <= 0))) continue;
@@ -954,7 +997,7 @@ struct Session {
             active |= frame - spec.start < spec.duration || spec.color_animated(frame);
             const auto tone=spec.effective_tone(frame);
             if (vm) out["layers"].push_back(spec.id);
-            if (spec.empty_shape()) continue;
+            if (spec.empty_shape() || opacity<=0) continue;
             if (spec.file.empty() && spec.rows_text.empty()) continue;
             if (replay_mode && spec.file.empty() && opacity > 0)
                 out["captions"][std::to_string(spec.id)] = spec.text;
@@ -1047,7 +1090,26 @@ struct Session {
                 }
                 continue;
             }
-            const auto& image = spec.file.empty() ? caption(screen.env,spec) : texture(spec.file);
+            diagnostic=spec.file.empty() ? Diagnostic::caption : Diagnostic::texture;
+            const Image* loaded=nullptr;
+            if (spec.file.empty()) loaded=&caption(screen.env,spec);
+            else {
+                if (missing_pictures.waiting(spec.file,frame)) {
+                    if(out["missingPictures"].size()<24) out["missingPictures"].push_back(spec.id);
+                    continue;
+                }
+                try {
+                    loaded=&texture(spec.file);
+                    missing_pictures.found(spec.file);
+                } catch (const fs::filesystem_error& error) {
+                    if (!optional_asset_missing(error)) throw;
+                    missing_pictures.miss(spec.file,frame);
+                    if(out["missingPictures"].size()<24) out["missingPictures"].push_back(spec.id);
+                    continue;
+                }
+            }
+            const auto& image=*loaded;
+            diagnostic=Diagnostic::layer;
             if (replay_mode && spec.file.empty() && opacity > 0) {
                 for (const auto& row : spec.rows_text)
                     for (const auto& run : row.runs)
@@ -1172,6 +1234,7 @@ struct Session {
     }
 
     json frame(Buffer& screen, uint64_t now, int key, int pointer_x, int pointer_y, int buttons, int wheel) {
+        diagnostic=Diagnostic::input; diagnostic_picture=-1;
         json out = json::object();
         bool wheel_sent = false;
         auto sample = [&](World& world) {
@@ -1213,24 +1276,37 @@ struct Session {
             if (key >= 100 && size_t(key-100) < count) { cursor = size_t(key-100); key = 5; }
         };
         auto emit = [&](const Sound& cue) {
+            const auto previous=diagnostic; diagnostic=Diagnostic::audio;
             std::string path;
             bool long_se = false;
             if (!cue.file.empty()) {
-                const auto file = audio_asset(data, cue.file);
-                const auto sz = fs::file_size(file);
-                if (sz > 64 * 1024 * 1024)
-                    throw std::runtime_error("Audio file exceeds playback limit");
-                long_se = bool(opening) || sz > 256 * 1024;
-                path = utf8(file);
+                try {
+                    const auto file = audio_asset(data, cue.file);
+                    const auto sz = fs::file_size(file);
+                    if (sz > 64 * 1024 * 1024)
+                        throw std::runtime_error("Audio file exceeds playback limit");
+                    long_se = bool(opening) || sz > 256 * 1024;
+                    path = utf8(file);
+                } catch (const std::runtime_error&) {
+                    // Optional audio failure is not a VM failure. Asset lookup
+                    // still enforces Data root and rejects unsafe paths. Never
+                    // substitute a file, expose the requested name, or retry
+                    // an invalid resource endlessly.
+                    out["audioAssetWarning"]=true;
+                    diagnostic=previous;
+                    return;
+                }
             }
             out["sounds"].push_back({path,cue.volume,cue.pitch,cue.pan,int(cue.channel),cue.fade,
                                      long_se,cue.seek_ms});
+            diagnostic=previous;
         };
         auto play_title_sounds = [&] {
             while (title_sound < title.sounds.size() && tick >= title.sounds[title_sound].frame)
                 emit(title.sounds[title_sound++]);
         };
         if (!branch) play_title_sounds();
+        diagnostic=Diagnostic::vm;
         if (scene) scene->update(now);
         if (scene && scene->world.stopped()) key = -1;
         if (opening && (!opening->unsupported || key != 0)) {
@@ -1321,6 +1397,7 @@ struct Session {
         };
         if ((opening && opening->quit_requested) || (scene && scene->world.quit_requested))
             return {{"quit",true}};
+        diagnostic=Diagnostic::transition;
         World* pending = opening ? &*opening : scene ? &scene->world : nullptr;
         if (pending && pending->title_requested) {
             if (replay_mode)
@@ -1359,6 +1436,7 @@ struct Session {
         const World* backdrop_vm=scene ? &scene->world : opening ? &*opening : menu.get();
         const bool preserved=prepare_backdrop(screen,backdrop_vm);
         if (scene) {
+            diagnostic=Diagnostic::map;
             auto& w = scene->world;
 #ifdef WOLF_PERF_LOG
             const auto t_map0 = std::chrono::steady_clock::now();
@@ -1417,6 +1495,7 @@ struct Session {
             for (const auto& se : w.sounds) emit(se);
             w.sounds.clear();
         } else {
+            diagnostic=Diagnostic::layer;
             const World* current = opening ? &*opening : menu.get();
             out["active"] = draw_layers(screen, tick, out, current, preserved) || menu ||
                             (opening && !opening->unsupported) || (!branch && title_sound < title.sounds.size());
@@ -1617,11 +1696,13 @@ Java_com_tyranor_runtime_wolf_GameView_render(JNIEnv* env, jobject, jlong handle
         const int64_t map_before = session.perf.map_us;
         const int64_t pic_before = session.perf.pic_us;
 #endif
+        session.diagnostic=Session::Diagnostic::bitmap; session.diagnostic_picture=-1;
         Buffer screen(env, bitmap, session.title.startup);
         auto out = session.frame(screen, now, key, x, y, buttons, std::clamp(int(wheel),-100,100));
 #ifdef WOLF_PERF_LOG
         const auto t_json0 = std::chrono::steady_clock::now();
 #endif
+        session.diagnostic=Session::Diagnostic::json;
         auto encoded = out.dump();
 #ifdef WOLF_PERF_LOG
         const auto t1 = std::chrono::steady_clock::now();
@@ -1655,6 +1736,15 @@ Java_com_tyranor_runtime_wolf_GameView_render(JNIEnv* env, jobject, jlong handle
                                             reinterpret_cast<const jbyte*>(encoded.data()));
         return bytes;
     } catch (const std::exception& e) { fail(env, e); return nullptr; }
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_tyranor_runtime_wolf_GameView_diagnosticContext(JNIEnv* env, jobject, jlong handle) {
+    if (!handle) return nullptr;
+    try {
+        const auto context = reinterpret_cast<Session*>(handle)->diagnostic_context();
+        return env->NewStringUTF(context.c_str());
+    } catch (...) { return nullptr; }
 }
 
 extern "C" JNIEXPORT void JNICALL

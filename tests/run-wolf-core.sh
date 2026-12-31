@@ -20,6 +20,9 @@ ${CXX:-c++} -std=c++20 -O2 "$root/wolf-runtime/tests/Utf16Utf8Test.cpp" -o "$out
 "$out/yuri-wolf-unicode-test"
 
 ${CXX:-c++} -std=c++20 -O2 "$root/wolf-runtime/tests/ByteLruTest.cpp" -o "$out/yuri-wolf-lru-test"
+
+${CXX:-c++} -std=c++20 -O2 -I "$root/wolf-runtime/wolf-core/native" "$root/wolf-runtime/tests/OptionalAssetTest.cpp" "$out/libwolf_core.a" "$out/libwolf_lz4.a" -o "$out/yuri-wolf-optional-asset-test"
+"$out/yuri-wolf-optional-asset-test"
 "$out/yuri-wolf-lru-test"
 
 # Optional local game corpus smoke check on Linux; no copyrighted game data

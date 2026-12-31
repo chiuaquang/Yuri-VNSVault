@@ -125,13 +125,20 @@ class LaunchActivity : Activity() {
                 if (Files.isSymbolicLink(file.toPath()) || file.canonicalFile != file) return@runCatching
                 if (message == "Chuẩn bị dữ liệu WOLF") file.writeText("")
                 val line = "${java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.ROOT).format(java.util.Date(whenMs))} • $message\n"
-                if (file.length() + line.toByteArray(Charsets.UTF_8).size <= 16384) file.appendText(line)
+                val bytes=line.toByteArray(Charsets.UTF_8).size
+                if (file.length() + bytes <= 16384) file.appendText(line)
+                else if (message.startsWith("WOLF lỗi:")) {
+                    val lines=file.readLines().toMutableList()
+                    while (lines.isNotEmpty() && lines.joinToString("\n",postfix="\n").toByteArray(Charsets.UTF_8).size + bytes > 16384)
+                        lines.removeAt(0)
+                    file.writeText(lines.joinToString("\n",postfix=if(lines.isEmpty()) "" else "\n")+line)
+                }
             }
         }
     }
-    fun showError(error: Throwable) {
+    fun showError(error: Throwable, stage: String = "load", context: String? = null) {
         failed = true
-        checkpoint("WOLF lỗi: ${error.javaClass.simpleName}")
+        checkpoint(WolfFailure.report(error, stage, context))
         val view = game; game = null
         if (view != null) {
             try { view.release() } finally { releaseLock(); releaseSession() }
