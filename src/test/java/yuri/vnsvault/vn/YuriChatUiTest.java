@@ -26,13 +26,13 @@ public class YuriChatUiTest {
   return null;
  }
  private int edits(View root){int n=root instanceof EditText?1:0;if(root instanceof ViewGroup){ViewGroup g=(ViewGroup)root;for(int i=0;i<g.getChildCount();i++)n+=edits(g.getChildAt(i));}return n;}
- @Test public void actualComposerCollapsesContextAndQuotesSelectedBubble(){
+ @Test public void actualComposerCollapsesContextAndQuotesSelectedBubble()throws Exception{
   Activity a=Robolectric.buildActivity(Activity.class).setup().get();
   YuriChatDialog.show(a,null,null,null);Shadows.shadowOf(Looper.getMainLooper()).idle();
   Dialog dialog=ShadowDialog.getLatestDialog();assertNotNull(dialog);View root=dialog.getWindow().getDecorView();
   assertEquals("Only one visible composer EditText",1,edits(root));
   assertNotNull(find(root,"Đính kèm ngữ cảnh",true));assertNotNull(find(root,"Gửi tin nhắn",true));
-  View greeting=find(root,"Xin chào! Bạn cần mình hỗ trợ gì?",false);assertNotNull(greeting);assertTrue(greeting.performClick());
+  View greeting=null;for(int i=0;i<200&&greeting==null;i++){Shadows.shadowOf(Looper.getMainLooper()).idle();greeting=find(root,"Xin chào! Bạn cần mình hỗ trợ gì?",false);if(greeting==null)Thread.sleep(10);}assertNotNull(greeting);assertTrue(greeting.performClick());
   View quote=prefix(root,"Trả lời Yuri: Xin chào!");assertNotNull(quote);assertEquals(View.VISIBLE,((View)quote.getParent()).getVisibility());
   View cancel=find(root,"Hủy trả lời",true);assertNotNull(cancel);assertTrue(cancel.performClick());assertEquals(View.GONE,((View)quote.getParent()).getVisibility());
   dialog.dismiss();a.finish();

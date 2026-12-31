@@ -100,6 +100,18 @@ final class ManualDictionary {
         for(Map.Entry<String,String> entry:incoming.entrySet())if(TranslationCore.valid(entry.getKey(),entry.getValue()))current.put(entry.getKey(),entry.getValue());
         TranslationStorage.write(file,new JSONObject(current).toString());invalidate(file);return filtered(current);
     }
+    /** Compare-and-update only explicitly reviewed existing entries. Never add or rename source keys. */
+    static synchronized int rewriteMatching(File file,Map<String,String> before,Map<String,String> after)throws Exception {
+        LinkedHashMap<String,String> current=readRaw(file);int count=0;
+        for(Map.Entry<String,String> entry:after.entrySet()){
+            String key=entry.getKey(),value=entry.getValue(),old=before.get(key);
+            if(old==null||!old.equals(current.get(key))||old.equals(value)||!TranslationCore.valid(old,value))continue;
+            try{requireValid(key,value);}catch(IOException unsafe){continue;}
+            current.put(key,value);count++;
+        }
+        if(count>0){TranslationStorage.write(file,new JSONObject(current).toString());invalidate(file);}
+        return count;
+    }
     static synchronized LinkedHashMap<String,String> remove(File file,String source)throws Exception {
         LinkedHashMap<String,String> current=readRaw(file);if(current.remove(source)!=null){TranslationStorage.write(file,new JSONObject(current).toString());invalidate(file);}return filtered(current);
     }

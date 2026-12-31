@@ -44,6 +44,20 @@ public final class YuriChatProtocolTest {
   check(YuriChatProtocol.modeForRequest(0,true,true,"Chỉnh xưng hô của hai nhân vật").equals("context"),"intent auto context");
   check(YuriChatProtocol.modeForRequest(0,true,true,"Game này có bao nhiêu vàng?").equals("chat"),"question does not trigger cheat");
   check(YuriChatProtocol.modeForRequest(0,false,true,"Cheat").equals("chat"),"no game no action");
+  java.util.LinkedHashMap<String,String> existing=new java.util.LinkedHashMap<>();
+  existing.put("Hello, friend.","Xin chào, bạn.");existing.put("Goodbye, friend.","Tạm biệt, bạn.");
+  java.util.Map<String,String> picked=YuriChatRewrite.select(existing,"Xin chào",100);
+  check(picked.size()==1&&picked.containsKey("Hello, friend."),"rewrite selects existing source keys by visible text");
+  check(YuriChatRewrite.changed(picked,java.util.Collections.singletonList("Xin chào, anh.")).containsKey("Hello, friend."),"pronoun rewrite valid");
+  check(YuriChatRewrite.changed(picked,java.util.Collections.singletonList("")).isEmpty(),"invalid rewrite rejected");
+  java.io.File temp=java.io.File.createTempFile("yuri-rewrite-",".json");try{java.nio.file.Files.write(temp.toPath(),new JSONObject(existing).toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));java.util.Map<String,String> update=java.util.Collections.singletonMap("Hello, friend.","Xin chào, anh.");check(ManualDictionary.rewriteMatching(temp,picked,update)==1,"apply reviewed old value");check(ManualDictionary.rewriteMatching(temp,picked,update)==0,"stale preview does not overwrite");check(ManualDictionary.read(temp).size()==existing.size()&&ManualDictionary.read(temp).get("Goodbye, friend.").equals("Tạm biệt, bạn."),"unselected keys preserved");}finally{temp.delete();}
+  java.io.File historyRoot=java.nio.file.Files.createTempDirectory("yuri-chat-history").toFile();java.io.File history=YuriChatHistory.file(historyRoot,"fixture");
+  try{for(int i=0;i<65;i++)YuriChatHistory.append(history,new YuriChatHistory.Message(i%2==0?"Bạn":"Yuri","message "+i,"",i%3==0));
+   YuriChatHistory.Page latest=YuriChatHistory.read(history,-1);check(latest.total==65&&latest.rows.size()==50&&latest.before==15,"history survives dialog reopen and pages latest");
+   check(YuriChatHistory.read(history,latest.before).rows.size()==15,"older messages preserved");
+   check(latest.recentChat.size()==YuriChatProtocol.MAX_HISTORY,"model context bounded independently of history");
+   check(YuriChatHistory.read(YuriChatHistory.file(historyRoot,"other"),-1).total==0,"separate game chats");
+  }finally{history.delete();new java.io.File(historyRoot,"yuri-chat-history").delete();historyRoot.delete();}
   System.out.println("Yuri chat protocol: "+count+" checks passed");
  }
 }
