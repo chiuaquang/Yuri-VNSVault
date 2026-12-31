@@ -10,6 +10,11 @@ import java.util.zip.*;
 /** Native save-only export. ZIP paths match the existing restore contract.
  * Read-only sources; verify byte-for-byte stable snapshots before publication. */
 final class GameSaveExport {
+ static String filename(String title){
+  String clean=FilesUtil.clean(title==null?"":title.replaceAll("[\\p{Cntrl}]","_").trim());
+  return (clean.isEmpty()?"Game":clean)+"-save.zip";
+ }
+
  static final long MAX_BYTES=512L*1024*1024;
  private static final int MAX_FILES=2048, MAX_VISITED=200000;
  static final class Result {

@@ -759,8 +759,8 @@ Title World::evaluate_title(const Event& event, const Startup& startup) {
         switch (cmd.opcode) {
         case 99: case 103: break;
         case 105: case 111: case 112: case 121: case 122: case 124: case 126:
-        case 170: case 171: case 172: case 176: case 179: case 210: case 212: case 213:
-        case 221: case 222: case 250: case 251: case 300: case 498: case 499: {
+        case 170: case 171: case 172: case 176: case 177: case 178: case 179: case 210: case 212: case 213:
+        case 221: case 222: case 241: case 250: case 251: case 260: case 300: case 498: case 499: {
             const auto code = cmd.opcode;
             if (!execute(cmd)) {
                 std::string detail = "Unsupported startup expression " + std::to_string(code) + " args";
@@ -848,6 +848,78 @@ std::array<int,2> TitlePicture::measured_size() const {
     return {caption_width,caption_height};
 }
 
+// Effect timing cross-checked against WOLF editor docs and the MIT Wolfrium
+// runtime's measured legacy picture effects. Bounds are local to Yuri.
+int TitlePicture::zoom_percent(int frame) const {
+    if (!pivot_zoom) return 100;
+    const auto& z=*pivot_zoom;
+    if (z.duration<=0) return z.to;
+    const int elapsed=std::clamp(frame-z.start,0,z.duration);
+    return int((int64_t(z.from)*(z.duration-elapsed)+int64_t(z.to)*elapsed)/z.duration);
+}
+TitlePicture::Pose TitlePicture::pose(int frame) const {
+    auto bound=[](int64_t v){return int(std::clamp<int64_t>(v,-1000000,1000000));};
+    int64_t px=x,py=y,sx=scale,sy=scale_y;
+    if (pulse && pulse->interval>0) {
+        const auto& p=*pulse;
+        const int64_t period=2ll*p.interval+p.rest;
+        const int64_t phase=std::max<int64_t>(0,int64_t(frame)-p.start)%period;
+        const int64_t share=phase<=p.interval?phase:std::max<int64_t>(0,2ll*p.interval-phase);
+        sx+=int64_t(p.x)*share/p.interval;sy+=int64_t(p.y)*share/p.interval;
+    }
+    if(pivot_zoom) {
+        const auto& z=*pivot_zoom;
+        const int zoom=zoom_percent(frame);
+        px=int64_t(z.x)+(px-z.x)*zoom/100;
+        py=int64_t(z.y)+(py-z.y)*zoom/100;
+        sx=sx*zoom/100;sy=sy*zoom/100;
+    }
+    px+=offset_x;py+=offset_y;
+    if(shake && shake->interval>0 && shake->times>0) {
+        const auto& k=*shake;
+        const int64_t duration=2ll*k.interval*k.times;
+        const int64_t elapsed=int64_t(frame)-k.start;
+        if(elapsed>=0 && elapsed<duration) {
+            int64_t swing=elapsed/(2ll*k.interval);
+            int64_t q=elapsed%(2ll*k.interval)+1;
+            int sign=((k.times-1-swing)&1)?-1:1;
+            auto shift=[&](int a){
+                const int64_t n=std::abs(int64_t(a));
+                const auto d=q<=k.interval?(n*q+k.interval-1)/k.interval:n*(2ll*k.interval-q)/k.interval;
+                return sign*(a<0?-d:d);
+            };
+            px+=shift(k.x);py+=shift(k.y);
+        }
+    }
+    int shown=pattern;
+    if(auto_pattern && auto_pattern->interval>0 && frame>=auto_pattern->start) {
+        const auto& a=*auto_pattern;
+        const int64_t span=std::abs(int64_t(a.last)-a.first)+1;
+        const int64_t step=(int64_t(frame)-a.start)/a.interval;
+        int64_t offset=0;
+        if(a.mode==8) offset=std::min(step,span-1);
+        else if(a.mode==10 && span>1) {
+            const int64_t period=2*(span-1);offset=step%period;if(offset>=span)offset=period-offset;
+        } else offset=step%span;
+        shown=int(a.first+(a.last>=a.first?offset:-offset));
+    }
+    return {bound(px),bound(py),bound(sx),bound(sy),shown};
+}
+
+std::array<std::array<int,2>,4> TitlePicture::transformed_corners(int frame) const {
+    auto p=corners;
+    int64_t cx=0,cy=0;
+    for(const auto& c:p){cx+=c[0];cy+=c[1];}
+    cx/=4;cy/=4;
+    const auto position=pose(frame);
+    const int zoom=zoom_percent(frame);
+    for(auto& c:p) {
+        c[0]=int(std::clamp<int64_t>(int64_t(position.x)+(int64_t(c[0])-cx)*zoom/100,-1000000,1000000));
+        c[1]=int(std::clamp<int64_t>(int64_t(position.y)+(int64_t(c[1])-cy)*zoom/100,-1000000,1000000));
+    }
+    return p;
+}
+
 std::array<int,3> TitlePicture::effective_tone(int frame) const {
     auto result = tone;
     for (size_t c = 0; c < 3; ++c) {
@@ -859,9 +931,10 @@ std::array<int,3> TitlePicture::effective_tone(int frame) const {
         }
         if (blink) {
             const int period = std::max(1,blink->duration);
-            const int elapsed = std::max(0,frame-blink->start) % (period*2);
-            const int phase = elapsed <= period ? elapsed : period*2-elapsed;
-            addition += blink->delta[c] * phase / period;
+            const int elapsed=std::max(0,frame-blink->start)+1;
+            const int share=blink->repeating_flash ? period-elapsed%period :
+                std::abs(elapsed%(2*period)-period);
+            addition += blink->delta[c]*share/period;
         }
         result[c] = std::clamp(result[c]+addition,0,200);
     }
@@ -870,7 +943,12 @@ std::array<int,3> TitlePicture::effective_tone(int frame) const {
 
 bool TitlePicture::color_animated(int frame) const {
     return tint.has_value() || color_add_animation.has_value() || blink.has_value() ||
-           (flash_color && frame-flash_color->start < flash_color->duration);
+           (flash_color && frame-flash_color->start < flash_color->duration) ||
+           (shake && int64_t(frame)-shake->start < 2ll*shake->interval*shake->times) ||
+           (pivot_zoom && frame-pivot_zoom->start < pivot_zoom->duration) ||
+           (pulse && pulse->interval>0) ||
+           (auto_pattern && (auto_pattern->mode!=8 || int64_t(frame)-auto_pattern->start <
+               int64_t(auto_pattern->interval)*(std::abs(int64_t(auto_pattern->last)-auto_pattern->first)+1)));
 }
 
 void World::flush_pictures() {
@@ -1192,8 +1270,8 @@ bool World::title_picture(const Command& cmd) {
                 return false;
         } else if ((type != 0 && type != 2 && type != 3) || cmd.texts.size() != 1 ||
                    a.size() < 11 || a.size() > (extended ? 25 : 19)) return false;
-        if (extended && (a.size() != 25 || zoom_mode == 3)) return false;
-        if (zoom_mode == 3 && a.size() != 19) return false;
+        if (extended && a.size() != 25) return false;
+        if (zoom_mode == 3 && a.size() != (extended ? 25 : 19)) return false;
         if (a.size() >= 13 && !indirect && a[11]) return false;
         if (a.size() >= 15 && a[14]) return false;
         auto args = cmd;
@@ -1237,10 +1315,26 @@ bool World::title_picture(const Command& cmd) {
             // Extended Show/Move commands carry the other three corners of a
             // free-transform picture after the normal fields.
             layer.free_transform = true;
-            layer.corners = {{{layer.x, layer.y},
-                              {value(a[18]), value(a[19])},
-                              {value(a[20]), value(a[21])},
-                              {value(a[22]), value(a[23])}}};
+            // The 19th value (index 18) is independent Y zoom; the
+            // remaining six are TR, BL, BR. The first pair is TL.
+            layer.corners = {{{args.args[7],args.args[8]},
+                              {value(a[19]), value(a[20])},
+                              {value(a[21]), value(a[22])},
+                              {value(a[23]), value(a[24])}}};
+            if ((a[0] & (1<<16)) && existing)
+                for(size_t i=0;i<4;++i)for(size_t axis=0;axis<2;++axis){
+                    const int64_t base=existing->free_transform ? existing->corners[i][axis] :
+                        (axis==0?existing->x:existing->y);
+                    const int64_t result=base+layer.corners[i][axis];
+                    if(result < -1000000 || result > 1000000) return false;
+                    layer.corners[i][axis]=int(result);
+                }
+            int64_t x=0,y=0;
+            for(const auto& c:layer.corners){
+                if(std::abs(int64_t(c[0]))>1000000 || std::abs(int64_t(c[1]))>1000000)return false;
+                x+=c[0];y+=c[1];
+            }
+            layer.x=int(x/4);layer.y=int(y/4);
         }
         if (layer.blend == 15) layer.blend = existing ? existing->blend : 0; // WodiLib SamePrintType
         layer.linked = (a[0] & 0x2000000) != 0;

@@ -21,3 +21,10 @@ ${CXX:-c++} -std=c++20 -O2 "$root/wolf-runtime/tests/Utf16Utf8Test.cpp" -o "$out
 
 ${CXX:-c++} -std=c++20 -O2 "$root/wolf-runtime/tests/ByteLruTest.cpp" -o "$out/yuri-wolf-lru-test"
 "$out/yuri-wolf-lru-test"
+
+# Optional local game corpus smoke check on Linux; no copyrighted game data
+# is downloaded or committed by this script. Pass an authorized Data folder.
+if [[ -n "${WOLF_GAME_DATA:-}" ]]; then
+  ${CXX:-c++} -std=c++20 -O2 -I "$root/wolf-runtime/wolf-core/native" "$root/tests/wolf-corpus-audit.cpp" "$out/libwolf_core.a" "$out/libwolf_lz4.a" -o "$out/yuri-wolf-corpus-audit"
+  "$out/yuri-wolf-corpus-audit" "$WOLF_GAME_DATA"
+fi

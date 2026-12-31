@@ -77,6 +77,7 @@ struct World {
     bool quit_requested = false;
     bool title_requested = false;
     bool stopped() const { return quit_requested || title_requested; }
+    bool freeze_nonpictures() const { return scene_frozen; }
     Title restart_title() &&;
     uint32_t unsupported = 0;
     std::vector<Sound> sounds;
@@ -184,6 +185,7 @@ private:
     int menu_size = 0;
     bool menu_window = true;
     // The title map is queryable before the first playable transfer.
+    bool scene_frozen = false;
     bool title_scene = false;
     bool parallel_title = false;
     std::map<int, int> sys{{1,-1},{2,-1},{3,-1},{4,-1},{5,-1},{6,-1},{14,1},{20,-1},{31,60},{61,-1},{65,255},

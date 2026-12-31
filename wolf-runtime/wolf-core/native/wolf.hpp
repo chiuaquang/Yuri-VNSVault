@@ -273,9 +273,22 @@ struct TitlePicture {
     struct Blink {
         int start = 0, duration = 0;
         std::array<int,3> delta{};
+        bool repeating_flash=false;
     };
     std::optional<Blink> flash_color;
     std::optional<Blink> blink;
+    struct Shake { int start, interval, times, x, y; };
+    std::optional<Shake> shake;
+    struct PivotZoom { int start, duration, from, to, x, y; };
+    std::optional<PivotZoom> pivot_zoom;
+    struct Pulse { int start, interval, rest, x, y; };
+    std::optional<Pulse> pulse;
+    struct AutoPattern { int start, interval, mode, first, last; };
+    std::optional<AutoPattern> auto_pattern;
+    struct Pose { int x,y,sx,sy,pattern; };
+    Pose pose(int frame) const;
+    std::array<std::array<int,2>,4> transformed_corners(int frame) const;
+    int zoom_percent(int frame) const;
     int alpha(int frame) const;
     std::array<int,3> effective_tone(int frame) const;
     bool color_animated(int frame) const;

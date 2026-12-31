@@ -38,14 +38,14 @@ public class GameSaveExportUiTest {
   MainActivity a=Robolectric.buildActivity(MainActivity.class).setup().get();
   a.introShowing=false;
   File root=new File(a.getCacheDir(),"save-export-ui-"+UUID.randomUUID());root.mkdirs();
-  Game g=new Game("Export fixture","RPG Maker MV",root,"index.html");
+  Game g=new Game("Kỳ nghỉ hè đặc biệt của tôi 2 v1.02","RPG Maker MV",root,"index.html");
   File save=new File(a.getFilesDir(),"saves/"+g.id+"/file1.rpgsave");save.getParentFile().mkdirs();
   Files.write(save.toPath(),new byte[]{1,2,3});
   Files.write(new File(save.getParentFile(),"secret.json").toPath(),new byte[]{9});
   exportButton(a,g).performClick();await(a);
   ShadowActivity.IntentForResult request=Shadows.shadowOf(a).getNextStartedActivityForResult();
   assertNotNull(request);assertEquals(Intent.ACTION_CREATE_DOCUMENT,request.intent.getAction());assertEquals(a.BACKUP,request.requestCode);
-  assertTrue(request.intent.getStringExtra(Intent.EXTRA_TITLE).endsWith(".zip"));
+  assertEquals("Kỳ nghỉ hè đặc biệt của tôi 2 v1.02-save.zip",request.intent.getStringExtra(Intent.EXTRA_TITLE));
   assertNotNull(a.pendingSaveExport());assertTrue(a.pendingSaveExport().isFile());
   // While the picker is open, the game/library choice may change. The
   // already staged snapshot, not current mutable chosen Game, is exported.
@@ -74,4 +74,18 @@ public class GameSaveExportUiTest {
   }
   a.finish();
  }
+ @Test public void existingDestinationRequiresExtraConfirmationAndCancelKeepsBytes()throws Exception{
+  MainActivity a=Robolectric.buildActivity(MainActivity.class).setup().get();a.introShowing=false;
+  File root=new File(a.getCacheDir(),"save-collision-ui-"+UUID.randomUUID());root.mkdirs();
+  Game g=new Game("Fixture","RPG Maker MZ",root,"index.html");
+  File save=new File(a.getFilesDir(),"saves/"+g.id+"/file1.rmmzsave");save.getParentFile().mkdirs();Files.write(save.toPath(),new byte[]{1,2,3});
+  exportButton(a,g).performClick();await(a);
+  ShadowActivity.IntentForResult request=Shadows.shadowOf(a).getNextStartedActivityForResult();assertNotNull(request);assertEquals("Fixture-save.zip",request.intent.getStringExtra(Intent.EXTRA_TITLE));
+  File dest=new File(a.getCacheDir(),"save-existing-"+UUID.randomUUID()+".zip");Files.write(dest.toPath(),new byte[]{7,8,9});
+  File staged=a.pendingSaveExport();a.onActivityResult(request.requestCode,Activity.RESULT_OK,new Intent().setData(Uri.fromFile(dest)));await(a);
+  AlertDialog warning=ShadowAlertDialog.getLatestAlertDialog();assertTrue(Shadows.shadowOf(warning).getMessage().toString().contains("ghi đè"));
+  assertArrayEquals(new byte[]{7,8,9},Files.readAllBytes(dest.toPath()));warning.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();Shadows.shadowOf(Looper.getMainLooper()).idle();
+  assertFalse(staged.exists());assertArrayEquals(new byte[]{7,8,9},Files.readAllBytes(dest.toPath()));a.finish();
+ }
+
 }

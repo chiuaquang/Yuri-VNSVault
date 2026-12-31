@@ -139,22 +139,41 @@ bool World::effect(const Command& cmd) {
             }
             return true;
         }
-        if (kind == 5) { // AutoFlush / blinking cursor highlight
+        if (kind == 5 || kind == 6) { // Blink A / repeating flash B
             if (p0 < -255 || p0 > 255 || p1 < -255 || p1 > 255 || p2 < -255 || p2 > 255) return false;
             for (auto& layer : startup_pictures) {
                 if (first <= layer.id && layer.id <= last) {
-                    if (duration > 0 && (p0 != 0 || p1 != 0 || p2 != 0)) {
-                        layer.blink = TitlePicture::Blink{now_frame,duration,{p0,p1,p2}};
-                    } else layer.blink.reset();
+                    if (duration > 0 && (p0 != 0 || p1 != 0 || p2 != 0))
+                        layer.blink = TitlePicture::Blink{now_frame,duration,{p0,p1,p2},kind==6};
+                    else layer.blink.reset();
                 }
             }
             return true;
         }
-        if (kind >= 3 && kind <= 15) {
-            // Shake, Zoom, Flicker, AutoFlush, AutoEnlarge, AutoPatternSwitch,
-            // AutoRotate, and WOLF 3.x picture effects.
+        if (kind == 3 || kind == 4 || kind == 7 || (kind>=8 && kind<=10)) {
+            if (std::abs(int64_t(p0))>1000000 || std::abs(int64_t(p1))>1000000) return false;
+            if (kind==3 && (p2<0 || p2>1000000)) return false;
+            if (kind==4 && (p2<0 || p2>1000000)) return false;
+            if (kind==7 && (p2<0 || p2>360000)) return false;
+            for (auto& layer:startup_pictures) if (first<=layer.id && layer.id<=last) {
+                if(kind==3) {
+                    if(duration>0&&p2>0) layer.shake=TitlePicture::Shake{now_frame,duration,p2,p0,p1};
+                    else layer.shake.reset();
+                } else if(kind==4) {
+                    const int before=layer.zoom_percent(now_frame);
+                    layer.pivot_zoom=TitlePicture::PivotZoom{now_frame,duration,before,p2,p0,p1};
+                } else if(kind==7) {
+                    if(duration>0) layer.pulse=TitlePicture::Pulse{now_frame,duration,p2,p0,p1};
+                    else layer.pulse.reset();
+                } else {
+                    if(duration>0) layer.auto_pattern=TitlePicture::AutoPattern{now_frame,duration,kind,p0,p1};
+                    else layer.auto_pattern.reset();
+                }
+            }
             return true;
         }
+        // Older WOLF 2 projects ignore the newer codes 11..14.
+        if (kind>=11 && kind<=14 && config.version>0 && config.version<300) return true;
         return false;
     }
     if (a.size() != 7 || a[3] != 0) return false;

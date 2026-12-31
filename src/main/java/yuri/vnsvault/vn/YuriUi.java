@@ -58,6 +58,7 @@ final class YuriUi {
    case "mail":rect(c,2,5,22,19,2);path(c,3,6,12,13,21,6);break;
    case "video":rect(c,2,5,22,19,3);path(c,10,8,16,12,10,16,10,8);break;
    case "bug":c.drawOval(6,6,18,21,p);line(c,12,7,12,21);path(c,9,6,7,3);path(c,15,6,17,3);for(int y=9;y<=17;y+=4){line(c,3,y,6,y+1);line(c,18,y+1,21,y);}break;
+   case "trash":line(c,4,6,20,6);path(c,9,6,9,3,15,3,15,6);path(c,6,6,7,21,17,21,18,6);line(c,10,10,10,17);line(c,14,10,14,17);break;
    case "chevron":path(c,9,5,16,12,9,19);break;
    default:c.drawCircle(12,12,9,p);line(c,12,10,12,17);c.drawCircle(12,7,1,p);
   }c.restore();}
