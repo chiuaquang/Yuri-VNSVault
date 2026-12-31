@@ -14,7 +14,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-91bee9?style=flat-square&amp;labelColor=25324a" alt="GPL-3.0"></a>
   <a href="https://github.com/chiuaquang/Yuri-VNSVault/stargazers"><img src="docs/badges/stars.svg" alt="Stars"></a>
   <br>
-  <a href="https://github.com/chiuaquang/Yuri-VNSVault/releases"><img src="docs/badges/downloads.svg" alt="Lượt tải"></a>
+  <a href="https://github.com/chiuaquang/Yuri-VNSVault/releases"><img src="https://img.shields.io/github/downloads/chiuaquang/Yuri-VNSVault/total?style=flat-square&amp;label=Downloads&amp;color=91bee9&amp;labelColor=25324a&amp;cacheSeconds=300" alt="Lượt tải"></a>
   <a href="https://youtube.com/@kiyu-uq8xt?si=4qZOlAoR0ToFHGeh"><img src="https://img.shields.io/badge/YouTube-kiyu--uq8xt-f29ca3?style=flat-square&amp;logo=youtube&amp;logoColor=white&amp;labelColor=25324a" alt="YouTube"></a>
   <a href="https://github.com/chiuaquang/Yuri-VNSVault/issues"><img src="https://img.shields.io/badge/GitHub-Báo%20lỗi-b7aed6?style=flat-square&amp;logo=github&amp;labelColor=25324a" alt="Báo lỗi"></a>
 </p>
