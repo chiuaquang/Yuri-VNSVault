@@ -112,6 +112,12 @@ final class ManualDictionary {
         if(count>0){TranslationStorage.write(file,new JSONObject(current).toString());invalidate(file);}
         return count;
     }
+    static synchronized int removeUntranslatedIdentity(File file,Set<String> approved,String source,String target)throws Exception {
+        LinkedHashMap<String,String> current=readRaw(file);int removed=0;
+        for(String key:approved)if(key.equals(current.get(key))&&UntranslatedText.suspect(source,target,key,key)){current.remove(key);removed++;}
+        if(removed>0){TranslationStorage.write(file,new JSONObject(current).toString());invalidate(file);}
+        return removed;
+    }
     static synchronized LinkedHashMap<String,String> remove(File file,String source)throws Exception {
         LinkedHashMap<String,String> current=readRaw(file);if(current.remove(source)!=null){TranslationStorage.write(file,new JSONObject(current).toString());invalidate(file);}return filtered(current);
     }

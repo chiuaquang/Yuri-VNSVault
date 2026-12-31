@@ -27,6 +27,8 @@ public final class YuriFreeLiveTest {
    JSONObject result=s.translate(new JSONArray(Arrays.asList(original,"Continue","voice_id123.ogg")));
    check(result.getJSONObject("translations").optString("Continue").equals("Tiếp tục"),"live batch translated");
    check(!result.getJSONObject("translations").has("voice_id123.ogg"),"asset path excluded");
+   JSONObject echoed=s.translate(new JSONArray().put("I want to go home."));
+   check(!echoed.getJSONObject("translations").has("I want to go home.")&&s.enabled,"unchanged English response not saved or counted");
    int prior=calls[0];s.keyPool.freeBackoff(60000);
    JSONObject deferred=s.translate(new JSONArray().put("Hello again"));
    check(deferred.optBoolean("busy")&&deferred.optBoolean("enabled")&&calls[0]==prior,"cooldown keeps live enabled without new request");

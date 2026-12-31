@@ -1,4 +1,5 @@
 # v0.2.72 · Gỡ AI Chat
+- Kiểm tra kết quả dịch tiếng Anh có dấu hiệu model giữ nguyên: không ghi nhận lời thoại/menu chưa dịch là hoàn thành; tên riêng và chuỗi mơ hồ được bảo toàn. Thêm nút Kiểm tra câu giữ nguyên để duyệt và thử lại các mục cũ có độ tin cậy cao.
 - Index-Translate: giới hạn kích thước lô theo độ dài, tách lô sai định dạng có giới hạn, chờ HTTP 429 thay vì dừng ngay, giảm ghi file lặp cho từ điển lớn. Cảm ơn Sói cô độc thiện (Discord) đã báo lỗi dịch tiếp Unholy Maiden.
 - Nút Dừng dịch ngay dưới tiến độ Xưởng Việt hóa; ngắt yêu cầu đang chạy trước khi chờ checkpoint, xử lý race lúc khởi động dịch nền và giữ lại các câu đã lưu.
 - Gỡ bong bóng chat, trợ lý, mở chat từ thư viện và runtime trên tất cả engine; giữ Trainer, Việt hóa, từ điển, game và save hiện có.

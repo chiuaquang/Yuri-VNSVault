@@ -79,7 +79,7 @@ final class AutoTranslationQueue {
    if(fault!=null||valid.size()<batch.size()){
     if(fault instanceof ProviderFailure.RowDeferred&&!((ProviderFailure.RowDeferred)fault).retry||fault instanceof yuri.vnsvault.shared.LiveRowFailure&&yuri.vnsvault.shared.LiveRowFailure.SKIP.equals(((yuri.vnsvault.shared.LiveRowFailure)fault).kind))
      for(String s:batch)attempts.put(s,MAX_ATTEMPTS);
-    if(fault==null){boolean unresolved=false;for(String s:batch)if(!store.has(s)){unresolved=true;break;}if(unresolved)lastError="Bản dịch không giữ mã game hoặc xuống dòng";}
+    if(fault==null){boolean unresolved=false;for(String s:batch)if(!store.has(s)){unresolved=true;break;}if(unresolved)lastError="Model trả câu chưa dịch hoặc sai mã game/xuống dòng";}
     for(String s:batch)if(!store.has(s)){
      if(attempts.get(s)>=MAX_ATTEMPTS)failed++;
      else queue.addLast(s);

@@ -119,7 +119,7 @@ final class LiveTranslationSession implements Closeable {
    else if(!deferred.isEmpty()){error=rowError;return result(found,error,true);}
    else if(attempted.isEmpty())return result(found,"",true);
    else{
-    error="Một số câu không giữ đúng mã game; câu khác vẫn được dịch";
+    error="Một số câu chưa dịch hoặc sai mã game; câu khác vẫn được dịch";
     // Invalid content is row-scoped, even for plain text. Explicit service
     // rejection and transport failures still reach the outer network guard.
    }
@@ -158,7 +158,7 @@ final class LiveTranslationSession implements Closeable {
   if(yuri.vnsvault.shared.LiveChoices.ai(provider)&&configuredModel.trim().isEmpty())throw new ProviderFailure("Nhập tên model trong Cài đặt → Models",true);
  }
  List<String> translateIndex(List<String> lines)throws Exception{
-  return IndexTranslate.translate(lines,this::requestIndex);
+  return UntranslatedText.filter(lines,IndexTranslate.translate(lines,this::requestIndex),source,target);
  }
  List<String> requestIndex(List<String> inputs)throws Exception{
   String raw=http(IndexTranslate.ENDPOINT,IndexTranslate.request(inputs,source,target,model,style,glossary).toString());
@@ -174,7 +174,7 @@ final class LiveTranslationSession implements Closeable {
  }
  List<String> translateAi(List<String> lines)throws Exception{return translateAi(lines,Collections.emptyMap());}
  List<String> translateAi(List<String> lines,Map<String,String> contexts)throws Exception{
-  return ProtectedTranslation.batch(lines,inputs->requestAi(inputs,inputs.size()==lines.size()?lines:inputs,contexts));
+  return UntranslatedText.filter(lines,ProtectedTranslation.batch(lines,inputs->requestAi(inputs,inputs.size()==lines.size()?lines:inputs,contexts)),source,target);
  }
  List<String> requestAi(List<String> inputs,List<String> originals,Map<String,String> contexts)throws Exception{
   JSONArray input=new JSONArray();for(int i=0;i<inputs.size();i++)input.put(new JSONObject().put("id",i).put("text",inputs.get(i)).put("context",languageContext(contexts.get(originals.get(i)))));
@@ -208,7 +208,7 @@ final class LiveTranslationSession implements Closeable {
    if(TranslationLanguage.mlKitCode(effectiveSource).equals(TranslationLanguage.mlKitCode(target)))return text;
   }
   if(yuri.vnsvault.shared.LiveChoices.localModel(provider)&&transport==null)return OfflineTranslator.gameText(offlineContext,provider,source,target,text,()->!enabled,file!=null);
-  try{return ProtectedTranslation.translate(text,this::translateOne);}
+  try{String result=ProtectedTranslation.translate(text,this::translateOne);return UntranslatedText.suspect(source,target,text,result)?"":result;}
   catch(ProtectedTranslation.InvalidResponse bad){return "";}
  }
  String translateOne(String text)throws Exception{

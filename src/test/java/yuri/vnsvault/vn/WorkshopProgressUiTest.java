@@ -30,6 +30,7 @@ public class WorkshopProgressUiTest {
   org.robolectric.android.controller.ActivityController<TranslatorActivity> first=Robolectric.buildActivity(TranslatorActivity.class,launch).setup();
   TranslatorActivity a=first.get();waitForPage(a);
   assertTrue(hasText(a.findViewById(android.R.id.content),"Tự động phát hiện ngôn ngữ"));
+  assertTrue(hasText(a.findViewById(android.R.id.content),"Kiểm tra câu giữ nguyên"));
   assertTrue(a.stats.getText().toString(),a.stats.getText().toString().contains("2 / 3 mục đã xử lý"));
   assertTrue(a.autoStatus.getText().toString().contains("1 mục chưa xác minh"));
   first.pause().stop().destroy();
