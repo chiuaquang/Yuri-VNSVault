@@ -87,7 +87,7 @@ public final class AutoTranslationService extends Service {
   Job(Context c,Game game,String source,String target,String provider,String indexModel,int batch,Map<String,String> catalog,int scanErrors,boolean privacy)throws Exception{
    this.c=c;this.game=game;gameJson=game.json().toString();key=key(game,source,target);this.source=source;this.target=target;this.provider=provider;this.indexModel=indexModel;this.scanErrors=scanErrors;this.privacy=privacy;
    this.catalog=Collections.unmodifiableMap(new LinkedHashMap<>(catalog));
-   size=provider.equals("index")?Math.min(indexModel.equals(IndexTranslate.MODELS[2])?3:indexModel.equals(IndexTranslate.MODELS[1])?10:20,Math.max(1,batch)):provider.equals("ai")?Math.max(1,Math.min(100,batch)):1;
+   size=provider.equals("index")?Math.min(indexModel.equals(IndexTranslate.MODELS[2])?3:indexModel.equals(IndexTranslate.MODELS[1])?10:20,Math.max(1,batch)):yuri.vnsvault.shared.LiveChoices.ai(provider)?Math.max(1,Math.min(100,batch)):1;
    file=TranslationLanguage.dictionary(c.getFilesDir(),game.id,source,target);
    snapshot=new Snapshot(key,"preparing","",0,this.catalog.size(),0,0,scanErrors,0,0,0);
   }
@@ -188,7 +188,7 @@ public final class AutoTranslationService extends Service {
     LiveTranslationSession s=session;List<String> out=Collections.emptyList();
     if(!missing.isEmpty()){
      if(provider.equals("index"))out=s.translateIndex(missing);
-     else if(provider.equals("ai"))out=s.translateAi(missing,catalog);
+     else if(yuri.vnsvault.shared.LiveChoices.ai(provider))out=s.translateAi(missing,catalog);
      else out=Collections.singletonList(s.translateGameText(missing.get(0)));
     }
     if(out.size()!=missing.size())throw new IOException("API trả sai số câu");

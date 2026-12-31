@@ -5,5 +5,6 @@
  <style name="YuriDark" parent="android:style/Theme.Material.NoActionBar">
   <item name="android:colorAccent">#E7E7E7</item><item name="android:windowLightStatusBar">false</item><item name="android:statusBarColor">#181818</item><item name="android:navigationBarColor">#202020</item><item name="android:windowBackground">#181818</item><item name="android:fontFamily">sans</item>
  </style>
+ <style name="YuriChatOverlay" parent="android:style/Theme.Material.NoActionBar"><item name="android:windowIsTranslucent">true</item><item name="android:windowBackground">@android:color/transparent</item><item name="android:windowNoTitle">true</item><item name="android:backgroundDimEnabled">false</item><item name="android:colorAccent">#087DED</item></style>
  <color name="icon_background">#0B1329</color>
 </resources>

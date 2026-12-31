@@ -64,13 +64,13 @@ final class ModelProbe {
     if(LiveChoices.configuredService(provider)){
      ModelSettings.Profile profile=ModelSettings.get(context,provider);secrets=profile.keys;if(containsSecret(text,secrets))throw new ProviderFailure("Không nhập API key trong văn bản thử.",true);
      // Standard cloud AI APIs require a credential. Custom/local endpoints may legitimately be public.
-     if(provider.equals("ai")&&profile.keys.isEmpty()&&standardKeyRequired(profile.endpoint))throw new ProviderFailure("Nhập API key của nhà cung cấp trong Cài đặt → Models trước khi dịch thử.",true);
+     if(yuri.vnsvault.shared.LiveChoices.ai(provider)&&profile.keys.isEmpty()&&standardKeyRequired(profile.endpoint))throw new ProviderFailure("Nhập API key của nhà cung cấp trong Cài đặt → Models trước khi dịch thử.",true);
      x.configurePaid(profile);
     }
     x.configureOffline(context);checkCancelled();
     String out;
     if("index".equals(provider))out=x.translateIndex(Collections.singletonList(text)).get(0);
-    else if("ai".equals(provider))out=x.translateAi(Collections.singletonList(text)).get(0);
+    else if(yuri.vnsvault.shared.LiveChoices.ai(provider))out=x.translateAi(Collections.singletonList(text)).get(0);
     else out=x.translateGameText(text);
     checkCancelled();
     return classify(text,out,SystemClock.elapsedRealtime()-started,secrets);

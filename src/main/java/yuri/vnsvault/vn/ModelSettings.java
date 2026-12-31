@@ -48,6 +48,7 @@ final class ModelSettings {
  }
  static String workshopChoice(String label,String indexModel,String fallback){
   if(label.startsWith("Index"))return "Index-Translate-2B".equals(indexModel)?"index2":"Index-Translate-35B-A3B".equals(indexModel)?"index35":"index9";
+  if(label.startsWith("Yuri DeepSeek"))return "yuri-free";
   if(label.startsWith("AI"))return "ai";
   if(label.startsWith("Google ML Kit"))return "mlkit";
   if(label.startsWith("Google Cloud"))return "cloud";
@@ -69,10 +70,10 @@ final class ModelSettings {
   }
  }
 
- static String defaultEndpoint(String provider){switch(provider){case "ai":return "https://api.openai.com/v1";case "deepl":return "https://api-free.deepl.com/v2/translate";case "deeplx":return "http://127.0.0.1:1188/translate";case "cloud":return "https://translation.googleapis.com/language/translate/v2";default:return "";}}
+ static String defaultEndpoint(String provider){switch(provider){case "ai":return "https://api.openai.com/v1";case "yuri-free":return "https://api.meoai.top/v1";case "deepl":return "https://api-free.deepl.com/v2/translate";case "deeplx":return "http://127.0.0.1:1188/translate";case "cloud":return "https://translation.googleapis.com/language/translate/v2";default:return "";}}
  static Profile get(Context c,String provider)throws Exception{
   SharedPreferences p=c.getSharedPreferences(PREF,0);
-  String ep=p.getString(provider+".endpoint",defaultEndpoint(provider)),m=p.getString(provider+".model","ai".equals(provider)?"gpt-4o-mini":"");
+  String ep=p.getString(provider+".endpoint",defaultEndpoint(provider)),m=p.getString(provider+".model","yuri-free".equals(provider)?"deepseek/deepseek-v4.1-flash-1214-jb":"ai".equals(provider)?"gpt-4o-mini":"");
   String encoded=p.getString(provider+".keys","");List<String> keys=new ArrayList<>();
   if(!encoded.isEmpty()){String[] parts=encoded.split(":",2);if(parts.length!=2)throw new IOException("Không đọc được API key đã lưu");Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");cipher.init(Cipher.DECRYPT_MODE,secret(),new GCMParameterSpec(128,Base64.decode(parts[0],Base64.NO_WRAP)));JSONArray array=new JSONArray(new String(cipher.doFinal(Base64.decode(parts[1],Base64.NO_WRAP)),StandardCharsets.UTF_8));for(int i=0;i<array.length();i++)keys.add(array.getString(i));}
   return new Profile(ep,m,keys);
@@ -85,6 +86,7 @@ final class ModelSettings {
  static boolean sameOrigin(String first,String second){try{if(!validEndpoint(first)||!validEndpoint(second))return false;URL a=new URL(first),b=new URL(second);return a.getProtocol().equalsIgnoreCase(b.getProtocol())&&a.getHost().equalsIgnoreCase(b.getHost())&&(a.getPort()==-1?a.getDefaultPort():a.getPort())==(b.getPort()==-1?b.getDefaultPort():b.getPort());}catch(Exception e){return false;}}
  static void save(Context c,String provider,String endpoint,String model,String rawKeys,boolean clear)throws Exception{
   if(!yuri.vnsvault.shared.LiveChoices.configuredService(provider))throw new IllegalArgumentException("Dịch vụ không hợp lệ");
+  if("yuri-free".equals(provider)&&!"deepseek/deepseek-v4.1-flash-1214-jb".equals(model.trim()))throw new IllegalArgumentException("Yuri DeepSeek Free dùng model cố định");
   if(!validEndpoint(endpoint))throw new IllegalArgumentException("Chỉ cho phép HTTPS hoặc localhost; không chứa thông tin đăng nhập trong URL");
   SharedPreferences saved=c.getSharedPreferences(PREF,0);if(!clear&&!saved.getString(provider+".keys","").isEmpty()&&!sameOrigin(saved.getString(provider+".endpoint",defaultEndpoint(provider)),endpoint)&&(rawKeys==null||rawKeys.trim().isEmpty()))throw new IllegalArgumentException("Đổi nhà cung cấp cần nhập lại API key");SharedPreferences.Editor e=saved.edit().putString(provider+".endpoint",endpoint.trim()).putString(provider+".model",model.trim());
   if(clear)e.remove(provider+".keys");else if(rawKeys!=null&&!rawKeys.trim().isEmpty()){List<String> keys=parseKeys(rawKeys);if(keys.isEmpty())throw new IllegalArgumentException("Không có API key hợp lệ");Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");cipher.init(Cipher.ENCRYPT_MODE,secret());String encoded=Base64.encodeToString(cipher.getIV(),Base64.NO_WRAP)+":"+Base64.encodeToString(cipher.doFinal(new JSONArray(keys).toString().getBytes(StandardCharsets.UTF_8)),Base64.NO_WRAP);e.putString(provider+".keys",encoded);}

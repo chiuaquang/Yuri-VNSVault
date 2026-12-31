@@ -676,6 +676,7 @@ public class MainActivity extends SDLActivity
                 Ui.dialog(this).setTitle("Kiểm tra dịch / Trainer").setMessage(status).setPositiveButton("OK",null).show();
             }));
         }else tools.add(new QuickGameMenu.Action(QuickGameMenu.INFO,"Trợ giúp tương thích",()->Toast.makeText(this,"Thoát game rồi mở chế độ bình thường để sử dụng.",Toast.LENGTH_LONG).show()));
+        tools.add(new QuickGameMenu.Action(QuickGameMenu.INFO,"Yuri AI",()->{try{android.content.Intent chat=new android.content.Intent();chat.setClassName("yuri.vnsvault.vn","yuri.vnsvault.vn.YuriChatActivity");chat.putExtra("YURI_CHAT_GAME_ID",mGameId);startActivity(chat);}catch(RuntimeException e){Toast.makeText(this,"Không mở được Yuri AI",Toast.LENGTH_SHORT).show();}}));
         tools.add(new QuickGameMenu.Action(QuickGameMenu.SETTINGS,"Hình ảnh / hiệu năng",()->RgssRenderSettings.show(this,mGameId,()->rebuildDrawer())));
         tools.add(new QuickGameMenu.Action(QuickGameMenu.AUDIO,"Âm lượng",this::showGameVolume));
         tools.add(new QuickGameMenu.Action(QuickGameMenu.ROTATE,"Xoay màn hình",()->setRequestedOrientation(getRequestedOrientation()==ActivityInfo.SCREEN_ORIENTATION_PORTRAIT?ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE:ActivityInfo.SCREEN_ORIENTATION_PORTRAIT)));

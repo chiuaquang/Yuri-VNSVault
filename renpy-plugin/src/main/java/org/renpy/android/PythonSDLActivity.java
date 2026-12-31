@@ -433,6 +433,7 @@ public class PythonSDLActivity extends SDLActivity {
         boolean live=NativeTranslationBridge.isEnabled();
         RenpyOverlay.menu(this,"Yuri VNSVault","Ren’Py "+mEngineVersion+" • Trợ giúp trò chơi",
             new RenpyOverlay.Action("translate","Việt hóa trò chơi",live?(NativeTranslationBridge.isDictionaryOnly()?"Bản dịch đã lưu (ngoại tuyến)":"Đang dịch trực tiếp • "+NativeTranslationBridge.choiceLabel()):"Việt hóa đang tắt",this::translationMenu),
+            new RenpyOverlay.Action("status","Yuri AI","Chat, ngữ cảnh và hỗ trợ",()->{try{android.content.Intent chat=new android.content.Intent();chat.setClassName("yuri.vnsvault.vn","yuri.vnsvault.vn.YuriChatActivity");chat.putExtra("YURI_CHAT_GAME_ID",getIntent().getStringExtra("GAME_ID"));startActivity(chat);}catch(RuntimeException e){Toast.makeText(this,"Cập nhật Yuri VNSVault để sử dụng Yuri AI.",Toast.LENGTH_SHORT).show();}}),
             new RenpyOverlay.Action("edit","Font / cỡ chữ",yuri.vnsvault.renpy.NativeFontSelection.label(),()->yuri.vnsvault.renpy.NativeFontSelection.open(this)),
             new RenpyOverlay.Action("status","Hiệu năng / FPS",yuri.vnsvault.renpy.NativePerformance.status(),()->yuri.vnsvault.renpy.NativePerformance.open(this)),
             new RenpyOverlay.Action("trainer","Cheat Mod • Trainer","Tiền, vật phẩm, thiện cảm và chỉ số",()->{
@@ -457,6 +458,7 @@ public class PythonSDLActivity extends SDLActivity {
             new RenpyOverlay.Action("save","Chỉ dùng bản dịch đã lưu",only?"Đang dùng • không gọi dịch vụ/model":"Ngoại tuyến • câu thiếu giữ nguyên",()->{NativeTranslationBridge.setDictionaryOnly();Toast.makeText(this,"Đã bật bản dịch đã lưu (ngoại tuyến)",Toast.LENGTH_SHORT).show();translationMenu();}),
             new RenpyOverlay.Action("translate","Ngôn ngữ gốc",NativeTranslationBridge.label(NativeTranslationBridge.source()),()->chooseTranslationLanguage(true)),
             new RenpyOverlay.Action("translate","Ngôn ngữ đích",NativeTranslationBridge.label(NativeTranslationBridge.target()),()->chooseTranslationLanguage(false)),
+            new RenpyOverlay.Action("status","Yuri AI","Chat, ngữ cảnh và hỗ trợ",()->{try{android.content.Intent chat=new android.content.Intent();chat.setClassName("yuri.vnsvault.vn","yuri.vnsvault.vn.YuriChatActivity");chat.putExtra("YURI_CHAT_GAME_ID",getIntent().getStringExtra("GAME_ID"));startActivity(chat);}catch(RuntimeException e){Toast.makeText(this,"Cập nhật Yuri VNSVault để sử dụng Yuri AI.",Toast.LENGTH_SHORT).show();}}),
             new RenpyOverlay.Action("edit","Font / cỡ chữ",yuri.vnsvault.renpy.NativeFontSelection.label(),()->yuri.vnsvault.renpy.NativeFontSelection.open(this)),
             new RenpyOverlay.Action("edit","Chỉnh sửa bản dịch trực tiếp","Sửa câu vừa dịch và lưu vào từ điển",()->NativeTranslationBridge.openEditor(this)),
             new RenpyOverlay.Action("save","Xuất file .rpy ngay","Lưu bản dịch đã hoàn thành",()->{NativeTranslationBridge.exportRpyNow();Toast.makeText(this,"Đang xuất .rpy. Xem Trạng thái.",Toast.LENGTH_LONG).show();}),

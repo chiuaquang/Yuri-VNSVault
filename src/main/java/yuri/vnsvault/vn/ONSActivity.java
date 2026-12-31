@@ -124,6 +124,7 @@ public class ONSActivity extends Activity {
   tools.add(new QuickGameMenu.Action(QuickGameMenu.PLAY,"Điều khiển đọc",this::readingMenu));
   tools.add(new QuickGameMenu.Action(QuickGameMenu.INFO,"Thông tin phiên chơi",this::sessionInfo));
   tools.add(new QuickGameMenu.Action(QuickGameMenu.EXIT,"Thoát trò chơi",this::confirm));
+  tools.add(new QuickGameMenu.Action(QuickGameMenu.INFO,"Yuri AI",()->{if(canControl()){Intent chat=new Intent(this,YuriChatActivity.class);chat.putExtra("YURI_CHAT_GAME_ID",entry.id);startActivity(chat);}}));
   quickMenu.setControls(primary,tools);
  }
  void liveControl(){

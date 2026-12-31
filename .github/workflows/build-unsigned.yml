@@ -1,7 +1,7 @@
-name: Verify Yuri v0.2.71 L10nMV multilanguage compatibility
+name: Verify Yuri v0.2.71 AI and L10nMV
 on:
   push:
-    branches: [ci/yuri-v0.2.71-l10n]
+    branches: [candidate/v0.2.71-yuri-ai]
   workflow_dispatch:
 permissions:
   contents: read
@@ -179,8 +179,38 @@ jobs:
       - name: Upload unsigned verification artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Yuri-VNSVault-v0.2.71-l10n-unsigned
+          name: Yuri-VNSVault-v0.2.71-ai-unsigned
           path: build/outputs/apk/release/*-unsigned.apk
+          if-no-files-found: error
+          retention-days: 7
+      - name: Build updated RenPy companion with verified previous runtime assets
+        run: |
+          set -euo pipefail
+          curl -fL --retry 2 --max-time 300 https://github.com/chiuaquang/Yuri-VNSVault/releases/download/v0.2.70/Yuri-RenPy-Plugin-v0.2.70-arm64.apk -o "$RUNNER_TEMP/renpy-070.apk"
+          echo "6eff5a6b8aacc60ab1fa2d9a6f8f456d9d72f3eb87e998acbf62469bb59aa788  $RUNNER_TEMP/renpy-070.apk" | sha256sum -c -
+          python3 - "$RUNNER_TEMP/renpy-070.apk" <<'PY2'
+          import sys,zipfile,pathlib,shutil,re
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              for n in z.namelist():
+                  if re.fullmatch(r'assets/engines/[0-9.]+\.zip',n):
+                      dest=pathlib.Path('build/renpy-native-assets')/n.removeprefix('assets/')
+                  elif re.fullmatch(r'lib/arm64-v8a/lib[A-Za-z0-9_.+\-]+\.so',n):
+                      dest=pathlib.Path('renpy-plugin/src/main/jniLibs')/n.removeprefix('lib/')
+                  else: continue
+                  dest.parent.mkdir(parents=True,exist_ok=True)
+                  with z.open(n) as r,dest.open('wb') as w: shutil.copyfileobj(r,w)
+          p=pathlib.Path('renpy-plugin/build.gradle')
+          s=p.read_text(); assert 'signingConfig signingConfigs.release' in s
+          p.write_text(s.replace('signingConfig signingConfigs.release','signingConfig null'))
+          PY2
+          ./gradlew --no-daemon --console=plain :renpy-plugin:packageRelease
+          plugin=$(find renpy-plugin/build/outputs/apk/release -name '*-unsigned.apk' -print -quit)
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$plugin" | grep -F "package: name='yuri.vnsvault.renpy' versionCode='1' versionName='0.2.71'"
+      - name: Upload updated RenPy companion artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Yuri-RenPy-Plugin-v0.2.71-ai-unsigned
+          path: renpy-plugin/build/outputs/apk/release/*-unsigned.apk
           if-no-files-found: error
           retention-days: 7
       - name: Restore verified Robolectric Android 14 SDK cache
@@ -234,7 +264,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: Yuri-v0.2.71-l10n-ui-results
+          name: Yuri-v0.2.71-ai-ui-results
           path: |
             build/test-results/testReleaseUnitTest/*.xml
             build/controls-preview/*.png
