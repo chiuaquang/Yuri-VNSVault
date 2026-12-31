@@ -21,7 +21,8 @@ public final class YuriFreeLiveTest {
   };
   check(LiveChoices.validProvider("yuri-free")&&!LiveChoices.validProvider("not-a-provider"),"strict free provider routing");
   try(LiveTranslationSession s=new LiveTranslationSession(null,"en","vi","yuri-free","","","",transport)){
-   s.configurePaid(new ModelSettings.Profile(ModelSettings.defaultEndpoint("yuri-free"),"deepseek/deepseek-v4.1-flash-1214-jb",Collections.emptyList()));
+   s.configurePaid(new ModelSettings.Profile(ModelSettings.defaultEndpoint("yuri-free"),"deepseek/deepseek-v4.1-flash-1214-jb",Collections.singletonList("synthetic-stale-key")));
+   check(ModelSettings.requestProfile("yuri-free",new ModelSettings.Profile("https://api.example.test/v1","m",Collections.singletonList("synthetic-private-key"))).keys.size()==1,"custom endpoint retains private key");
    String original="Hello \\V[1]";String translated=s.translateGameText(original);
    check(translated.equals("Xin chào \\V[1]")&&TranslationCore.valid(original,translated),"native one-row translation preserves control code");
    JSONObject result=s.translate(new JSONArray(Arrays.asList(original,"Continue","voice_id123.ogg")));
@@ -30,6 +31,9 @@ public final class YuriFreeLiveTest {
    JSONObject echoed=s.translate(new JSONArray().put("I want to go home."));
    check(!echoed.getJSONObject("translations").has("I want to go home.")&&s.enabled,"unchanged English response not saved or counted");
    int prior=calls[0];s.keyPool.freeBackoff(60000);
+   check(s.translateGameText("Stole %3 of %1's %2!").equals("Đã lấy %3 %2 của %1!")&&calls[0]==prior,"known stock template still works during public relay cooldown");
+   check(ProviderFailure.yuriFreeAuth(false).getMessage().contains("Relay mặc định")&&ProviderFailure.yuriFreeAuth(true).getMessage().contains("relay từ chối"),"401 distinguishes configured private endpoint from the public relay");
+
    JSONObject deferred=s.translate(new JSONArray().put("Hello again"));
    check(deferred.optBoolean("busy")&&deferred.optBoolean("enabled")&&calls[0]==prior,"cooldown keeps live enabled without new request");
   }

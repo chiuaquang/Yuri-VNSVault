@@ -213,6 +213,8 @@ final class LiveTranslationSession implements Closeable {
   }
  }
  String translateGameText(String text)throws Exception{
+  if(!enabled||Thread.currentThread().isInterrupted())throw new InterruptedIOException("Đã dừng");
+  String local=ProtectedTranslation.stockTranslation(text,source,target);if(!local.isEmpty())return local;
   if(yuri.vnsvault.shared.LiveChoices.ai(provider))return translateAi(Collections.singletonList(text)).get(0);
   if("index".equals(provider))return translateIndex(Collections.singletonList(text)).get(0);
   if(provider.equals("mlkit")&&TranslationLanguage.AUTO.equals(source)){
@@ -256,7 +258,7 @@ final class LiveTranslationSession implements Closeable {
   HttpURLConnection h=(HttpURLConnection)endpoint.openConnection();connection=h;
   try{if(!enabled||Thread.currentThread().isInterrupted())throw new InterruptedIOException("Đã dừng");h.setInstanceFollowRedirects(false);h.setConnectTimeout(8000);h.setReadTimeout(yuri.vnsvault.shared.LiveChoices.ai(provider)?60000:25000);h.setRequestProperty("Accept","application/json");if(auth!=null&&!auth.isEmpty())h.setRequestProperty("Authorization",auth);
    if(body!=null){h.setRequestMethod("POST");h.setDoOutput(true);h.setRequestProperty("User-Agent","Index-Translate-Client/1.0");h.setRequestProperty("Content-Type","application/json; charset=utf-8");try(OutputStream out=h.getOutputStream()){out.write(body.getBytes(StandardCharsets.UTF_8));}}
-   int status=h.getResponseCode();if(status<200||status>=300){String error="";try(InputStream in=h.getErrorStream()){if(in!=null){ByteArrayOutputStream b=new ByteArrayOutputStream();byte[] block=new byte[4096];int n;while((n=in.read(block))!=-1&&b.size()<16384)b.write(block,0,n);error=b.toString("UTF-8");}}catch(Exception ignored){}if(status==429&&publicFreeRelay()){long delay=60000;try{delay=Math.max(delay,Math.min(86400,Long.parseLong(h.getHeaderField("Retry-After")))*1000);}catch(Exception ignored){}keyPool.freeBackoff(delay);throw ProviderFailure.busy("Yuri DeepSeek Free giới hạn lượt dịch (HTTP 429). Sẽ thử lại sau.");}throw provider.equals("google")?GoogleFree.httpError(status,h.getHeaderField("Location"),error):ProviderFailure.http(status,h.getHeaderField("Location"),error);}
+   int status=h.getResponseCode();if(status<200||status>=300){String error="";try(InputStream in=h.getErrorStream()){if(in!=null){ByteArrayOutputStream b=new ByteArrayOutputStream();byte[] block=new byte[4096];int n;while((n=in.read(block))!=-1&&b.size()<16384)b.write(block,0,n);error=b.toString("UTF-8");}}catch(Exception ignored){}if(status==401&&"yuri-free".equals(provider))throw ProviderFailure.yuriFreeAuth(publicFreeRelay());if(status==429&&publicFreeRelay()){long delay=60000;try{delay=Math.max(delay,Math.min(86400,Long.parseLong(h.getHeaderField("Retry-After")))*1000);}catch(Exception ignored){}keyPool.freeBackoff(delay);throw ProviderFailure.busy("Yuri DeepSeek Free giới hạn lượt dịch (HTTP 429). Sẽ thử lại sau.");}throw provider.equals("google")?GoogleFree.httpError(status,h.getHeaderField("Location"),error):ProviderFailure.http(status,h.getHeaderField("Location"),error);}
    try(InputStream in=h.getInputStream();ByteArrayOutputStream b=new ByteArrayOutputStream()){byte[] block=new byte[8192];int n,total=0;while((n=in.read(block))!=-1){if(!enabled||Thread.currentThread().isInterrupted())throw new InterruptedIOException("Đã dừng");total+=n;if(total>2*1024*1024)throw new IOException("Dữ liệu dịch vụ quá lớn");b.write(block,0,n);}return b.toString("UTF-8");}
   }finally{connection=null;h.disconnect();}
  }

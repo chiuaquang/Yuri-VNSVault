@@ -19,7 +19,14 @@ final class ModelSettings {
   Profile(String url,String m,List<String> k){endpoint=url;model=m;keys=Collections.unmodifiableList(new ArrayList<>(k));}
  }
  private static final Map<String,Profile> profiles=new HashMap<>();private static final Map<String,KeyPool> pools=new HashMap<>();
- static synchronized KeyPool pool(String provider,Profile profile){Profile old=profiles.get(provider);if(old==null||!old.keys.equals(profile.keys)||!old.endpoint.equals(profile.endpoint)||!old.model.equals(profile.model)){profiles.put(provider,profile);pools.put(provider,new KeyPool(profile.keys));}return pools.get(provider);}
+ /** The official free relay never requires a user's private API key.
+  * Keep the private configuration on disk, but do not transmit it to the
+  * public endpoint. Private endpoints keep their own credentials. */
+ static Profile requestProfile(String provider,Profile profile){
+  if("yuri-free".equals(provider)&&sameOrigin(profile.endpoint,defaultEndpoint(provider))&&!profile.keys.isEmpty())return new Profile(profile.endpoint,profile.model,Collections.emptyList());
+  return profile;
+ }
+ static synchronized KeyPool pool(String provider,Profile profile){profile=requestProfile(provider,profile);Profile old=profiles.get(provider);if(old==null||!old.keys.equals(profile.keys)||!old.endpoint.equals(profile.endpoint)||!old.model.equals(profile.model)){profiles.put(provider,profile);pools.put(provider,new KeyPool(profile.keys));}return pools.get(provider);}
  static String defaultChoice(Context c,boolean renpy){return yuri.vnsvault.shared.LiveChoices.normalize(c.getSharedPreferences(PREF,0).getString(renpy?"renpy-default":"rpg-default",renpy?"mlkit":"index9"));}
  static void setDefault(Context c,boolean renpy,String choice){if(yuri.vnsvault.shared.LiveChoices.valid(choice))c.getSharedPreferences(PREF,0).edit().putString(renpy?"renpy-default":"rpg-default",choice).apply();}
  /** One per-game provider selection for workshop, help panel, and runtime.

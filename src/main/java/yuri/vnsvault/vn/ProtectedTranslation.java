@@ -16,7 +16,13 @@ final class ProtectedTranslation {
   return batch(source,request,(a,b)->TranslationCore.valid(a,b),null);
  }
  static List<String> batch(List<String> source,Request request,String from,String to)throws Exception{
-  return batch(source,request,(a,b)->TranslationCore.valid(a,b)&&!UntranslatedText.suspect(from,to,a,b),("vi".equals(to)&&("en".equals(from)||"auto".equals(from)))?ProtectedTranslation::stockVietnamese:null);
+  // Resolve a wholly local batch first. Even HTTP 401/429, missing keys,
+  // or an offline device must not block a verified standard game message.
+  if(Thread.currentThread().isInterrupted())throw new InterruptedException();
+  ArrayList<String> local=new ArrayList<>();boolean allLocal=!source.isEmpty();
+  for(String line:source){String value=stockTranslation(line,from,to);local.add(value);if(value.isEmpty())allLocal=false;}
+  if(allLocal)return local;
+  return batch(source,request,(a,b)->TranslationCore.valid(a,b)&&!UntranslatedText.suspect(from,to,a,b),line->stockTranslation(line,from,to));
  }
  private static List<String> batch(List<String> source,Request request,java.util.function.BiPredicate<String,String> valid,java.util.function.Function<String,String> stockFallback)throws Exception{
   Batch masked=mask(source);List<String> restored;
@@ -31,9 +37,22 @@ final class ProtectedTranslation {
  }
  // Standard RPG Maker drain battle message (quantity, target, resource).
  // Recover only the exact grammar template, independently of game title,
- // and only when the provider response was rejected. Never invent missing
+ // without depending on an online provider. Never invent missing
  // IDs in arbitrary game text. The ordinary validator still must accept it.
  private static final Pattern STOCK_DRAIN=Pattern.compile("Stole (%[1-9][0-9]*) of (%[1-9][0-9]*)'s (%[1-9][0-9]*)!");
+ static String stockTranslation(String text,String from,String to){
+  if(text==null||!"vi".equals(to)||!("en".equals(from)||"auto".equals(from)))return "";
+  String value=stockVietnamese(text);return !value.isEmpty()&&TranslationCore.valid(text,value)&&!UntranslatedText.suspect(from,to,text,value)?value:"";
+ }
+ static Map<String,String> missingStock(Collection<String> catalog,Map<String,String> already,String from,String to){
+  LinkedHashMap<String,String> found=new LinkedHashMap<>();
+  if(!"vi".equals(to)||!("en".equals(from)||"auto".equals(from)))return found;
+  for(String text:catalog){
+   if(already.containsKey(text))continue;
+   String value=stockTranslation(text,from,to);if(!value.isEmpty())found.put(text,value);
+  }
+  return found;
+ }
  private static String stockVietnamese(String text){
   Matcher m=STOCK_DRAIN.matcher(text);
   if(!m.matches())return "";

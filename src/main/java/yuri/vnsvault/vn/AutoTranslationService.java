@@ -160,6 +160,19 @@ public final class AutoTranslationService extends Service {
    if(expanded!=null){catalog=Collections.unmodifiableMap(expanded);revision++;}
    return priority;
   }
+  // Save deterministic, validated stock messages before preparing any
+  // selected provider. A rejected API key must not block those rows.
+  void resolveLocalBeforeProvider()throws Exception{
+   Map<String,String> local=ProtectedTranslation.missingStock(catalog.keySet(),dictionary,source,target);
+   if(local.isEmpty())return;
+   Set<String> claimed=new LinkedHashSet<>(local.keySet());
+   while(!TranslationReservation.claim(file,claimed,this,500))await();
+   try{
+    await();reload();
+    local.keySet().removeIf(dictionary::containsKey);
+    if(!local.isEmpty()){TranslationReservation.stage(file,local,this);accept(local);checkpoint(true);}
+   }finally{TranslationReservation.release(file,claimed,this);}
+  }
   void prepareProvider()throws Exception{
    SharedPreferences p=c.getSharedPreferences("translate_settings",0);
    session=new LiveTranslationSession(null,source,target,provider,indexModel,TranslationPrompt.combine(c,p.getString(game.id+"-prompt","")),p.getString(game.id+"-glossary",""));
@@ -187,6 +200,7 @@ public final class AutoTranslationService extends Service {
     for(String original:batch){
      String value=dictionary.get(original);if(value==null)value=TranslationReservation.value(file,original);
      if(TranslationCore.valid(original,value))resolved.put(original,value);
+     else if(!(value=ProtectedTranslation.stockTranslation(original,source,target)).isEmpty())resolved.put(original,value);
      else if(session.acceptsExplicitSource(original,catalog.get(original)))missing.add(original);
      else synchronized(this){if(excludedLanguage.add(original))revision++;}
     }
@@ -210,6 +224,7 @@ public final class AutoTranslationService extends Service {
    try{
     PowerManager pm=(PowerManager)c.getSystemService(Context.POWER_SERVICE);wake=pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"Yuri:AutomaticTranslation");wake.acquire(6*60*60*1000L);
     reload();update("preparing","");
+    resolveLocalBeforeProvider();
     if(doneCount<catalog.size()||!runtimePriorities().isEmpty()){
      prepareProvider();await();update("running","");
      AutoTranslationQueue.Result result=AutoTranslationQueue.run(catalog.keySet(),size,this::translate,new AutoTranslationQueue.Store(){public boolean has(String s)throws Exception{return Job.this.has(s);}public void accept(Map<String,String> values)throws Exception{Job.this.accept(values);}},new AutoTranslationQueue.Control(){

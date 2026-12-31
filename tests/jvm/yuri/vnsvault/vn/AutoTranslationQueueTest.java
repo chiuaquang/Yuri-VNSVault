@@ -93,13 +93,12 @@ public final class AutoTranslationQueueTest {
   Store last=new Store();Control lastControl=new Control();List<String> lastCatalog=new ArrayList<>();
   for(int i=0;i<11321;i++){String row="Saved text "+i;lastCatalog.add(row);last.values.put(row,"Đã lưu "+i);}
   String drain="Stole %3 of %1's %2!",drainVi="Đã lấy %3 %2 của %1!";lastCatalog.add(drain);int[] lastCalls={0};
-  r=AutoTranslationQueue.run(lastCatalog,20,source->ProtectedTranslation.batch(source,inputs->{lastCalls[0]++;
-   if(inputs.size()!=1||!inputs.get(0).contains("⟦YURI_PH0_0_P3⟧")||inputs.get(0).contains("%3"))throw new AssertionError("Unexpected provider request");
-   return Collections.singletonList("Đã lấy ⟦YURI_PH0_0_P3⟧ ⟦YURI_PH0_2_P2⟧ của ⟦YURI_PH0_1_P1⟧!");
-  },"en","vi"),last,lastControl);
-  ok(r.remaining==0&&r.retries==0&&lastCalls[0]==1&&last.values.size()==11322&&drainVi.equals(last.values.get(drain))&&"Đã lưu 11320".equals(last.values.get("Saved text 11320")),"Exact last-row count completes only after valid reordered format; previous 11321 rows preserved");
+  r=AutoTranslationQueue.run(lastCatalog,20,source->ProtectedTranslation.batch(source,inputs->{lastCalls[0]++;throw ProviderFailure.http(401,null);},"en","vi"),last,lastControl);
+  ok(r.remaining==0&&r.retries==0&&lastCalls[0]==0&&last.values.size()==11322&&drainVi.equals(last.values.get(drain))&&"Đã lưu 11320".equals(last.values.get("Saved text 11320")),"Actual last-row HTTP 401 regression: completed without API, previous 11321 rows preserved");
+  ok(ProtectedTranslation.missingStock(lastCatalog,Collections.singletonMap(drain,"Bản thủ công"),"en","vi").isEmpty(),"Stock repair never overwrites a user's translation");
+  ok(ProtectedTranslation.missingStock(lastCatalog,Collections.emptyMap(),"ja","vi").isEmpty(),"Stock repair does not bypass explicit source language");
   List<String> providerMissing=ProtectedTranslation.batch(Collections.singletonList(drain),inputs->Collections.singletonList("Đã lấy trộm ⟦YURI_PH0_0_P3⟧ của ⟦YURI_PH0_1_P1⟧!"),"en","vi");
-  ok(providerMissing.equals(Collections.singletonList(drainVi)),"Actual relay dropped resource marker; verified stock RPG Maker message fallback restores all IDs");
+  ok(providerMissing.equals(Collections.singletonList(drainVi)),"Verified stock RPG Maker message is resolved before a relay can drop any ID");
   ok(ProtectedTranslation.batch(Collections.singletonList(drain),inputs->Collections.singletonList("Đã lấy trộm ⟦YURI_PH0_0_P3⟧ của ⟦YURI_PH0_1_P1⟧!"),"auto","vi").equals(Collections.singletonList(drainVi)),"Auto also recovers recognized English stock template");
   ok(!ProtectedTranslation.batch(Collections.singletonList(drain),inputs->Collections.singletonList("⟦YURI_PH0_0_P3⟧"),"en","fr").equals(Collections.singletonList(drainVi)),"Vietnamese stock fallback never changes another selected target language");
   ok(UntranslatedText.suspect("en","vi",drain,drain)&&!UntranslatedText.suspect("en","vi",drain,drainVi),"Exact English battle template echo not counted as completed");

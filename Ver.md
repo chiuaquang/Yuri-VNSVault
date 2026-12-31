@@ -1,4 +1,5 @@
 # v0.2.73 · Khôi phục câu dịch còn thiếu
+- Ưu tiên lưu mẫu thông báo RPG Maker chuẩn tại máy trước khi tạo phiên API, kể cả HTTP 401/429; không gửi key riêng tới relay miễn phí mặc định. Lỗi xác thực chỉ dừng các câu thực sự cần dịch vụ.
 - Dịch RPG Maker: cho phép đảo thứ tự tham số định danh %1, %2, %3 trong cùng nhóm để đúng ngữ pháp; vẫn giữ nguyên số lượng, mã điều khiển, biến không đánh số và xuống dòng. Chặn mẫu tiếng Anh bị trả nguyên; với mẫu thông báo rút HP/MP chuẩn của RPG Maker, khôi phục bản tiếng Việt đã kiểm tra nếu AI làm mất tham số. Sửa tiến độ không hiển thị 100,0% khi còn câu chưa xử lý.
 - Nhập RAR: nâng Junrar lên 8.1.2, đọc file cục bộ trực tiếp nếu có; thử lại bằng nguồn mới trong vùng tạm khi lỗi header/CRC hoặc thiếu byte, không bỏ qua kiểm tra toàn vẹn, không giữ game giải nén dở. Kiểm tra kích thước thật khi nhập thư mục; báo tệp lỗi cụ thể.
 - Ren’Py: bổ sung kích thước archive tùy biến và kết quả đọc cuối tệp bằng offset 64-bit vào nhật ký phiên, không ghi dữ liệu game; cần xác minh AD Rework trên thiết bị.
