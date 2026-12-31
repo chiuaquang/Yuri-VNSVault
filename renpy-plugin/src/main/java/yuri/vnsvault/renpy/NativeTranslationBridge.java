@@ -1,5 +1,5 @@
 package yuri.vnsvault.renpy;
-import android.content.*;import android.os.Bundle;import android.net.Uri;import yuri.vnsvault.shared.LiveChoices;import yuri.vnsvault.shared.LiveRowFailure;import yuri.vnsvault.shared.GameTextSafety;import yuri.vnsvault.shared.ManualTranslation;import yuri.vnsvault.shared.InGameEditor;import yuri.vnsvault.shared.TranslationStorage;
+import android.content.*;import android.os.Bundle;import android.net.Uri;import yuri.vnsvault.shared.LiveChoices;import yuri.vnsvault.shared.LiveRowFailure;import yuri.vnsvault.shared.GameTextSafety;import yuri.vnsvault.shared.AutoSourceHints;import yuri.vnsvault.shared.ManualTranslation;import yuri.vnsvault.shared.InGameEditor;import yuri.vnsvault.shared.TranslationStorage;
 import com.google.android.gms.tasks.Tasks;
 import com.google.mlkit.nl.translate.*;
 import com.google.mlkit.nl.languageid.*;
@@ -261,7 +261,7 @@ public final class NativeTranslationBridge {
      translated=service.equals("google")?NativeText.translate(original,text->brokerTranslate(text,s,t,service)):brokerTranslate(original,s,t,service);
     }
     synchronized(NativeTranslationBridge.class){
-     if(run==epoch&&enabled&&translated!=null&&GameTextSafety.valid(original,translated)&&NativeText.compatible(original,translated)&&cache.size()<200000){cache.putIfAbsent(original,translated);savedIndex.add(original,cache.get(original));dirty++;rowRetry.success(original);consecutiveFailures=0;status="Đang dịch • "+LiveChoices.label(service)+" • "+label(from)+" → "+label(t);generation.incrementAndGet();scheduleFlush();}
+     if(run==epoch&&enabled&&translated!=null&&GameTextSafety.valid(original,translated)&&NativeText.compatible(original,translated)&&!AutoSourceHints.unchangedKnownUi(original,translated,s,t)&&cache.size()<200000){cache.putIfAbsent(original,translated);savedIndex.add(original,cache.get(original));dirty++;rowRetry.success(original);consecutiveFailures=0;status="Đang dịch • "+LiveChoices.label(service)+" • "+label(from)+" → "+label(t);generation.incrementAndGet();scheduleFlush();}
      else if(run==epoch&&enabled)throw LiveRowFailure.invalid();
     }
    }catch(LiveRowFailure row){synchronized(NativeTranslationBridge.class){if(run==epoch){
@@ -290,7 +290,7 @@ public final class NativeTranslationBridge {
    else if(sc==Character.UnicodeScript.THAI&&Character.isLetter(cp))thai++;
   }
   if(kana>0&&kana+han>=Math.max(2,latin))return "ja";
-  if(hangul>=Math.max(2,latin))return "ko";if(thai>=Math.max(2,latin))return "th";
+  if(hangul>=Math.max(2,latin)||AutoSourceHints.onlyHangul(plain))return "ko";if(thai>=Math.max(2,latin))return "th";
   if(Arrays.asList("new game","load game","save game","exit game","start game","game over").contains(plain.toLowerCase(Locale.ROOT)))return "en";
   if(plain.codePoints().filter(Character::isLetter).count()< (han>0?3:9))return "";
   synchronized(languageCache){String saved=languageCache.get(plain);if(saved!=null)return saved;}
@@ -305,11 +305,12 @@ public final class NativeTranslationBridge {
   return result;
  }
  private static String detect(String text)throws Exception{
+  if(AutoSourceHints.englishUi(text))return "en";
   String result=detectCertain(text);
-  if(!result.isEmpty()){latinAuto=result;return result;}
+  if(AutoSourceHints.compatibleContext(text,result)){latinAuto=result;return result;}
   // Only inconclusive short labels inherit the nearest language; never
   // assign English to arbitrary dialogue or permanently pin Latin text.
-  if(natural(text).codePoints().filter(Character::isLetter).count()<18)return latinAuto;
+  if(natural(text).codePoints().filter(Character::isLetter).count()<18&&AutoSourceHints.compatibleContext(text,latinAuto))return latinAuto;
   return "";
  }
  private static Translator clientFor(String s,String t)throws Exception{

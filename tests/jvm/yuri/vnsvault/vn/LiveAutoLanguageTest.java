@@ -27,6 +27,13 @@ public class LiveAutoLanguageTest {
    r=s.translate(lines("tôi đang đi về nhà và ăn cơm."));
    ok(t.calls==calls&&r.getJSONObject("translations").getString("tôi đang đi về nhà và ăn cơm.").equals("tôi đang đi về nhà và ăn cơm."),"Already-target-language row is retained without calling model");
   }
+  Transport mixed=new Transport();
+  try(LiveTranslationSession s=new LiveTranslationSession(null,"auto","vi","mlkit","","","",mixed)){
+   JSONObject r=s.translate(lines("안녕하세요 오늘 집에 갑니다.","Name","Rent","김","People","Continue"));
+   ok(r.getJSONObject("translations").length()==6&&mixed.from.equals(Arrays.asList("ko","en","en","ko","en","en")),"Auto routes Korean dialogue, single-syllable name, and short English UI to their own models");
+   LiveAutoLanguage lang=new LiveAutoLanguage();lang.choose("안녕하세요 오늘 집에 갑니다.",v->"ko");
+   ok(lang.choose("Abcde",v->"und").isEmpty(),"Unclassified Latin label never inherits Korean context");
+  }
   Transport m=new Transport();m.missingJapanese=true;
   try(LiveTranslationSession s=new LiveTranslationSession(null,"auto","vi","mlkit","","","",m)){
    JSONObject r=s.translate(lines("日本語の台詞です。","The door is locked and I cannot open it."));

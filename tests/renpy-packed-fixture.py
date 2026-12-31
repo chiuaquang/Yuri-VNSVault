@@ -72,6 +72,9 @@ archive(game/"archive.rpa",{
 # recreates a switch from Auto to an explicitly selected compiled localization.
 (root/"english-switch.fixture").write_bytes(rpyc([
  node("TranslateString",language="english",old="A hidden original line.",new="The English localized line."),
+ node("TranslateString",language="english",old="이름",new="Name"),
+ node("TranslateString",language="english",old="Rent",new="Rent"),
+ node("TranslateString",language="english",old="internal_flag",new="Internal flag"),
  node("Translate",language="english",identifier="intro_safe_one",block=[node("Say",what="A saved English dialogue [name].",who="hero",interact=True)]),
  node("Translate",language="english",identifier="intro_safe_two",block=[node("Say",what="A saved English dialogue [name].",who="hero",interact=True)]),
  node("Translate",language="english",identifier="same_id_conflict",block=[node("Say",what="Different English dialogue.",who="hero",interact=True)]),

@@ -1,3 +1,10 @@
+# v0.2.74 · Ren’Py Auto và bản vá dùng ngoài Yuri (kiểm thử)
+- Auto → Việt: ngoài hội thoại gốc, nhận các khóa old do chính bảng bản địa hóa Ren’Py đánh dấu (không lấy new tiếng Anh/Trung hay code). Trích lại catalog Ren’Py, giữ nguyên từ điển đã lưu. RoomForRent: 3.790 → 5.459 mục, phục hồi 1.669 khóa hợp lệ, gồm tên/nhãn nhân vật, giao diện và các chữ tiếng Hàn/Anh.
+- Auto ML Kit phân biệt nhãn tiếng Anh ngắn với ngữ cảnh tiếng Hàn/Nhật, nhận một âm tiết Hangul, không gửi chữ Latin sang model khác hệ chữ vì câu trước đó. Từ chưa dịch có thể kiểm tra và thử lại mà không xóa bản dịch đã hiệu đính.
+- Dịch trực tiếp Ren’Py nhận cả TEXT đã token hóa ở các screen/namebox, giữ nguyên tag, hình ảnh, bố cục và token gốc.
+- ZIP file dịch Ren’Py dùng ngoài Yuri: đóng gói thư mục game/tl/<đích>, thêm file zz_yuri_<đích>_lang.rpy tự chọn ngôn ngữ đích khi mở game và fallback tra cứu chữ thuần đã dịch, không gọi API. Với tiếng Việt có file zz_yuri_vietnamese_screens.rpy thêm textbutton Tiếng Việt ở Cài đặt/language screen, không ghi đè screens.rpy gốc.
+- Kiểm thử dữ liệu PC RoomForRent: 7/7 khóa UI mẫu Auto và 6/6 khóa UI mẫu Anh → Việt xuất đúng native RPY, có file kích hoạt và nút ngôn ngữ. Chọn Anh → Việt đọc 3.226 mục, không có chữ Hàn trong nguồn đã lọc. Kiểm tra cấu trúc game có màn preferences/language_select. Chưa xác minh gameplay mọi cảnh trên Android, PC hoặc ứng dụng khác.
+
 # v0.2.73 · Khôi phục câu dịch còn thiếu
 - Xưởng Việt hóa có nút xuất file đã dịch và đóng gói ZIP ngay phía trên nút xuất file rời, cho MV/MZ (JSON), XP/VX/Ace (Data), Ren’Py (.rpy), TyranoScript (.ks), EasyRPG (LCF) và NScripter (script). Giữ đúng cấu trúc thư mục và không nén toàn bộ game; dùng chung tiến độ xuất patch ZIP. WOLF vẫn Beta, chưa có xuất bản dịch native.
 - Tất cả thao tác xuất Patch ZIP, từ điển JSON, lưu JSON cạnh game, data và gói bản dịch đều có thông báo nền. ZIP/JSON hiển thị tiến độ ghi thật, dùng từ điển đã lưu mới nhất. Báo số mục có vị trí tĩnh xác minh được và phân biệt các mục chỉ còn trong từ điển với mục tĩnh chưa khớp.

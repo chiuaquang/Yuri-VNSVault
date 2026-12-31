@@ -37,7 +37,7 @@ final class WorkshopCache {
   * the original cache on disk; revalidate with today's safety rules. */
  static File catalogFile(File files,String id,String engine,String source){
   boolean mv=engine.startsWith("RPG Maker M"),pair=mv||engine.startsWith("Ren'Py")||Game.rgss(engine);
-  return new File(files,(mv?"catalog-mv-v2/":engine.startsWith("Ren'Py")?"catalog-renpy-v8/":engine.equals("RPG Maker 2000/2003")?"catalog-easyrpg-v1/":engine.equals("NScripter")?"catalog-ons-v1/":engine.equals("TyranoScript")?"catalog-tyrano-v2/":"catalog-v5/")+id+(pair?"-"+source:"")+".json");
+  return new File(files,(mv?"catalog-mv-v2/":engine.startsWith("Ren'Py")?"catalog-renpy-v9/":engine.equals("RPG Maker 2000/2003")?"catalog-easyrpg-v1/":engine.equals("NScripter")?"catalog-ons-v1/":engine.equals("TyranoScript")?"catalog-tyrano-v2/":"catalog-v5/")+id+(pair?"-"+source:"")+".json");
  }
  static TranslationCore.Catalog readCompatible(File files,String id,String engine,String source)throws Exception{
   File target=catalogFile(files,id,engine,source);

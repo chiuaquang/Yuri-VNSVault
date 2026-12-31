@@ -311,7 +311,7 @@ final class TranslationCore {
     if(f.getName().endsWith(".json"))visitMv(f,json(f),source,add);else if(f.getName().endsWith(".rpy"))ren(f,add);else if(f.getName().endsWith(".ks"))tyrano(f,add);else if(g.engine.equals("NScripter"))ns(f,add);
    }catch(java.util.concurrent.CancellationException e){throw e;}catch(Exception e){c.errors.add(f.getName()+": "+e.getMessage());}
   }
-  if(g.engine.startsWith("Ren'Py"))try{RenpyPackedScripts.append(g,c,false,Collections.emptySet());}catch(java.util.concurrent.CancellationException e){throw e;}catch(Exception e){c.errors.add("Ren’Py: "+e.getMessage());}
+  if(g.engine.startsWith("Ren'Py"))try{RenpyPackedScripts.append(g,c,false,Collections.emptySet());if("auto".equals(source))RenpyLocalization.appendBaseMarkedStrings(g,c);}catch(java.util.concurrent.CancellationException e){throw e;}catch(Exception e){c.errors.add("Ren’Py: "+e.getMessage());}
   if(Game.rgss(g.engine))try{if(TesEnglish.append(g,c))c.context.entrySet().removeIf(e->!RenpySourceFilter.englishScript(e.getKey()));}catch(java.util.concurrent.CancellationException e){throw e;}catch(Exception e){c.errors.add("TES English: "+e.getMessage());}
   c.context.entrySet().removeIf(e->!safeSource(e.getKey(),e.getValue()));checkInterrupted();return c;
  }

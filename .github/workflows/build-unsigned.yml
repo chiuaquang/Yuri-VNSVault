@@ -1,7 +1,7 @@
-name: Verify Yuri v0.2.73 translation repair
+name: Verify Yuri v0.2.74 RenPy Auto and portable translation
 on:
   push:
-    branches: [candidate/v0.2.73-translation-repair]
+    branches: [candidate/v0.2.74-renpy-auto-portable]
   workflow_dispatch:
 permissions:
   contents: read
@@ -174,12 +174,12 @@ jobs:
               print('PASS WOLF ARM64 ELF and license notices packaged within the main APK')
           PY2
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$apk" | tee "$RUNNER_TEMP/yuri-badging.txt"
-          grep -F "package: name='yuri.vnsvault.vn' versionCode='1' versionName='0.2.73'" "$RUNNER_TEMP/yuri-badging.txt"
+          grep -F "package: name='yuri.vnsvault.vn' versionCode='1' versionName='0.2.74'" "$RUNNER_TEMP/yuri-badging.txt"
           grep -F "native-code: 'arm64-v8a'" "$RUNNER_TEMP/yuri-badging.txt"
       - name: Upload unsigned verification artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Yuri-VNSVault-v0.2.73-translation-repair-unsigned
+          name: Yuri-VNSVault-v0.2.74-renpy-auto-portable-unsigned
           path: build/outputs/apk/release/*-unsigned.apk
           if-no-files-found: error
           retention-days: 7
@@ -205,11 +205,11 @@ jobs:
           PY2
           ./gradlew --no-daemon --console=plain :renpy-plugin:packageRelease
           plugin=$(find renpy-plugin/build/outputs/apk/release -name '*-unsigned.apk' -print -quit)
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$plugin" | grep -F "package: name='yuri.vnsvault.renpy' versionCode='1' versionName='0.2.73'"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$plugin" | grep -F "package: name='yuri.vnsvault.renpy' versionCode='1' versionName='0.2.74'"
       - name: Upload updated RenPy companion artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Yuri-RenPy-Plugin-v0.2.73-translation-repair-unsigned
+          name: Yuri-RenPy-Plugin-v0.2.74-renpy-auto-portable-unsigned
           path: renpy-plugin/build/outputs/apk/release/*-unsigned.apk
           if-no-files-found: error
           retention-days: 7
@@ -264,7 +264,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: Yuri-v0.2.73-translation-repair-ui-results
+          name: Yuri-v0.2.74-renpy-auto-portable-ui-results
           path: |
             build/test-results/testReleaseUnitTest/*.xml
             build/controls-preview/*.png

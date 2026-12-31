@@ -30,6 +30,7 @@ final class UntranslatedText {
  }
  static boolean suspect(String source,String target,String original,String translated){
   if(original==null||translated==null||source==null||target==null||source.equals(target))return false;
+  if(yuri.vnsvault.shared.AutoSourceHints.unchangedKnownUi(original,translated,source,target))return true;
   // Confidence over recall: English prose can be recognized in explicit English
   // or Auto, but never use this rule for an explicit non-English pair.
   if("en".equals(target)||!("en".equals(source)||"auto".equals(source)))return false;

@@ -34,13 +34,26 @@ public class RenpyPackedScriptsTest {
   // An English packed localization emits the same engine old key.
   File englishCompiled=new File(root,"game/tl/english/quest.rpyc");englishCompiled.getParentFile().mkdirs();
   Files.copy(new File(root,"english-switch.fixture").toPath(),englishCompiled.toPath());
+  TranslationCore.Catalog rescanned=TranslationCore.extract(g,"auto");
+  check(rescanned.context.keySet().containsAll(Arrays.asList("이름","Rent","A hidden original line.")),"Auto includes original UI and name keys marked in translation tables");
+  check(!rescanned.context.containsKey("Name")&&!rescanned.context.containsKey("The English localized line.")&&!rescanned.context.containsKey("internal_flag"),"Auto does not mix foreign new text or code-like identifiers");
   // Export via Auto even when an English localization exists: use the same
   // base catalog as the active Auto dictionary, not tl/english.
   File autoZip=new File(root,"auto-vi-patch.zip");RenpyLocalization.zip(g,translated,autoZip,"auto");
   try(java.util.zip.ZipFile zip=new java.util.zip.ZipFile(autoZip)){
    java.util.zip.ZipEntry entry=zip.getEntry("game/tl/vietnamese/yuri_generated/packed/chapters/script.rpy");
    check(entry!=null&&new String(zip.getInputStream(entry).readAllBytes(),java.nio.charset.StandardCharsets.UTF_8).contains("# Yuri source policy: auto"),"Auto ZIP uses base script even with English tl present");
+   java.util.zip.ZipEntry loader=zip.getEntry("game/zz_yuri_vietnamese_lang.rpy");check(loader!=null,"Exported native ZIP includes standalone Vietnamese startup file");
+   String body=new String(zip.getInputStream(loader).readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);
+   check(body.contains("config.language = u\"vietnamese\"")&&body.contains("config.replace_text")&&body.contains("renpy.game.preferences.language == language"),"Portable loader selects language and applies safe exact text fallback only in that language");
+   check(!new File(root,"game/zz_yuri_vietnamese_lang.rpy").exists(),"Export does not write startup file into original game");
+   java.util.zip.ZipEntry options=zip.getEntry("game/zz_yuri_vietnamese_screens.rpy");check(options!=null&&zip.getEntry("game/screens.rpy")==null,"Separate settings screen ships without overwriting original screens.rpy");
+   String optionBody=new String(zip.getInputStream(options).readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);
+   check(optionBody.contains("textbutton \"Tiếng Việt\" action Language(\"vietnamese\")")&&optionBody.contains("renpy.get_screen('preferences')")&&optionBody.contains("config.always_shown_screens"),"Vietnamese language action is available only inside settings/language screens");
+
   }
+  File conflict=new File(root,"game/zz_yuri_vietnamese_lang.rpy");Files.writeString(conflict.toPath(),"# Original game file");
+  File collisionZip=new File(root,"collision-vi.zip");RenpyLocalization.zip(g,translated,collisionZip,"auto");try(java.util.zip.ZipFile z=new java.util.zip.ZipFile(collisionZip)){check(z.getEntry("game/zz_yuri_vietnamese_lang_1.rpy")!=null&&z.getEntry("game/zz_yuri_vietnamese_lang.rpy")==null&&Files.readString(conflict.toPath()).equals("# Original game file"),"Native ZIP avoids overwriting an existing game-owned startup script");}Files.delete(conflict.toPath());
   File autoFrenchZip=new File(root,"auto-fr-patch.zip");RenpyLocalization.zip(g,Collections.singletonMap("The garden is open.","Le jardin ouvre."),autoFrenchZip,"auto","fr");
   try(java.util.zip.ZipFile zip=new java.util.zip.ZipFile(autoFrenchZip)){
    java.util.zip.ZipEntry entry=zip.getEntry("game/tl/french/yuri_generated/packed/chapters/script.rpy");

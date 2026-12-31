@@ -10,6 +10,7 @@ public final class UntranslatedTextTest {
   check(UntranslatedText.suspect("en","vi","New Game","New Game"),"unchanged menu detected");
   check(UntranslatedText.suspect("auto","vi","Hello","Hello"),"auto English greeting detected");
   check(!UntranslatedText.suspect("en","vi","The Imperial Gatekeeper","The Imperial Gatekeeper"),"proper name preserved");
+  check(UntranslatedText.suspect("auto","vi","이름","이름")&&UntranslatedText.suspect("auto","vi","Rent","Rent"),"Unchanged Korean text and known English UI are eligible for retry");
   check(!UntranslatedText.suspect("en","vi","Alice","Alice")&&!UntranslatedText.suspect("en","vi","HP","HP"),"names and acronyms preserved");
   check(!UntranslatedText.suspect("ja","vi",line,line)&&!UntranslatedText.suspect("auto","en",line,line),"explicit source and target honored");
   check(UntranslatedText.suspect("en","vi","Hello \\V[1] I want to go home.","Chào \\V[1] I want to go home."),"partly unchanged protected dialogue detected");

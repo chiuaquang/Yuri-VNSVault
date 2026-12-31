@@ -43,7 +43,7 @@ final class LiveAutoLanguage {
    else if(sc==Character.UnicodeScript.THAI&&Character.isLetter(cp))thai++;
   }
   if(kana>0&&kana+han>=Math.max(2,latin))return "ja";
-  if(hangul>=Math.max(2,latin))return "ko";
+  if(hangul>=Math.max(2,latin)||yuri.vnsvault.shared.AutoSourceHints.onlyHangul(text))return "ko";
   if(thai>=Math.max(2,latin))return "th";
   return "";
  }
@@ -89,18 +89,18 @@ final class LiveAutoLanguage {
   String nativeScript=script(line);if(!nativeScript.isEmpty()){lastReliable=nativeScript;return nativeScript;}
   // An English menu phrase should translate immediately even if the dialogue
   // later uses another language. Never use it as the language of all dialogue.
-  if(menu(line))return "en";
-  String direct=detect(line,detector,han(line)?3:9);
-  if(!direct.isEmpty()){lastReliable=direct;return direct;}
+  if(menu(line)||yuri.vnsvault.shared.AutoSourceHints.englishUi(line))return "en";
+  String direct=detect(line,detector,han(line)?3:yuri.vnsvault.shared.AutoSourceHints.onlyLatin(line)?4:9);
+  if(yuri.vnsvault.shared.AutoSourceHints.compatibleContext(line,direct)){lastReliable=direct;return direct;}
   // A new long paragraph that the detector cannot classify must wait instead
   // of inheriting a potentially incorrect language from an unrelated title.
   if(letters(line)>=18)return "";
   observe(Collections.singletonList(text));
-  if(!lastReliable.isEmpty())return lastReliable;
+  if(yuri.vnsvault.shared.AutoSourceHints.compatibleContext(line,lastReliable))return lastReliable;
   String context=sample(observed),resolved=detect(context,detector,18);
-  if(resolved.isEmpty())resolved=detect(sample(catalog),detector,18);
-  if(!resolved.isEmpty())return resolved;
-  if(observed.stream().anyMatch(LiveAutoLanguage::menu))return "en";
+  if(!yuri.vnsvault.shared.AutoSourceHints.compatibleContext(line,resolved))resolved=detect(sample(catalog),detector,18);
+  if(yuri.vnsvault.shared.AutoSourceHints.compatibleContext(line,resolved))return resolved;
+  if(yuri.vnsvault.shared.AutoSourceHints.onlyLatin(line)&&observed.stream().anyMatch(LiveAutoLanguage::menu))return "en";
   return "";
  }
 }
