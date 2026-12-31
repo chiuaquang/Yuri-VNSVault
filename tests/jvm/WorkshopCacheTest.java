@@ -82,6 +82,8 @@ public final class WorkshopCacheTest{
   gameRows.put("New missing dialogue","Map002.json");gameRows.put("100 + textSize * 10","Plugin");
   WorkshopPage.Result next=WorkshopPage.build(gameRows,savedRows,"",0,false,(x,y)->!x.startsWith("100 +"),restored);
   check(next.total-next.done==1&&next.excluded==44&&WorkshopPage.percent(next.done,next.total,next.excluded)<100,"New missing text stays pending; technical formula never counted or translated");
+  WorkshopPage.Result missing=WorkshopPage.build(gameRows,savedRows,"",0,true,(x,y)->!x.startsWith("100 +"),restored,true);
+  check(missing.matches==1&&missing.rows.equals(Collections.singletonList("New missing dialogue"))&&missing.done==next.done&&missing.total==next.total,"Missing-only filter excludes saved and foreign rows without changing progress");
   WorkshopPage.Result allSkipped=WorkshopPage.build(Collections.singletonMap("Foreign text","Map"),Collections.emptyMap(),"",0,false,(x,y)->true,Collections.singleton("Foreign text"));
   check(allSkipped.total==0&&allSkipped.done==0&&allSkipped.excluded==1&&WorkshopPage.percent(0,0,1)==100&&WorkshopPage.percent(0,0,0)==0,"Entirely foreign catalog reports no eligible rows; empty scan stays zero");
 

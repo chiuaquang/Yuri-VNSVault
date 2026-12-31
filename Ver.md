@@ -1,3 +1,9 @@
+# v0.2.73 · Khôi phục câu dịch còn thiếu
+- AI và Index-Translate: thử lại riêng phần văn bản tự nhiên khi model làm sai placeholder hoặc giữ nguyên tiếng Anh; ghép lại mã và xuống dòng gốc, kiểm tra trước khi ghi. Không đổi model tự động, không ghi đè bản dịch đã có.
+- AI yêu cầu kết quả JSON theo ID và giữ các mục hợp lệ ngay cả khi thiếu ID khác; không lệch thứ tự câu.
+- Thêm công tắc Chỉ hiện câu chưa dịch trong Văn bản & bản dịch để tìm và hiệu đính các mục còn sót. Tiến độ không báo hoàn thành nếu còn câu lỗi.
+- Kiểm thử mô phỏng 11.259/11.268 mục: phục hồi 9 mục lỗi, giữ nguyên toàn bộ 11.259 mục đã lưu; cần xác minh trên game và API thực tế.
+
 # v0.2.72 · Gỡ AI Chat
 - Kiểm tra kết quả dịch tiếng Anh có dấu hiệu model giữ nguyên: không ghi nhận lời thoại/menu chưa dịch là hoàn thành; tên riêng và chuỗi mơ hồ được bảo toàn. Thêm nút Kiểm tra câu giữ nguyên để duyệt và thử lại các mục cũ có độ tin cậy cao.
 - Index-Translate: giới hạn kích thước lô theo độ dài, tách lô sai định dạng có giới hạn, chờ HTTP 429 thay vì dừng ngay, giảm ghi file lặp cho từ điển lớn. Cảm ơn Sói cô độc thiện (Discord) đã báo lỗi dịch tiếp Unholy Maiden.

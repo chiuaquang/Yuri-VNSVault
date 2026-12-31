@@ -26,12 +26,15 @@ final class IndexTranslate {
  static final int MAX_BATCH_CHARS=3600;
  static int cost(String text){int n=text.length()+12;java.util.regex.Matcher m=TranslationCore.PROTECTED.matcher(text);while(m.find())n+=16;return n;}
  static List<String> translate(List<String> source,ProtectedTranslation.Request send)throws Exception{
+  return translate(source,send,null,null);
+ }
+ static List<String> translate(List<String> source,ProtectedTranslation.Request send,String from,String to)throws Exception{
   ArrayList<String> result=new ArrayList<>();
   for(int start=0;start<source.size();){
    if(Thread.currentThread().isInterrupted())throw new InterruptedException();
    int end=start,chars=0;
    while(end<source.size()){int next=cost(source.get(end));if(end>start&&chars+next>MAX_BATCH_CHARS)break;chars+=next;end++;}
-   result.addAll(small(source.subList(start,end),send,2));start=end;
+   result.addAll(small(source.subList(start,end),send,2,from,to));start=end;
   }
   return result;
  }
@@ -39,11 +42,14 @@ final class IndexTranslate {
  // Valid responses are never requested again; individual invalid rows remain
  // missing for the ordinary retry queue. Network/auth failures are not masked.
  static List<String> small(List<String> source,ProtectedTranslation.Request send,int depth)throws Exception{
-  List<String> rows=ProtectedTranslation.batch(source,send);
+  return small(source,send,depth,null,null);
+ }
+ static List<String> small(List<String> source,ProtectedTranslation.Request send,int depth,String from,String to)throws Exception{
+  List<String> rows=ProtectedTranslation.batch(source,send,from,to);
   boolean valid=false;for(int i=0;i<source.size();i++)if(TranslationCore.valid(source.get(i),rows.get(i))){valid=true;break;}
   if(valid||source.size()<2||depth==0)return rows;
   if(Thread.currentThread().isInterrupted())throw new InterruptedException();
-  int mid=source.size()/2;ArrayList<String> recovered=new ArrayList<>(small(source.subList(0,mid),send,depth-1));recovered.addAll(small(source.subList(mid,source.size()),send,depth-1));return recovered;
+  int mid=source.size()/2;ArrayList<String> recovered=new ArrayList<>(small(source.subList(0,mid),send,depth-1,from,to));recovered.addAll(small(source.subList(mid,source.size()),send,depth-1,from,to));return recovered;
  }
  interface RetryNotice{void waiting(long seconds);}
  /** Shared by all manual batch workers; stop is checked every 250 ms. */

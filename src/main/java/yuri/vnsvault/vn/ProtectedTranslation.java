@@ -6,20 +6,30 @@ final class ProtectedTranslation {
  static final class InvalidResponse extends java.io.IOException{InvalidResponse(String message){super(message);}}
  static boolean invalid(Throwable e){e=ProviderFailure.unwrap(e);return e instanceof InvalidResponse||e instanceof org.json.JSONException||e instanceof yuri.vnsvault.shared.LiveRowFailure;}
  static boolean protectedText(String s){return s!=null&&(TranslationCore.PROTECTED.matcher(s).find()||s.indexOf('\r')>=0||s.indexOf('\n')>=0);}
- static final int MAX_SEGMENTS=12;
+ static final int MAX_SEGMENTS=64, SEGMENT_BATCH=12, MAX_REPAIR_REQUESTS=12;
  /**
   * One normal masked request. Only an isolated rejected sentence may fall
   * back to separately translated natural-language spans, without sending
   * control codes/newlines to the model. Valid siblings are never requested again.
   */
  static List<String> batch(List<String> source,Request request)throws Exception{
+  return batch(source,request,(a,b)->TranslationCore.valid(a,b));
+ }
+ static List<String> batch(List<String> source,Request request,String from,String to)throws Exception{
+  return batch(source,request,(a,b)->TranslationCore.valid(a,b)&&!UntranslatedText.suspect(from,to,a,b));
+ }
+ private static List<String> batch(List<String> source,Request request,java.util.function.BiPredicate<String,String> valid)throws Exception{
   Batch masked=mask(source);List<String> restored;
   try{restored=masked.restore(request.translate(masked.inputs));}
   catch(Exception e){if(!invalid(e))throw e;restored=new ArrayList<>(Collections.nCopies(source.size(),""));}
-  if(source.size()!=1||TranslationCore.valid(source.get(0),restored.get(0))||!protectedText(source.get(0)))return restored;
-  return Collections.singletonList(segmented(source.get(0),request));
+  for(int i=0;i<source.size();i++)if(!valid.test(source.get(i),restored.get(i)))restored.set(i,"");
+  if(source.size()!=1||!restored.get(0).isEmpty()||!protectedText(source.get(0)))return restored;
+  return Collections.singletonList(segmented(source.get(0),request,valid));
  }
  static String segmented(String original,Request request)throws Exception{
+  return segmented(original,request,TranslationCore::valid);
+ }
+ private static String segmented(String original,Request request,java.util.function.BiPredicate<String,String> valid)throws Exception{
   Matcher m=Pattern.compile(TranslationCore.PROTECTED.pattern()+"|\\r\\n|\\r|\\n").matcher(original);
   ArrayList<String> chunks=new ArrayList<>(),plain=new ArrayList<>();
   int cursor=0;
@@ -27,16 +37,35 @@ final class ProtectedTranslation {
   chunks.add(original.substring(cursor));
   for(int i=0;i<chunks.size();i+=2){String span=chunks.get(i).trim();if(TranslationCore.useful(span)){if(plain.size()>=MAX_SEGMENTS)return "";plain.add(span);}}
   if(plain.isEmpty())return "";
-  try{
-   List<String> answers=request.translate(plain);if(answers==null||answers.size()!=plain.size())return "";
-   int next=0;StringBuilder out=new StringBuilder();
-   for(int i=0;i<chunks.size();i++){String chunk=chunks.get(i);if(i%2!=0||!TranslationCore.useful(chunk.trim())){out.append(chunk);continue;}
-    String originalSpan=plain.get(next),tr=answers.get(next++);if(tr==null||tr.contains("⟦YURI_PH")||!TranslationCore.valid(originalSpan,tr))return "";
-    int start=0,end=chunk.length();while(start<end&&chunk.charAt(start)<=32)start++;while(end>start&&chunk.charAt(end-1)<=32)end--;
-    out.append(chunk.substring(0,start)).append(tr.trim()).append(chunk.substring(end));
-   }
-   String result=out.toString();return TranslationCore.valid(original,result)?result:"";
-  }catch(Exception e){if(invalid(e))return "";throw e;}
+  // Bounded groups prevent long formatted messages from failing as a whole.
+  // Keep valid fragments; individually repair only the rejected fragments.
+  ArrayList<String> answers=new ArrayList<>(Collections.nCopies(plain.size(),""));
+  int requests=0;
+  for(int start=0;start<plain.size();start+=SEGMENT_BATCH){
+   if(Thread.currentThread().isInterrupted())throw new InterruptedException();
+   int end=Math.min(plain.size(),start+SEGMENT_BATCH);
+   List<String> group=plain.subList(start,end),out=Collections.emptyList();
+   requests++;
+   try{out=request.translate(group);}catch(Exception e){if(!invalid(e))throw e;}
+   if(out!=null&&out.size()==group.size())for(int i=0;i<group.size();i++)if(safeSpan(group.get(i),out.get(i),valid))answers.set(start+i,out.get(i));
+  }
+  for(int i=0;i<plain.size();i++)if(answers.get(i).isEmpty()){
+   if(requests>=MAX_REPAIR_REQUESTS)return "";
+   if(Thread.currentThread().isInterrupted())throw new InterruptedException();
+   requests++;
+   try{List<String> out=request.translate(Collections.singletonList(plain.get(i)));if(out==null||out.size()!=1||!safeSpan(plain.get(i),out.get(0),valid))return "";answers.set(i,out.get(0));}
+   catch(Exception e){if(invalid(e))return "";throw e;}
+  }
+  int next=0;StringBuilder out=new StringBuilder();
+  for(int i=0;i<chunks.size();i++){String chunk=chunks.get(i);if(i%2!=0||!TranslationCore.useful(chunk.trim())){out.append(chunk);continue;}
+   String tr=answers.get(next++);
+   int start=0,end=chunk.length();while(start<end&&chunk.charAt(start)<=32)start++;while(end>start&&chunk.charAt(end-1)<=32)end--;
+   out.append(chunk.substring(0,start)).append(tr.trim()).append(chunk.substring(end));
+  }
+  String result=out.toString();return valid.test(original,result)?result:"";
+ }
+ private static boolean safeSpan(String original,String result,java.util.function.BiPredicate<String,String> valid){
+  return result!=null&&!result.contains("⟦YURI_PH")&&valid.test(original,result);
  }
  static final class Batch{
   final List<String> originals,inputs;final List<List<String>> tokens=new ArrayList<>();

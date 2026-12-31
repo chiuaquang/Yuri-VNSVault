@@ -17,6 +17,9 @@ final class WorkshopPage {
   return build(catalog,dict,query,requested,includeExtra,safe,Collections.emptySet());
  }
  static Result build(Map<String,String> catalog,Map<String,String> dict,String query,int requested,boolean includeExtra,BiPredicate<String,String> safe,Set<String> sourceSkips){
+  return build(catalog,dict,query,requested,includeExtra,safe,sourceSkips,false);
+ }
+ static Result build(Map<String,String> catalog,Map<String,String> dict,String query,int requested,boolean includeExtra,BiPredicate<String,String> safe,Set<String> sourceSkips,boolean missingOnly){
   int page=Math.max(0,requested),count=0,done=0,total=0,excluded=0,unchanged=0;
   long start=(long)page*LIMIT;
   ArrayList<String> rows=new ArrayList<>(LIMIT);ArrayDeque<String> tail=new ArrayDeque<>(LIMIT);
@@ -27,11 +30,12 @@ final class WorkshopPage {
    if(translated!=null){done++;total++;if(key.equals(translated))unchanged++;}
    else if(sourceSkips.contains(key))excluded++;
    else total++;
+   if(missingOnly&&(translated!=null||sourceSkips.contains(key)))continue;
    if(!matches(key,translated,q))continue;
    if(count>=start&&count<start+LIMIT)rows.add(key);
    if(tail.size()==LIMIT)tail.removeFirst();tail.addLast(key);count++;
   }
-  if(includeExtra)for(Map.Entry<String,String> entry:dict.entrySet()){
+  if(includeExtra&&!missingOnly)for(Map.Entry<String,String> entry:dict.entrySet()){
    TranslationCore.checkInterrupted();String key=entry.getKey();
    if(catalog.containsKey(key)||!safe.test(key,"")||!matches(key,entry.getValue(),q))continue;
    if(count>=start&&count<start+LIMIT)rows.add(key);

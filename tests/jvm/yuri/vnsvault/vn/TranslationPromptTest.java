@@ -32,6 +32,9 @@ public final class TranslationPromptTest {
   ok(sys.contains(rule)&&sys.contains("hero = anh hùng")&&sys.endsWith(compulsory)&&sys.contains("Mandatory constraints override"),"OpenAI protocol overrides rules");
   String ix=IndexTranslate.request(Collections.singletonList("Example"),"en","vi",IndexTranslate.MODELS[0],both,"Gloss").getJSONArray("messages").getJSONObject(0).getString("content");
   ok(ix.contains(rule)&&ix.contains("Gloss")&&ix.contains("越南语")&&ix.contains("规则优先级"),"Index protocol retains shared prompt and mandatory target");
+  ok(sys.contains("Return ONLY a JSON object")&&sys.contains("include every id"),"AI schema explicitly fixed after custom prompt");
+  String partial=new JSONObject().put("choices",new JSONArray().put(new JSONObject().put("message",new JSONObject().put("content","{\"2\":\"Ba\",\"0\":\"Một\"}")))).toString();
+  ok(TranslationPrompt.parseAi(partial,3).equals(Arrays.asList("Một","","Ba")),"AI partial indexed reply preserves exact mapping");
   String huge=String.join("",Collections.nCopies(TranslationPrompt.MAX_LENGTH+1,"a"));
   boolean denied=false;try{TranslationPrompt.save(c,huge);}catch(IllegalArgumentException expected){denied=true;}
   ok(denied&&TranslationPrompt.get(c).equals(rule),"Oversized rules are rejected without loss");

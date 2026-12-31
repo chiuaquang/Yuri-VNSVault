@@ -71,8 +71,31 @@ public final class AutoTranslationQueueTest {
    return Arrays.asList("Xin chào","anh hùng!","Hãy chọn",".").subList(0,inputs.size());
   });
   ok(requests[0]==2&&TranslationCore.valid(protectedSource,spans.get(0))&&spans.get(0).contains("\\C[27]")&&spans.get(0).contains("\r\n"),"Fallback restores exact original control codes and CRLF");
-  List<String> badSegments=ProtectedTranslation.batch(Collections.singletonList(protectedSource),inputs->{if(inputs.size()==1)return Collections.singletonList("Broken");return new ArrayList<>(Collections.nCopies(inputs.size(),"Added [other]"));});
+  List<String> badSegments=ProtectedTranslation.batch(Collections.singletonList(protectedSource),inputs->{return new ArrayList<>(Collections.nCopies(inputs.size(),"Added [other]"));});
   ok(badSegments.get(0).isEmpty(),"Malformed segment result rejects whole sentence instead of saving damaged code");
+  // Reproduce the screenshot's exact 11,259/11,268 count, with an
+  // injected provider that echoes masked English and drops one segment.
+  Store almost=new Store();Control finish=new Control();List<String> catalog=new ArrayList<>();
+  for(int i=0;i<11259;i++){String row="Saved dialogue "+i;catalog.add(row);almost.values.put(row,"Bản dịch "+i);}
+  for(int i=0;i<9;i++)catalog.add("Open the door. \\V["+i+"]\r\nChoose [name].");
+  int[] fallbackCalls={0};
+  r=AutoTranslationQueue.run(catalog,20,source->ProtectedTranslation.batch(source,inputs->{
+   fallbackCalls[0]++;
+   if(inputs.stream().anyMatch(x->x.contains("YURI_PH")))return new ArrayList<>(inputs);
+   ArrayList<String> out=new ArrayList<>();
+   for(String x:inputs)out.add(x.equals("Open the door.")?"Mở cửa.":x.equals("Choose")&&inputs.size()==1?"Chọn":x);
+   return out;
+  },"en","vi"),almost,finish);
+  ok(r.remaining==0&&almost.values.size()==11268&&r.retries==9&&almost.values.get("Saved dialogue 11258").equals("Bản dịch 11258"),"Screenshot-count regression: nine rejected rows repaired, 11259 saved rows untouched");
+  for(String original:catalog.subList(11259,11268))ok(TranslationCore.valid(original,almost.values.get(original))&&almost.values.get(original).contains("Chọn"),"Repair preserves exact newline, variable and natural-language result");
+  String longRow=String.join("\r\n",Collections.nCopies(18,"Open the door."));
+  List<String> longAnswer=ProtectedTranslation.batch(Collections.singletonList(longRow),inputs->{
+   if(inputs.get(0).contains("YURI_PH"))return Collections.singletonList("Lost markers");
+   return new ArrayList<>(Collections.nCopies(inputs.size(),"Mở cửa."));
+  },"en","vi");
+  ok(TranslationCore.valid(longRow,longAnswer.get(0))&&longAnswer.get(0).equals(String.join("\r\n",Collections.nCopies(18,"Mở cửa."))),"More than twelve formatted spans repaired in bounded groups");
+  List<String> cannotRepair=ProtectedTranslation.batch(Collections.singletonList("Choose [name]."),inputs->new ArrayList<>(inputs),"en","vi");
+  ok(cannotRepair.get(0).isEmpty(),"Persistent untranslated response remains missing, not fake completion");
   JSONObject partial=new JSONObject().put("choices",new JSONArray().put(new JSONObject().put("message",new JSONObject().put("content",new JSONObject().put("2","Last").put("0","First").toString()))));
   ok(IndexTranslate.parse(partial.toString(),3).equals(Arrays.asList("First","","Last")),"Exact Index response IDs salvage valid rows without shifting missing row");
   boolean hardFallback=false;try{ProtectedTranslation.batch(Collections.singletonList(protectedSource),inputs->{throw ProviderFailure.http(401,null);});}catch(ProviderFailure ex){hardFallback=ex.stop;}

@@ -158,7 +158,7 @@ final class LiveTranslationSession implements Closeable {
   if(yuri.vnsvault.shared.LiveChoices.ai(provider)&&configuredModel.trim().isEmpty())throw new ProviderFailure("Nhập tên model trong Cài đặt → Models",true);
  }
  List<String> translateIndex(List<String> lines)throws Exception{
-  return UntranslatedText.filter(lines,IndexTranslate.translate(lines,this::requestIndex),source,target);
+  return UntranslatedText.filter(lines,IndexTranslate.translate(lines,this::requestIndex,source,target),source,target);
  }
  List<String> requestIndex(List<String> inputs)throws Exception{
   String raw=http(IndexTranslate.ENDPOINT,IndexTranslate.request(inputs,source,target,model,style,glossary).toString());
@@ -174,14 +174,14 @@ final class LiveTranslationSession implements Closeable {
  }
  List<String> translateAi(List<String> lines)throws Exception{return translateAi(lines,Collections.emptyMap());}
  List<String> translateAi(List<String> lines,Map<String,String> contexts)throws Exception{
-  return UntranslatedText.filter(lines,ProtectedTranslation.batch(lines,inputs->requestAi(inputs,inputs.size()==lines.size()?lines:inputs,contexts)),source,target);
+  return UntranslatedText.filter(lines,ProtectedTranslation.batch(lines,inputs->requestAi(inputs,inputs.size()==lines.size()?lines:inputs,contexts),source,target),source,target);
  }
  List<String> requestAi(List<String> inputs,List<String> originals,Map<String,String> contexts)throws Exception{
   JSONArray input=new JSONArray();for(int i=0;i<inputs.size();i++)input.put(new JSONObject().put("id",i).put("text",inputs.get(i)).put("context",languageContext(contexts.get(originals.get(i)))));
   JSONArray messages=new JSONArray().put(new JSONObject().put("role","system").put("content",TranslationPrompt.system(source,target,style,glossary))).put(new JSONObject().put("role","user").put("content",input.toString()));
   String url=configuredEndpoint.replaceAll("/+$","");if(!url.endsWith("/chat/completions"))url+="/chat/completions";final String targetUrl=url;String payload=new JSONObject().put("model",configuredModel).put("messages",messages).put("temperature",0.1).toString();
   if(publicFreeRelay())keyPool.requireFreeReady();
-  String raw=keyPool.run(key->http(targetUrl,payload,key.isEmpty()?"":"Bearer "+key));String ans=new JSONObject(raw).getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content").trim();if(ans.startsWith("```"))ans=ans.replaceFirst("^```(?:json)?\\s*","").replaceFirst("\\s*```$","");JSONArray a=new JSONArray(ans);if(a.length()!=inputs.size())throw new ProtectedTranslation.InvalidResponse("AI trả sai số dòng");ArrayList<String> out=new ArrayList<>();for(int i=0;i<a.length();i++){Object value=a.opt(i);out.add(value instanceof String?(String)value:"");}return out;
+  String raw=keyPool.run(key->http(targetUrl,payload,key.isEmpty()?"":"Bearer "+key));return TranslationPrompt.parseAi(raw,inputs.size());
  }
  void configureOffline(android.content.Context c)throws Exception{if(yuri.vnsvault.shared.LiveChoices.localModel(provider)){offlineContext=c.getApplicationContext();OfflineModels.Spec spec=OfflineModels.get(provider);OfflineModels.checkPair(spec,source,target);if(android.os.Build.VERSION.SDK_INT<28)throw new ProviderFailure("Model GGUF cần Android 9 trở lên.",true);if(!OfflineModels.present(spec))throw new ProviderFailure("Tải model trong Cài đặt → Models trước khi dịch.",true);}}
  /** Typed row outcome for the signed native broker. No game-code
