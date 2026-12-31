@@ -235,8 +235,9 @@ class Preview {
         const float sy = viewport.h / title.startup.height;
         const auto tone = vm.on_map() ? std::array<int,3>{100,100,100} : vm.title_tone();
         for (const auto& p : vm.layers()) {
+            const auto pose=p.pose(vm.title_frame());
             const auto opacity = Uint8(p.alpha(vm.title_frame()));
-            if (!opacity || p.scale <= 0 || p.scale_y <= 0 || p.empty_shape()) continue;
+            if (!opacity || pose.sx <= 0 || pose.sy <= 0 || p.empty_shape()) continue;
             decltype(image) label{nullptr,SDL_DestroyTexture};
             SDL_Texture* texture;
             if (!p.file.empty() && p.window_width > 0 && p.file.front() == '<') {
@@ -330,12 +331,13 @@ class Preview {
             const int w = p.window_width ? p.window_width : texture->w / p.columns;
             const int h = p.window_height ? p.window_height : texture->h / p.rows;
             if (!w || !h) continue;
-            SDL_FRect src{float(((p.pattern-1)%p.columns)*w),
-                          float(((p.pattern-1)/p.columns%p.rows)*h),float(w),float(h)};
+            if(pose.pattern<=0) continue;
+            const int cell=int(std::min<int64_t>(pose.pattern,int64_t(p.columns)*p.rows)-1);
+            SDL_FRect src{float((cell%p.columns)*w),float((cell/p.columns%p.rows)*h),float(w),float(h)};
             const auto offset = p.linked ? vm.camera_origin() : Point{};
-            SDL_FRect dest{viewport.x + sx*(p.x + p.offset_x - offset.x),
-                           viewport.y + sy*(p.y + p.offset_y - offset.y),
-                           sx*w*p.scale/100.f, sy*h*p.scale_y/100.f};
+            SDL_FRect dest{viewport.x + sx*(pose.x - offset.x),
+                           viewport.y + sy*(pose.y - offset.y),
+                           sx*w*pose.sx/100.f, sy*h*pose.sy/100.f};
             if (p.anchor == 1) { dest.x -= dest.w/2; dest.y -= dest.h/2; }
             if (p.anchor == 2 || p.anchor == 4) dest.y -= dest.h;
             if (p.anchor == 3 || p.anchor == 4) dest.x -= dest.w;
@@ -350,7 +352,7 @@ class Preview {
                 if (horizontal.border > 0 && vertical.border > 0) {
                     const float bx = float(horizontal.border), by = float(vertical.border);
                     check(SDL_RenderTexture9Grid(renderer,texture,nullptr,bx,bx,by,by,
-                                                 sx*p.scale/100.f,&dest));
+                                                 sx*pose.sx/100.f,&dest));
                 } else {
                     check(SDL_RenderTexture(renderer, texture, nullptr, &dest));
                 }

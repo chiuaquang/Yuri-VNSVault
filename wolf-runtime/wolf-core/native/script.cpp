@@ -1,5 +1,6 @@
 // Modified by Yuri VNSVault (2026-12-31): legacy common arguments/database reset, mouse queries and logical-frame input. Upstream Apache-2.0 license retained.
 #include "world.hpp"
+#include "quad.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -450,11 +451,10 @@ bool World::execute(const Command& cmd) {
                 }
             }
             return false;
-        case 178:
-            // Resume non-picture rendering. The VM currently always draws
-            // the live map (177 freeze is still unsupported), so resuming
-            // that default state is idempotent. Do not alter transition state.
-            return cmd.args.empty() && cmd.texts.empty();
+        case 177: case 178:
+            if (!cmd.args.empty() || !cmd.texts.empty() || cmd.route) return false;
+            scene_frozen = cmd.opcode == 177;
+            return true;
         case 173: return erase_event(cmd);
         case 172:
             if (!cmd.args.empty()) return false;
@@ -483,7 +483,27 @@ bool World::execute(const Command& cmd) {
         case 212: return true;
         case 213: return jump(cmd);
         case 240: return change_tile_flags(cmd);
+        case 241: {
+            if (cmd.args.size()!=1 || !cmd.texts.empty() || cmd.route) return false;
+            const int id=value(cmd.args[0]);
+            if (id<0 || id>100000 || data.empty()) return false;
+            try {
+                auto next=read_tileset(data,uint32_t(id));
+                // Both the current map's collision rules and rendered chip
+                // assets change together. Never replace the original map.
+                set=std::move(next);
+                place.map.tileset=uint32_t(id);
+            } catch (const std::exception&) { return false; }
+            return true;
+        }
         case 242: return overwrite_tiles(cmd);
+        case 260:
+            // Offline runtime: do not contact arbitrary URLs declared by
+            // game scripts. The documented failure result (Sys48=-1) lets
+            // the game take its own failure path. No string/file overwritten.
+            if (cmd.args.size()!=2 || cmd.texts.empty() || cmd.texts.size()>2 || cmd.route) return false;
+            sys[48]=-1;
+            return true;
         case 250: return database(cmd);
         case 251: return csv_io(cmd);
         case 270: return formation(cmd);
@@ -844,20 +864,26 @@ int World::etc_value(int property) const {
 }
 
 bool World::pointer_over(const TitlePicture& p) const {
+    const auto pose=p.pose(title_frame());
     if (!sys.contains(71) || !sys.contains(72) || p.start > title_frame() ||
-        p.scale <= 0 || p.scale_y <= 0 || p.empty_shape()) return false;
+        (!p.free_transform && (pose.sx<=0 || pose.sy<=0)) || pose.pattern<=0 || p.empty_shape()) return false;
     const int x = sys.at(71), y = sys.at(72);
     if (x < 0 || y < 0 || x >= config.width || y >= config.height) return false;
+    if(p.free_transform) {
+        auto quad=p.transformed_corners(title_frame());
+        if(p.linked){const auto c=camera_origin();for(auto& xy:quad){xy[0]-=c.x;xy[1]-=c.y;}}
+        return QuadSampler(quad).sample(x+.5,y+.5).has_value();
+    }
     // image_width/height already refer to one cell of a divided picture.
     const auto size=p.measured_size();
     const int w=size[0], h=size[1];
     if (w <= 0 || h <= 0) return false;
-    const int64_t dw = std::max<int64_t>(1, int64_t(w)*p.scale/100);
-    const int64_t dh = std::max<int64_t>(1, int64_t(h)*p.scale_y/100);
+    const int64_t dw = std::max<int64_t>(1, int64_t(w)*pose.sx/100);
+    const int64_t dh = std::max<int64_t>(1, int64_t(h)*pose.sy/100);
     const auto camera = p.linked ? camera_origin() : Point{};
-    const int64_t left = int64_t(p.x) + p.offset_x - camera.x -
+    const int64_t left = int64_t(pose.x) - camera.x -
         (p.anchor == 1 ? dw/2 : p.anchor == 3 || p.anchor == 4 ? dw : 0);
-    const int64_t top = int64_t(p.y) + p.offset_y - camera.y -
+    const int64_t top = int64_t(pose.y) - camera.y -
         (p.anchor == 1 ? dh/2 : p.anchor == 2 || p.anchor == 4 ? dh : 0);
     if (!p.angle) return x >= left && x < left+dw && y >= top && y < top+dh;
     // Inverse-map the logical pixel centre, matching rotated picture drawing.
@@ -2338,58 +2364,43 @@ int World::random_inclusive(int a, int b) {
 
 bool World::calculate(const Command& cmd) {
     const auto& a = cmd.args;
-    const bool range = a.size() == 5 && (a[3] & ~0x700) == 0x10000;
-    const bool range_real = a.size() == 5 && (a[3] & ~0x700) == 0x10002;
-    const bool range_scale = a.size() == 5 && (a[3] & ~1) == 0x13302;
-    const bool range_product = a.size() == 5 && a[3] == 0x12100;
-    if (range || range_real || range_scale || range_product) {
-        // The final argument is an inclusive offset, not a count. Real-mode
-        // scale multiplies every target by the same precomputed fraction;
-        // 0x12100 adds a precomputed product to each destination.
-        if (a[4] < 0 || a[4] >= 10000 || a[0] > std::numeric_limits<int>::max()-a[4]) return false;
-        int result = value(a[1]);
-        const int rhs = value(a[2]);
-        if (range_scale ? rhs == 0 : !range_real && !assign(result,rhs,range_product ? 3 : 1)) return false;
-        const double real_result=double(result)+double(rhs);
-        // Stage all results so an invalid last address or arithmetic overflow
-        // cannot leave the first part of the range modified.
-        std::vector<std::pair<int*,int>> targets;
-        for (int i = 0; i <= a[4]; ++i) {
-            if (a[4] > 0 && string_variable(a[0] + i)) continue; // A0EF75: skip string slots in nonzero range
-            auto* target = variable(a[0]+i);
-            if (!target) {
-                if (i > 0) continue; // Official Game.exe skips out-of-range tail slots in nonzero range
-                return false;
-            }
-            int next = *target;
-            if (range_scale) {
-                double scaled = double(next) * (double(result) / double(rhs));
-                if (a[3] & 1) scaled = std::clamp(scaled, -999999.0, 999999.0);
-                else if (scaled < double(std::numeric_limits<int>::min()) ||
-                         scaled > double(std::numeric_limits<int>::max())) return false;
-                next = int(scaled);
-            } else if (range_real) {
-                // Real-intermediate single range with RHS addition. Keep
-                // arithmetic in double until each target is truncated; the
-                // original engine's inclusive range offset is unchanged.
-                double final=double(next);
-                switch ((a[3] >> 8) & 7) {
-                case 0: final=real_result; break;
-                case 1: final+=real_result; break;
-                case 2: final-=real_result; break;
-                case 3: final*=real_result; break;
-                case 4: if (real_result==0) return false; final/=real_result; break;
-                case 5: if (real_result==0) return false; final=std::fmod(final,real_result); break;
-                case 6: final=std::max(final,real_result); break;
-                case 7: final=std::min(final,real_result); break;
+    if (a.size() == 5 && (a[3] & 0x10000)) {
+        // Variable range uses the same numeric options and operations as
+        // a single target, with the last argument an inclusive offset.
+        // Evaluate operands in sequence (aliases and random references can
+        // change per slot); do not leave partial writes on an invalid command.
+        const int flags = a[3] & ~0x10000;
+        if (a[4] < 0 || a[4] >= 10000 || (a[3] & ~0x1ff7f) ||
+            a[0] > std::numeric_limits<int>::max()-a[4]) return false;
+        const auto previous_rng = rng_state;
+        const auto previous_automatic = check_automatic;
+        std::vector<std::pair<int*,int>> undo;
+        auto rollback = [&] {
+            for (auto it=undo.rbegin();it!=undo.rend();++it) *it->first=it->second;
+            rng_state=previous_rng; check_automatic=previous_automatic;
+        };
+        Command single=cmd;
+        single.args.resize(4);
+        single.args[3]=flags;
+        try {
+            for (int i=0;i<=a[4];++i) {
+                const int slot=a[0]+i;
+                int address=slot;
+                if (flags & 16) {
+                    if (!variable(slot)) { rollback(); return false; }
+                    address=value(slot);
                 }
-                if (!std::isfinite(final) || final < double(std::numeric_limits<int>::min()) ||
-                    final > double(std::numeric_limits<int>::max())) return false;
-                next=int(final);
-            } else if (!assign(next,result,(a[3] >> 8) & 7)) return false;
-            targets.emplace_back(target,next);
-        }
-        for (auto [target,next] : targets) *target = next;
+                if (a[4]>0 && string_variable(address)) continue;
+                auto* dest=variable(address);
+                if (!dest) {
+                    if (i>0 || (flags & 16)) continue;
+                    rollback(); return false;
+                }
+                undo.emplace_back(dest,*dest);
+                single.args[0]=slot;
+                if (!calculate(single)) { rollback();return false; }
+            }
+        } catch (const std::invalid_argument&) { rollback();return false; }
         return true;
     }
     if (a.size() != 4 && a.size() != 7) return false;
@@ -2473,8 +2484,8 @@ bool World::calculate(const Command& cmd) {
             case 0: rhs_val = double(operand) + double(rhs); break;
             case 1: rhs_val = double(operand) - double(rhs); break;
             case 2: rhs_val = double(operand) * double(rhs); break;
-            case 3: if (!rhs) return false; rhs_val = double(operand) / double(rhs); break;
-            case 4: if (!rhs) return false; rhs_val = std::fmod(double(operand), double(rhs)); break;
+            case 3: rhs_val = double(operand) / double(rhs ? rhs : 1); break;
+            case 4: rhs_val = std::fmod(double(operand), double(rhs ? rhs : 1)); break;
             case 5: rhs_val = double(int32_t(uint32_t(operand) & uint32_t(rhs))); break;
             default: return false;
             }
@@ -2485,8 +2496,8 @@ bool World::calculate(const Command& cmd) {
         case 1: out += rhs_val; break;
         case 2: out -= rhs_val; break;
         case 3: out *= rhs_val; break;
-        case 4: if (rhs_val == 0.0) return false; out /= rhs_val; break;
-        case 5: if (rhs_val == 0.0) return false; out = std::fmod(out, rhs_val); break;
+        case 4: out /= (rhs_val != 0.0 ? rhs_val : 1.0); break;
+        case 5: out = std::fmod(out, rhs_val != 0.0 ? rhs_val : 1.0); break;
         case 6: out = std::max(out, rhs_val); break;
         case 7: out = std::min(out, rhs_val); break;
         default: return false;
@@ -2614,7 +2625,7 @@ bool World::loop(const Command& cmd) {
 
 bool World::sound(const Command& cmd, const std::vector<Table>& system) {
     const auto& a = cmd.args;
-    if (a.size() < 4 || a.size() > 8 || sounds.size() >= 32) return false;
+    if (a.size() < 4 || a.size() > 8) return false;
     const auto bits = uint32_t(a[0]);
     const int exec = bits & 15;
     const int kind = (bits >> 4) & 15;
@@ -2623,6 +2634,22 @@ bool World::sound(const Command& cmd, const std::vector<Table>& system) {
     if (exec != 0) return true;
     Sound cue;
     cue.channel = SoundChannel(kind);
+    auto enqueue = [&](Sound value) {
+        // A slow renderer can advance several logical frames at once. The
+        // audio backlog is cosmetic; keep it bounded without stopping the
+        // event VM when a burst exceeds the host's playback capacity.
+        if (sounds.size() >= 32) {
+            auto it=std::find_if(sounds.begin(),sounds.end(),[](const Sound& old) {
+                return old.channel==SoundChannel::effect && !old.file.empty();
+            });
+            if (it==sounds.end()) it=std::find_if(sounds.begin(),sounds.end(),[&](const Sound& old) {
+                return old.channel==value.channel;
+            });
+            if (it==sounds.end()) it=sounds.begin();
+            sounds.erase(it);
+        }
+        sounds.push_back(std::move(value));
+    };
     const bool effect = cue.channel == SoundChannel::effect;
     cue.seek_ms = value(a[3]);
     if (cue.seek_ms < 0 || cue.seek_ms > 36000000) return false;
@@ -2661,7 +2688,7 @@ bool World::sound(const Command& cmd, const std::vector<Table>& system) {
         if (!effect && cue.file.empty()) {
             // A direct BGM/BGS stop carries the same fade as a database stop.
             update_track(false, -1);
-            sounds.push_back(std::move(cue));
+            enqueue(std::move(cue));
             return true;
         }
         cue.volume = value(a[4]);
@@ -2681,7 +2708,7 @@ bool World::sound(const Command& cmd, const std::vector<Table>& system) {
         if (id == -1 || id == 65535) {
             if (effect && cue.seek_ms) return false;
             if (!effect) update_track(false, -1);
-            sounds.push_back(std::move(cue)); // an empty file stops this channel
+            enqueue(std::move(cue)); // an empty file stops this channel
             return true;
         }
         db_id = id;
@@ -2702,7 +2729,7 @@ bool World::sound(const Command& cmd, const std::vector<Table>& system) {
     if (effect && source == 2 && cue.file.empty()) {
         if (cue.fade || cue.seek_ms || cue.pan) return false;
         if (!cue.volume && !cue.pitch) return true;
-        sounds.push_back(std::move(cue));
+        enqueue(std::move(cue));
         return true;
     }
     if (effect && cue.fade && (cue.pan || cue.file.empty())) return false;
@@ -2713,7 +2740,7 @@ bool World::sound(const Command& cmd, const std::vector<Table>& system) {
     cue.volume = std::clamp(cue.volume, 0, 100);
     cue.pan = std::clamp(cue.pan, -255, 255);
     update_track(true, db_id);
-    sounds.push_back(std::move(cue));
+    enqueue(std::move(cue));
     return true;
 }
 
@@ -2945,34 +2972,49 @@ bool World::shop_menu(int result) {
 
 bool World::call_event(const Command& cmd) {
     const auto& a = cmd.args;
-    if (a.size() < 2 || (a[1] & ~0x101f0ff)) return false;
+    if (a.empty() || cmd.route) return false;
     size_t call_depth = 0;
     for (const auto& frame : frames)
         if (frame.call || frame.caller_event) ++call_depth;
     if (call_depth >= max_call_depth) return false;
     uint32_t target_id = 0;
-    bool has_id = false;
     if (cmd.opcode == 210) {
-        const int raw = a[0] >= 1000000 ? value(a[0]) : a[0];
-        // Map calls encode a page index instead of a common argument mask.
-        if (raw >= -1 && raw < 10000 && a.size() == 2) {
-            if (a[1] < 0 || !cmd.texts.empty() || cmd.route) return false;
+        const int raw = value(a[0]);
+        // Map calls use the actual page index, not a common-argument mask.
+        // A negative page selects the currently active page; absent
+        // events/pages do nothing, as in the Windows player.
+        if (raw < 500000) {
+            if (a.size() > 2 || !cmd.texts.empty()) return false;
+            if (raw < -1) return true;
             const auto id = raw == -1 ? event_id : uint32_t(raw);
             const auto& events = place.map.events;
-            auto found = std::find_if(events.begin(),events.end(),
+            const auto found = std::find_if(events.begin(),events.end(),
                                       [id](const Event& e) { return e.id == id; });
-            if (found == events.end() || size_t(a[1]) >= found->pages.size()) return false;
-            Frame child{found->pages[a[1]].commands,0,0};
+            if (found == events.end()) return true;
+            int index = 0;
+            if (a.size() == 2) {
+                // WOLF 3 stores variable page references one slot before
+                // their one-based value; older projects use direct values.
+                if (config.version >= 300) {
+                    if (a[1] == std::numeric_limits<int>::max()) return false;
+                    const int page = value(a[1]+1);
+                    if (page == std::numeric_limits<int>::min()) return false;
+                    index = page-1;
+                } else index = value(a[1]);
+            }
+            const Page* page = index < 0 ? active_page(*found) :
+                size_t(index) < found->pages.size() ? &found->pages[size_t(index)] : nullptr;
+            if (!page || page->commands.empty()) return true;
+            Frame child{page->commands,0,0};
             child.origin_map = place.name;
             child.caller_event = event_id;
             frames.push_back(std::move(child));
             event_id = id;
             return true;
         }
-        if (raw >= 500000 && raw < 600000) {
-            target_id = uint32_t(raw - 500000);
-            has_id = true;
-        } else if (raw >= 600000 && raw < 700000 && !db.common.empty()) {
+        if (raw < 600000) target_id = uint32_t(raw - 500000);
+        else {
+            if (db.common.empty()) return true;
             int64_t current = -1;
             for (auto it = frames.rbegin(); it != frames.rend(); ++it) {
                 if (it->call) { current = int64_t(it->call->id); break; }
@@ -2980,15 +3022,16 @@ bool World::call_event(const Command& cmd) {
             const int64_t idx = std::clamp<int64_t>(current + int64_t(raw) - 600100, 0,
                                                     int64_t(db.common.size()) - 1);
             target_id = uint32_t(idx);
-            has_id = true;
-        } else if (a[0] >= 1000000 && raw >= 0 && raw < 10000) {
-            target_id = uint32_t(raw);
-            has_id = true;
         }
-        if (!has_id) return false;
+    }
+    if (a.size() < 2 || (a[1] & ~0x101f0ff)) return false;
+    std::string called_name;
+    if (cmd.opcode == 300) {
+        if (cmd.texts.empty()) return false;
+        called_name = expand_variables(cmd.texts.front());
     }
     auto match = [&](const Common& c) {
-        if (cmd.opcode == 300) return !cmd.texts.empty() && c.name == cmd.texts.front();
+        if (cmd.opcode == 300) return c.name == called_name;
         return c.id == target_id;
     };
     const size_t count = a[1] & 15;
@@ -2998,31 +3041,14 @@ bool World::call_event(const Command& cmd) {
     if (a.size() != 2 + count + texts + returning || cmd.texts.size() > 1 + texts ||
         (literals >> texts)) return false;
     auto target = std::find_if(db.common.begin(), db.common.end(), match);
-    if (target == db.common.end()) {
-        // Calling a deleted/absent common event by name (op 300) is a no-op in Game.exe.
-        return cmd.opcode == 300 && !cmd.texts.empty() && !cmd.texts.front().empty();
-    }
-    if (target->strings > 5 || target->numeric > 5 || count > 5 || texts > 5) return false;
-    size_t supplied_texts = texts;
-    if (target->strings != 0 && texts > target->strings) {
-        // Older projects can retain an identical trailing variable argument
-        // after the common-event string parameter list shrinks. Ignore only
-        // redundant nonliteral copies of the final declared argument; other
-        // extra strings remain unsupported instead of guessing semantics.
-        const size_t last = target->strings - 1;
-        if (config.version <= 0 || config.version >= 323 || (literals & (1u << last))) return false;
-        for (size_t i=target->strings; i<texts; ++i)
-            if ((literals & (1u << i)) || a[2+count+i] != a[2+count+last]) return false;
-        supplied_texts = target->strings;
-    }
-    // Older named calls can retain trailing literal zeroes after the
-    // signature shrinks. Keep the encoded count for string offsets.
-    size_t supplied = count;
-    if (target->numeric && count > target->numeric) {
-        if (cmd.opcode != 300 || std::any_of(a.begin()+2+target->numeric, a.begin()+2+count,
-                                             [](int n){ return n != 0; })) return false;
-        supplied = target->numeric;
-    }
+    // The editor-declared parameter counts describe its dialog, not the
+    // runtime calling convention. The encoded call can write any of the
+    // five numeric/string parameter slots, even when a later editor change
+    // reduced the declaration. Keep unpassed slots and bound every write.
+    if (count > 5 || texts > 5) return false;
+    if (target == db.common.end()) return true;
+    const size_t supplied = count;
+    const size_t supplied_texts = texts;
     // Only the explicit quest sandbox may substitute the sample shop UI.
     if (sample_quest_preview) {
         for (auto it = frames.rbegin(); it != frames.rend(); ++it) {
@@ -3043,7 +3069,7 @@ bool World::call_event(const Command& cmd) {
     for (size_t i = 0; i < supplied_texts; ++i) {
         if (literals & (1u << i)) {
             if (cmd.texts.size() <= i+1) return false;
-            arg_texts[i] = expand(cmd.texts[i+1]);
+            arg_texts[i] = expand_variables(cmd.texts[i+1]);
         } else {
             const auto* source = string_variable(a[2 + count + i]);
             if (!source) return false;
@@ -3288,7 +3314,9 @@ bool World::database(const Command& cmd) {
     }
     // -2 resets a whole table or a single row, using project defaults by field,
     // not whatever values happened to be in the game when it was loaded.
-    if (!literal && !read && !op && (row == -2 || col == -2)) {
+    // Reset selectors take precedence over stale editor operator/value
+    // fields. The Windows engine resets even when += was left selected.
+    if (!read && (row == -2 || col == -2)) {
         if (t->fields.size() != t->defaults.size()) return false;
         // Legacy CDB scratch rows may be materialized by initializing a
         // not-yet-allocated valid index, just as by a later write.
@@ -3565,6 +3593,8 @@ std::string World::expand_variables(std::string text) {
         if (name == "sysS" && first < 1000) base = 9900000;
         else if (name == "s" && first < 100000) base = 3000000;
         else if (name == "v" && first < 100000) base = 2000000;
+        else if (name.size()==2 && name[0]=='v' && name[1]>='1' && name[1]<='9' && first<100000)
+            base=2000000+100000*(name[1]-'0');
         else if (name == "self" && first < 10) base = 1100000;
         else if (name == "cself" && first < 100) base = 1600000;
         else return {};
@@ -3580,7 +3610,8 @@ std::string World::expand_variables(std::string text) {
         for (size_t i = 0; i < text.size(); ++i) {
             if (text[i] == '[') {
                 size_t start = i;
-                while (start && ((text[start-1] >= 'a' && text[start-1] <= 'z') || text[start-1] == 'S'))
+                while (start && ((text[start-1] >= 'a' && text[start-1] <= 'z') ||
+                    text[start-1] == 'S' || (text[start-1]>='0' && text[start-1]<='9')))
                     --start;
                 const auto name = start && text[start-1] == '\\'
                     ? std::string_view(text).substr(start,i-start) : std::string_view{};

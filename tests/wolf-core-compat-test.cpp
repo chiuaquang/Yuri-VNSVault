@@ -1,6 +1,7 @@
 // Standalone synthetic regression checks for Yuri WOLF compatibility additions.
 // No WOLF Editor program, original game assets, or save data is required.
 #include "world.hpp"
+#include "quad.hpp"
 #include <stdexcept>
 #include <iostream>
 using namespace wolf;
@@ -22,15 +23,42 @@ int main(){try{
     check(t.numbers[0][0]==7&&t.strings[0][0]=="unchanged","Legacy row reset does not alter other rows");
     auto modern=branch({{250,0,{0,100,-2,0,0}}});db_table(modern,319);modern.advance_title(1);check(modern.unsupported==250&&modern.db.state[0].numbers.size()==1,"Modern out-of-range CDB reset remains strict");
     auto bad=branch({{250,0,{0,10000,-2,0,0}}});db_table(bad,222);bad.advance_title(1);check(bad.unsupported==250&&bad.db.state[0].numbers.size()==1,"Legacy CDB row limit prevents unbounded allocation");
-    auto commonCall=[&](int version,int second,unsigned descriptor){
-        auto v=branch({{122,0,{3000000,0},{"sample"}},{210,0,{500001,int(descriptor),3000000,second}}});
-        v.config.version=version;v.db.common.push_back({1,"callee",0,1,-1,{{121,0,{2000000,42,0,0}}}});v.advance_title(1);return v;
+    auto commonCall=[&](int version,int second,unsigned descriptor,std::vector<std::string> literals={}) {
+        auto v=branch({{122,0,{3000000,0},{"sample"}},{122,0,{3000001,0},{"other"}},
+            {210,0,{500001,int(descriptor),3000000,second},std::move(literals)}});
+        v.config.version=version;
+        v.db.common.push_back({1,"callee",0,1,-1,{{122,0,{3000002,1,1600005}},
+            {122,0,{3000003,1,1600006}},{121,0,{2000000,42,0,0}}}});
+        v.advance_title(1);return v;
     };
     auto duplicate=commonCall(222,3000000,0x20);
-    check(!duplicate.unsupported&&duplicate.global_number(0)==42,"Legacy duplicated nonliteral common argument handled without overwriting other locals");
-    auto different=commonCall(222,3000001,0x20);check(different.unsupported==210,"Different excess common argument still rejected");
-    auto literal=commonCall(222,3000000,0x2020);check(literal.unsupported==210,"Excess literal common argument still rejected");
-    auto newer=commonCall(323,3000000,0x20);check(newer.unsupported==210,"Modern common parameter arity remains strict");
+    check(!duplicate.unsupported&&duplicate.global_number(0)==42,"Duplicate encoded string arguments both passed");
+    auto different=commonCall(222,3000001,0x20);
+    check(!different.unsupported&&different.global_number(0)==42,"Encoded second string survives smaller editor declaration");
+    auto literal=commonCall(222,0,0x2020,{"","","raw"});
+    check(!literal.unsupported&&literal.global_number(0)==42,"Literal surplus argument remains a valid encoded slot");
+    auto newer=commonCall(323,3000000,0x20);
+    check(!newer.unsupported&&newer.global_number(0)==42,"Runtime slot count not limited by editor declaration");
+    auto reported=branch({{210,0,{500233,12323,-1,0,0,0,0},{"","",""}}});
+    reported.db.common.push_back({233,"callee",3,1,-1,{{121,0,{2000000,1600000,0,0}},
+        {121,0,{2000001,1600002,0,0}},{122,0,{3000000,1,1600006}}}});
+    reported.config.version=222;reported.advance_title(1);
+    check(!reported.unsupported&&reported.global_number(0)==-1&&reported.global_number(1)==0,
+          "Exact 210 header 12323 with two literal strings enters callee having one declared string");
+    auto moreNumbers=branch({{210,0,{500001,3,7,8,9}}});
+    moreNumbers.db.common.push_back({1,"callee",1,0,-1,{{121,0,{2000000,1600002,0,0}}}});
+    moreNumbers.advance_title(1);
+    check(!moreNumbers.unsupported&&moreNumbers.global_number(0)==9,"All encoded numeric arguments passed despite smaller declaration");
+    auto over=branch({{210,0,{500001,6,1,2,3,4,5,6}}});
+    over.db.common.push_back({1,"callee",5,0,-1,{}});
+    over.advance_title(1);check(over.unsupported==210,"Encoded sixth numeric argument remains rejected");
+    auto missing=branch({{210,0,{500999,0}},{121,0,{2000000,42,0,0}}});
+    missing.advance_title(1);check(!missing.unsupported&&missing.global_number(0)==42,"Absent common follows Windows no-op semantics");
+    auto missingMap=branch({{210,0,{9999,-1}},{121,0,{2000000,42,0,0}}});
+    missingMap.advance_title(1);check(!missingMap.unsupported&&missingMap.global_number(0)==42,"Absent map page does not abort caller");
+    auto named=branch({{122,0,{3000000,0},{"callee"}},{300,0,{0,0},{"\\s[0]"}}});
+    named.db.common.push_back({1,"callee",0,0,-1,{{121,0,{2000000,42,0,0}}}});
+    named.advance_title(1);check(!named.unsupported&&named.global_number(0)==42,"Named call resolves variable placeholder");
     Event boot{1,"boot",0,0,{Page{}}};boot.pages.front().trigger=1;
     boot.pages.front().commands={{99,0},{210,0,{500001,0}},{102,0,{1},{"start"}},{401,0,{2}},{180,1,{1}},{499,0}};
     auto bootTitle=World::title_event(boot,{},{{1,"exit",0,0,-1,{{172,0},{121,0,{2000000,99,0,0}}}}});
@@ -113,6 +141,66 @@ int main(){try{
     check(!measured.unsupported&&measured.global_number(0)==176&&measured.global_number(1)==32&&measured.layers()[0].measured_size()==std::array<int,2>{176,32}&&
           measured.layers()[0].measured_size()[0]==176&&measurements==1,"Picture text dimensions use cached host font metrics");
     set_caption_measurer({});
+    auto rangeMath=branch({{121,0,{2000010,40,0,0}},{121,0,{2000011,60,0,0}},
+        {121,0,{2000010,3,2,0x13302,1}}});
+    rangeMath.advance_title(1);
+    check(!rangeMath.unsupported&&rangeMath.global_number(10)==60&&rangeMath.global_number(11)==90,
+          "Range real scale keeps fractional right-hand operation");
+    auto rangeLiteral=branch({{121,0,{2000000,1234567,0,0x10004,3}}});
+    rangeLiteral.advance_title(1);
+    check(!rangeLiteral.unsupported&&rangeLiteral.global_number(0)==1234567&&rangeLiteral.global_number(3)==1234567,
+          "Range literal flag does not interpret literal as address");
+    auto rangeAlias=branch({{121,0,{2000000,2,0,0}},{121,0,{2000001,4,0,0}},
+        {121,0,{2000000,2000000,0,0x10100,1}}});
+    rangeAlias.advance_title(1);
+    check(!rangeAlias.unsupported&&rangeAlias.global_number(0)==4&&rangeAlias.global_number(1)==8,
+          "Range re-reads source after earlier alias update");
+    auto offline=branch({{122,0,{3000000,0},{"prior"}},{260,0,{0,3000000},{"https://example.invalid",""}},
+        {121,0,{2000000,9000048,0,0}}});
+    offline.advance_title(1);
+    check(!offline.unsupported&&offline.global_number(0)==-1,"Offline network command reports documented failure status");
+    auto frozen=branch({{177,0},{180,0,{3}},{178,0}});
+    frozen.advance_title(1);check(!frozen.unsupported&&frozen.freeze_nonpictures(),"Freeze visual backdrop does not halt VM");
+    frozen.advance_title(4);check(!frozen.unsupported&&!frozen.freeze_nonpictures(),"Resume clears backdrop freeze");
+    auto vars=branch({{121,0,{2900000,1,0,0}},{121,0,{2900001,75,0,0}},
+        {150,0,{32,80,0,1,1,1,255,100,100,100,0},{"ver\\v9[0].\\v9[1]"}}});
+    vars.advance_title(1);
+    check(!vars.unsupported&&vars.layers().size()==1&&vars.layers()[0].text=="ver1.75","Reserve variable markup v1..v9 resolves rather than displaying raw codes");
+    TitlePicture animated;animated.x=100;animated.y=50;animated.scale=100;animated.scale_y=80;
+    animated.pivot_zoom=TitlePicture::PivotZoom{0,4,100,200,20,10};
+    auto midway=animated.pose(2);check(midway.x==140&&midway.y==70&&midway.sx==150&&midway.sy==120,"Picture zoom uses its pivot and scales both axes");
+    animated.pivot_zoom.reset();animated.shake=TitlePicture::Shake{0,2,1,8,4};
+    check(animated.pose(1).x==108&&animated.pose(3).x==100,"Picture shake returns to baseline");
+    animated.shake.reset();animated.pulse=TitlePicture::Pulse{0,2,2,20,-20};
+    check(animated.pose(2).sx==120&&animated.pose(2).sy==60&&animated.pose(5).sx==100,"Picture pulse changes axes independently and rests");
+    animated.auto_pattern=TitlePicture::AutoPattern{0,2,10,1,3};
+    check(animated.pose(0).pattern==1&&animated.pose(4).pattern==3&&animated.pose(6).pattern==2&&animated.pose(8).pattern==1,"Auto pattern ping-pong traverses actual cells");
+    animated.auto_pattern=TitlePicture::AutoPattern{0,2,8,1,3};
+    check(animated.pose(12).pattern==3,"One-shot pattern remains at last cell, as measured in legacy runtime");
+    std::vector<Command> audioBurst;
+    for(int j=0;j<64;++j)audioBurst.push_back({140,0,{0x2000020,0,0,0,100,100},{"SE/test.ogg"}});
+    audioBurst.push_back({121,0,{2000000,42,0,0}});
+    auto queuedAudio=branch(std::move(audioBurst));queuedAudio.advance_title(1);
+    check(!queuedAudio.unsupported&&queuedAudio.global_number(0)==42&&queuedAudio.sounds.size()<=32,
+          "Large audio burst remains bounded without halting gameplay");
+    auto zeroDiv=branch({{121,0,{2000000,5,0,0}},
+                         {121,0,{2000000,9,0,12554}},
+                         {121,0,{2000001,11,0,0x4002}}});
+    zeroDiv.advance_title(1);
+    check(!zeroDiv.unsupported&&zeroDiv.global_number(0)==14&&zeroDiv.global_number(1)==0,
+          "Legacy real 121 divide/mod zero uses documented divisor one");
+    auto staleReset=branch({{250,0,{0,-2,0,16,0}}});db_table(staleReset,222);staleReset.advance_title(1);
+    check(!staleReset.unsupported&&staleReset.db.state[0].numbers[0][0]==42&&staleReset.db.state[0].strings[0][0].empty(),
+          "Whole-table reset selector overrides stale += operator (actual legacy 250 shape)");
+    auto warp=branch({{122,0,{3000000,0},{"test.png"}},
+        {150,0,{0x4301010,5,0,1,1,1,255,10,20,100,0,3000000,0x2000000,0,0,100,100,100,100,110,20,10,100,110,100}}});
+    warp.advance_title(1);
+    check(!warp.unsupported&&warp.layers().size()==1&&warp.layers()[0].free_transform&&
+          warp.layers()[0].corners[1]==std::array<int,2>{110,20}&&warp.layers()[0].corners[3]==std::array<int,2>{110,100},
+          "Legacy 25-argument free-transform Show accepts independent Y zoom and correct corners");
+    QuadSampler quad(warp.layers()[0].transformed_corners(warp.title_frame()));
+    auto center=quad.sample(60,60);
+    check(center&&std::abs(center->u-.5)<1e-7&&std::abs(center->v-.5)<1e-7&&!quad.sample(0,0),"Quad texture coordinates and outside hit test work");
     NativeSaveEnvelope oversized{};oversized.header[8]=3;oversized.header[6]=85;oversized.version=158;oversized.identity="synthetic";oversized.snapshot.resize(16*1024*1024);
     bool blocked=false;try{(void)encode_native_save(oversized);}catch(const std::runtime_error& e){blocked=std::string(e.what()).find("size bound")!=std::string::npos;}
     check(blocked,"Oversized native save conversion rejected before output allocation");

@@ -225,7 +225,7 @@ jobs:
       - name: Verify simulated Android controls and language selectors
         run: |
           chmod +x gradlew
-          timeout 12m ./gradlew --no-daemon --console=plain :testReleaseUnitTest --tests 'yuri.vnsvault.vn.ReleaseUpdateUiTest' --tests 'yuri.vnsvault.vn.UpdateNotificationJobTest' --tests 'yuri.vnsvault.vn.RgssAssistUiTest' --tests 'yuri.vnsvault.vn.WorkshopProgressUiTest' --tests 'yuri.vnsvault.vn.NativeExportUiTest' --tests 'yuri.vnsvault.vn.GameSaveExportUiTest'
+          timeout 12m ./gradlew --no-daemon --console=plain :testReleaseUnitTest --tests 'yuri.vnsvault.vn.ReleaseUpdateUiTest' --tests 'yuri.vnsvault.vn.UpdateNotificationJobTest' --tests 'yuri.vnsvault.vn.RgssAssistUiTest' --tests 'yuri.vnsvault.vn.WorkshopProgressUiTest' --tests 'yuri.vnsvault.vn.NativeExportUiTest' --tests 'yuri.vnsvault.vn.GameSaveExportUiTest' --tests 'yuri.vnsvault.vn.LibraryRemovalUiTest'
       - name: Print precise failing test messages
         if: failure()
         run: |

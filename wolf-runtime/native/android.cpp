@@ -1,6 +1,7 @@
 #include "map_scene.hpp"
 #include "utf16_utf8.hpp"
 #include "byte_lru.hpp"
+#include "quad.hpp"
 #include <jni.h>
 #include <android/bitmap.h>
 #include <android/log.h>
@@ -394,7 +395,8 @@ struct Buffer {
             throw std::runtime_error("Cannot draw into bitmap");
         pixels = static_cast<uint32_t*>(dst);
         stride = int(info.stride / 4);
-        for (int y = 0; y < height; ++y) std::fill_n(pixels + stride*y, width, 0xff140e08u);
+        // Session decides whether this frame starts from a previous
+        // captured backdrop (command 177) or an ordinary cleared bitmap.
     }
     ~Buffer() { AndroidBitmap_unlockPixels(env, bitmap); }
 };
@@ -886,7 +888,27 @@ struct Session {
 
     std::vector<int> layer_columns;
     std::vector<uint32_t> layer_row;
-    bool draw_layers(Buffer& screen, int tick, json& out, const World* vm) {
+    std::vector<uint32_t> frozen_backdrop;
+    bool previous_frame_valid=false;
+    bool prepare_backdrop(Buffer& screen,const World* current) {
+        const bool freeze=current && current->freeze_nonpictures();
+        const size_t count=size_t(screen.width)*screen.height;
+        if (freeze && frozen_backdrop.empty() && previous_frame_valid) {
+            frozen_backdrop.resize(count);
+            for(int y=0;y<screen.height;++y)
+                std::copy_n(screen.pixels+y*screen.stride,screen.width,frozen_backdrop.data()+size_t(y)*screen.width);
+        }
+        if (!freeze) frozen_backdrop.clear();
+        if (freeze && frozen_backdrop.size()==count) {
+            for(int y=0;y<screen.height;++y)
+                std::copy_n(frozen_backdrop.data()+size_t(y)*screen.width,screen.width,screen.pixels+y*screen.stride);
+            return true;
+        }
+        for(int y=0;y<screen.height;++y)
+            std::fill_n(screen.pixels+y*screen.stride,screen.width,0xff140e08u);
+        return false;
+    }
+    bool draw_layers(Buffer& screen, int tick, json& out, const World* vm, bool preserved=false) {
         const auto& config = title.startup;
         const int width = screen.width, height = screen.height;
         // Buffer is always at the game's logical resolution. Clip only the
@@ -894,7 +916,7 @@ struct Session {
         const auto clip_x = [width](int64_t x) { return int(std::clamp<int64_t>(x,0,width)); };
         const auto clip_y = [height](int64_t y) { return int(std::clamp<int64_t>(y,0,height)); };
         bool active = tick < title.menu_frame;
-        if (!vm || !vm->on_map()) {
+        if (!preserved && (!vm || !vm->on_map())) {
             for (int y = 0; y < height; ++y)
                 std::fill_n(screen.pixels + y * screen.stride, width, 0xff000000u);
         }
@@ -926,7 +948,8 @@ struct Session {
         const int frame = vm ? vm->title_frame() : tick;
         for (const auto& spec : vm ? vm->layers() : title.initial_pictures) {
             if (!fog_drawn && spec.id >= 0) { draw_fog(); fog_drawn = true; }
-            if (frame < spec.start || spec.scale <= 0 || spec.scale_y <= 0) continue;
+            const auto pose=spec.pose(frame);
+            if (frame < spec.start || (!spec.free_transform && (pose.sx <= 0 || pose.sy <= 0))) continue;
             const int opacity = spec.alpha(frame);
             active |= frame - spec.start < spec.duration || spec.color_animated(frame);
             const auto tone=spec.effective_tone(frame);
@@ -939,11 +962,11 @@ struct Session {
                 const auto proc = parse_procedural_window(spec.file);
                 if (proc.kind == ProceduralWindow::Kind::none) continue;
                 const int sw = spec.window_width, sh = spec.window_height;
-                const int64_t dw = std::max<int64_t>(1, int64_t(sw)*spec.scale/100);
-                const int64_t dh = std::max<int64_t>(1, int64_t(sh)*spec.scale_y/100);
+                const int64_t dw = std::max<int64_t>(1, int64_t(sw)*pose.sx/100);
+                const int64_t dh = std::max<int64_t>(1, int64_t(sh)*pose.sy/100);
                 const auto offset = vm && spec.linked ? vm->camera_origin() : Point{};
-                const int64_t left = int64_t(spec.x) + spec.offset_x - offset.x - (spec.anchor == 1 ? dw/2 : spec.anchor == 3 || spec.anchor == 4 ? dw : 0);
-                const int64_t top = int64_t(spec.y) + spec.offset_y - offset.y - (spec.anchor == 1 ? dh/2 : spec.anchor == 2 || spec.anchor == 4 ? dh : 0);
+                const int64_t left = int64_t(pose.x) - offset.x - (spec.anchor == 1 ? dw/2 : spec.anchor == 3 || spec.anchor == 4 ? dw : 0);
+                const int64_t top = int64_t(pose.y) - offset.y - (spec.anchor == 1 ? dh/2 : spec.anchor == 2 || spec.anchor == 4 ? dh : 0);
                 const int x0 = clip_x(left), x1 = clip_x(left+dw);
                 const int y0 = clip_y(top), y1 = clip_y(top+dh);
                 if (!opacity || x0 == x1 || y0 == y1) continue;
@@ -1040,13 +1063,33 @@ struct Session {
                 horizontal.emplace(image.w,sw);
                 vertical.emplace(image.h,sh);
             }
-            const int u = ((spec.pattern-1) % spec.columns) * sw;
-            const int v = ((spec.pattern-1) / spec.columns % spec.rows) * sh;
-            const int64_t dw = std::max<int64_t>(1, int64_t(sw)*spec.scale/100);
-            const int64_t dh = std::max<int64_t>(1, int64_t(sh)*spec.scale_y/100);
+            if (pose.pattern<=0) continue;
+            const int64_t cells=int64_t(spec.columns)*spec.rows;
+            const int cell=int(std::min<int64_t>(pose.pattern,cells)-1);
+            const int u = (cell % spec.columns) * sw;
+            const int v = (cell / spec.columns % spec.rows) * sh;
+            const int64_t dw = std::max<int64_t>(1, int64_t(sw)*pose.sx/100);
+            const int64_t dh = std::max<int64_t>(1, int64_t(sh)*pose.sy/100);
             const auto offset = vm && spec.linked ? vm->camera_origin() : Point{};
-            const int64_t left = int64_t(spec.x) + spec.offset_x - offset.x - (spec.anchor == 1 ? dw/2 : spec.anchor == 3 || spec.anchor == 4 ? dw : 0);
-            const int64_t top = int64_t(spec.y) + spec.offset_y - offset.y - (spec.anchor == 1 ? dh/2 : spec.anchor == 2 || spec.anchor == 4 ? dh : 0);
+            const int64_t left = int64_t(pose.x) - offset.x - (spec.anchor == 1 ? dw/2 : spec.anchor == 3 || spec.anchor == 4 ? dw : 0);
+            const int64_t top = int64_t(pose.y) - offset.y - (spec.anchor == 1 ? dh/2 : spec.anchor == 2 || spec.anchor == 4 ? dh : 0);
+            if (spec.free_transform && !window) {
+                auto points=spec.transformed_corners(frame);
+                for(auto& p:points){p[0]-=offset.x;p[1]-=offset.y;}
+                int min_x=points[0][0],max_x=min_x,min_y=points[0][1],max_y=min_y;
+                for(auto& p:points){min_x=std::min(min_x,p[0]);max_x=std::max(max_x,p[0]);min_y=std::min(min_y,p[1]);max_y=std::max(max_y,p[1]);}
+                const QuadSampler sampler(points);
+                const BlendLut lut(opacity,tone);
+                for(int y=clip_y(min_y);y<clip_y(max_y);++y) {
+                    auto* row=screen.pixels+y*screen.stride;
+                    for(int x=clip_x(min_x);x<clip_x(max_x);++x) if(auto uv=sampler.sample(x+.5,y+.5)) {
+                        const int sx=u+std::min(sw-1,int(uv->u*sw));
+                        const int sy=v+std::min(sh-1,int(uv->v*sh));
+                        blend_lut(row[x],image.pixels[size_t(sy)*image.w+sx],spec.blend,lut);
+                    }
+                }
+                continue;
+            }
             if (spec.angle) {
                 // Inverse map pixel centres inside the rotated quad's tight bounding box.
                 const double radians = (spec.angle % 3600) * std::numbers::pi / 1800;
@@ -1292,6 +1335,7 @@ struct Session {
             checkpoint.reset();
 #endif
             prepare_title();
+            frozen_backdrop.clear();previous_frame_valid=false;
             started = now;
             tick = chosen_at = 0;
             intro = title_sound = 0;
@@ -1312,12 +1356,14 @@ struct Session {
                 branch.reset();
             }
         }
+        const World* backdrop_vm=scene ? &scene->world : opening ? &*opening : menu.get();
+        const bool preserved=prepare_backdrop(screen,backdrop_vm);
         if (scene) {
             auto& w = scene->world;
 #ifdef WOLF_PERF_LOG
             const auto t_map0 = std::chrono::steady_clock::now();
 #endif
-            scene->draw(screen, now);
+            if (!preserved) scene->draw(screen, now);
 #ifdef WOLF_PERF_LOG
             const auto t_map1 = std::chrono::steady_clock::now();
             perf.map_us += std::chrono::duration_cast<std::chrono::microseconds>(t_map1 - t_map0).count();
@@ -1337,7 +1383,7 @@ struct Session {
 #ifdef WOLF_PERF_LOG
             const auto t_pic0 = std::chrono::steady_clock::now();
 #endif
-            const bool layers = w.continuous() && draw_layers(screen, tick, out, &w);
+            const bool layers = w.continuous() && draw_layers(screen, tick, out, &w, preserved);
 #ifdef WOLF_PERF_LOG
             const auto t_pic1 = std::chrono::steady_clock::now();
             perf.pic_us += std::chrono::duration_cast<std::chrono::microseconds>(t_pic1 - t_pic0).count();
@@ -1372,7 +1418,7 @@ struct Session {
             w.sounds.clear();
         } else {
             const World* current = opening ? &*opening : menu.get();
-            out["active"] = draw_layers(screen, tick, out, current) || menu ||
+            out["active"] = draw_layers(screen, tick, out, current, preserved) || menu ||
                             (opening && !opening->unsupported) || (!branch && title_sound < title.sounds.size());
             if (current) {
                 if (current->is_holding_black()) AndroidScene::apply_tone(screen, {0, 0, 0});
@@ -1471,6 +1517,7 @@ struct Session {
         }
         if (const World* input = vm ? vm : menu.get(); input && input->pending_pointer_input())
             out["active"] = true;
+        previous_frame_valid=true;
         return out;
     }
 };
