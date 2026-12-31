@@ -80,6 +80,9 @@ struct World {
     bool freeze_nonpictures() const { return scene_frozen; }
     Title restart_title() &&;
     uint32_t unsupported = 0;
+    // Numeric execution checkpoint only; no operands or dialogue retained.
+    struct CommandLocation { uint32_t owner=0, opcode=0; size_t pc=0; };
+    CommandLocation last_command{};
     std::vector<Sound> sounds;
     std::map<int, TextPicture> pictures;
     Effects effects;
