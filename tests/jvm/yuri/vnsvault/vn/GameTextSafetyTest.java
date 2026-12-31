@@ -38,6 +38,13 @@ public class GameTextSafetyTest {
         ok(!TranslationCore.valid(easyTerm,"%S gây %V sát thương lên %O."),"EasyRPG rejects a missing native format token");
         String easyMasked=ProtectedTranslation.mask(Collections.singletonList(easyTerm)).inputs.get(0);
         ok(!easyMasked.contains("%S")&&!easyMasked.contains("%V")&&!easyMasked.contains("%U")&&!easyMasked.contains("%O"),"No native EasyRPG format token sent to model");
+        String dynamic="<value1> points distributed\nto everyone.";
+        String dynamicResult="Đã chia <value1> điểm\ncho mọi người.";
+        ProtectedTranslation.Batch dynamicMask=ProtectedTranslation.mask(Collections.singletonList(dynamic));
+        ok(!dynamicMask.inputs.get(0).contains("<value1>")&&!dynamicMask.inputs.get(0).contains("\n"),"DText numeric template and newline are masked before provider");
+        String dynamicResponse="Đã chia ⟦YURI_PH0_0⟧ điểm⟦YURI_PH0_1⟧cho mọi người.";
+        ok(dynamicMask.restore(Collections.singletonList(dynamicResponse)).get(0).equals(dynamicResult)&&TranslationCore.valid(dynamic,dynamicResult),"DText provider restore preserves numeric template and exact multiline layout");
+        ok(!TranslationCore.valid(dynamic,dynamicResult.replace("<value1>","<value2>"))&&dynamicMask.restore(Collections.singletonList(dynamicResponse.replace("⟦YURI_PH0_0⟧",""))).get(0).isEmpty(),"DText rejects lost or changed numeric placeholder");
         String source="Find 【T01】 B1F, [player_name].\\C[27]\r\nThen open img/pictures/door.png.";
         String translated="Tìm 【T01】 B1F, [player_name].\\C[27]\r\nSau đó mở img/pictures/door.png.";
         ok(TranslationCore.valid(source,translated),"Preserve map marker, floor, actor variable, control code, file path and exact newline");

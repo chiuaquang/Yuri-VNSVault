@@ -11,6 +11,7 @@ if(window.__YuriLive)return;
 var assist=window.TsumigeyaAssist, enabled=false, generation=0, running=false, timer=0;
 var queue=new Map(),cooldown=new Map(),windows=new Set(),localCache=new Map(),localTargets=new Set(),waitLimit=8000,overlay=null;
 var recent=new Map(),manual=new Map(),executing=null,activeTexts=[],activeChoices=[],activeSpeaker="",refreshPending=false;
+var dynamicSprites=new Map(),pendingDText=null,dynamicRefresh=false,pictureRenderer=null,customRenderer=null;
 function hud(text,keep){
  if(typeof document==='undefined'||!document.body)return;
  if(!overlay){overlay=document.createElement('div');overlay.id='yuri-live-status';overlay.style.cssText='position:fixed;z-index:2147483000;top:6px;left:50%;transform:translateX(-50%);max-width:92vw;color:white;background:rgba(45,30,50,.90);border:1px solid #db5985;border-radius:9px;padding:6px 10px;font:14px sans-serif;white-space:pre-wrap;text-align:center;pointer-events:none;display:none';document.body.appendChild(overlay);}
@@ -114,7 +115,7 @@ function refreshCurrent(msg){
  msg.pause=false;msg.startMessage();msg._showFast=true;
 }
 function dictionaryChanged(){
- refreshPending=true;
+ refreshPending=true;scheduleDynamicRefresh();
  try{var scene=window.SceneManager&&SceneManager._scene;refreshCurrent(scene&&scene._messageWindow);}catch(_){}
 }
 function isMessage(w){return (window.Window_Message&&w instanceof Window_Message)||(window.Window_ChoiceList&&w instanceof Window_ChoiceList)||(window.Window_ScrollText&&w instanceof Window_ScrollText);}
@@ -208,8 +209,174 @@ function substitute(){
  if(gameMode()!=='translated'||!window.$gameMessage)return;
  try{var tx=$gameMessage._texts||[];for(var i=0;i<tx.length;i++){var tr=displayKnown(tx[i]);if(tr!==null)tx[i]=tr;}var ch=$gameMessage._choices||[];for(var j=0;j<ch.length;j++){var c=displayKnown(ch[j]);if(c!==null)ch[j]=c;}}catch(_){}
 }
+// DTextPicture-like plugins measure/draw individual glyphs from a prebuilt
+// visual string. Translate that full logical text before the two rendering
+// passes, not setDTextPicture/plugin commands (which also feed game/save state).
+function glyph(t){return /^\P{M}\p{M}*$/u.test(t);}
+function sameNumbers(a,b){return JSON.stringify(a.match(/\d+(?:[.,]\d+)*/g)||[])===JSON.stringify(b.match(/\d+(?:[.,]\d+)*/g)||[]);}
+function dynamicSpan(span,request,units,allowSingle){
+ var match=/^([ \t\r\n]*)([\s\S]*?)([ \t\r\n]*)$/.exec(span),core=match&&match[2];
+ if(!core||glyph(core)&&!allowSingle||!useful(core))return span;
+ var direct=displayKnown(core),key=core,numbers=[],result=null;
+ // Reuse already translated individual lines when the whole block is not
+ // saved; preserve original separators and request only missing lines.
+ if(direct===null&&/[\r\n]/.test(core)){
+  var rows=core.split(/(\r\n|\r|\n)/);
+  if(rows.some(function(row,i){return i%2===0&&displayKnown(row.trim())!==null&&row.trim();}))
+   return match[1]+rows.map(function(row,i){return i%2===0?dynamicSpan(row,request,units,false):row;}).join('')+match[3];
+ }
+ if(direct!==null&&typeof direct==='string'&&sameNumbers(core,direct)&&(!assist||!assist.safePair||assist.safePair(core,direct)))result=direct;
+ if(result===null&&!/%\d+|<value\d*>/i.test(core)){
+  // Stable tokens prevent changing counters from flooding the provider and
+  // preserve exact displayed values even when a translated word moves.
+  key=core.replace(/(^|[^\p{L}\p{N}_])(\d+(?:[.,]\d+)*)(?=$|[^\p{L}\p{N}_])/gu,function(_,prefix,num){numbers.push(num);return prefix+'<value'+numbers.length+'>';});
+  if(numbers.length>16){numbers=[];key=core;}
+  if(numbers.length){
+   var template=displayKnown(key);
+   if(typeof template==='string'&&(!assist||!assist.safePair||assist.safePair(key,template))&&
+    JSON.stringify(template.match(/<value\d+>/g)||[])===JSON.stringify(key.match(/<value\d+>/g)||[])){
+    var restored=template.replace(/<value(\d+)>/g,function(_,n){return numbers[Number(n)-1];});
+    if(sameNumbers(core,restored))result=restored;
+   }
+  }
+ }
+ if(units)units.push({source:key,known:result!==null,applied:result!==null&&result!==core});
+ if(result===null&&request){
+  if(assist&&assist.translate)assist.translate(key,false,true); // collect workshop misses too
+  if(enabled&&useful(key)&&known(key)===null)enqueue(key,false);
+ }
+ if(request)remember(key,result===null?exact(key):(numbers.length?exact(key):result));
+ return result===null?span:match[1]+result+match[3];
+}
+function resolveDynamic(value,request,units){
+ if(typeof value!=='string'||value.length>4096||gameMode()==='original')return value;
+ // Converted MV escape sequences contain control characters, not literal
+ // backslashes. Keep these bytes outside both the dictionary/provider and the
+ // translated spans; preserve exact original newline/space boundaries.
+ var control=/\x1b(?:[A-Za-z]+(?:\[[^\]\r\n]*\]|<[^<>\r\n]*>)?|[{}.!|><^$\\])/g,parts=[],cursor=0,m;
+ // Unknown control sequences are never submitted or replaced. Check before
+ // queueing any segment, including C0 bytes except ordinary whitespace.
+ var visible=value.replace(control,'');
+ if(/[\x00-\x08\x0b\x0c\x0e-\x1f]/.test(visible))return value;
+ // Only an explicitly complete DText CJK label, such as a single status
+ // ideograph, is a translation unit. Raw Bitmap glyphs and color-split
+ // one-glyph fragments stay untouched. The selected pair still controls
+ // dictionary/provider source language eligibility.
+ var whole=visible.trim(),allowSingle=glyph(whole)&&/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(whole);
+ while((m=control.exec(value))!==null){
+  if(m.index>cursor)parts.push(dynamicSpan(value.slice(cursor,m.index),request,units,allowSingle));
+  parts.push(m[0]);cursor=m.index+m[0].length;
+ }
+ if(cursor<value.length)parts.push(dynamicSpan(value.slice(cursor),request,units,allowSingle));
+ return parts.join('');
+}
+function dTextInfo(info){return info&&typeof info.value==='string'&&typeof info.originalValue==='string'&&info.value.length<=4096;}
+function rawDynamic(fn){return assist&&assist.withRawRender?assist.withRawRender(fn):fn();}
+function methodSource(fn){return typeof fn==='function'?Function.prototype.toString.call(fn):'';}
+function pictureContract(proto){
+ if(!proto)return false;
+ var make=methodSource(proto.makeDynamicBitmap),process=methodSource(proto._processText);
+ return /this\.dTextInfo\b/.test(make)&&/this\._processText\s*\(/.test(make)&&/new\s+Bitmap\s*\(/.test(make)&&
+        /this\.dTextInfo\.value\b/.test(process)&&typeof proto._processCharacter==='function'&&typeof proto._processNewLine==='function';
+}
+function customContract(proto){
+ if(!proto)return false;
+ var make=methodSource(proto.makeDynamicBitmap),process=methodSource(proto._processText),load=methodSource(proto.loadBitmap);
+ // Modified DTextPicture sprite constructors may store the current info in a
+ // lexical variable instead of this.dTextInfo. Match the renderer contract,
+ // not the game or plugin filename. The reference is returned by the getter.
+ var m=/resetFontSettings\(\s*([A-Za-z_$][\w$]*)\s*\)/.exec(make);
+ return m&&/this\._processText\s*\(/.test(make)&&/new\s+Bitmap\s*\(/.test(make)&&
+  new RegExp('\\b'+m[1].replace(/\$/g,'\\$')+'\\.value\\b').test(process)&&load.indexOf(m[1])>=0&&
+  typeof proto._processCharacter==='function'&&typeof proto._processNewLine==='function'?m[1]:null;
+}
+function rememberDynamic(sprite,info,rendered,kind,units){
+ if(!sprite.bitmap||(!units.length&&(gameMode()!=='original'||!useful(info.value.replace(/\x1b(?:[A-Za-z]+(?:\[[^\]\r\n]*\])?|[{}.!|><^$\\])/g,'')))))return;
+ dynamicSprites.delete(sprite);dynamicSprites.set(sprite,{info:info,value:info.value,rendered:rendered,kind:kind,bitmap:sprite.bitmap,ownedBitmap:null,units:units,mode:gameMode(),requested:enabled});
+ while(dynamicSprites.size>96)dynamicSprites.delete(dynamicSprites.keys().next().value);
+}
+function renderInitial(sprite,orig,args,info,kind){
+ if(!dTextInfo(info))return orig.apply(sprite,args);
+ var property=Object.getOwnPropertyDescriptor(info,'value');if(!property||!property.writable)return orig.apply(sprite,args);
+ var units=[],source=info.value,rendered=resolveDynamic(source,true,units),result;
+ // Only the temporary renderer view changes, even on exceptions. Preserve
+ // originalValue/value used by plugin equality tests, realtime vars and saves.
+ try{info.value=rendered;result=rawDynamic(function(){return orig.apply(sprite,args);});}
+ finally{info.value=source;}
+ rememberDynamic(sprite,info,rendered,kind,units);return result;
+}
+function installDynamic(){
+ var screen=window.Game_Screen&&Game_Screen.prototype,picture=window.Sprite_Picture&&Sprite_Picture.prototype,custom=window.NSprite&&NSprite.prototype;
+ if(screen&&typeof screen.getDTextPictureInfo==='function'&&!screen.getDTextPictureInfo._yuriLive){
+  wrap(screen,'getDTextPictureInfo',function(orig,args){
+   var info=orig.apply(this,args);if(dTextInfo(info)){
+    pendingDText=info;Promise.resolve().then(function(){if(pendingDText===info)pendingDText=null;});
+   }return info;
+  });
+ }
+ if(!pictureRenderer&&pictureContract(picture)){
+  pictureRenderer={make:picture.makeDynamicBitmap,proto:picture};
+  wrap(picture,'makeDynamicBitmap',function(orig,args){if(pendingDText===this.dTextInfo)pendingDText=null;return renderInitial(this,orig,args,this.dTextInfo,'picture');});
+ }
+ var customSymbol=customContract(custom);
+ if(!customRenderer&&customSymbol){
+  customRenderer={proto:custom,symbol:customSymbol};
+  wrap(custom,'makeDynamicBitmap',function(orig,args){var info=pendingDText;pendingDText=null;return renderInitial(this,orig,args,info,'custom');});
+ }
+}
+function dynamicAttached(sprite,entry){return !!(sprite&&sprite.parent&&!sprite.destroyed&&!sprite._destroyed&&sprite.bitmap===entry.bitmap&&sprite.dTextInfo===entry.info&&entry.info.value===entry.value);}
+function scratchDynamic(sprite,entry,rendered){
+ if(!pictureRenderer)return null;
+ // Detached render-only native bitmap generation. Never replay the battle
+ // message, plugin command, sprite creation/deletion, sounds, or timers.
+ // Retain the actual frame/window object and cursor. The native plugin's
+ // updateFrameWindow/adjustScaleFrameWindow sizes it to the new bitmap.
+ // Do not create an orphan frame on a detached renderer.
+ var info=Object.assign({},entry.info,{value:rendered,windowFrame:false}),base=pictureRenderer.proto,
+  ext=entry.kind==='custom'&&customRenderer?customRenderer.proto:base,scratch={dTextInfo:info,_frameWindow:null,
+   DText_NRZureX:sprite.DText_NRZureX,DText_NRZureY:sprite.DText_NRZureY};
+ var methods=['_processText','_processNewLine','_processCharacter','_processDrawIcon','applyTextDecoration'];
+ for(var i=0;i<methods.length;i++){
+  var name=methods[i],fn=(name==='_processText'||name==='_processNewLine'?base[name]:ext[name]);
+  if(typeof fn!=='function'||(entry.kind==='custom'&&customRenderer&&new RegExp('(?:^|[^\\w$])'+customRenderer.symbol.replace(/\$/g,'\\$')+'(?![\\w$])').test(methodSource(fn))))return null;scratch[name]=fn;
+ }
+ try{rawDynamic(function(){pictureRenderer.make.call(scratch);});return scratch.bitmap||null;}
+ catch(e){disposeOwnedBitmap(scratch.bitmap);throw e;}
+}
+function disposeOwnedBitmap(bitmap){
+ // Only bitmaps constructed on the detached scratch renderer are ours.
+ // Never destroy a game's original bitmap or a matching shared ImageManager
+ // texture. MV Bitmap has no public destroy(); release our existing private
+ // BaseTexture when present, without invoking a lazy texture getter.
+ if(!bitmap)return;
+ try{if(typeof bitmap.destroy==='function')bitmap.destroy();else if(bitmap._baseTexture&&typeof bitmap._baseTexture.destroy==='function')bitmap._baseTexture.destroy();}catch(_){}
+}
+function refreshDynamic(){
+ dynamicSprites.forEach(function(entry,sprite){
+  if(!dynamicAttached(sprite,entry)){dynamicSprites.delete(sprite);return;}
+  if(sprite.visible===false)return;
+  try{
+   var mode=gameMode(),request=mode!=='original'&&enabled&&(!entry.requested||entry.mode!==mode);
+   var units=[],rendered=resolveDynamic(entry.value,request,units);entry.mode=mode;if(request)entry.requested=true;
+   if(rendered===entry.rendered){if(gameMode()!=='original')entry.units=units;return;}
+   var bitmap=scratchDynamic(sprite,entry,rendered);
+   if(!bitmap)return;
+   if(!dynamicAttached(sprite,entry)){disposeOwnedBitmap(bitmap);return;}
+   var prior=entry.bitmap,owned=entry.ownedBitmap===prior;
+   try{sprite.bitmap=bitmap;}catch(e){if(sprite.bitmap!==bitmap)disposeOwnedBitmap(bitmap);throw e;}
+   if(sprite.bitmap!==bitmap){disposeOwnedBitmap(bitmap);return;}
+   entry.bitmap=bitmap;entry.ownedBitmap=bitmap;entry.rendered=rendered;entry.units=units;
+   if(owned&&prior!==bitmap)disposeOwnedBitmap(prior);
+  }catch(_){} // original sprite/bitmap remains intact on missing renderer
+ });
+}
+function scheduleDynamicRefresh(){
+ if(dynamicRefresh||!dynamicSprites.size)return;dynamicRefresh=true;
+ Promise.resolve().then(function(){dynamicRefresh=false;refreshDynamic();});
+}
 function install(){
  if(!window.Game_Interpreter||!window.Window_Base||!window.Game_Message)return false;
+ installDynamic();
  [101,102,105].forEach(function(kind){wrap(Game_Interpreter.prototype,'command'+kind,function(orig,args){
    try{if(enabled&&window.$gameMessage&&!$gameMessage.isBusy()&&wait(this,collect(this,kind)))return false;}catch(_){}
    return executeOriginal(this,kind,orig,args);
@@ -238,6 +405,11 @@ function install(){
  if(window.Window_Message){wrap(Window_Message.prototype,'startMessage',function(orig,args){substitute();return orig.apply(this,args);});wrap(Window_Message.prototype,'update',function(orig,args){var result=orig.apply(this,args);try{refreshCurrent(this);}catch(_){}return result;});}
  if(window.Window_ChoiceList)wrap(Window_ChoiceList.prototype,'start',function(orig,args){substitute();return orig.apply(this,args);});
  if(window.Window_ScrollText)wrap(Window_ScrollText.prototype,'startMessage',function(orig,args){substitute();return orig.apply(this,args);});
+ if(window.Bitmap)wrap(Bitmap.prototype,'drawText',function(orig,args){
+  var t=args[0];if(assist&&assist.isRawRender&&assist.isRawRender()||typeof t!=='string'||glyph(t)||gameMode()!=='translated')return orig.apply(this,args);
+  var tr=displayKnown(t);if(tr!==null){var a=Array.prototype.slice.call(args);a[0]=tr;return renderResolved(this,orig,a);}
+  if(enabled&&useful(t)){remember(t,exact(t));enqueue(t,false);}return orig.apply(this,args);
+ });
  ['drawText','drawTextEx'].forEach(function(name){wrap(Window_Base.prototype,name,function(orig,args){
   if(assist&&assist.isRawRender&&assist.isRawRender())return orig.apply(this,args);
   var a=Array.prototype.slice.call(args),t=a[0];if(gameMode()==='translated'&&typeof t==='string'){var tr=displayKnown(t);if(tr!==null){a[0]=tr;return renderResolved(this,orig,a);}else if(enabled&&useful(t)&&!isMessage(this)){windows.add(this);enqueue(t,false);}}
@@ -247,7 +419,7 @@ function install(){
 }
 function setEnabled(on){
  generation++;queue.forEach(function(q){q.resolve(q.text);});queue.clear();windows.clear();cooldown.clear();running=false;clearTimeout(timer);timer=0;enabled=!!on;
- if(enabled){assist=window.TsumigeyaAssist||assist;if(assist&&assist.enableTranslation)assist.enableTranslation('translated');install();hud('Dịch trực tiếp đã bật',false);}
+ if(enabled){assist=window.TsumigeyaAssist||assist;if(assist&&assist.enableTranslation)assist.enableTranslation('translated');install();dynamicSprites.forEach(function(entry){entry.requested=false;});scheduleDynamicRefresh();hud('Dịch trực tiếp đã bật',false);}
  else hud('',false);
 }
 function status(){
@@ -259,6 +431,11 @@ function status(){
   if(v!==null){saved++;if(tx[i]===v)applied++;}
   else if(known(t)!==null&&tx[i]===t){saved++;applied++;}
  });
+ if(gameMode()!=='original'){
+  var counted=new Set();dynamicSprites.forEach(function(entry,sprite){if(!dynamicAttached(sprite,entry)||sprite.visible===false)return;
+   entry.units.forEach(function(unit){if(counted.has(unit.source))return;counted.add(unit.source);total++;if(unit.known){saved++;if(unit.applied)applied++;}});
+  });
+ }
  return {live:enabled,mode:gameMode(),pending:queue.size,lines:total,saved:saved,applied:applied};
 }
 window.__YuriLive={setEnabled:setEnabled,isEnabled:function(){return enabled;},enqueue:enqueue,editingEntries:editable,applyManual:applyManual,dictionaryChanged:dictionaryChanged,status:status};

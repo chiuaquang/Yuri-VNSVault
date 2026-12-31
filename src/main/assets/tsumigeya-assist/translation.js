@@ -403,7 +403,7 @@
             if(displayMode===mode)return;
             displayMode = mode;
             if(assist.translationReady)refreshLoaded();
-            if(mode==='translated'&&window.__YuriLive&&window.__YuriLive.dictionaryChanged)window.__YuriLive.dictionaryChanged();
+            if(window.__YuriLive&&window.__YuriLive.dictionaryChanged)window.__YuriLive.dictionaryChanged();
             showModeToast(mode);
         }
 

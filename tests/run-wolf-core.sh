@@ -11,6 +11,8 @@ if [[ -n "${WOLF_LZ4_ZIP:-}" ]]; then mkdir -p "$out/downloads"; cp "$WOLF_LZ4_Z
 cmake -S wolf-runtime/wolf-core -B "$out" -DWOLF_PREVIEW=OFF -DWOLF_PROBE=OFF -DWOLF_TESTS=OFF -DCMAKE_BUILD_TYPE=Release
 cmake --build "$out" --parallel "${WOLF_TEST_JOBS:-2}"
 ${CXX:-c++} -std=c++20 -O2 -I "$root/wolf-runtime/wolf-core/native" "$root/tests/wolf-core-compat-test.cpp" "$out/libwolf_core.a" "$out/libwolf_lz4.a" -o "$out/yuri-wolf-compat-test"
+${CXX:-c++} -std=c++20 -O2 -I "$root/wolf-runtime/wolf-core/native" "$root/tests/wolf-autorun-test.cpp" "$out/libwolf_core.a" "$out/libwolf_lz4.a" -o "$out/yuri-wolf-autorun-test"
+"$out/yuri-wolf-autorun-test"
 "$out/yuri-wolf-compat-test"
 ${CXX:-c++} -std=c++20 -O2 "$root/wolf-runtime/tests/ArchiveSafetyTest.cpp" -o "$out/yuri-wolf-archive-safety-test"
 "$out/yuri-wolf-archive-safety-test"
