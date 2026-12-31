@@ -20,6 +20,14 @@ public final class RenpyGameLoaderTest {
   RenpyGameLoader.Candidate c=RenpyGameLoader.inspect(root);
   check(c!=null&&".fixture".equals(c.extension)&&c.sha256.equals(sha(LOADER)),"Custom archive recognized from game-supplied loader metadata without execution");
   check(c.compatible("8.5.3")&&!c.compatible("8.3.7")&&!c.compatible("8.5.0"),"Only inspected 8.5.2→8.5.3 pairing offered");
+  String gameId=UUID.randomUUID().toString(),otherId=UUID.randomUUID().toString();
+  check(!c.approved(gameId,"8.5.3",null),"First launch still requires explicit confirmation");
+  String approved=c.approvalToken(gameId,"8.5.3");
+  check(approved!=null&&c.approved(gameId,"8.5.3",approved),"Same game ID, loader bytes and runtime reuse approval");
+  check(!c.approved(otherId,"8.5.3",approved),"Identical loader in another game does not inherit approval");
+  check(!c.approved(gameId,"8.3.4",approved)&&!c.approved(gameId,"8.5.0",approved),"Changing selected runtime never inherits approval");
+  check(c.approvalToken(null,"8.5.3")==null&&c.approvalToken("invalid","8.5.3")==null&&!c.approved(null,"8.5.3",null),"Missing or invalid game ID never persists trust");
+  check(!c.approved(gameId,"8.5.3","invalid"),"Malformed stored approval always requires confirmation");
   write(privateRoot,"renpy/vc_version.py","version = '8.5.3.12345678'\n");write(privateRoot,"renpy/loader.py",STOCK);write(privateRoot,"renpy/loader.pyc","old cached bytecode");write(privateRoot,"renpy/__pycache__/loader.cpython-312.pyc","old cached bytecode");
   reject(()->RenpyGameLoader.installOriginal(root,"8.5.3",c.sha256,privateRoot),"Default installer rejects unpinned runtime");
   reject(()->RenpyGameLoader.installOriginal(root,"8.5.3","wrong",privateRoot,sha(STOCK)),"Unapproved loader rejected before file changes");
@@ -31,6 +39,8 @@ public final class RenpyGameLoaderTest {
   File shared=Files.createTempDirectory("renpy-stock").toFile();write(shared,"renpy/vc_version.py","version='8.5.3.1234'");write(shared,"renpy/loader.py",STOCK);
   reject(()->RenpyGameLoader.installOriginal(root,"8.5.3",c.sha256,shared,sha(STOCK)),"Shared runtime path rejected");
   write(root,"renpy/loader.py",LOADER+"# Changed after approval\n");
+  RenpyGameLoader.Candidate changed=RenpyGameLoader.inspect(root);
+  check(changed!=null&&!changed.approved(gameId,"8.5.3",approved),"Changed original source digest requires new approval");
   reject(()->RenpyGameLoader.installOriginal(root,"8.5.3",c.sha256,privateRoot,sha(STOCK)),"Changed loader requires new approval");
   Files.delete(new File(root,"game/archive.fixture").toPath());check(RenpyGameLoader.inspect(root)==null,"Loader alone does not make an unrelated directory a custom game");
   write(root,"game/archive.fixture","synthetic archive metadata 12345678");Files.delete(new File(root,"renpy/loader.py").toPath());
@@ -40,6 +50,10 @@ public final class RenpyGameLoaderTest {
   write(root,"renpy/vc_version.py","version = '8.3.4.24120703'");
   RenpyGameLoader.Candidate old=RenpyGameLoader.inspect(root);
   check(old!=null&&old.compatible("8.3.4")&&!old.compatible("8.3.7")&&!old.compatible("8.5.3"),"Exact 8.3.4 custom loader allowed; script marker and other runtime never substituted");
+  check(!old.approved(gameId,"8.3.4",approved)&&old.sha256.equals(c.sha256),"Same digest with newly selected compatible runtime still asks");
+  String oldApproval=old.approvalToken(gameId,"8.3.4");
+  check(old.approved(gameId,"8.3.4",oldApproval),"Exact 8.3.4 approval can be remembered");
+  check(!c.approved(gameId,"8.5.3",oldApproval),"Changing back to the previous runtime requires new approval");
   write(privateRoot,"renpy/vc_version.py","version = '8.3.4.24120703'");write(privateRoot,"renpy/loader.py",STOCK);
   RenpyGameLoader.installOriginal(root,"8.3.4",old.sha256,privateRoot,sha(STOCK));
   check(Files.readString(new File(privateRoot,"renpy/loader.py").toPath()).equals(LOADER),"8.3.4 uses the same isolated original-loader mechanism");

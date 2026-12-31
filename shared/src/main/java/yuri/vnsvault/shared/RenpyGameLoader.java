@@ -9,7 +9,7 @@ import java.util.regex.*;
 
 /** Recognize a game that supplies its own archive loader without interpreting
  * its custom archive or executing any code in the launcher. Original loader
- * execution is an explicit, per-launch choice; its bytes are never bundled. */
+ * execution requires explicit approval of its digest and runtime; its bytes are never bundled. */
 public final class RenpyGameLoader {
  private RenpyGameLoader(){}
  private static final long MAX_LOADER=256*1024;
@@ -25,6 +25,17 @@ public final class RenpyGameLoader {
   /** Only these exact engine pairings have been inspected against Yuri. */
   public boolean compatible(String selected){
    return ("8.5.3".equals(selected)&&("8.5.2".equals(engine)||"8.5.3".equals(engine)))||("8.3.4".equals(selected)&&"8.3.4".equals(engine));
+  }
+  /** One exact, versioned approval per persistent library game ID. Never
+   * carry trust from one game, source engine, digest or runtime to another. */
+  public String approvalToken(String gameId,String selected){
+   if(gameId==null||!gameId.matches("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")||
+     !compatible(selected)||!sha256.matches("[0-9a-f]{64}"))return null;
+   return "v1:"+gameId+":"+engine+":"+selected+":"+sha256;
+  }
+  public boolean approved(String gameId,String selected,String remembered){
+   String token=approvalToken(gameId,selected);
+   return token!=null&&token.equals(remembered);
   }
  }
  private static File plain(File root,String relative)throws IOException {

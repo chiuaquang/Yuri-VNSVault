@@ -62,7 +62,24 @@ public final class WorkshopCacheTest{
   WorkshopPage.Result page=WorkshopPage.build(c,dict,"",999999,true,(x,y)->true);
   check(page.rows.size()==4&&page.page==5000&&page.done==80000&&page.total==100003,"100k rows: bounded final page, preserved translated count");
   WorkshopPage.Result search=WorkshopPage.build(c,dict,"Câu đã dịch 79999",0,true,(x,y)->true);
-  check(search.matches==1&&search.rows.get(0).equals("Dialogue number 79999"),"Search includes translation; no full result list");
+  check(search.matches==1&&search.rows.get(0).equals("Dialogue number 79999"),"Search includes translation without rescanning on later pages");
+  // Navigation reuses references into an immutable key index, not a fresh
+  // 100k-entry scan. Also reuse the validated source across search/refresh.
+  java.util.concurrent.atomic.AtomicInteger inspected=new java.util.concurrent.atomic.AtomicInteger();
+  java.util.function.BiPredicate<String,String> counted=(x,y)->{inspected.incrementAndGet();return true;};
+  WorkshopPage.SourceIndex approved=WorkshopPage.source(c,counted);
+  WorkshopPage.Index index=WorkshopPage.index(approved,c,dict,"",true,counted,Collections.emptySet(),false);
+  int afterIndex=inspected.get();long started=System.nanoTime();
+  for(int i=0;i<10000;i++){int requested=i%5001;WorkshopPage.Result visible=index.page(requested);if(visible.page!=requested||visible.rows.size()!=(requested==5000?4:20))throw new AssertionError("wrong indexed page");}
+  long elapsed=System.nanoTime()-started;
+  check(inspected.get()==afterIndex&&afterIndex==100004,"10k cached page changes across 100k rows, zero source rescans");
+  System.out.printf(java.util.Locale.ROOT,"BENCH cached page slices 10000: %.3f ms%n",elapsed/1e6);
+  check(index.page(-1).page==0&&index.page(Integer.MAX_VALUE).rows.size()==4,"Index clamps page bounds");
+  WorkshopPage.Index searchIndex=WorkshopPage.index(approved,c,dict,"Câu đã dịch 79999",true,counted,Collections.emptySet(),false);
+  check(searchIndex.page(0).rows.equals(Collections.singletonList("Dialogue number 79999"))&&inspected.get()==afterIndex+1,"Search refresh reuses approved catalog and checks only dictionary-only entries");
+  dict.put("Dialogue number 80000","Câu đã dịch mới");
+  WorkshopPage.Index refreshedIndex=WorkshopPage.index(approved,c,dict,"",true,counted,Collections.emptySet(),true);
+  check(refreshedIndex.done==80001&&refreshedIndex.page(0).rows.get(0).equals("Dialogue number 80001"),"Updated dictionary refreshes missing-only index without stale rows");
   // Reproduce the two different counts seen in a completed 19k-row MV job.
   LinkedHashMap<String,String> gameRows=new LinkedHashMap<>(),savedRows=new LinkedHashMap<>();
   Set<String> excluded=new HashSet<>();

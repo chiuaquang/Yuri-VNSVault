@@ -85,6 +85,38 @@ public class WorkshopProgressUiTest {
   assertEquals("incomplete",job.snapshot.state);assertEquals(2,job.snapshot.done);
   Map<String,String> result=ManualDictionary.read(job.file);assertEquals("Đã lấy %3 %2 của %1!",result.get(drain));assertEquals("Xin chào",result.get(old));assertFalse(result.containsKey(other));
  }
+ @Test public void largeWorkshopPageButtonsRenderSynchronouslyAndReuseCards()throws Exception{
+  Context context=RuntimeEnvironment.getApplication();File root=new File(context.getCacheDir(),"large-workshop-index");root.mkdirs();
+  Game g=new Game("Large fixture","RPG Maker MV",root,"index.html");
+  context.getSharedPreferences("translation",0).edit().putString(g.id+"-source-lang","en").putString(g.id+"-target-lang","vi").commit();
+  JSONObject catalog=new JSONObject();for(int i=0;i<11322;i++)catalog.put("Visible dialogue number "+i,"Map001.json/event 401");
+  yuri.vnsvault.shared.TranslationStorage.write(WorkshopCache.catalogFile(context.getFilesDir(),g.id,g.engine,"en"),catalog.toString());
+  Intent launch=new Intent(context,TranslatorActivity.class).putExtra("game",g.json().toString());
+  org.robolectric.android.controller.ActivityController<TranslatorActivity> controller=Robolectric.buildActivity(TranslatorActivity.class,launch).setup();
+  TranslatorActivity a=controller.get();waitForIndexedPage(a);
+  assertEquals(11322,a.pageIndex.matches);assertEquals("Trang 1 / 567",a.pageTitle.getText().toString());assertEquals(20,a.pageRows.size());
+  WorkshopPage.Index same=a.pageIndex;TranslatorActivity.PageRow first=a.pageRows.get(0);long revision=a.viewRevision;
+  android.view.View next=findText(a.findViewById(android.R.id.content),"Trang sau ›"),previous=findText(a.findViewById(android.R.id.content),"‹ Trang trước");
+  assertNotNull(next);assertNotNull(previous);
+  // A background refresh must not block the actual navigation controls.
+  a.viewBuilding=true;
+  for(int i=1;i<=5;i++){assertTrue(next.performClick());assertEquals(i,a.page);assertEquals("Trang "+(i+1)+" / 567",a.pageTitle.getText().toString());assertEquals(same.page(i).rows.get(0),a.pageRows.get(0).key);assertSame(first,a.pageRows.get(0));assertSame(same,a.pageIndex);assertEquals(revision,a.viewRevision);}
+  assertTrue(previous.performClick());assertEquals(4,a.page);assertSame(first,a.pageRows.get(0));
+  a.page=565;assertTrue(next.performClick());assertEquals(566,a.page);assertEquals("Trang 567 / 567",a.pageTitle.getText().toString());assertEquals(android.view.View.GONE,a.pageRows.get(19).box.getVisibility());
+  assertTrue(next.performClick());assertEquals(566,a.page);
+  a.viewBuilding=false;
+  a.search.setText("Visible dialogue number 11321");waitForIndexedPage(a);assertEquals(1,a.pageIndex.matches);assertEquals("Trang 1 / 1",a.pageTitle.getText().toString());assertEquals("Visible dialogue number 11321",a.pageRows.get(0).key);assertEquals(android.view.View.GONE,a.pageRows.get(1).box.getVisibility());
+  controller.pause().stop().destroy();
+ }
+ private void waitForIndexedPage(TranslatorActivity a)throws Exception{
+  for(int i=0;i<400;i++){Shadows.shadowOf(Looper.getMainLooper()).idle();if(a.indexMatches()&&!a.viewBuilding&&!a.busy)return;Thread.sleep(20);}
+  fail("Workshop index did not finish: "+a.stats.getText());
+ }
+ private android.view.View findText(android.view.View view,String wanted){
+  if(view instanceof android.widget.TextView&&wanted.contentEquals(((android.widget.TextView)view).getText()))return view;
+  if(view instanceof android.view.ViewGroup){android.view.ViewGroup group=(android.view.ViewGroup)view;for(int i=0;i<group.getChildCount();i++){android.view.View found=findText(group.getChildAt(i),wanted);if(found!=null)return found;}}
+  return null;
+ }
  private boolean hasText(android.view.View view,String wanted){
   if(view instanceof android.widget.TextView&&wanted.contentEquals(((android.widget.TextView)view).getText()))return true;
   if(view instanceof android.view.ViewGroup){android.view.ViewGroup group=(android.view.ViewGroup)view;for(int i=0;i<group.getChildCount();i++)if(hasText(group.getChildAt(i),wanted))return true;}

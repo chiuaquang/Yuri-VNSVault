@@ -27,9 +27,21 @@ public class LaunchActivity extends Activity{
   yuri.vnsvault.shared.RenpyGameLoader.Candidate custom=yuri.vnsvault.shared.RenpyGameLoader.inspect(root);
   if(custom!=null){
    if(!custom.compatible(version)){error("Game có loader archive riêng ("+custom.extension+") nhưng runtime "+version+" chưa được kiểm tra với loader này. Không tự chạy để tránh lỗi hoặc sửa save.");return;}
+   String gameId=getIntent().getStringExtra("GAME_ID");
+   String token=custom.approvalToken(gameId,version);
+   SharedPreferences trusted=getSharedPreferences("renpy-original-loader-trust",MODE_PRIVATE);
+   String remembered=null;
+   if(token!=null)try{remembered=trusted.getString(gameId,null);}catch(ClassCastException ignored){}
+   if(custom.approved(gameId,version,remembered)){
+    customLoaderDigest=custom.sha256;prepare(version);return;
+   }
    new AlertDialog.Builder(this).setTitle("Loader Ren’Py gốc của game · thử nghiệm")
-    .setMessage("Game cung cấp loader Python riêng để đọc "+custom.extension+". Chỉ thử khi bạn tin cậy bộ game. Yuri dùng loader gốc không chỉnh sửa trong runtime riêng của phiên chơi; không tự can thiệp lớp đọc archive, không đóng gói loader vào APK và không thay đổi file game. Chưa xác minh toàn bộ trên Android; hãy sao lưu save trước khi thử.")
-    .setPositiveButton("Thử loader gốc",(d,w)->{customLoaderDigest=custom.sha256;prepare(version);})
+    .setMessage("Game cung cấp loader Python riêng để đọc "+custom.extension+". Chỉ thử khi bạn tin cậy bộ game. Yuri dùng loader gốc không chỉnh sửa trong runtime riêng của phiên chơi; không tự can thiệp lớp đọc archive, không đóng gói loader vào APK và không thay đổi file game. Chưa xác minh toàn bộ trên Android; hãy sao lưu save trước khi thử."+(token==null?"":"\n\nYuri sẽ ghi nhớ xác nhận cho game này. Nếu loader hoặc runtime thay đổi, Yuri sẽ yêu cầu xác nhận lại."))
+    .setPositiveButton("Thử loader gốc",(d,w)->{
+     if(token!=null&&!trusted.edit().putString(gameId,token).commit())
+      Toast.makeText(this,"Không lưu được xác nhận loader cho lần sau.",Toast.LENGTH_SHORT).show();
+     customLoaderDigest=custom.sha256;prepare(version);
+    })
     .setNegativeButton("Hủy",(d,w)->finish()).setOnCancelListener(d->finish()).show();return;
   }
   if(!EnginePack.splitLegacy(version)){prepare(version);return;}
