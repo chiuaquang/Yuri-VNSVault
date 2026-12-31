@@ -20,6 +20,7 @@ public final class GameImportService extends Service {
  private static final Object LOCK=new Object();
  private static final ArrayDeque<Job> queue=new ArrayDeque<>();
  private static Job active;
+ private static boolean deletingGame;
  private static final class Job {
   final String token=UUID.randomUUID().toString(),targetId,targetEngine;
   final Uri uri;final boolean folder;final char[] password;final Context context;
@@ -47,6 +48,7 @@ public final class GameImportService extends Service {
   try{c.getContentResolver().takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION);}catch(Exception ignored){}
   Job job;boolean queued;
   synchronized(LOCK){
+   if(deletingGame){if(password!=null)Arrays.fill(password,'\0');throw new IOException("Đang xóa game. Hãy chờ hoàn tất trước khi nhập.");}
    if(queue.size()>=MAX_PENDING){if(password!=null)Arrays.fill(password,'\0');throw new IOException("Hàng đợi giải nén đã đầy");}
    queued=active!=null||!queue.isEmpty();
    job=new Job(c,uri,target,folder,password,queued);
@@ -58,6 +60,15 @@ public final class GameImportService extends Service {
    }catch(Exception e){queue.remove(job);job.wipe();throw new IOException("Không thể bắt đầu giải nén nền: "+message(e),e);}
   }
   return new Submission(job.token,queued);
+ }
+ /** Block both new enqueue and existing imports while a physical deletion runs. */
+ static Closeable reserveDeletion(Context c)throws IOException{
+  synchronized(LOCK){
+   if(deletingGame||active!=null||!queue.isEmpty())throw new IOException("Đang nhập/giải nén game. Hãy chờ hoàn tất trước khi xóa.");
+   for(Result r:readResults(c))if("complete".equals(r.kind))throw new IOException("Còn game nhập xong chưa xử lý. Hãy quay lại thư viện và thử lại.");
+   deletingGame=true;
+  }
+  return ()->{synchronized(LOCK){deletingGame=false;}};
  }
  static Snapshot snapshot(){synchronized(LOCK){Job j=active!=null?active:queue.peekFirst();return j==null?null:new Snapshot(j,queue.size()-(active==null?1:0));}}
  static void background(Context c,String token){synchronized(LOCK){if(active!=null&&active.token.equals(token))active.background=true;for(Job j:queue)if(j.token.equals(token))j.background=true;

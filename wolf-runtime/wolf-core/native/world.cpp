@@ -950,10 +950,12 @@ void World::run_commands(unsigned& budget, Parallel* task) {
             continue;
         }
         const auto& cmd = frame.program[frame.pc];
-        // Direct common-call frames identify their common event; ordinary
-        // and auxiliary branch frames retain the enclosing map event ID.
-        last_command = {frame.call ? frame.call->id : event_id, cmd.opcode,
-                        cmd.source_index.value_or(frame.pc)};
+        uint32_t owner=event_id;
+        for(auto it=frames.rbegin();it!=frames.rend();++it){
+            if(it->caller_event) break;
+            if(it->call){owner=it->call->id;break;}
+        }
+        last_command={owner,cmd.opcode,cmd.source_index.value_or(frame.pc)};
         const bool block_opcode = cmd.opcode == 102 || cmd.opcode == 111 ||
             cmd.opcode == 112 || cmd.opcode == 170 || cmd.opcode == 179 ||
             cmd.opcode == 401 || cmd.opcode == 402 || cmd.opcode == 420 || cmd.opcode == 421 ||

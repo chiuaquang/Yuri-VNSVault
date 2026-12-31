@@ -3,15 +3,15 @@
 const assert = require('assert'), vm = require('vm'), fs = require('fs');
 const assets = 'src/main/assets/';
 function fixture(withNode, enabledCommon = true) {
-    const files = new Map(), callbacks = [], calls = [];
+    const files = new Map(), packaged=new Map(), callbacks = [], calls = [];
     let readStatus = 0, writeStatus = 0, deleteStatus = 0;
     function Xhr() {}
     Xhr.prototype.open = function(method, url, async) {
         assert.strictEqual(async, false);
-        assert(url.startsWith('/__tsumigeya__/save/'), 'must use authenticated native save endpoint');
         this.method = method;
-        this.filename = decodeURIComponent(url.slice('/__tsumigeya__/save/'.length));
-        assert(!this.filename.includes('/') && !this.filename.includes('\\'));
+        this.packaged=!url.startsWith('/__tsumigeya__/save/');
+        if(this.packaged){assert.strictEqual(method,'GET');this.filename=decodeURIComponent(url);assert(/^\/[A-Za-z0-9_-]+\/[^/]+\.rpgsave(?:\.bak)?$/i.test(this.filename));}
+        else {this.filename=decodeURIComponent(url.slice('/__tsumigeya__/save/'.length));assert(!this.filename.includes('/')&&!this.filename.includes('\\'));}
     };
     Xhr.prototype.setRequestHeader = function(key, value) {
         if (key === 'X-Tsumigeya-Token') assert.strictEqual(value, 'token');
@@ -25,17 +25,18 @@ function fixture(withNode, enabledCommon = true) {
             this.status = deleteStatus || 200;
             if (!deleteStatus) files.delete(this.filename);
         } else {
-            this.status = readStatus || (files.has(this.filename) ? 200 : 404);
-            if (this.status === 200) this.responseText = files.get(this.filename);
+            const source=this.packaged?packaged:files;
+            this.status = readStatus || (source.has(this.filename) ? 200 : 404);
+            if (this.status === 200) this.responseText = source.get(this.filename);
         }
     };
     const ctx = {
         XMLHttpRequest: Xhr, __TSUMIGEYA_TOKEN__: 'token',
         __YuriAfterMvPlugins(cb) { callbacks.push(cb); },
-        Utils: { isNwjs() { return false; } },
+        Utils: { isNwjs() { return typeof ctx.require==='function'&&typeof ctx.process==='object'; } },
         LZString: { compressToBase64(s) { return Buffer.from(s).toString('base64'); },
             decompressFromBase64(s) { return s === null ? '' : Buffer.from(s, 'base64').toString(); } },
-        $plugins: [{name: 'UTA_CommonSave', status: enabledCommon}],
+        $plugins: [{name: 'RenamedSharedSave', status: true}],
         StorageManager: {
             saveToWebStorage() { throw Error('unexpected web storage'); },
             localFileDirectoryPath() { return ctx.require('path').join('/__yuri_mv_game__','save/'); },
@@ -54,19 +55,31 @@ function fixture(withNode, enabledCommon = true) {
         if (id === -1001) return this.localFileDirectoryPath()+'AnotherNewGameMk2.rpgsave';
         return priorPath.call(this,id);
     };
+    // Late native path logic keeps alternate game-provided template data distinct.
+    vm.runInContext(`StorageManager.localFileDirectoryPath=function(alternate){
+        if(Utils.isNwjs())throw Error('false NW.js');
+        const path=require('path');return path.join(path.dirname(process.mainModule.filename),alternate?'seed_files/':'save/');
+    };`,ctx);
+    const customPath=sm.localFilePath;
+    sm.localFilePath=function(id){if(id===999)return this.localFileDirectoryPath(true)+'global.rpgsave';return customPath.call(this,id);};
     sm.localFilePathCommonSave = function() { return this.localFileDirectoryPath()+'common.rpgsave'; };
-    for (const method of ['loadFromLocalFile','saveToLocalFile','localFileExists','removeLocalFile']) {
-        sm[method+'CommonSave'] = function(){ throw Error('desktop fs plugin helper was not bridged'); };
-    }
+    // Renamed UTA-style contract with desktop calls in the source. Inactive
+    // unrelated shapes must remain untouched, even with matching method names.
+    if(enabledCommon) vm.runInContext(`
+        StorageManager.loadFromLocalFileCommonSave=function(){var f=require('fs');return LZString.decompressFromBase64(f.readFileSync(this.localFilePathCommonSave(),'utf8'));};
+        StorageManager.saveToLocalFileCommonSave=function(value){var f=require('fs');f.writeFileSync(this.localFilePathCommonSave(),LZString.compressToBase64(value));};
+        StorageManager.localFileExistsCommonSave=function(){return require('fs').existsSync(this.localFilePathCommonSave());};
+        StorageManager.removeLocalFileCommonSave=function(){require('fs').unlinkSync(this.localFilePathCommonSave());};`,ctx);
+    else for(const method of ['loadFromLocalFile','saveToLocalFile','localFileExists','removeLocalFile']) sm[method+'CommonSave']=function(){throw Error('desktop fs plugin helper was not bridged');};
     sm.existsCommonSave = function() { return this.localFileExistsCommonSave(); };
     sm.saveCommonSave = function(json) { return this.saveToLocalFileCommonSave(json); };
     sm.loadCommonSave = function() { return this.loadFromLocalFileCommonSave(); };
     sm.removeCommonSave = function() { return this.removeLocalFileCommonSave(); };
     callbacks.forEach(cb=>cb());
-    return {ctx,sm,files,calls, failRead(n){readStatus=n;}, failWrite(n){writeStatus=n;}, failDelete(n){deleteStatus=n;}};
+    return {ctx,sm,files,packaged,calls, failRead(n){readStatus=n;}, failWrite(n){writeStatus=n;}, failDelete(n){deleteStatus=n;}};
 }
 for (const withNode of [false,true]) {
-    const {ctx,sm,files,calls,failRead,failWrite,failDelete} = fixture(withNode);
+    const {ctx,sm,files,packaged,calls,failRead,failWrite,failDelete} = fixture(withNode);
     assert.strictEqual(sm.localFileDirectoryPath(),'/__yuri_mv_game__/save/');
     assert.strictEqual(ctx.Utils.isNwjs(),false);
     if (!withNode) assert.strictEqual(ctx.require,undefined);
@@ -78,6 +91,13 @@ for (const withNode of [false,true]) {
         assert.strictEqual(path.join('a','..',''), '.');
         assert.throws(()=>path.join('/a',1),/Expected path/);
     }
+    assert(!sm.localFileExists(999));
+    packaged.set('/seed_files/global.rpgsave',ctx.LZString.compressToBase64('seed'));
+    files.set('global.rpgsave',ctx.LZString.compressToBase64('private'));
+    assert.strictEqual(sm.load(999),'seed');assert.strictEqual(sm.load(0),'private');
+    assert.throws(()=>sm.save(999,'wrong'),/read-only/);assert.throws(()=>sm.removeLocalFile(999),/read-only/);
+    assert.strictEqual(sm.load(999),'seed');assert.strictEqual(sm.load(0),'private');
+    if(!withNode){assert.equal(ctx.require,undefined);assert.equal(ctx.process,undefined);}
     sm.save(-1,'{"config":1}'); sm.save(-1001,'{"extra":2}');
     assert.strictEqual(sm.load(-1),'{"config":1}');
     assert.strictEqual(sm.load(-1001),'{"extra":2}');

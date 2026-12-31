@@ -18,6 +18,48 @@ static void db_table(World& world,int version){
     table.numbers={{7}};table.strings={{"unchanged"}};world.db.state.push_back(std::move(table));
 }
 int main(){try{
+    // Regressions for 213 at a nested branch jumping into a sibling
+    // counted loop (e.g. decision/timeout into the result loop). It must
+    // leave the original loop, not temporarily run a helper then return.
+    auto jump_case=[](std::vector<Command> cmds){
+        for(size_t i=0;i<cmds.size();++i)cmds[i].source_index=i;
+        auto w=branch({{210,0,{500001,0}}});
+        w.db.common.push_back({1,"flow",0,0,-1,std::move(cmds)});
+        w.advance_title(1);return w;
+    };
+    auto exit_sibling=jump_case({
+        {170,0},{111,1,{1,0,0,2}},{401,1,{1}},
+        {213,2,{},{"result"}},{0,2},{499,1},{180,1,{1}},{0,1},{498,0},
+        {179,0,{1}},{212,1,{},{"result"}},{121,1,{2000000,1,0,256}},
+        {0,1},{498,0},{121,0,{2000001,42,0,0}}
+    });
+    check(!exit_sibling.unsupported&&exit_sibling.global_number(0)==1&&
+          exit_sibling.global_number(1)==42,"Label jump leaves the old infinite loop and exits the sibling result loop");
+    auto counted=jump_case({
+        {179,0,{3}},{111,1,{1,0,0,2}},{401,1,{1}},
+        {213,2,{},{"inside"}},{0,2},{499,1},
+        {212,1,{},{"inside"}},{121,1,{2000000,1,0,256}},
+        {0,1},{498,0},{121,0,{2000001,7,0,0}}
+    });
+    check(!counted.unsupported&&counted.global_number(0)==3&&
+          counted.global_number(1)==7,"Label within active counted loop retains remaining iterations");
+    auto entered=jump_case({
+        {213,0,{},{"inside"}},{179,0,{9}},{212,1,{},{"inside"}},
+        {121,1,{2000000,1,0,256}},{0,1},{498,0},
+        {121,0,{2000001,8,0,0}}
+    });
+    check(!entered.unsupported&&entered.global_number(0)==1&&
+          entered.global_number(1)==8,"Entering a counted loop via label executes only its remaining pass");
+    auto nested=jump_case({
+        {170,0},{213,1,{},{"child"}},{0,1},{498,0},
+        {179,0,{1}},{111,1,{1,0,0,2}},{401,1,{1}},
+        {212,2,{},{"child"}},{121,2,{2000000,13,0,0}},{0,2},
+        {499,1},{0,1},{498,0},{121,0,{2000001,17,0,0}}
+    });
+    check(!nested.unsupported&&nested.global_number(0)==13&&
+          nested.global_number(1)==17,"Label jump enters nested result branch without returning to abandoned loop");
+    auto missing_label=jump_case({{213,0,{},{"absent"}},{121,0,{2000000,3,0,0}}});
+    check(!missing_label.unsupported&&missing_label.global_number(0)==3,"Missing label follows WOLF no-op behavior");
     auto legacy=branch({{250,0,{0,100,-2,0,0}}});db_table(legacy,222);legacy.advance_title(1);
     const auto& t=legacy.db.state[0];check(!legacy.unsupported&&t.numbers.size()==101&&t.numbers[100][0]==42&&t.strings[100][0].empty(),"Legacy CDB valid unallocated row reset materializes defaults");
     check(t.numbers[0][0]==7&&t.strings[0][0]=="unchanged","Legacy row reset does not alter other rows");

@@ -12,6 +12,7 @@ public final class AutoTranslationService extends Service {
  static final String CHANNEL="yuri-full-translation", START="yuri.auto.START", TOGGLE="yuri.auto.TOGGLE", STOP="yuri.auto.STOP";
  static final int NOTIFICATION=8172;
  private static volatile Job active;
+ private static final Set<String> deletingGames=new HashSet<>();
  static final class Snapshot {
   final String key,state,reason;final int done,total,retries,failed,scanErrors,unchanged,excluded;final long revision;
   Snapshot(String key,String state,String reason,int done,int total,int retries,int failed,int scanErrors,int unchanged,int excluded,long revision){this.key=key;this.state=state;this.reason=reason;this.done=done;this.total=total;this.retries=retries;this.failed=failed;this.scanErrors=scanErrors;this.unchanged=unchanged;this.excluded=excluded;this.revision=revision;}
@@ -36,7 +37,12 @@ public final class AutoTranslationService extends Service {
  static Set<String> currentSourceSkips(Game game,String source,String target){Job j=active;return j!=null&&j.key.equals(key(game,source,target))?j.sourceSkips():null;}
  static void toggle(Game game,String source,String target){Job j=active;if(j!=null&&j.key.equals(key(game,source,target)))j.toggle();}
  static void stop(Game game,String source,String target){Job j=active;if(j!=null&&j.key.equals(key(game,source,target)))j.stop();}
+ static synchronized Closeable reserveDeletion(Game game)throws IOException{
+  if(runningGame(game)||!deletingGames.add(game.id))throw new IOException("Game đang có tác vụ dịch. Hãy dừng trước khi xóa.");
+  return ()->{synchronized(AutoTranslationService.class){deletingGames.remove(game.id);}};
+ }
  static synchronized void launch(Context context,Game game,String source,String target,String provider,String indexModel,int batch,Map<String,String> catalog,int scanErrors,boolean privacy)throws Exception{
+  if(deletingGames.contains(game.id))throw new IOException("Game đang được xóa. Không bắt đầu dịch.");
   if(active!=null)throw new IOException("Đang có tác vụ tự động; hãy dừng trước khi bắt đầu tác vụ khác.");
   // A help-panel Save may occur while the workshop is still preparing
   // its catalog in a background thread. Never start a now-stale language job.

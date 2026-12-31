@@ -1,0 +1,135 @@
+// Optional replay of the user-provided WOLF bug-report fixture. No game assets,
+// dialogue, paths, images or save files are included. This is a host-only
+// input regression; it does not establish physical Android frame timing.
+// Internal inspection is limited to numeric state and VM call IDs.
+// Optional read-only audit against a user's lawfully provided local Data folder.
+// No game resources or text are embedded, logged, or copied into source.
+#include "wolf.hpp"
+#include <unordered_map>
+#include <deque>
+#define private public
+#include "world.hpp"
+#undef private
+#include "map_scene.hpp"
+#include <algorithm>
+#include <iconv.h>
+#include <iostream>
+#include <map>
+#include <set>
+#include <stdexcept>
+using namespace wolf;
+
+static std::string convert(std::span<const uint8_t> bytes,const char* from,const char* to="UTF-8"){
+    iconv_t cv=iconv_open(to,from);
+    if(cv==(iconv_t)-1)return {};
+    std::string out(bytes.size()*4+8,'\0');char* dst=out.data();size_t room=out.size();
+    char* src=reinterpret_cast<char*>(const_cast<uint8_t*>(bytes.data()));size_t n=bytes.size();
+    auto rc=iconv(cv,&src,&n,&dst,&room);iconv_close(cv);
+    if(rc==size_t(-1))return {};
+    out.resize(out.size()-room);return out;
+}
+static void host_codec(){
+    // Headless Linux audit, not Android's exact filename or text decoder.
+    set_text_decoder([](std::span<const uint8_t> bytes){
+        for(const char* charset:{"UTF-8","CP932","GBK"}) {
+            auto text=convert(bytes,charset);if(!text.empty()||bytes.empty())return text;
+        }return std::string("\xef\xbf\xbd");
+    });
+    set_filename_transcoder([](std::string_view text){
+        std::vector<std::string> result;
+        for(auto [first,second]:{std::pair{"CP932","GBK"},std::pair{"GBK","CP932"}}) {
+            auto bytes=convert({reinterpret_cast<const uint8_t*>(text.data()),text.size()},"UTF-8",first);
+            if(!bytes.empty()){
+                auto name=convert({reinterpret_cast<const uint8_t*>(bytes.data()),bytes.size()},second);
+                if(!name.empty())result.push_back(std::move(name));
+            }
+        }return result;
+    });
+}
+
+
+static int cell(World&w,int row,int field){if(w.db.state.size()<=21)return -999;auto*p=w.db.state[21].numeric_cell(row,field);return p?*p:-999;}
+int main(int argc,char**argv)try{
+ if(argc!=2){std::cerr<<"Usage: wolf-gatekeeper-regression <local Data folder>\n";return 2;}
+ host_codec();auto data=fs::path(argv[1]);
+ set_caption_measurer([](const TitlePicture& pic){int width=std::max(1,pic.caption_width);for(auto& row:pic.rows_text){int w=row.x;for(auto& run:row.runs){if(run.icon>=0){w+=row.size;continue;}for(unsigned char c:run.text)if((c&0xc0)!=0x80)w+=(c<128?row.size*6/10:row.size);}width=std::max(width,w);}return std::array<int,2>{std::min(8192,width),std::max(1,pic.caption_height)};});
+ auto title=read_title(data);if(!title.continuation){std::cerr<<"Incorrect fixture\n";return 2;}auto w=*title.continuation;
+ for(int f=0;f<1900;++f){int x=-1,y=-1,b=0;if(f>=700&&f<1000){x=640;y=450;b=f<705;}if(f>=1000&&f<1400){x=500;y=550;b=f<1005;}if(f>=1400){x=640;y=360;b=f<1405;}w.set_pointer(x,y,b);w.advance_title(f);w.sounds.clear();}
+
+ // Replay numeric fixture button rows. Inputs are
+ // numeric only, no game text is written. Each row tap follows the actual
+ // button geometry and awaits both down and release through WOLF VM ticks.
+
+ int f=1900;
+ auto advance=[&](World& v,int &t,int x,int y,int hold,int duration,bool repeat){
+   for(int i=0;i<duration;++i,++t){int phase=repeat?i%40:i;int b=phase>=4&&phase<4+hold;
+     v.set_pointer(x,y,b);v.advance_title(t);v.sounds.clear();if(v.unsupported)break;}
+ };
+ auto click=[&](int row){
+   int id=cell(w,row,0);auto it=std::find_if(w.layers().begin(),w.layers().end(),[&](auto&p){return p.id==id-1;});if(it==w.layers().end())it=std::find_if(w.layers().begin(),w.layers().end(),[&](auto&p){return p.id==id;});if(it==w.layers().end())return false;
+   auto p=it->pose(w.title_frame());auto wh=it->measured_size();int dw=wh[0]*p.sx/100,dh=wh[1]*p.sy/100;
+   int left=p.x-(it->anchor==1?dw/2:it->anchor==3||it->anchor==4?dw:0),top=p.y-(it->anchor==1?dh/2:it->anchor==2||it->anchor==4?dh:0);
+   advance(w,f,left+dw/2,top+dh/2,10,240,false);return true;
+ };
+ for(int i=0;i<4;++i)click(11);
+ click(20);
+ for(int i=0;i<18;++i)advance(w,f,640,360,10,240,true);
+ click(20);
+ for(int i=0;i<4;++i)advance(w,f,640,360,10,240,true);
+ click(27);
+ for(int i=0;i<4;++i)advance(w,f,640,360,10,240,true);
+ click(27);
+ for(int i=0;i<4;++i)advance(w,f,640,360,10,240,true);
+
+ if(!w.on_map()||w.place.map_id!=11||cell(w,8,6)!=1||cell(w,9,6)!=1){std::cerr<<"Decision checkpoint not reached\n";return 2;}
+ int passed=0;
+ for(int row:{8,9})for(int hold:{1,2,3,4,6,10,60})for(int hover:{0,4}){
+   auto v=w;int t=f;auto x=row==8?1050:1180;auto y=650;
+   // Simulate Android touch: first touch can teleport from elsewhere with
+   // DOWN on the very same logical frame. Test both prior hover and none.
+   for(int i=0;i<hover;++i,++t){v.set_pointer(x,y,0);v.advance_title(t);v.sounds.clear();}
+   int seen=-1;bool progressed=false;
+   for(int i=0;i<120;++i,++t){v.set_pointer(x,y,i<hold);v.advance_title(t);v.sounds.clear();
+      if(v.common_values[205][17]==row && seen<0)seen=i;
+      bool still=false;for(auto& fr:v.frames)if(fr.call&&fr.call->id==212)still=true;
+      if(!still)progressed=true;
+      if(v.unsupported)break;
+   }
+   if(seen>=0&&v.common_values[212][99]==(row==9?1:0)&&progressed&&!v.unsupported)++passed;
+   else std::cerr<<"Decision failed row="<<row<<" hold="<<hold<<" hover="<<hover<<'\n';
+ }
+ // Direct structural replay of the actual script's 213 at CE212:2035
+ // (timeout) into label CE212:2045. The reached state is in the prior
+ // input loop. Inspect only the numeric source indices and frame stack.
+ // On the old runtime a new helper was pushed above that original loop.
+ auto shape=w;size_t root=shape.frames.size();
+ for(size_t i=0;i<shape.frames.size();++i)
+     if(shape.frames[i].call&&shape.frames[i].call->id==212)root=i;
+ const auto event=std::find_if(shape.db.common.begin(),shape.db.common.end(),[](const auto& c){return c.id==212;});
+ bool jump_shape=false;
+ if(root+1<shape.frames.size()&&event!=shape.db.common.end()&&event->program.size()>2045&&
+    event->program[2035].opcode==213&&event->program[2045].opcode==212){
+     const auto cmd=event->program[2035];
+     if(shape.jump(cmd)&&shape.frames.size()==root+2&&!shape.frames.back().program.empty()){
+         const auto& frame=shape.frames.back();
+         jump_shape=frame.program.front().source_index==2045&&frame.pc==1&&
+                    shape.frames[root].pc>2045;
+     }
+ }
+ // Force the actual timeout condition at the reached decision checkpoint
+ // (controlled host-test operands only, never patch the game or its saves).
+ // In the report's original sequence, asking three document questions
+ // exhausted the gauge. This removes date/random/tap timing dependence.
+ auto* gauge=w.variable(2400001);auto* timer=w.variable(2400006);
+ if(!gauge||!timer){std::cerr<<"Timer fixture variables missing\n";return 2;}
+ *gauge=100;*timer=0;
+ bool timeout_result=false;
+ for(int i=0;i<300;++i,++f){
+    w.set_pointer(640,360,0);w.advance_title(f);w.sounds.clear();
+    bool old=false,result=false;for(auto& fr:w.frames)if(fr.call){old|=fr.call->id==212;result|=fr.call->id==213;}
+    if(w.common_values[212][99]==10&&!old&&result&&!w.unsupported){timeout_result=true;break;}
+    if(w.unsupported)break;
+ }
+ std::cout<<"Gatekeeper button routes "<<passed<<"/28; actual timeout jump unwinds old loop: "<<(jump_shape?"PASS":"FAIL")<<"; timeout leaves decision event: "<<(timeout_result?"PASS":"FAIL")<<'\n';
+ return passed==28&&jump_shape&&timeout_result?0:1;
+ }catch(const std::exception&e){std::cout<<"Fixture execution failed\n";return 2;}

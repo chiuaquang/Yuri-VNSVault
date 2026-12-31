@@ -43,33 +43,90 @@
 
     // The game sees a virtual directory, never Android's private path. MV
     // plugins can override localFilePath for their own native .rpgsave files.
-    var MV_SAVE_DIR = '/__yuri_mv_game__/save/';
-    function nativeSaveName(path) {
+    var MV_ROOT = '/__yuri_mv_game__/', MV_SAVE_DIR = MV_ROOT + 'save/';
+    function defaultDirectory() { return MV_SAVE_DIR; }
+    // Pure virtual path arithmetic for synchronous plugin path helpers. This
+    // does not expose fs, OS paths, process execution, or Node outside a path
+    // calculation. Restore pre-existing globals even when a plugin throws.
+    function joinVirtualPath() {
+        var parts = [];
+        for (var i=0; i<arguments.length; i++) {
+            if (typeof arguments[i] !== 'string') throw new TypeError('Expected path');
+            if (arguments[i]) parts.push(arguments[i].replace(/\\/g,'/'));
+        }
+        if (!parts.length) return '.';
+        var raw=parts.join('/'), absolute=raw.charAt(0)==='/', trailing=/\/$/.test(raw), stack=[];
+        raw.split('/').forEach(function(part){
+            if (!part||part==='.') return;
+            if (part==='..'&&stack.length&&stack[stack.length-1]!=='..') stack.pop();
+            else if (part!=='..'||!absolute) stack.push(part);
+        });
+        var result=(absolute?'/':'')+stack.join('/')||'.';
+        return trailing&&!/\/$/.test(result)?result+'/':result;
+    }
+    var virtualPath = Object.freeze({join:joinVirtualPath,dirname:function(path){
+        if(typeof path!=='string')throw new TypeError('Expected path');
+        var value=path.replace(/\\/g,'/').replace(/\/+$/,'');
+        if(!value&&path.charAt(0)==='/')return '/';
+        var end=value.lastIndexOf('/');return end<0?'.':end===0?'/':value.slice(0,end);
+    }});
+    var virtualProcess=Object.freeze({mainModule:Object.freeze({filename:MV_ROOT+'index.html'})});
+    function withVirtualPath(callback) {
+        var previousRequire=Object.getOwnPropertyDescriptor(window,'require'),
+            previousProcess=Object.getOwnPropertyDescriptor(window,'process'),changedRequire=false,changedProcess=false,
+            utils=window.Utils,originalNw=utils&&Object.getOwnPropertyDescriptor(utils,'isNwjs'),changedNw=false,
+            browser=utils&&typeof utils.isNwjs==='function'&&!utils.isNwjs();
+        try {
+            if(typeof window.require==='undefined') {
+                Object.defineProperty(window,'require',{configurable:true,value:function(name){
+                    if(name==='path')return virtualPath;
+                    if(name==='process')return virtualProcess;
+                    var err=new Error('Unsupported path helper module: '+name);err.code='MODULE_NOT_FOUND';throw err;
+                }});changedRequire=true;
+            }
+            if(typeof window.process==='undefined') {
+                Object.defineProperty(window,'process',{configurable:true,value:virtualProcess});changedProcess=true;
+            }
+            if(browser&&(changedRequire||changedProcess)) {
+                Object.defineProperty(utils,'isNwjs',{configurable:true,value:function(){return false;}});changedNw=true;
+            }
+            return callback();
+        } finally {
+            if(changedNw) {if(originalNw)Object.defineProperty(utils,'isNwjs',originalNw);else delete utils.isNwjs;}
+            if(changedProcess) {if(previousProcess)Object.defineProperty(window,'process',previousProcess);else delete window.process;}
+            if(changedRequire) {if(previousRequire)Object.defineProperty(window,'require',previousRequire);else delete window.require;}
+        }
+    }
+    function nativeSaveLocation(path) {
         if (typeof path !== 'string') throw new Error('Unsupported MV save path');
         path = path.replace(/\\/g, '/');
-        if (path.indexOf(MV_SAVE_DIR) !== 0) throw new Error('Unsupported MV save path');
-        var name = path.slice(MV_SAVE_DIR.length);
-        if (!/^[^./\\:<>"|?*\x00-\x1f][^/\\:<>"|?*\x00-\x1f]{0,180}\.rpgsave(?:\.bak)?$/i.test(name)) {
+        if (path.indexOf(MV_ROOT) !== 0) throw new Error('Unsupported MV save path');
+        var parts=path.slice(MV_ROOT.length).split('/'), dir=parts[0], name=parts[1];
+        if(parts.length!==2||!/^[-A-Za-z0-9_]{1,64}$/.test(dir)||
+           !/^[^./\\:<>"|?*\x00-\x1f][^/\\:<>"|?*\x00-\x1f]{0,180}\.rpgsave(?:\.bak)?$/i.test(name)) {
             throw new Error('Unsupported MV save filename');
         }
-        return name;
+        return {name:name,dir:dir.toLowerCase()==='save'?null:dir};
     }
-
+    function nativeSaveName(path) {
+        var location=nativeSaveLocation(path);
+        if(location.dir!==null)throw new Error('Alternate MV game save data is read-only');
+        return location.name;
+    }
     function standardMvFileName(savefileId) {
         if (savefileId < 0) return 'config.rpgsave';
         if (savefileId === 0) return 'global.rpgsave';
         return 'file' + savefileId + '.rpgsave';
     }
-
-    function mvFileName(SM, savefileId) {
-        // Resolve the latest plugin wrapper at time of use, not during early
-        // script loading. In particular achievements and extra new-game slots
-        // use names different from the standard fileN.rpgsave convention.
+    function mvPath(SM, savefileId) {
+        // Resolve the final plugin wrappers, including their own path helpers.
         return typeof SM.localFilePath === 'function'
-            ? nativeSaveName(SM.localFilePath(savefileId))
-            : nativeSaveName(MV_SAVE_DIR + standardMvFileName(savefileId));
+            ? withVirtualPath(function(){return SM.localFilePath(savefileId);})
+            : MV_SAVE_DIR + standardMvFileName(savefileId);
     }
-
+    function mvFileName(SM, savefileId) {
+        return nativeSaveName(mvPath(SM,savefileId));
+    }
     function legacyAchievementName(savefileId, name) {
         // Yuri previously generated this wrong filename. It is unambiguous;
         // do not migrate negative custom IDs from config.rpgsave, which may
@@ -78,15 +135,37 @@
             ? 'fileTorigoya Achievement2.rpgsave' : null;
     }
     function readMv(SM, id, backup) {
-        var name = mvFileName(SM, id), suffix = backup ? '.bak' : '';
-        var data = syncGetText(name + suffix), legacy = legacyAchievementName(id, name);
-        return data === null && legacy ? syncGetText(legacy + suffix) : data;
+        var location=nativeSaveLocation(mvPath(SM,id)), suffix = backup ? '.bak' : '';
+        if(location.dir!==null) {
+            // Some games intentionally load a packaged template/global save
+            // from a sibling game-data directory (e.g. ndata). Only fetch
+            // a validated native save file from the same game origin. Never
+            // route it into the editable save namespace or modify the game.
+            var xhr=new XMLHttpRequest();
+            xhr.open('GET','/'+encodeURIComponent(location.dir)+'/'+encodeURIComponent(location.name+suffix),false);
+            xhr.setRequestHeader('X-Tsumigeya-Token',TOKEN);xhr.send();
+            if(xhr.status===200)return xhr.responseText;
+            if(xhr.status===404)return null;
+            throw new Error('Packaged MV save read failed: HTTP '+xhr.status);
+        }
+        var name=location.name,data=syncGetText(name+suffix),legacy=legacyAchievementName(id,name);
+        return data===null&&legacy?syncGetText(legacy+suffix):data;
     }
     function deleteMv(SM, id, backup) {
         var name = mvFileName(SM, id), suffix = backup ? '.bak' : '';
         syncDelete(name + suffix);
         var legacy = legacyAchievementName(id, name);
         if (legacy) syncDelete(legacy + suffix);
+    }
+    function hookLateDirectory() {
+        var SM=window.StorageManager;
+        if(!SM||typeof SM.saveToWebStorage!=='function'||typeof SM.localFileDirectoryPath!=='function')return;
+        var original=SM.localFileDirectoryPath;
+        if(original===defaultDirectory||original.__yuriVirtualPath)return;
+        // Preserve the plugin's own branch/flag logic, instead of replacing
+        // it with a guessed path or collapsing separate data directories.
+        var wrapped=function(){var self=this,args=arguments;return withVirtualPath(function(){return original.apply(self,args);});};
+        wrapped.__yuriVirtualPath=true;SM.localFileDirectoryPath=wrapped;
     }
 
     // UTA_CommonSave invokes desktop fs synchronously, even when MV is in a
@@ -96,14 +175,19 @@
     function hookCommonSave() {
         var SM = window.StorageManager;
         if (!SM || typeof SM.saveToWebStorage !== 'function' || SM.__yuriCommonSaveBridged) return;
-        if (!Array.isArray(window.$plugins) || !window.$plugins.some(function (plugin) {
-            return plugin && plugin.status === true && String(plugin.name).toLowerCase() === 'uta_commonsave';
-        })) return;
         var names = ['localFilePathCommonSave', 'loadFromLocalFileCommonSave', 'saveToLocalFileCommonSave',
             'localFileExistsCommonSave', 'removeLocalFileCommonSave'];
         if (!names.every(function (name) { return typeof SM[name] === 'function'; })) return;
+        // UTA is frequently renamed by game authors. Identify the actual
+        // desktop-I/O contract and codec, not the plugin filename.
+        var fsRequire=/\brequire\s*\(\s*['"]fs['"]\s*\)/;
+        var contract=[['loadFromLocalFileCommonSave',/\.readFileSync\s*\(/,/\bLZString\.decompressFromBase64\s*\(/],
+            ['saveToLocalFileCommonSave',/\.writeFileSync\s*\(/,/\bLZString\.compressToBase64\s*\(/],
+            ['localFileExistsCommonSave',/\.existsSync\s*\(/],['removeLocalFileCommonSave',/\.unlinkSync\s*\(/]];
+        if(!contract.every(function(row){var text=Function.prototype.toString.call(SM[row[0]]);return fsRequire.test(text)&&row.slice(1).every(function(pattern){return pattern.test(text);});}))return;
+        try {if(nativeSaveName(withVirtualPath(function(){return SM.localFilePathCommonSave();}))!=='common.rpgsave')return;}catch(e){return;}
         function filename(manager) {
-            var name = nativeSaveName(manager.localFilePathCommonSave());
+            var name = nativeSaveName(withVirtualPath(function(){return manager.localFilePathCommonSave();}));
             if (name !== 'common.rpgsave') throw new Error('Unsupported UTA common save path');
             return name;
         }
@@ -165,7 +249,8 @@
         // RPG Maker MV（同步存档 API）
         if (typeof SM.saveToWebStorage === 'function') {
             SM.isLocalMode = function () { return true; };
-            SM.localFileDirectoryPath = function () { return MV_SAVE_DIR; };
+            if(typeof SM.localFileDirectoryPath!=='function')SM.localFileDirectoryPath=defaultDirectory;
+            hookLateDirectory();
             SM.saveToLocalFile = function (savefileId, json) {
                 var data = LZString.compressToBase64(json);
                 syncPutText(mvFileName(this, savefileId), data);
@@ -212,6 +297,7 @@
     if (typeof window.__YuriAfterMvPlugins === 'function') {
         window.__YuriAfterMvPlugins(function () {
             hookStorageManager();
+            hookLateDirectory();
             hookCommonSave();
         });
     }
