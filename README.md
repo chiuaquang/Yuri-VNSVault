@@ -115,7 +115,7 @@ Có thể cập nhật đè bản cũ có cùng chữ ký. Không cần gỡ ứ
 | RPG Maker VX | `Data/Scripts.rvdata`, `Game.rgss2a` | mkxp-z |
 | RPG Maker VX Ace | `Data/Scripts.rvdata2`, `Game.rgss3a` | mkxp-z |
 | RPG Maker 2000 / 2003 | `RPG_RT.ldb`, `RPG_RT.lmt` | EasyRPG native ARM64 tích hợp |
-| Ren’Py PC | `.rpa`, `.rpy`, `.rpyc` | Plugin native ARM64 |
+| Ren’Py PC | `.rpa`, `.rpy`, `.rpyc`, `.g1t` (loader gốc tương thích) | Plugin native ARM64 |
 | Ren’Py Web / HTML5 | `renpy.js`, `index.html` | WebView |
 | TyranoScript | `index.html`, `tyrano/` | WebView |
 | NScripter | `nscript.dat`, `0.txt`, `00.txt` | ONScripter |
@@ -128,6 +128,8 @@ Có thể cập nhật đè bản cũ có cùng chữ ký. Không cần gỡ ứ
 <br>
 
 7.3.5 · 7.4.11 · 7.5.3 · 7.6.3 · 7.7.1 · 7.7.3 · 7.8.4 · 7.8.7 · 8.0.3 · 8.1.3 · 8.2.3 · 8.3.3 · 8.3.4 · 8.3.7 · 8.4.1 · 8.5.0 · 8.5.3.
+
+**Archive tùy biến `.g1t`:** hỗ trợ chạy game Ren’Py PC có bộ nạp Python gốc tương thích do game cung cấp. Yuri sử dụng loader gốc trong runtime riêng, không sửa archive hoặc dữ liệu game. Đã chạy thử Bitter Rain và AD Rework trên Galaxy A17; game có loader khác vẫn cần kiểm tra tương thích. Nếu loader/runtime không đổi, Yuri ghi nhớ xác nhận trước đó.
 
 Trong Chi tiết tác phẩm hoặc Cài đặt → **Plugin Renpy**, người dùng có thể xem phiên bản được nhận diện và chọn runtime từng game. Mặc định ưu tiên phiên bản engine đi kèm game, không ép theo script_version.txt.
 
