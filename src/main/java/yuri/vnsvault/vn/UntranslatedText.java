@@ -11,7 +11,7 @@ final class UntranslatedText {
  private static final Set<String> MENU=new HashSet<>(Arrays.asList("choose","select","save","load","start","continue","open","close","cancel","back","next","skip","accept","reject","yes","no","exit","return","welcome","mood","trust","reputation","settings","inventory","help","confirm","new game","game over","load game","save game","continue game","change settings","about dlc","start game","quit game","press start","try again","options","language","difficulty","obtained","weak","strong","hello","hi","good morning","good evening","good night","thank you","thanks","sorry","welcome home","come in","let's go","why","what","goodbye"));
  private static final Set<String> PRONOUN=new HashSet<>(Arrays.asList("i","you","he","she","we","they","it","my","your","our","their","his","her","this","that","these","those"));
  private static final Set<String> VERB=new HashSet<>(Arrays.asList("am","is","are","was","were","be","been","will","would","can","could","should","must","have","has","had","do","does","did","don't","can't","won't","want","need","know","think","go","come","make","take","see","get","feel","say","said","look","tell","like","love"));
- private static final Set<String> COMMAND=new HashSet<>(Arrays.asList("please","choose","open","close","select","save","load","press","start","continue","return","obtained","received","defeated","lost","gained","use","equip","remove","enter","leave","go","find","take","talk","buy","sell"));
+ private static final Set<String> COMMAND=new HashSet<>(Arrays.asList("please","choose","open","close","select","save","load","press","start","continue","return","obtained","received","defeated","lost","gained","stole","use","equip","remove","enter","leave","go","find","take","talk","buy","sell"));
  private static String clean(String v){return v.trim().replaceAll("^[\\p{P}\\s]+|[\\p{P}\\s]+$","").replaceAll("\\s+"," ");}
  private static List<String> spans(String value){return Arrays.asList(BOUNDARY.split(value,-1));}
  static boolean recognizableEnglish(String raw){
@@ -33,6 +33,11 @@ final class UntranslatedText {
   // Confidence over recall: English prose can be recognized in explicit English
   // or Auto, but never use this rule for an explicit non-English pair.
   if("en".equals(target)||!("en".equals(source)||"auto".equals(source)))return false;
+  // A numbered battle template may have one word per span. Only for an
+  // unchanged whole template, test the combined natural-language fragments.
+  // Ambiguous short names and technical codes still use the conservative rule.
+  if(original.equalsIgnoreCase(translated)&&yuri.vnsvault.shared.GameTextSafety.tokens(original).stream().filter(yuri.vnsvault.shared.GameTextSafety::positional).count()>=2
+      &&recognizableEnglish(String.join(" ",spans(original))))return true;
   List<String> a=spans(original),b=spans(translated);if(a.size()!=b.size())return false;
   for(int i=0;i<a.size();i++){String s=clean(a.get(i)),t=clean(b.get(i));if(s.equalsIgnoreCase(t)&&recognizableEnglish(s))return true;}
   return false;

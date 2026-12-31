@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 : "${ECJ_JAR:?}"; : "${JSON_JAR:?}"
 cache="$(mktemp -d)"
 trap 'rm -rf "$cache"' EXIT
-for path in com/github/junrar/junrar/8.1.0/junrar-8.1.0.jar net/lingala/zip4j/zip4j/2.11.6/zip4j-2.11.6.jar org/apache/commons/commons-compress/1.27.1/commons-compress-1.27.1.jar commons-io/commons-io/2.16.1/commons-io-2.16.1.jar org/apache/commons/commons-lang3/3.16.0/commons-lang3-3.16.0.jar org/tukaani/xz/1.10/xz-1.10.jar org/slf4j/slf4j-api/2.0.17/slf4j-api-2.0.17.jar; do
+for path in com/github/junrar/junrar/8.1.2/junrar-8.1.2.jar net/lingala/zip4j/zip4j/2.11.6/zip4j-2.11.6.jar org/apache/commons/commons-compress/1.27.1/commons-compress-1.27.1.jar commons-io/commons-io/2.16.1/commons-io-2.16.1.jar org/apache/commons/commons-lang3/3.16.0/commons-lang3-3.16.0.jar org/tukaani/xz/1.10/xz-1.10.jar org/slf4j/slf4j-api/2.0.17/slf4j-api-2.0.17.jar; do
  curl -fsSL --retry 2 "https://repo.maven.apache.org/maven2/$path" -o "$cache/${path##*/}"
 done
 mkdir "$cache/fixtures"
@@ -29,5 +29,5 @@ CHECK
 )
 CP="build/test:$JSON_JAR:build/android-stubs.jar"
 for jar in "$cache"/*.jar; do CP="$CP:$jar"; done
-java -jar "$ECJ_JAR" -source 17 -target 17 -encoding UTF-8 -nowarn -cp "$CP" -d build/test src/main/java/yuri/vnsvault/vn/{ArchivePasswordRequired,FastZipGameImport,EncryptedZipGameImport,RarGameImport,SevenZip,ApkGameImport,FilesUtil,ImportProgress}.java tests/ArchiveDecoderTest.java
+java -jar "$ECJ_JAR" -source 17 -target 17 -encoding UTF-8 -nowarn -cp "$CP" -d build/test src/main/java/yuri/vnsvault/vn/{ArchivePath,ArchivePasswordRequired,FastZipGameImport,EncryptedZipGameImport,RarGameImport,SevenZip,ApkGameImport,FilesUtil,ImportProgress}.java tests/ArchiveDecoderTest.java
 java -Xmx512m -cp "$CP" yuri.vnsvault.vn.ArchiveDecoderTest "$cache/fixtures"

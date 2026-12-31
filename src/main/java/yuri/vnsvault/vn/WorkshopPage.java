@@ -57,6 +57,8 @@ final class WorkshopPage {
   if(skipped.size()>100000)throw new java.io.IOException("Danh sách bỏ qua quá lớn");
   yuri.vnsvault.shared.TranslationStorage.write(skippedFile(dictionary),new JSONArray(skipped).toString());
  }
- static double percent(int done,int total,int excluded){return total==0?(excluded>0?100:0):100.0*Math.min(done,total)/total;}
+ // The UI and notification show one decimal. Never round a pending job
+ // up to 100.0% (or to a visually full progress bar).
+ static double percent(int done,int total,int excluded){return total<=0?(excluded>0?100:0):done>=total?100:Math.min(99.9,100.0*Math.max(0,done)/total);}
  private static boolean matches(String key,String value,String q){return q.isEmpty()||key.toLowerCase(Locale.ROOT).contains(q)||(value!=null&&value.toLowerCase(Locale.ROOT).contains(q));}
 }

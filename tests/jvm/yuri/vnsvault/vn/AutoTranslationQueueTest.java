@@ -88,6 +88,23 @@ public final class AutoTranslationQueueTest {
   },"en","vi"),almost,finish);
   ok(r.remaining==0&&almost.values.size()==11268&&r.retries==9&&almost.values.get("Saved dialogue 11258").equals("Bản dịch 11258"),"Screenshot-count regression: nine rejected rows repaired, 11259 saved rows untouched");
   for(String original:catalog.subList(11259,11268))ok(TranslationCore.valid(original,almost.values.get(original))&&almost.values.get(original).contains("Chọn"),"Repair preserves exact newline, variable and natural-language result");
+  // Exact last-row Princess Quest count, with an injected provider that
+  // chooses the natural Vietnamese positional order. No saved row resent.
+  Store last=new Store();Control lastControl=new Control();List<String> lastCatalog=new ArrayList<>();
+  for(int i=0;i<11321;i++){String row="Saved text "+i;lastCatalog.add(row);last.values.put(row,"Đã lưu "+i);}
+  String drain="Stole %3 of %1's %2!",drainVi="Đã lấy %3 %2 của %1!";lastCatalog.add(drain);int[] lastCalls={0};
+  r=AutoTranslationQueue.run(lastCatalog,20,source->ProtectedTranslation.batch(source,inputs->{lastCalls[0]++;
+   if(inputs.size()!=1||!inputs.get(0).contains("⟦YURI_PH0_0_P3⟧")||inputs.get(0).contains("%3"))throw new AssertionError("Unexpected provider request");
+   return Collections.singletonList("Đã lấy ⟦YURI_PH0_0_P3⟧ ⟦YURI_PH0_2_P2⟧ của ⟦YURI_PH0_1_P1⟧!");
+  },"en","vi"),last,lastControl);
+  ok(r.remaining==0&&r.retries==0&&lastCalls[0]==1&&last.values.size()==11322&&drainVi.equals(last.values.get(drain))&&"Đã lưu 11320".equals(last.values.get("Saved text 11320")),"Exact last-row count completes only after valid reordered format; previous 11321 rows preserved");
+  List<String> providerMissing=ProtectedTranslation.batch(Collections.singletonList(drain),inputs->Collections.singletonList("Đã lấy trộm ⟦YURI_PH0_0_P3⟧ của ⟦YURI_PH0_1_P1⟧!"),"en","vi");
+  ok(providerMissing.equals(Collections.singletonList(drainVi)),"Actual relay dropped resource marker; verified stock RPG Maker message fallback restores all IDs");
+  ok(ProtectedTranslation.batch(Collections.singletonList(drain),inputs->Collections.singletonList("Đã lấy trộm ⟦YURI_PH0_0_P3⟧ của ⟦YURI_PH0_1_P1⟧!"),"auto","vi").equals(Collections.singletonList(drainVi)),"Auto also recovers recognized English stock template");
+  ok(!ProtectedTranslation.batch(Collections.singletonList(drain),inputs->Collections.singletonList("⟦YURI_PH0_0_P3⟧"),"en","fr").equals(Collections.singletonList(drainVi)),"Vietnamese stock fallback never changes another selected target language");
+  ok(UntranslatedText.suspect("en","vi",drain,drain)&&!UntranslatedText.suspect("en","vi",drain,drainVi),"Exact English battle template echo not counted as completed");
+  ok(!UntranslatedText.suspect("en","vi","HP %1 / %2","HP %1 / %2"),"Ambiguous numeric HUD label may remain unchanged");
+  ok(String.format(Locale.US,"%.1f%%",WorkshopPage.percent(11321,11322,0)).equals("99.9%")&&WorkshopPage.percent(11322,11322,0)==100,"Workshop and notification never show 100.0% with one row pending");
   String longRow=String.join("\r\n",Collections.nCopies(18,"Open the door."));
   List<String> longAnswer=ProtectedTranslation.batch(Collections.singletonList(longRow),inputs->{
    if(inputs.get(0).contains("YURI_PH"))return Collections.singletonList("Lost markers");

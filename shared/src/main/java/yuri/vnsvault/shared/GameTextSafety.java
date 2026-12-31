@@ -82,9 +82,29 @@ public final class GameTextSafety {
         Matcher m=PROTECTED.matcher(text);while(m.find())result.add(m.group());
         return result;
     }
+    // Bare RPG Maker-style %1, %2, ... are identity-based arguments, not
+    // anonymous printf slots. Only these may change order within a run; all
+    // other tokens (including line breaks and formatting) stay boundaries.
+    private static final Pattern POSITIONAL=Pattern.compile("%[1-9][0-9]*");
+    private static final Pattern LAYOUT=Pattern.compile(PROTECTED.pattern()+"|\\r\\n|\\r|\\n");
+    public static boolean positional(String token){return token!=null&&POSITIONAL.matcher(token).matches();}
+    private static List<String> layout(String text){
+        ArrayList<String> out=new ArrayList<>();Matcher m=LAYOUT.matcher(text);while(m.find())out.add(m.group());return out;
+    }
+    private static List<String> orderedGroups(List<String> original){
+        ArrayList<String> normalized=new ArrayList<>(original.size()),group=new ArrayList<>();
+        for(String token:original){
+            if(positional(token)){group.add(token);continue;}
+            Collections.sort(group);normalized.addAll(group);group.clear();normalized.add(token);
+        }
+        Collections.sort(group);normalized.addAll(group);return normalized;
+    }
+    static boolean sameTokenOrder(List<String> original,List<String> translated){return orderedGroups(original).equals(orderedGroups(translated));}
     public static boolean valid(String original,String translated){
-        return useful(original)&&translated!=null&&!translated.trim().isEmpty()&&translated.length()<=16384&&!codeLine(translated)&&
-                lineBreaks(original).equals(lineBreaks(translated))&&tokens(original).equals(tokens(translated));
+        if(!useful(original)||translated==null||translated.trim().isEmpty()||translated.length()>16384||codeLine(translated)||!lineBreaks(original).equals(lineBreaks(translated)))return false;
+        List<String> a=tokens(original),b=tokens(translated);
+        if(a.stream().noneMatch(GameTextSafety::positional)&&b.stream().noneMatch(GameTextSafety::positional))return a.equals(b);
+        return sameTokenOrder(layout(original),layout(translated));
     }
     private static List<String> lineBreaks(String s){
         ArrayList<String> out=new ArrayList<>();Matcher m=Pattern.compile("\\r\\n|\\r|\\n").matcher(s);while(m.find())out.add(m.group());return out;

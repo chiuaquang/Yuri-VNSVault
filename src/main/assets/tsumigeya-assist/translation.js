@@ -69,8 +69,15 @@
         }
         function safePair(src,dst) {
             if(!safeText(src)||typeof dst!=='string'||!dst.trim()||dst.length>16384||hasFormulaLine(dst))return false;
-            return JSON.stringify(src.match(SAFE_TOKEN)||[])===JSON.stringify(dst.match(SAFE_TOKEN)||[]) &&
-                JSON.stringify(src.match(/\r\n|\r|\n/g)||[])===JSON.stringify(dst.match(/\r\n|\r|\n/g)||[]);
+            if(JSON.stringify(src.match(/\r\n|\r|\n/g)||[])!==JSON.stringify(dst.match(/\r\n|\r|\n/g)||[]))return false;
+            var a=src.match(SAFE_TOKEN)||[],b=dst.match(SAFE_TOKEN)||[],positional=function(t){return /^%[1-9][0-9]*$/.test(t);};
+            if(!a.some(positional)&&!b.some(positional))return JSON.stringify(a)===JSON.stringify(b);
+            // RPG Maker format() resolves explicit %n by argument identity.
+            // Preserve anonymous/escaped controls and line breaks as barriers.
+            var layout=new RegExp(SAFE_TOKEN.source+'|\\r\\n|\\r|\\n','g');
+            function groups(text){var out=[],run=[];function flush(){run.sort();out=out.concat(run);run=[];}
+                (text.match(layout)||[]).forEach(function(t){if(positional(t))run.push(t);else{flush();out.push(t);}});flush();return out;}
+            return JSON.stringify(groups(src))===JSON.stringify(groups(dst));
         }
         function cleanDictionary(next){
             var clean=Object.create(null);Object.keys(next).forEach(function(key){if(safePair(key,next[key]))clean[key]=next[key];});return clean;

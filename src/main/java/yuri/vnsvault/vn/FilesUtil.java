@@ -6,7 +6,14 @@ final class FilesUtil {
  static String name(Context c,Uri u){try(Cursor cur=c.getContentResolver().query(u,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)){if(cur!=null&&cur.moveToFirst())return cur.getString(0);}catch(Exception ignored){}return "Game";}
  static String clean(String s){return s.replaceAll("[\\\\/:*?\"<>|]","_").replaceAll("^\\.+", "_");}
  static void folder(Context c,Uri tree,File dest)throws Exception{String id=DocumentsContract.getTreeDocumentId(tree);folder(c,tree,id,dest,0);}
- static void folder(Context c,Uri tree,String id,File dest,int depth)throws Exception{if(depth>50)throw new IOException("Cấu trúc thư mục quá sâu");dest.mkdirs();Uri list=DocumentsContract.buildChildDocumentsUriUsingTree(tree,id);try(Cursor cur=c.getContentResolver().query(list,new String[]{DocumentsContract.Document.COLUMN_DOCUMENT_ID,DocumentsContract.Document.COLUMN_DISPLAY_NAME,DocumentsContract.Document.COLUMN_MIME_TYPE},null,null,null)){if(cur==null)throw new IOException("Không đọc được thư mục");while(cur.moveToNext()){ImportProgress.check();String childId=cur.getString(0),name=cur.getString(1),mime=cur.getString(2);File f=safe(dest,name);if(DocumentsContract.Document.MIME_TYPE_DIR.equals(mime))folder(c,tree,childId,f,depth+1);else{ImportProgress.file(name);try(InputStream in=c.getContentResolver().openInputStream(DocumentsContract.buildDocumentUriUsingTree(tree,childId));OutputStream out=new FileOutputStream(f)){if(in==null)throw new IOException("Không đọc được "+name);copy(in,out);}}}}}
+ static void folder(Context c,Uri tree,String id,File dest,int depth)throws Exception{if(depth>50)throw new IOException("Cấu trúc thư mục quá sâu");dest.mkdirs();Uri list=DocumentsContract.buildChildDocumentsUriUsingTree(tree,id);try(Cursor cur=c.getContentResolver().query(list,new String[]{DocumentsContract.Document.COLUMN_DOCUMENT_ID,DocumentsContract.Document.COLUMN_DISPLAY_NAME,DocumentsContract.Document.COLUMN_MIME_TYPE,DocumentsContract.Document.COLUMN_SIZE},null,null,null)){if(cur==null)throw new IOException("Không đọc được thư mục");while(cur.moveToNext()){ImportProgress.check();String childId=cur.getString(0),name=cur.getString(1),mime=cur.getString(2);File f=safe(dest,name);if(DocumentsContract.Document.MIME_TYPE_DIR.equals(mime))folder(c,tree,childId,f,depth+1);else{ImportProgress.file(name);try(InputStream in=c.getContentResolver().openInputStream(DocumentsContract.buildDocumentUriUsingTree(tree,childId));OutputStream out=new FileOutputStream(f)){if(in==null)throw new IOException("Không đọc được "+name);copyFolderFile(in,out,cur.isNull(3)?-1:cur.getLong(3));}}}}}
+ static void copyFolderFile(InputStream in,OutputStream out,long expected)throws IOException{
+  byte[] buffer=new byte[131072];long total=0;int count;
+  while((count=in.read(buffer))!=-1){ImportProgress.check();total+=count;
+   if(total>ArchivePath.MAX_BYTES||(expected>=0&&total>expected))throw new IOException("Tệp game vượt kích thước khai báo");
+   out.write(buffer,0,count);ImportProgress.bytes(count);}
+  if(expected>=0&&total!=expected)throw new IOException("Tệp game chưa đủ dữ liệu: "+total+" / "+expected+" byte");
+ }
  static boolean apkName(String name){return name!=null&&name.toLowerCase(Locale.ROOT).endsWith(".apk");}
  static String archiveSuffix(String filename)throws IOException{
   String n=filename.toLowerCase(Locale.ROOT);
@@ -18,6 +25,13 @@ final class FilesUtil {
  // Read it directly rather than copying multi-gigabyte archives into cache.
  static File extractArchive(Context c,Uri uri,File dest,char[] password)throws Exception {
   String suffix=archiveSuffix(name(c,uri));android.os.ParcelFileDescriptor descriptor=null;long expectedCopySize=-1;
+  if(suffix.equals(".rar")){
+   File source=DirectFolder.resolve(c,uri);
+   if(source!=null&&source.isFile()&&source.canRead()){
+    long size=source.length();if(size>ArchivePath.MAX_BYTES)throw new IOException("Tệp nhập quá lớn");
+    if(size>0){if(trySeekableRar(source,dest,password))return null;expectedCopySize=size;}
+   }
+  }
   if(suffix.equals(".asar")){
    File source=DirectFolder.resolve(c,uri);
    if(source!=null&&source.isFile()&&source.canRead()){return Asar.copyContainer(source,Asar.companion(source),dest);}
@@ -32,18 +46,22 @@ final class FilesUtil {
      if(size>ArchivePath.MAX_BYTES)throw new IOException("Tệp nhập quá lớn");
      try(FileInputStream probe=new FileInputStream(fd)){seekable=probe.getChannel().size()==size;}catch(Exception unavailable){}
     }
-    if(seekable){
+    if(seekable&&expectedCopySize<0){
      if(!suffix.equals(".rar"))return decodeFile(fd,suffix,dest,password);
      if(trySeekableRar(fd,dest,password))return null;
      expectedCopySize=size;
     }
    }
   }finally{if(descriptor!=null)try{descriptor.close();}catch(IOException ignored){}}
+  if(expectedCopySize<0)try(Cursor cur=c.getContentResolver().query(uri,new String[]{OpenableColumns.SIZE},null,null,null)){
+   if(cur!=null&&cur.moveToFirst()&&!cur.isNull(0)){long size=cur.getLong(0);if(size>0)expectedCopySize=size;}
+  }catch(Exception ignored){}
   try(InputStream in=c.getContentResolver().openInputStream(uri)){
    if(in==null)throw new IOException("Không đọc được ZIP/7z/RAR/APK/ASAR");
    // Stream ordinary ZIPs from cloud providers; only seek-only formats or
    // password-protected ZIP require a temporary copy.
    if(suffix.equals(".zip")&&password==null){phase("Đang giải nén ZIP trực tiếp");unzip(in,dest);return null;}
+   ArchivePath.requireSpace(c.getCacheDir().getUsableSpace(),expectedCopySize,"sao chép tệp nén");
    File archive=File.createTempFile("game-",suffix,c.getCacheDir());
    try{
     phase("Đang đọc tệp nén từ nguồn không hỗ trợ truy cập trực tiếp");
@@ -53,11 +71,29 @@ final class FilesUtil {
   }
  }
  // Some SAF providers advertise a seekable descriptor but cannot deliver all
- // RAR metadata correctly through /proc/self/fd. Retry once via a newly opened
- // stream only after a verified preflight header failure and zero output.
+ // RAR metadata or payload correctly through /proc/self/fd. Retry once via a
+ // newly opened stream after a header or data integrity failure.
  static boolean trySeekableRar(File archive,File dest,char[] password)throws Exception{
-  try{decodeFile(archive,".rar",dest,password);return true;}
-  catch(ArchiveHeaderFailure e){String[] existing=dest.list();if(existing==null||existing.length!=0)throw e;return false;}
+  String[] existing=dest.list();
+  if(existing==null||existing.length!=0){decodeFile(archive,".rar",dest,password);return true;}
+  // Attempt in a private subdirectory of the empty import stage. CRC can fail
+  // after many valid outputs; never publish or overwrite a partial attempt.
+  File attempt=java.nio.file.Files.createTempDirectory(dest.toPath(),".rar-attempt-").toFile();
+  try{
+   try{decodeFile(archive,".rar",attempt,password);}
+   catch(ArchiveHeaderFailure|ArchiveDataFailure badSource){return false;}
+   File[] output=attempt.listFiles();if(output==null)throw new IOException("Không đọc được thư mục RAR tạm");
+   for(File f:output)java.nio.file.Files.move(f.toPath(),new File(dest,f.getName()).toPath());
+   return true;
+  }finally{removeAttempt(attempt);}
+ }
+ private static void removeAttempt(File attempt)throws IOException{
+  java.nio.file.Files.walkFileTree(attempt.toPath(),new java.nio.file.SimpleFileVisitor<java.nio.file.Path>(){
+   @Override public java.nio.file.FileVisitResult visitFile(java.nio.file.Path file,java.nio.file.attribute.BasicFileAttributes attrs)throws IOException{
+    java.nio.file.Files.delete(file);return java.nio.file.FileVisitResult.CONTINUE;}
+   @Override public java.nio.file.FileVisitResult postVisitDirectory(java.nio.file.Path dir,IOException error)throws IOException{
+    if(error!=null)throw error;java.nio.file.Files.delete(dir);return java.nio.file.FileVisitResult.CONTINUE;}
+  });
  }
  static void copyArchive(InputStream in,File archive,long expected)throws IOException{
   byte[] b=new byte[FastZipGameImport.BUFFER];long total=0;int count;

@@ -68,6 +68,27 @@ public final class RenpyGameLoader {
   }catch(IOException|SecurityException e){return null;}
   return null;
  }
+ /** Record only lengths and successful 64-bit tail reads, not archive bytes,
+  * paths, contents, keys or guesses about custom formats. */
+ public static List<String> archiveDiagnostics(File supplied,String extension){
+  List<String> rows=new ArrayList<>();
+  if(extension==null||!extension.matches("\\.[A-Za-z0-9]{1,12}"))return rows;
+  try{
+   File root=supplied.getCanonicalFile(),game=new File(root,"game");
+   if(!game.getCanonicalFile().equals(game))return rows;
+   File[] files=game.listFiles();if(files==null||files.length>10000)return rows;
+   int n=0;for(File f:files){
+    if(!f.getName().toLowerCase(Locale.ROOT).endsWith(extension.toLowerCase(Locale.ROOT))||!f.isFile()||!f.getCanonicalFile().equals(f.getAbsoluteFile()))continue;
+    if(++n>8)break;
+    long len=f.length();boolean tail=false;
+    try(RandomAccessFile stream=new RandomAccessFile(f,"r")){
+     if(len>0&&stream.length()==len){stream.seek(len-1);tail=stream.read()!=-1&&stream.read()==-1;}
+    }catch(IOException ignored){}
+    rows.add("Original archive "+n+" bytes="+len+" tail-readable="+tail);
+   }
+  }catch(IOException|SecurityException ignored){}
+  return rows;
+ }
  /** The caller extracts the approved native stock runtime to a fresh, isolated
   * per-launch directory first. Never point this at a shared engine directory. */
  public static void installOriginal(File gameRoot,String version,String approvedDigest,File isolatedRoot)throws IOException {

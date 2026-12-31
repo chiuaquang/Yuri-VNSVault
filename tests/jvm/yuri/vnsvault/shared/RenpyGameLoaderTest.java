@@ -43,6 +43,11 @@ public final class RenpyGameLoaderTest {
   write(privateRoot,"renpy/vc_version.py","version = '8.3.4.24120703'");write(privateRoot,"renpy/loader.py",STOCK);
   RenpyGameLoader.installOriginal(root,"8.3.4",old.sha256,privateRoot,sha(STOCK));
   check(Files.readString(new File(privateRoot,"renpy/loader.py").toPath()).equals(LOADER),"8.3.4 uses the same isolated original-loader mechanism");
+  File archive=new File(root,"game/archive.fixture");
+  try(RandomAccessFile sparse=new RandomAccessFile(archive,"rw")){sparse.seek((1L<<32)+31);sparse.write(42);}
+  check(RenpyGameLoader.archiveDiagnostics(root,".fixture").equals(Arrays.asList("Original archive 1 bytes=4294967328 tail-readable=true")),"64-bit archive size and end-of-file read above 4 GiB");
+  Files.delete(archive.toPath());
+  check(RenpyGameLoader.archiveDiagnostics(root,".fixture").isEmpty(),"Removed archive not reported as readable");
   System.out.println("TOTAL CUSTOM RENPY LOADER PASS: "+count);
  }
 }

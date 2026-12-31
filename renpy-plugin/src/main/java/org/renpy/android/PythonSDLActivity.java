@@ -304,6 +304,10 @@ public class PythonSDLActivity extends SDLActivity {
                 unpackData(mEnginePath + "/private.mp3",privateDir);
                 yuri.vnsvault.shared.RenpyGameLoader.installOriginal(new File(mGamePath),mEngineVersion,customDigest,privateDir);
                 yuri.vnsvault.renpy.RenpyDiagnostics.checkpoint("Original game loader staged in isolated runtime");
+                yuri.vnsvault.shared.RenpyGameLoader.Candidate candidate=yuri.vnsvault.shared.RenpyGameLoader.inspect(new File(mGamePath));
+                if(candidate!=null)for(String info:yuri.vnsvault.shared.RenpyGameLoader.archiveDiagnostics(new File(mGamePath),candidate.extension))
+                    yuri.vnsvault.renpy.RenpyDiagnostics.checkpoint(info);
+
             }catch(Exception ex){
                 yuri.vnsvault.renpy.RenpyDiagnostics.checkpoint("Original game loader preparation failed");
                 if(customLoaderPrivate!=null)deleteLoaderSession(customLoaderPrivate);

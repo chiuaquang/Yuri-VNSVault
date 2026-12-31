@@ -57,6 +57,17 @@ function run(edition){
  }
  vm.runInNewContext(translation,ctx);vm.runInNewContext(live,ctx);
  assert.equal(assist.translationReady,true);
+ const drain="Stole %3 of %1's %2!",drainVi="Đã lấy %3 %2 của %1!";
+ assert(assist.safePair(drain,drainVi),edition+" numbered arguments reorder safely");
+ for(const bad of ["Đã lấy %3 %2 của %2!","Đã lấy %3 của %1!"])assert(!assist.safePair(drain,bad));
+ assert(!assist.safePair("First %1\nSecond %2","Đầu %2\nSau %1"));
+ assert(!assist.safePair("First %1 \\C[2] second %2","Đầu %2 \\C[2] sau %1"));
+ assert(!assist.safePair("First %1 %s %2","Đầu %2 %s %1"));
+ assist.mergeDictionary({[drain]:drainVi});assert.equal(assist.knownText(drain),drainVi);
+ // MV/MZ String.format uses %n argument identity, not encounter order.
+ const format=(t,...args)=>t.replace(/%(\d+)/g,(_,n)=>args[Number(n)-1]);
+ assert.equal(format(drainVi,"Alice","MP",25),"Đã lấy 25 MP của Alice!");
+ assert.equal(assist.knownText("Stole 25 of Alice's MP!"),"Đã lấy 25 MP của Alice!");
  const dynamicKey="<value1> points distributed\nto everyone.",dynamicTarget="Đã chia <value1> điểm\ncho mọi người.";
  assert(assist.safeText(dynamicKey)&&assist.safePair(dynamicKey,dynamicTarget),edition+" full dynamic numeric template accepted by real dictionary guard");
  assert(!assist.safePair(dynamicKey,dynamicTarget.replace("<value1>","<value2>")),edition+" altered numeric key rejected");

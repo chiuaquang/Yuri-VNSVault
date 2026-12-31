@@ -9,7 +9,7 @@ public final class ManualTranslation {
             "\\\\(?:[A-Za-z]+(?:\\[[^\\]\\r\\n]*\\])?|[^\\r\\n])|\\{[^{}\\r\\n]*\\}|\\[[^\\[\\]\\r\\n]*\\]|%(?:\\([^)]+\\))?(?:\\d+\\$)?[#0 +\\-]*[0-9]*(?:\\.[0-9]+)?[sdifoxXegc%]|%\\d+|\\$[A-Za-z_][A-Za-z_0-9]*|\\r\\n|\\r|\\n");
     private ManualTranslation() {}
     public static boolean valid(String original, String translated) {
-        return GameTextSafety.valid(original,translated)&&tokens(original).equals(tokens(translated));
+        return GameTextSafety.valid(original,translated)&&GameTextSafety.sameTokenOrder(tokens(original),tokens(translated));
     }
     private static List<String> tokens(String s) {
         ArrayList<String> list = new ArrayList<>();

@@ -13,18 +13,31 @@ final class ProtectedTranslation {
   * control codes/newlines to the model. Valid siblings are never requested again.
   */
  static List<String> batch(List<String> source,Request request)throws Exception{
-  return batch(source,request,(a,b)->TranslationCore.valid(a,b));
+  return batch(source,request,(a,b)->TranslationCore.valid(a,b),null);
  }
  static List<String> batch(List<String> source,Request request,String from,String to)throws Exception{
-  return batch(source,request,(a,b)->TranslationCore.valid(a,b)&&!UntranslatedText.suspect(from,to,a,b));
+  return batch(source,request,(a,b)->TranslationCore.valid(a,b)&&!UntranslatedText.suspect(from,to,a,b),("vi".equals(to)&&("en".equals(from)||"auto".equals(from)))?ProtectedTranslation::stockVietnamese:null);
  }
- private static List<String> batch(List<String> source,Request request,java.util.function.BiPredicate<String,String> valid)throws Exception{
+ private static List<String> batch(List<String> source,Request request,java.util.function.BiPredicate<String,String> valid,java.util.function.Function<String,String> stockFallback)throws Exception{
   Batch masked=mask(source);List<String> restored;
   try{restored=masked.restore(request.translate(masked.inputs));}
   catch(Exception e){if(!invalid(e))throw e;restored=new ArrayList<>(Collections.nCopies(source.size(),""));}
-  for(int i=0;i<source.size();i++)if(!valid.test(source.get(i),restored.get(i)))restored.set(i,"");
+  for(int i=0;i<source.size();i++)if(!valid.test(source.get(i),restored.get(i))){
+   String local=stockFallback==null?"":stockFallback.apply(source.get(i));
+   restored.set(i,valid.test(source.get(i),local)?local:"");
+  }
   if(source.size()!=1||!restored.get(0).isEmpty()||!protectedText(source.get(0)))return restored;
   return Collections.singletonList(segmented(source.get(0),request,valid));
+ }
+ // Standard RPG Maker drain battle message (quantity, target, resource).
+ // Recover only the exact grammar template, independently of game title,
+ // and only when the provider response was rejected. Never invent missing
+ // IDs in arbitrary game text. The ordinary validator still must accept it.
+ private static final Pattern STOCK_DRAIN=Pattern.compile("Stole (%[1-9][0-9]*) of (%[1-9][0-9]*)'s (%[1-9][0-9]*)!");
+ private static String stockVietnamese(String text){
+  Matcher m=STOCK_DRAIN.matcher(text);
+  if(!m.matches())return "";
+  return "Đã lấy "+m.group(1)+" "+m.group(3)+" của "+m.group(2)+"!";
  }
  static String segmented(String original,Request request)throws Exception{
   return segmented(original,request,TranslationCore::valid);
@@ -75,18 +88,31 @@ final class ProtectedTranslation {
     String text=source.get(i);if(!TranslationCore.useful(text)||text.contains("⟦YURI_PH"))throw new ProviderFailure("Bỏ qua mã hoặc văn bản game không hợp lệ",false);
     Matcher m=Pattern.compile(TranslationCore.PROTECTED.pattern()+"|\\r\\n|\\r|\\n").matcher(text);
     ArrayList<String> slots=new ArrayList<>();StringBuffer masked=new StringBuffer();
-    while(m.find()){String marker=marker(i,slots.size());slots.add(m.group());m.appendReplacement(masked,Matcher.quoteReplacement(marker));}m.appendTail(masked);
+    while(m.find()){String marker=marker(i,slots.size(),m.group());slots.add(m.group());m.appendReplacement(masked,Matcher.quoteReplacement(marker));}m.appendTail(masked);
     tokens.add(slots);inputs.add(masked.toString());
    }
   }
-  private static String marker(int row,int index){return "⟦YURI_PH"+row+"_"+index+"⟧";}
+  private static boolean positional(String value){return yuri.vnsvault.shared.GameTextSafety.positional(value);}
+  // Mark positional slots so a model can rearrange argument identities to
+  // fit the target grammar without being given raw game control codes.
+  private static String marker(int row,int index,String token){return "⟦YURI_PH"+row+"_"+index+(positional(token)?"_P"+token.substring(1):"")+"⟧";}
   List<String> restore(List<String> answers)throws java.io.IOException{
    if(answers==null||answers.size()!=originals.size())throw new InvalidResponse("Model trả sai số mục");
-   ArrayList<String> restored=new ArrayList<>(answers.size());Pattern mask=Pattern.compile("⟦YURI_PH\\d+_\\d+⟧");
+   ArrayList<String> restored=new ArrayList<>(answers.size());Pattern mask=Pattern.compile("⟦YURI_PH([0-9]+)_([0-9]+)(?:_P[0-9]+)?⟧");
    for(int i=0;i<answers.size();i++){
     String answer=answers.get(i);if(answer==null){restored.add("");continue;}
-    List<String> slots=tokens.get(i);Matcher m=mask.matcher(answer);StringBuffer text=new StringBuffer();int index=0;boolean safe=true;
-    while(m.find()){if(index>=slots.size()||!m.group().equals(marker(i,index))){safe=false;break;}m.appendReplacement(text,Matcher.quoteReplacement(slots.get(index++)));}
+    List<String> slots=tokens.get(i);Matcher m=mask.matcher(answer);StringBuffer text=new StringBuffer();int index=0;boolean safe=true;boolean[] seen=new boolean[slots.size()];
+    while(m.find()){
+     int slot;
+     try{slot=Integer.parseInt(m.group(2));}catch(NumberFormatException malformed){safe=false;break;}
+     if(index>=slots.size()||slot<0||slot>=slots.size()||seen[slot]||!m.group().equals(marker(i,slot,slots.get(slot)))){safe=false;break;}
+     // A movable group ends at the next anonymous placeholder, escape,
+     // markup or newline. Never allow a marker to cross that boundary.
+     int end=index+1;if(positional(slots.get(index)))while(end<slots.size()&&positional(slots.get(end)))end++;
+     if(slot<index||slot>=end){safe=false;break;}
+     seen[slot]=true;m.appendReplacement(text,Matcher.quoteReplacement(slots.get(slot)));
+     while(index<slots.size()&&seen[index])index++;
+    }
     if(safe&&index==slots.size()){m.appendTail(text);String value=text.toString();restored.add(!value.contains("⟦YURI_PH")&&TranslationCore.valid(originals.get(i),value)?value:"");}
     else restored.add("");
    }
