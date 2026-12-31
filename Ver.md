@@ -1,9 +1,9 @@
-# v0.2.71 · Bổ sung Yuri AI (nhánh thử nghiệm)
+# v0.2.71 · Bổ sung Yuri AI
 - Chat nổi avatar Yuri, khung chat 2 chiều, chọn văn bản UTF-8, đề xuất quy tắc xưng hô/ngữ cảnh riêng game; người dùng xem và xác nhận trước khi lưu. Không ghi đè file gốc hoặc tự xóa từ điển.
 - Mở Yuri AI từ thư viện và runtime (MV/MZ, RGSS, EasyRPG, NScripter, Tyrano/HTML5, Ren’Py companion, WOLF Beta). Mở trợ lý độc lập ở runtime native; cần thử lại thiết bị thật.
 - MV/MZ: Cheat theo danh sách vật phẩm/trang bị hiện tại, giới hạn số lượng, xác nhận rõ trước khi thực hiện và báo kết quả game trả về. Các runtime khác tiếp tục dùng Trainer hiện có, chưa hỗ trợ AI thực thi trực tiếp.
-- Model Yuri DeepSeek Free (DeepSeek V4.1 Flash JB) dùng API đã cấu hình; không tự đổi model dự phòng. Key không nằm trong APK/source. Relay miễn phí tùy chọn cần triển khai máy chủ.
-- Chưa phát hành công khai; kiểm tra build và runtime trước.
+- Yuri DeepSeek Free (DeepSeek V4.1 Flash JB) dùng relay công khai mặc định, không cần nhập key; key chỉ lưu dưới dạng secret runtime trên relay, có hạn mức chống spam, không tự đổi model. Vẫn hỗ trợ cấu hình key riêng.
+- Giao diện chat thu gọn kiểu Messenger: avatar, bong bóng, ô nhập bo tròn, nút gửi xanh, đính kèm ngữ cảnh và Reply từng tin nhắn. WOLF vẫn Beta.
 
 # Lịch sử phiên bản Yuri VNSVault
 

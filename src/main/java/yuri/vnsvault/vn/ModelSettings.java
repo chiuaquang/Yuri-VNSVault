@@ -70,13 +70,18 @@ final class ModelSettings {
   }
  }
 
- static String defaultEndpoint(String provider){switch(provider){case "ai":return "https://api.openai.com/v1";case "yuri-free":return "https://api.meoai.top/v1";case "deepl":return "https://api-free.deepl.com/v2/translate";case "deeplx":return "http://127.0.0.1:1188/translate";case "cloud":return "https://translation.googleapis.com/language/translate/v2";default:return "";}}
+ static String defaultEndpoint(String provider){switch(provider){case "ai":return "https://api.openai.com/v1";case "yuri-free":return "https://yuri-deepseek-free-relay.contentmetal512.chatgpt.site/v1";case "deepl":return "https://api-free.deepl.com/v2/translate";case "deeplx":return "http://127.0.0.1:1188/translate";case "cloud":return "https://translation.googleapis.com/language/translate/v2";default:return "";}}
  static Profile get(Context c,String provider)throws Exception{
   SharedPreferences p=c.getSharedPreferences(PREF,0);
   String ep=p.getString(provider+".endpoint",defaultEndpoint(provider)),m=p.getString(provider+".model","yuri-free".equals(provider)?"deepseek/deepseek-v4.1-flash-1214-jb":"ai".equals(provider)?"gpt-4o-mini":"");
   String encoded=p.getString(provider+".keys","");List<String> keys=new ArrayList<>();
   if(!encoded.isEmpty()){String[] parts=encoded.split(":",2);if(parts.length!=2)throw new IOException("Không đọc được API key đã lưu");Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");cipher.init(Cipher.DECRYPT_MODE,secret(),new GCMParameterSpec(128,Base64.decode(parts[0],Base64.NO_WRAP)));JSONArray array=new JSONArray(new String(cipher.doFinal(Base64.decode(parts[1],Base64.NO_WRAP)),StandardCharsets.UTF_8));for(int i=0;i<array.length();i++)keys.add(array.getString(i));}
-  return new Profile(ep,m,keys);
+  return new Profile(migrateFreeEndpoint(provider,ep,keys),m,keys);
+ }
+ static String migrateFreeEndpoint(String provider,String endpoint,List<String> keys){
+  // Old trial installs without their own key now use the public relay. Never move a saved private key.
+  if("yuri-free".equals(provider)&&keys.isEmpty()&&endpoint!=null&&"https://api.meoai.top/v1".equals(endpoint.replaceAll("/+$","")))return defaultEndpoint(provider);
+  return endpoint;
  }
  static java.util.List<String> parseKeys(String raw){
   LinkedHashSet<String> result=new LinkedHashSet<>();if(raw!=null)for(String line:raw.split("\\r?\\n")){String k=line.trim();if(!k.isEmpty()&&k.length()<=4096){result.add(k);if(result.size()>=20)break;}}
