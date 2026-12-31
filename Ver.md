@@ -1,4 +1,5 @@
 # v0.2.73 · Khôi phục câu dịch còn thiếu
+- Ren’Py: nhận diện archive tùy biến do game cung cấp bộ nạp riêng; thêm tùy chọn thử loader gốc chỉ khi người chơi xác nhận, trong runtime riêng từng phiên, với kiểm tra phiên bản và fingerprint. Đối chiếu ADBitterRain (8.5.2 → 8.5.3) và AD Rework (8.3.4 → 8.3.4) trên dữ liệu PC/Android. Không chỉnh archive hoặc game gốc, không đóng gói loader game, chưa xác minh gameplay trên điện thoại thật.
 - Sửa nhận nhầm mã MV/MZ liền sau chữ/số thành đường dẫn Windows; giữ biến, mã màu và giới hạn số liền kề. Kiểm tra trực tiếp cấu trúc các dòng lỗi từ Princess Quest, không thay đổi dữ liệu game gốc.
 - Khi trích xuất một gói ngôn ngữ đã chọn (lang/en, data_en và các ngôn ngữ tương ứng), ưu tiên ngôn ngữ của thư mục đã xác minh; vẫn phân biệt đoạn có hệ chữ khác rõ ràng. Không loại nhầm tên, nhãn hoặc tiếng cảm thán vì nhận diện từng câu.
 - Xuất file data JSON và xuất gói bản dịch chạy qua tác vụ nền có thông báo; MV/MZ hiển thị số file thực đã ghi, gói ZIP hiển thị các giai đoạn thực. Báo thành công hoặc lỗi sau khi ghi xong; không ghi đè dữ liệu gốc.

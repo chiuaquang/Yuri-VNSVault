@@ -30,6 +30,7 @@ java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.NativeP
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.NativeSavePolicyTest
 
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.renpy.NativeEngineTest
+java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.shared.RenpyGameLoaderTest
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.shared.CubismCoreFileTest
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.shared.CubismSdkDiscoveryTest
 

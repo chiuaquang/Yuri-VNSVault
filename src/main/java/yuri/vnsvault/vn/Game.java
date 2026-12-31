@@ -50,7 +50,7 @@ final class Game {
   if(p.file("Data/Scripts.rvdata2")||p.file("Game.rgss3a"))return new Game(f.getName(),"RPG Maker VX Ace",f,"");
   if(p.file("Data/Scripts.rvdata")||p.file("Game.rgss2a"))return new Game(f.getName(),"RPG Maker VX",f,"");
   if(p.file("Data/Scripts.rxdata")||p.file("Game.rgssad"))return new Game(f.getName(),"RPG Maker XP",f,"");
-  File ren=p.find("game");if(ren!=null&&ren.isDirectory()&&renpyScripts(ren))return new Game(f.getName(),"Ren'Py",f,"");
+  File ren=p.find("game");if(ren!=null&&ren.isDirectory()&&(renpyScripts(ren)||yuri.vnsvault.shared.RenpyGameLoader.inspect(f)!=null))return new Game(f.getName(),"Ren'Py",f,"");
   for(String name:new String[]{"0.txt","00.txt","nscript.dat","nscr_sec.dat","nscript.___"}){File marker=p.find(name);if(marker!=null&&marker.isFile())return new Game(f.getName(),"NScripter",f,p.relative(marker));}
   if(wolfProject(f))return new Game(f.getName(),WOLF,f,"");
   return html==null?null:new Game(f.getName(),"HTML5",f,p.relative(html));
