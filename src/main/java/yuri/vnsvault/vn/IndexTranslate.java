@@ -21,6 +21,45 @@ final class IndexTranslate {
    default:return TranslationLanguage.english(code);
   }
  }
+ // Bound request volume rather than only counting lines. 9B's output cap is
+ // 4096 tokens; long descriptions in one group can otherwise truncate all rows.
+ static final int MAX_BATCH_CHARS=3600;
+ static int cost(String text){int n=text.length()+12;java.util.regex.Matcher m=TranslationCore.PROTECTED.matcher(text);while(m.find())n+=16;return n;}
+ static List<String> translate(List<String> source,ProtectedTranslation.Request send)throws Exception{
+  ArrayList<String> result=new ArrayList<>();
+  for(int start=0;start<source.size();){
+   if(Thread.currentThread().isInterrupted())throw new InterruptedException();
+   int end=start,chars=0;
+   while(end<source.size()){int next=cost(source.get(end));if(end>start&&chars+next>MAX_BATCH_CHARS)break;chars+=next;end++;}
+   result.addAll(small(source.subList(start,end),send,2));start=end;
+  }
+  return result;
+ }
+ // If an entire group failed format validation, split it a maximum of twice.
+ // Valid responses are never requested again; individual invalid rows remain
+ // missing for the ordinary retry queue. Network/auth failures are not masked.
+ static List<String> small(List<String> source,ProtectedTranslation.Request send,int depth)throws Exception{
+  List<String> rows=ProtectedTranslation.batch(source,send);
+  boolean valid=false;for(int i=0;i<source.size();i++)if(TranslationCore.valid(source.get(i),rows.get(i))){valid=true;break;}
+  if(valid||source.size()<2||depth==0)return rows;
+  if(Thread.currentThread().isInterrupted())throw new InterruptedException();
+  int mid=source.size()/2;ArrayList<String> recovered=new ArrayList<>(small(source.subList(0,mid),send,depth-1));recovered.addAll(small(source.subList(mid,source.size()),send,depth-1));return recovered;
+ }
+ interface RetryNotice{void waiting(long seconds);}
+ /** Shared by all manual batch workers; stop is checked every 250 ms. */
+ static final class RateGate{
+  volatile long resumeAt;
+  synchronized void delay(long now){resumeAt=Math.max(resumeAt,now+60000);}
+  void await(java.util.function.BooleanSupplier stopped,RetryNotice notice)throws InterruptedException{
+   while(true){if(stopped.getAsBoolean()||Thread.currentThread().isInterrupted())throw new InterruptedException("Đã dừng");long left=resumeAt-System.currentTimeMillis();if(left<=0)return;notice.waiting((left+999)/1000);Thread.sleep(Math.min(250,left));}
+  }
+  List<String> request(List<String> inputs,ProtectedTranslation.Request send,java.util.function.BooleanSupplier stopped,RetryNotice notice)throws Exception{
+   for(int attempt=0;;attempt++){
+    await(stopped,notice);
+    try{return send.translate(inputs);}catch(ProviderFailure e){if(!AutoTranslationQueue.rate(e)||attempt>=2)throw e;delay(System.currentTimeMillis());}
+   }
+  }
+ }
  static JSONObject request(List<String> batch,String source,String target,String model,String style,String glossary)throws JSONException{
   JSONObject text=new JSONObject();
   for(int i=0;i<batch.size();i++)text.put(String.valueOf(i),batch.get(i));

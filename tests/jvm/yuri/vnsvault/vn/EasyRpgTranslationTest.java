@@ -82,7 +82,7 @@ public final class EasyRpgTranslationTest {
   wasm[4]=0;Files.write(new File(runtime,"index.wasm").toPath(),wasm);new File(runtime,"index.wasm").setLastModified(System.currentTimeMillis()+3000);check(!RuntimeManager.validEasy(runtime),"Reject invalid WASM version/header");
   Context context=new Context(new File(temp,"app"),new File("src/main/assets"));File dictionary=TranslationLanguage.dictionary(context.getFilesDir(),g.id,AssistConfig.source(context,g),AssistConfig.target(context,g));dictionary.getParentFile().mkdirs();Files.writeString(dictionary.toPath(),new JSONObject(dict).toString());
   context.getSharedPreferences("translation",0).edit().putBoolean(g.id,true).commit();
-  try(LocalServer server=new LocalServer(context,g)){
+  try(LocalServer server=SavedTranslationLaunchTest.openTestServer(context,g)){
    String base="/__tsumigeya__/easyrpg/";
    String html=get(server,base+"index.html");check(html.contains("__YURI_EASY_LANGUAGE__=\""+server.easyTranslation.lang+"\"")&&html.contains("?game=default"),"Actual launch HTML selects native language before loading the engine");
    JSONObject index=new JSONObject(get(server,base+"games/default/index.json")).getJSONObject("cache").getJSONObject("language");
@@ -94,7 +94,7 @@ public final class EasyRpgTranslationTest {
   }
   check(Arrays.equals(ldb,Files.readAllBytes(new File(root,"RPG_RT.ldb").toPath()))&&Arrays.equals(lmu,Files.readAllBytes(new File(root,"Map0001.lmu").toPath())),"Original map and database unchanged");
   context.getSharedPreferences("translation",0).edit().putBoolean(g.id,false).commit();
-  try(LocalServer server=new LocalServer(context,g)){check(server.easyTranslation==null,"Translation disabled means no generated language");}
+  try(LocalServer server=SavedTranslationLaunchTest.openTestServer(context,g)){check(server.easyTranslation==null,"Translation disabled means no generated language");}
   // Large tile/unknown chunks are skipped without allocating them; the old
   // generic 32MB full-file reader rejected this valid event data.
   File huge=new File(root,"Map0099.lmu");int irrelevant=40*1024*1024;

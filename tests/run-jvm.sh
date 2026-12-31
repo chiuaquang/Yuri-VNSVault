@@ -152,3 +152,5 @@ java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.OnsSess
 java -jar "$ECJ_JAR" -source 17 -target 17 -encoding UTF-8 -cp build/test -d build/test src/main/java/com/onscripter/{OnsInputState,OnsEglLifecycle}.java tests/OnsTouchLifecycleTest.java
 java -cp build/test com.onscripter.OnsTouchLifecycleTest
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.YuriFreeLiveTest
+
+java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.IndexResumeTest

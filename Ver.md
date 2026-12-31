@@ -1,4 +1,5 @@
 # v0.2.72 · Gỡ AI Chat
+- Index-Translate: giới hạn kích thước lô theo độ dài, tách lô sai định dạng có giới hạn, chờ HTTP 429 thay vì dừng ngay, giảm ghi file lặp cho từ điển lớn. Cảm ơn Sói cô độc thiện (Discord) đã báo lỗi dịch tiếp Unholy Maiden.
 - Nút Dừng dịch ngay dưới tiến độ Xưởng Việt hóa; ngắt yêu cầu đang chạy trước khi chờ checkpoint, xử lý race lúc khởi động dịch nền và giữ lại các câu đã lưu.
 - Gỡ bong bóng chat, trợ lý, mở chat từ thư viện và runtime trên tất cả engine; giữ Trainer, Việt hóa, từ điển, game và save hiện có.
 - Sửa dịch trực tiếp MV/MZ/Tyrano không nhận provider Yuri DeepSeek Free và Ren’Py chọn nhầm tuyến dịch đơn; giữ nguyên model, mã game và bộ đệm. Relay HTTP 429 chờ trước khi gửi tiếp, không tự đổi model.

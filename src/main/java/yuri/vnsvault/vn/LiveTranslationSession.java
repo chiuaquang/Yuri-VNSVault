@@ -158,7 +158,7 @@ final class LiveTranslationSession implements Closeable {
   if(yuri.vnsvault.shared.LiveChoices.ai(provider)&&configuredModel.trim().isEmpty())throw new ProviderFailure("Nhập tên model trong Cài đặt → Models",true);
  }
  List<String> translateIndex(List<String> lines)throws Exception{
-  return ProtectedTranslation.batch(lines,this::requestIndex);
+  return IndexTranslate.translate(lines,this::requestIndex);
  }
  List<String> requestIndex(List<String> inputs)throws Exception{
   String raw=http(IndexTranslate.ENDPOINT,IndexTranslate.request(inputs,source,target,model,style,glossary).toString());
