@@ -116,6 +116,8 @@ int main(int argc,char**argv)try{
                     shape.frames[root].pc>2045;
      }
  }
+ // Save the natural reached decision checkpoint before forcing the timeout.
+ auto permit_route=w;int permit_time=f;
  // Force the actual timeout condition at the reached decision checkpoint
  // (controlled host-test operands only, never patch the game or its saves).
  // In the report's original sequence, asking three document questions
@@ -130,6 +132,83 @@ int main(int argc,char**argv)try{
     if(w.common_values[212][99]==10&&!old&&result&&!w.unsupported){timeout_result=true;break;}
     if(w.unsupported)break;
  }
+
+ // Continue by granting entry, dismissing the result, ending the inspection,
+ // and confirming the ordinary return. Coordinates use the 1280x720 game
+ // space (no game text or saved state is copied).
+ auto& p=permit_route;auto& t=permit_time;
+ auto healthy=[](const World& v){return !v.unsupported&&v.parallel_issues.empty()&&!v.stopped();};
+ auto called=[](const World& v,uint32_t id){return std::any_of(v.frames.begin(),v.frames.end(),[id](const auto& fr){return fr.call&&fr.call->id==id;});};
+ auto visible_layers=[](const World&v){return int(std::count_if(v.layers().begin(),v.layers().end(),[&](const auto& pic){return pic.alpha(v.title_frame())>0;}));};
+ advance(p,t,1050,650,10,240,false);
+ for(int i=0;i<2;++i)advance(p,t,640,360,10,240,true);
+ advance(p,t,1220,690,10,240,true);
+ advance(p,t,640,460,10,240,true);
+ for(int i=0;i<3;++i)advance(p,t,640,360,10,240,true);
+ bool inspection_return=healthy(p)&&p.place.map_id==1&&called(p,208)&&visible_layers(p)>5;
+ auto menu=p;int mt=t;
+ // The natural next action opens basic-training information, starts lesson
+ // two, and advances to its interactive document checkpoint. This branch
+ // has not completed the tutorial, and this is not a full game playthrough.
+ advance(p,t,1150,160,10,240,true);
+ advance(p,t,550,620,10,240,true);
+ for(int i=0;i<2;++i)advance(p,t,640,360,10,240,true);
+ advance(p,t,1150,600,10,240,true);
+ for(int i=0;i<5;++i)advance(p,t,640,360,10,240,true);
+ bool natural_lesson=healthy(p)&&p.place.map_id==10&&called(p,241)&&visible_layers(p)>10;
+ // The lesson requires choosing the highlighted document inquiry before
+ // permitting entry. Both actions are real inputs, not injected VM state.
+ advance(p,t,1175,355,10,240,true);
+ for(int i=0;i<2;++i)advance(p,t,640,360,10,240,true);
+ bool lesson_result=false;
+ for(int i=0;i<240;++i,++t){p.set_pointer(1050,650,i%40>=4&&i%40<14);p.advance_title(t);p.sounds.clear();lesson_result|=called(p,213);if(!healthy(p))break;}
+ for(int i=0;i<3;++i)advance(p,t,640,360,10,240,true);
+ advance(p,t,1150,600,10,240,true);
+ for(int i=0;i<3;++i)advance(p,t,640,360,10,240,true);
+ natural_lesson&=healthy(p)&&lesson_result&&p.place.map_id==10&&called(p,241)&&visible_layers(p)>10;
+
+ // Controlled prerequisite: run the game's real map-10 autorun page after
+ // completing the five lessons in a disposable in-memory snapshot. No
+ // original game files or user saves are modified. This makes all five menu
+ // rows available without representing their earlier lessons as completed
+ // by the natural route. The runtime's ordinary transfer and VM are used.
+ menu.frames.clear();menu.wake=0;menu.key_wait.reset();menu.message.clear();menu.options.clear();menu.startup_pictures.clear();
+ if(menu.db.state.size()<=26){std::cerr<<"Training prerequisite missing\n";return 2;}
+ for(size_t i=1;i<=5;++i){auto* value=menu.db.state[26].numeric_cell(i,0);if(!value)return 2;*value=10;}
+ if(!menu.transfer_player({3,13,10,0}))return 2;
+ for(int i=0;i<3;++i)advance(menu,mt,640,360,10,240,true);
+ bool menu_reached=healthy(menu)&&menu.place.map_id==10&&called(menu,211);
+ for(int i=0;i<7;++i){int x=i==6?1170:1120,y=i==6?660:i==5?560:250+60*i;
+    int picture=i==6?110290:i==5?110270:110110+10*i;
+    auto it=std::find_if(menu.layers().begin(),menu.layers().end(),[&](const auto& pic){return pic.id==picture;});
+    if(it==menu.layers().end()||it->alpha(menu.title_frame())<=0){menu_reached=false;continue;}
+    auto pose=it->pose(menu.title_frame());menu_reached&=pose.x==x&&pose.y==y;
+ }
+ int training_pass=0, exit_sparse=0,exit_longest=0;bool free_result=false,free_return=false;
+ for(int row=0;menu_reached&&row<7;++row){auto v=menu;int time=mt;int x=row==6?1170:1120,y=row==6?660:row==5?560:250+60*row;
+    int sparse=0,streak=0,longest=0;bool entered=false;
+    for(int i=0;i<900;++i,++time){v.set_pointer(x,y,i>=4&&i<14);v.advance_title(time);v.sounds.clear();
+       if(visible_layers(v)<=1){++sparse;longest=std::max(longest,++streak);}else streak=0;
+       if(row<5)entered|=called(v,row<3?241:242);
+       else if(row==5)entered|=called(v,212);
+       else entered|=v.place.map_id==1;
+       if(!healthy(v))break;
+    }
+    bool accepted=healthy(v)&&entered;
+    if(row==5&&accepted){
+       // The reported sequence includes a free-training decision result
+       // followed by the same training menu, then a normal room exit.
+       for(int i=0;i<240;++i,++time){v.set_pointer(1050,650,i%40>=4&&i%40<14);v.advance_title(time);v.sounds.clear();free_result|=called(v,213);if(!healthy(v))break;}
+       for(int i=0;i<3;++i)advance(v,time,640,360,10,240,true);
+       bool returned_menu=healthy(v)&&v.place.map_id==10&&std::any_of(v.layers().begin(),v.layers().end(),[&](const auto& pic){return pic.id==110290&&pic.alpha(v.title_frame())>0;});
+       advance(v,time,1170,660,10,900,false);
+       free_return=returned_menu&&healthy(v)&&v.place.map_id==1&&called(v,208)&&visible_layers(v)>5;
+       accepted&=free_result&&free_return;
+    }
+    if(row==6){exit_sparse=sparse;exit_longest=longest;accepted&=v.place.map_id==1&&called(v,208)&&visible_layers(v)>5&&streak==0&&longest<=60;}
+    if(accepted)++training_pass;else std::cerr<<"Training choice failed row="<<row<<'\n';
+ }
  std::cout<<"Gatekeeper button routes "<<passed<<"/28; actual timeout jump unwinds old loop: "<<(jump_shape?"PASS":"FAIL")<<"; timeout leaves decision event: "<<(timeout_result?"PASS":"FAIL")<<'\n';
- return passed==28&&jump_shape&&timeout_result?0:1;
+ std::cout<<"Natural inspection return "<<(inspection_return?"PASS":"FAIL")<<"; natural lesson inquiry/result/next person "<<(natural_lesson?"PASS":"FAIL")<<"; controlled unlocked training menu "<<training_pass<<"/7 choices entered; free result+return "<<(free_result&&free_return?"PASS":"FAIL")<<"; exit <=1 visible picture layers "<<exit_sparse<<" frames total, "<<exit_longest<<" consecutive (not pixel rendering)\n";
+ return passed==28&&jump_shape&&timeout_result&&inspection_return&&natural_lesson&&menu_reached&&training_pass==7?0:1;
  }catch(const std::exception&e){std::cout<<"Fixture execution failed\n";return 2;}
