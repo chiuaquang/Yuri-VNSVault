@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/chiuaquang/Yuri-VNSVault/releases/latest"><img src="docs/badges/release.svg" alt="Bản phát hành mới nhất"></a>
+  <a href="https://github.com/chiuaquang/Yuri-VNSVault/releases/latest"><img src="https://img.shields.io/github/v/release/chiuaquang/Yuri-VNSVault?style=flat-square&amp;label=Release&amp;color=91bee9&amp;labelColor=25324a" alt="Bản phát hành mới nhất"></a>
   <img src="https://img.shields.io/badge/Android-8.0%2B-89cebd?style=flat-square&amp;logo=android&amp;logoColor=white&amp;labelColor=25324a" alt="Android 8.0+">
   <img src="https://img.shields.io/badge/ARM64-v8a-b7aed6?style=flat-square&amp;labelColor=25324a" alt="ARM64">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0-91bee9?style=flat-square&amp;labelColor=25324a" alt="GPL-3.0"></a>
@@ -24,7 +24,7 @@
   <a href="#features">Tính năng</a> ✦
   <a href="#engines">Engine hỗ trợ</a> ✦
   <a href="#models">Models</a> ✦
-  <a href="Ver.md">Lịch sử phiên bản</a>
+  <a href="https://github.com/chiuaquang/Yuri-VNSVault/blob/v0.2.73/Ver.md">Lịch sử phiên bản</a>
 </p>
 
 ---
@@ -59,7 +59,7 @@
     <td width="50%" valign="top">
       <p align="center"><img src="docs/features/v0.2.10/03-engines.png" width="220" alt="Quản lý engine trò chơi"></p>
       <b>⚙️ Nhiều engine, một ứng dụng</b><br>
-      <sub>Nhận diện định dạng game và quản lý môi trường chạy RPG Maker, Ren’Py, TyranoScript, EasyRPG và NScripter.</sub>
+      <sub>Nhận diện định dạng game và quản lý môi trường chạy RPG Maker, Ren’Py, TyranoScript, EasyRPG, NScripter và WOLF RPG Editor.</sub>
     </td>
   </tr>
   <tr>
@@ -77,7 +77,9 @@
 </table>
 
 - **Trích xuất Ren’Py:** đọc hội thoại từ script gốc .rpy/.rpyc và archive .rpa; ưu tiên đúng thư mục tl khi chọn ngôn ngữ nguồn, tự nhận diện lấy script gốc.
-- **Bản dịch theo định dạng engine:** Data JSON cho RPG Maker MV/MZ, Data `.rxdata` / `.rvdata` / `.rvdata2` cho XP/VX/VX Ace và từng tệp `.rpy` theo script gốc cho Ren’Py.
+- **Xuất file Việt hóa:** xuất file rời hoặc đóng gói ZIP đúng cấu trúc engine. Hỗ trợ Data JSON (MV/MZ), `.rxdata` / `.rvdata` / `.rvdata2` (XP/VX/Ace), `.rpy` (Ren’Py), `.ks` (TyranoScript), LCF `.lmu` / `.ldb` / `.lmt` (EasyRPG) và `.txt` / `.dat` (NScripter).
+- **Việt hóa tiện lợi:** dịch tự động theo lô, dừng/tiếp tục, lọc nhanh câu chưa dịch, bảo toàn biến và mã điều khiển; dùng lại từ điển khi chơi. Các thao tác xuất có thông báo tiến độ nền.
+- **Nhập &amp; quản lý game:** hỗ trợ ZIP, RAR và định dạng nén tương thích; kiểm tra lỗi giải nén, hỗ trợ xuất/khôi phục save và xác nhận trước khi xóa thư mục game.
 - **Giao diện riêng tư:** chế độ sáng/tối và tùy chọn ẩn ảnh thư viện.
 - **Quản lý dữ liệu:** giữ bản dịch, tiến độ và cài đặt riêng theo từng game; hỗ trợ chia sẻ gói Việt hóa cho game tương thích.
 
@@ -88,9 +90,18 @@
 > [!IMPORTANT]
 > Yêu cầu **Android 8.0 (API 26) trở lên** và thiết bị **ARM64**. Model GGUF ngoại tuyến yêu cầu Android 9 trở lên.
 
-1. Tải **[Yuri VNSVault APK](https://github.com/chiuaquang/Yuri-VNSVault/releases/latest)**. Nếu chơi Ren’Py PC, cài thêm APK **Yuri Ren’Py Plugin** cùng phiên bản.
+**[Bản phát hành v0.2.73](https://github.com/chiuaquang/Yuri-VNSVault/releases/tag/v0.2.73)** · Android ARM64
+
+| Gói cài đặt | Tải APK |
+| :--- | :--- |
+| Yuri VNSVault | [Tải APK chính](https://github.com/chiuaquang/Yuri-VNSVault/releases/download/v0.2.73/Yuri-VNSVault-v0.2.73-arm64.apk) |
+| Yuri Ren’Py Plugin | [Tải APK plugin](https://github.com/chiuaquang/Yuri-VNSVault/releases/download/v0.2.73/Yuri-RenPy-Plugin-v0.2.73-arm64.apk) |
+
+1. Cài APK chính. Nếu chơi Ren’Py PC, cài thêm plugin Ren’Py cùng phiên bản.
 2. Mở ứng dụng, cấp quyền bộ nhớ và thêm game đã giải nén hoặc nhập gói nén tương thích.
 3. Chọn game, khởi chạy; mở Xưởng Việt hóa nếu cần dịch.
+
+Có thể cập nhật đè bản cũ có cùng chữ ký. Không cần gỡ ứng dụng trước khi cập nhật. Xem [bản phát hành mới nhất](https://github.com/chiuaquang/Yuri-VNSVault/releases/latest) để nhận các cập nhật sau.
 
 <a id="engines"></a>
 
@@ -108,6 +119,9 @@
 | Ren’Py Web / HTML5 | `renpy.js`, `index.html` | WebView |
 | TyranoScript | `index.html`, `tyrano/` | WebView |
 | NScripter | `nscript.dat`, `0.txt`, `00.txt` | ONScripter |
+| WOLF RPG Editor (Beta) | `Data/BasicData/Game.dat`, `Data/MapData/*.mps` hoặc `Data.wolf` | Native ARM64 tích hợp · Android 11+ |
+
+**Lưu ý:** WOLF đang ở giai đoạn Beta, chưa kiểm thử hết mọi game; có giới hạn tương thích theo phiên bản game, dùng save WCS riêng của runtime; không thay đổi save PC `.sav`. Xưởng Việt hóa, Trainer và xuất bản dịch native cho WOLF chưa được hỗ trợ.
 
 <details>
 <summary><b>Phiên bản Ren’Py native</b></summary>
@@ -125,7 +139,7 @@ Các runtime ARM64 có phiên bản riêng; khả năng chạy phụ thuộc t�
 
 ## ✦ Models dịch thuật
 
-Có **12 lựa chọn** trong **Cài đặt → Models**, Xưởng Việt hóa và dịch trực tiếp khi chơi trên engine tương thích.
+Có **13 lựa chọn** trong **Cài đặt → Models**, Xưởng Việt hóa và dịch trực tiếp khi chơi trên engine tương thích.
 
 ### Offline
 
@@ -139,6 +153,7 @@ Có **12 lựa chọn** trong **Cài đặt → Models**, Xưởng Việt hóa v
 
 | Model / dịch vụ | Phương thức |
 | :--- | :--- |
+| **Yuri DeepSeek Free** | DeepSeek V4.1 Flash JB · relay mặc định, không cần nhập key |
 | **Index-Translate 2B** | API công khai |
 | **Index-Translate 9B** | API công khai |
 | **Index-Translate 35B-A3B** | API công khai |
@@ -155,20 +170,27 @@ Có **12 lựa chọn** trong **Cài đặt → Models**, Xưởng Việt hóa v
 | **DeepLX** | Endpoint tương thích, key tùy máy chủ |
 
 > [!TIP]
-> Dùng Google ML Kit hoặc model GGUF đã tải để dịch tại thiết bị. Dịch vụ Google Free/Bing Free có thể bị giới hạn; API trả phí có thể phát sinh phí. Các khóa API được lưu mã hóa trên thiết bị.
+> Dùng Google ML Kit hoặc model GGUF đã tải để dịch tại thiết bị. Dịch vụ miễn phí có thể giới hạn tốc độ hoặc hạn mức. Yuri DeepSeek Free không tự chuyển sang model khác; có thể chọn model khác thủ công. API trả phí có thể phát sinh phí. Các khóa API được lưu mã hóa trên thiết bị.
+
+## ✦ Xuất và chia sẻ bản dịch
+
+Trong **Việt hóa trò chơi → 3. Áp dụng vào game**, chọn **Xuất file dịch và đóng gói ZIP** (MV/MZ: **Xuất JSON đã dịch và đóng gói ZIP**) hoặc nút xuất file rời ngay bên dưới. Patch ZIP giữ cấu trúc file của game, không ghi đè dữ liệu gốc. Những câu chỉ có trong từ điển lúc chạy có thể không có vị trí tĩnh trong patch.
+
+Để chuyển toàn bộ từ điển đã lưu cho người khác sử dụng trong Yuri, dùng **4. Chia sẻ bản dịch → Xuất gói bản dịch**. Gói này không chứa game, save hoặc API key. Chỉ chia sẻ nội dung mà bạn có quyền phân phối.
 
 ## ✦ Tài liệu &amp; liên hệ
 
-- 📖 [Lịch sử phiên bản (Ver.md)](Ver.md)
-- 🛠️ [Hướng dẫn build (BUILD.md)](BUILD.md)
+- 📖 [Lịch sử phiên bản (Ver.md)](https://github.com/chiuaquang/Yuri-VNSVault/blob/v0.2.73/Ver.md)
+- 🛠️ [Hướng dẫn build (BUILD.md)](https://github.com/chiuaquang/Yuri-VNSVault/blob/v0.2.73/BUILD.md)
+- 📦 [Mã nguồn bản phát hành v0.2.73](https://github.com/chiuaquang/Yuri-VNSVault/tree/v0.2.73)
 - 🐞 [Báo lỗi và góp ý](https://github.com/chiuaquang/Yuri-VNSVault/issues)
 - 📧 [chiuaquang@gmail.com](mailto:chiuaquang@gmail.com)
 
 ## ✦ Giấy phép &amp; lời cảm ơn
 
-Yuri VNSVault phát hành theo [GPL-3.0](LICENSE). Mỗi runtime và thành phần bên thứ ba giữ giấy phép riêng; xem [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Yuri VNSVault phát hành theo [GPL-3.0](LICENSE). Mỗi runtime và thành phần bên thứ ba giữ giấy phép riêng; xem [THIRD_PARTY_NOTICES.md](https://github.com/chiuaquang/Yuri-VNSVault/blob/v0.2.73/THIRD_PARTY_NOTICES.md).
 
-Cảm ơn [Tsumigeya](https://github.com/Yometenma/Tsumigeya), [TrRPG](https://github.com/chiuaquang/TrRPG), [Tyranor-Next](https://github.com/SIRENA-Core/Tyranor-Next), [JoiPad](https://github.com/joiplay/joipad) (MIT), [mkxp-z Android Reworked](https://github.com/BookerRues9/mkxp-z-android-reworked), [RenPlay](https://github.com/Reset171/RenPlay), [MINE-SE](https://github.com/New-Traduction-Club/MINE-SE), [Ren’Py](https://www.renpy.org/), [EasyRPG](https://easyrpg.org/) và [ONScripter Android](https://github.com/matthewn4444/onscripter-engine-android).
+Cảm ơn [Tsumigeya](https://github.com/Yometenma/Tsumigeya), [TrRPG](https://github.com/chiuaquang/TrRPG), [Tyranor-Next](https://github.com/SIRENA-Core/Tyranor-Next), [Tyranor-Next-WOLF](https://github.com/SIRENA-Core/Tyranor-Next-WOLF), [wolf-core](https://github.com/SIRENA-Core/wolf-core), [JoiPad](https://github.com/joiplay/joipad) (MIT), [mkxp-z Android Reworked](https://github.com/BookerRues9/mkxp-z-android-reworked), [RenPlay](https://github.com/Reset171/RenPlay), [MINE-SE](https://github.com/New-Traduction-Club/MINE-SE), [Ren’Py](https://www.renpy.org/), [EasyRPG](https://easyrpg.org/) và [ONScripter Android](https://github.com/matthewn4444/onscripter-engine-android).
 
 ---
 
