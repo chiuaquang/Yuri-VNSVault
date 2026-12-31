@@ -90,6 +90,8 @@ public class WorkshopProgressUiTest {
   Game g=new Game("Large fixture","RPG Maker MV",root,"index.html");
   context.getSharedPreferences("translation",0).edit().putString(g.id+"-source-lang","en").putString(g.id+"-target-lang","vi").commit();
   JSONObject catalog=new JSONObject();for(int i=0;i<11322;i++)catalog.put("Visible dialogue number "+i,"Map001.json/event 401");
+  Map<String,String> saved=new LinkedHashMap<>();for(int i=0;i<25;i++)saved.put("Visible dialogue number "+i,"Câu đã dịch "+i);
+  ManualDictionary.mergeMissing(AssistConfig.dictionaryFile(context,g),saved);
   yuri.vnsvault.shared.TranslationStorage.write(WorkshopCache.catalogFile(context.getFilesDir(),g.id,g.engine,"en"),catalog.toString());
   Intent launch=new Intent(context,TranslatorActivity.class).putExtra("game",g.json().toString());
   org.robolectric.android.controller.ActivityController<TranslatorActivity> controller=Robolectric.buildActivity(TranslatorActivity.class,launch).setup();
@@ -104,6 +106,10 @@ public class WorkshopProgressUiTest {
   assertTrue(previous.performClick());assertEquals(4,a.page);assertSame(first,a.pageRows.get(0));
   a.page=565;assertTrue(next.performClick());assertEquals(566,a.page);assertEquals("Trang 567 / 567",a.pageTitle.getText().toString());assertEquals(android.view.View.GONE,a.pageRows.get(19).box.getVisibility());
   assertTrue(next.performClick());assertEquals(566,a.page);
+  // Toggle the existing missing-only switch with the worker deliberately busy.
+  assertTrue(a.missingFilter.performClick());assertTrue(a.missingOnly);assertEquals(11297,a.pageIndex.matches);assertEquals(0,a.page);assertSame(first,a.pageRows.get(0));assertEquals(revision,a.viewRevision);
+  for(String key:a.pageIndex.page(0).rows)assertFalse(saved.containsKey(key));
+  assertTrue(a.missingFilter.performClick());assertFalse(a.missingOnly);assertEquals(11322,a.pageIndex.matches);assertEquals(0,a.page);assertEquals(revision,a.viewRevision);
   a.viewBuilding=false;
   a.search.setText("Visible dialogue number 11321");waitForIndexedPage(a);assertEquals(1,a.pageIndex.matches);assertEquals("Trang 1 / 1",a.pageTitle.getText().toString());assertEquals("Visible dialogue number 11321",a.pageRows.get(0).key);assertEquals(android.view.View.GONE,a.pageRows.get(1).box.getVisibility());
   controller.pause().stop().destroy();

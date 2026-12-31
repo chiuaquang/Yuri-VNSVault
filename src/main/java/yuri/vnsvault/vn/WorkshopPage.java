@@ -18,9 +18,20 @@ final class WorkshopPage {
   private SourceIndex(List<String> keys){this.keys=Collections.unmodifiableList(keys);}
  }
  static final class Index {
-  private final List<String> keys;
+  private final List<String> all,missing,keys;
   final int matches,done,total,excluded,unchanged;
-  private Index(List<String> keys,int d,int t,int e,int u){this.keys=Collections.unmodifiableList(keys);matches=keys.size();done=d;total=t;excluded=e;unchanged=u;}
+  private Index(List<String> all,List<String> missing,int d,int t,int e,int u){
+   this.all=Collections.unmodifiableList(all);this.missing=Collections.unmodifiableList(missing);keys=this.all;
+   matches=keys.size();done=d;total=t;excluded=e;unchanged=u;
+  }
+  private Index(Index base,List<String> keys){
+   all=base.all;missing=base.missing;this.keys=keys;
+   matches=keys.size();done=base.done;total=base.total;excluded=base.excluded;unchanged=base.unchanged;
+  }
+  Index select(boolean missingOnly){
+   List<String> selected=missingOnly?missing:all;
+   return selected==keys?this:new Index(this,selected);
+  }
   Result page(int requested){
    int p=Math.min(Math.max(0,requested),matches==0?0:(matches-1)/LIMIT);
    int start=p*LIMIT,end=start+Math.min(LIMIT,matches-start);
@@ -37,22 +48,21 @@ final class WorkshopPage {
  }
  static Index index(SourceIndex approved,Map<String,String> catalog,Map<String,String> dict,String query,boolean includeExtra,BiPredicate<String,String> safe,Set<String> sourceSkips,boolean missingOnly){
   int done=0,total=0,excluded=0,unchanged=0;
-  ArrayList<String> keys=new ArrayList<>(query.isEmpty()&&!missingOnly?approved.keys.size():Math.min(approved.keys.size(),256));
+  ArrayList<String> keys=new ArrayList<>(query.isEmpty()?approved.keys.size():Math.min(approved.keys.size(),256)),missingKeys=new ArrayList<>();
   String q=query.toLowerCase(Locale.ROOT);
   for(String key:approved.keys){
    TranslationCore.checkInterrupted();String translated=dict.get(key);
    if(translated!=null){done++;total++;if(key.equals(translated))unchanged++;}
    else if(sourceSkips.contains(key))excluded++;
    else total++;
-   if(missingOnly&&(translated!=null||sourceSkips.contains(key)))continue;
-   if(matches(key,translated,q))keys.add(key);
+   if(matches(key,translated,q)){keys.add(key);if(translated==null&&!sourceSkips.contains(key))missingKeys.add(key);}
   }
-  if(includeExtra&&!missingOnly)for(Map.Entry<String,String> entry:dict.entrySet()){
+  if(includeExtra)for(Map.Entry<String,String> entry:dict.entrySet()){
    TranslationCore.checkInterrupted();String key=entry.getKey();
    if(catalog.containsKey(key)||!safe.test(key,"")||!matches(key,entry.getValue(),q))continue;
    keys.add(key);
   }
-  return new Index(keys,done,total,excluded,unchanged);
+  return new Index(keys,missingKeys,done,total,excluded,unchanged).select(missingOnly);
  }
  static Result build(Map<String,String> catalog,Map<String,String> dict,String query,int requested,boolean includeExtra,BiPredicate<String,String> safe){
   return build(catalog,dict,query,requested,includeExtra,safe,Collections.emptySet());

@@ -75,6 +75,9 @@ public final class WorkshopCacheTest{
   check(inspected.get()==afterIndex&&afterIndex==100004,"10k cached page changes across 100k rows, zero source rescans");
   System.out.printf(java.util.Locale.ROOT,"BENCH cached page slices 10000: %.3f ms%n",elapsed/1e6);
   check(index.page(-1).page==0&&index.page(Integer.MAX_VALUE).rows.size()==4,"Index clamps page bounds");
+  long flipStarted=System.nanoTime();for(int i=0;i<10000;i++){WorkshopPage.Index visible=index.select(i%2==0);if(visible.matches!=(i%2==0?20003:100004))throw new AssertionError("incorrect filter index");}
+  check(inspected.get()==afterIndex&&index.select(true).page(0).rows.get(0).equals("Dialogue number 80000"),"10k missing-only filter toggles: correct results and zero source rescans");
+  System.out.printf(java.util.Locale.ROOT,"BENCH cached filter toggles 10000: %.3f ms%n",(System.nanoTime()-flipStarted)/1e6);
   WorkshopPage.Index searchIndex=WorkshopPage.index(approved,c,dict,"Câu đã dịch 79999",true,counted,Collections.emptySet(),false);
   check(searchIndex.page(0).rows.equals(Collections.singletonList("Dialogue number 79999"))&&inspected.get()==afterIndex+1,"Search refresh reuses approved catalog and checks only dictionary-only entries");
   dict.put("Dialogue number 80000","Câu đã dịch mới");

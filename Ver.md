@@ -1,5 +1,5 @@
 # v0.2.73 · Khôi phục câu dịch còn thiếu
-- Xưởng Việt hóa: lập chỉ mục danh sách một lần theo game/ngôn ngữ và giữ các thẻ đang hiển thị; Trang trước/Trang sau chỉ lấy 20 mục, không đọc lại toàn bộ từ điển hoặc quét mã game, cả khi dịch nền.
+- Xưởng Việt hóa: lập chỉ mục danh sách một lần theo game/ngôn ngữ và giữ các thẻ đang hiển thị; Trang trước/Trang sau chỉ lấy 20 mục; công tắc Chỉ hiện câu chưa dịch đổi ngay giữa hai chỉ mục. Không đọc lại toàn bộ từ điển hoặc quét mã game, cả khi dịch nền.
 - Ren’Py: ghi nhớ xác nhận loader gốc theo ID game, fingerprint và runtime; không hỏi lặp khi không thay đổi. Bitter Rain và AD Rework đã được người dùng kiểm tra chạy trên A17.
 - Ưu tiên lưu mẫu thông báo RPG Maker chuẩn tại máy trước khi tạo phiên API, kể cả HTTP 401/429; không gửi key riêng tới relay miễn phí mặc định. Lỗi xác thực chỉ dừng các câu thực sự cần dịch vụ.
 - Dịch RPG Maker: cho phép đảo thứ tự tham số định danh %1, %2, %3 trong cùng nhóm để đúng ngữ pháp; vẫn giữ nguyên số lượng, mã điều khiển, biến không đánh số và xuống dòng. Chặn mẫu tiếng Anh bị trả nguyên; với mẫu thông báo rút HP/MP chuẩn của RPG Maker, khôi phục bản tiếng Việt đã kiểm tra nếu AI làm mất tham số. Sửa tiến độ không hiển thị 100,0% khi còn câu chưa xử lý.
