@@ -36,6 +36,14 @@ public final class YuriChatProtocolTest {
   reject(()->YuriChatProtocol.request("m","chat","MV","","",null,"x",false,String.join("",java.util.Collections.nCopies(2001,"x"))),"quote exceeds bound");
   check(ModelSettings.migrateFreeEndpoint("yuri-free","https://api.meoai.top/v1",java.util.Collections.emptyList()).equals(ModelSettings.defaultEndpoint("yuri-free")),"migrate keyless trial endpoint");
   check(ModelSettings.migrateFreeEndpoint("yuri-free","https://api.meoai.top/v1",java.util.Collections.singletonList("private")).equals("https://api.meoai.top/v1"),"preserve private-key origin");
+  JSONObject currentGame=YuriChatProtocol.request("m","chat","RPG Maker MV","","",null,"Cần giúp",false,"","Test title");
+  JSONObject gameContext=new JSONObject(currentGame.getJSONArray("messages").getJSONObject(1).getString("content"));
+  check(gameContext.getString("game_title").equals("Test title")&&gameContext.getString("engine").equals("RPG Maker MV"),"selected game and engine context");
+  check(YuriChatProtocol.modeForRequest(0,true,true,"Yuri thêm 100 vàng").equals("cheat"),"intent auto cheat");
+  check(YuriChatProtocol.modeForRequest(0,true,false,"Cheat 100 vàng").equals("chat"),"no unsupported cheat");
+  check(YuriChatProtocol.modeForRequest(0,true,true,"Chỉnh xưng hô của hai nhân vật").equals("context"),"intent auto context");
+  check(YuriChatProtocol.modeForRequest(0,true,true,"Game này có bao nhiêu vàng?").equals("chat"),"question does not trigger cheat");
+  check(YuriChatProtocol.modeForRequest(0,false,true,"Cheat").equals("chat"),"no game no action");
   System.out.println("Yuri chat protocol: "+count+" checks passed");
  }
 }

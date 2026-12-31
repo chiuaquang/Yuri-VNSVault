@@ -14,12 +14,12 @@ final class YuriChatClient implements AutoCloseable {
  static boolean separate(Context c){return c.getSharedPreferences(PREF,0).getBoolean("yuri-chat.separate",true);}
  static String provider(Context c){return separate(c)?PROFILE:"ai";}
  static ModelSettings.Profile profile(Context c)throws Exception{return ModelSettings.get(c,provider(c));}
- YuriChatProtocol.Reply ask(Context c,String mode,String engine,String rules,String file,JSONArray history,String question,boolean cheat,String replyTo)throws Exception {
+ YuriChatProtocol.Reply ask(Context c,String mode,String engine,String rules,String file,JSONArray history,String question,boolean cheat,String replyTo,String gameTitle)throws Exception {
   String provider=provider(c);ModelSettings.Profile p=ModelSettings.get(c,provider);
   if(!ModelSettings.validEndpoint(p.endpoint)||p.model.trim().isEmpty())throw new ProviderFailure("Cấu hình API và model trong Yuri AI",true);
   URL base=new URL(p.endpoint);if(p.keys.isEmpty()&&("api.meoai.top".equalsIgnoreCase(base.getHost())||!separate(c))&&!"localhost".equals(base.getHost())&&!"127.0.0.1".equals(base.getHost()))throw new ProviderFailure("Nhập API key trong Yuri AI hoặc Cài đặt → Models",true);
   String url=p.endpoint.replaceAll("/+$","");if(!url.endsWith("/chat/completions"))url+="/chat/completions";final String target=url;
-  String body=YuriChatProtocol.request(p.model,mode,engine,rules,file,history,question,cheat,replyTo).toString();
+  String body=YuriChatProtocol.request(p.model,mode,engine,rules,file,history,question,cheat,replyTo,gameTitle).toString();
   String raw=ModelSettings.pool(provider,p).run(key->post(target,body,key));
   JSONObject response=new JSONObject(raw);
   return YuriChatProtocol.parse(response.getJSONArray("choices").getJSONObject(0).getJSONObject("message").getString("content"),mode,cheat);
