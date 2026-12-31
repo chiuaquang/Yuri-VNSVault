@@ -458,7 +458,54 @@
             ['$dataActors','$dataClasses','$dataSkills','$dataItems','$dataWeapons','$dataArmors','$dataEnemies','$dataStates','$dataSystem','$dataMapInfos','$dataMap','$dataCommonEvents','$dataTroops'].forEach(function(name){if(window[name])database(window[name]);});
         }
         var fields = ['name', 'nickname', 'profile', 'description', 'message1', 'message2', 'message3', 'message4'];
+        function nativeSparseLocalization() {
+            var l=window.L10nMV;
+            // L10nMV merges a positional string/choice overlay after stock
+            // onLoad. Mutating the Japanese event list before that merge
+            // changes slot consumption; retaining old source metadata also
+            // overwrites the active language. Leave its data entirely raw and
+            // resolve the dictionary at the existing visible render hooks.
+            return !!(l&&typeof l.LoadL10nDataFile==='function'&&typeof l.ApplyToEventList==='function'&&
+                typeof l.MergeCommonEventsData==='function'&&typeof l.MergeMapEventsData==='function');
+        }
+        function protectSparseOverlay() {
+            if(!nativeSparseLocalization())return;
+            var l=window.L10nMV,code=l.EventCode,status=l.ApplyStatus;
+            // The native positional merger can write undefined or an array
+            // into a dialogue row when a source language pack has fewer
+            // strings than its current event page. Check the exact native
+            // command/return contract, then reject the whole mismatched page
+            // before any native mutation. Keep its original language text;
+            // L10nMV still decides whether to warn or fail in strict mode.
+            if(!code||code.Dialog!==401||code.ScrollText!==405||code.Choice!==102||code.ChoiceWhen!==402||
+               !status||status.OK!==0||status.StringsNotValid!==1||status.EventsNotValid!==2||status.CountNotMatch!==3)return;
+            hook(l,'ApplyToEventList',function(original){return function(overlay,list){
+                if(!Array.isArray(overlay)||!overlay.length)return status.StringsNotValid;
+                if(!Array.isArray(list)||!list.length)return status.EventsNotValid;
+                var slot=0;
+                for(var i=0;i<list.length;i++){
+                    var cmd=list[i],p=cmd&&cmd.parameters;
+                    if(!cmd||[code.Dialog,code.ScrollText,code.Choice].indexOf(cmd.code)<0)continue;
+                    if(!Array.isArray(p)||!p.length)return status.EventsNotValid;
+                    if(cmd.code===code.Dialog||cmd.code===code.ScrollText){
+                        if(typeof p[0]!=='string')return status.EventsNotValid;
+                        if(!p[0])continue;
+                        if(slot>=overlay.length)return status.CountNotMatch;
+                        if(typeof overlay[slot]!=='string')return status.StringsNotValid;
+                    }else{
+                        if(!Array.isArray(p[0])||!p[0].every(function(t){return typeof t==='string';}))return status.EventsNotValid;
+                        if(slot>=overlay.length)return status.CountNotMatch;
+                        var c=overlay[slot];
+                        if(!Array.isArray(c)||!c.every(function(t){return typeof t==='string';}))return status.StringsNotValid;
+                        if(c.length!==p[0].length)return status.CountNotMatch;
+                    }
+                    slot++;
+                }
+                return slot===overlay.length?original.apply(this,arguments):status.CountNotMatch;
+            };});
+        }
         function database(object) {
+            if(nativeSparseLocalization())return;
             captureSuppressed++;
             try { translateDatabase(object); } finally { captureSuppressed--; }
         }
@@ -503,6 +550,9 @@
                         lines.push(list[i]._yuriOriginalText);
                         i++;
                     }
+                    // A malformed/custom 401/405 parameter is not text.
+                    // Always advance even if the first row is non-string.
+                    if(i===start){i++;continue;}
                     var merged = lines.join('\n');
                     if (displayMode !== 'original' && has.call(dictionary, merged) && typeof dictionary[merged] === 'string') {
                         var translatedBlock = displayMode === 'bilingual' && dictionary[merged] !== merged
@@ -572,6 +622,7 @@
         }
         function install() {
             if (!window.DataManager || !window.Bitmap || !window.Window_Base) return false;
+            protectSparseOverlay();
             // Apply the live selected face to native render AND measurement,
             // preserving all game-supplied fallback fonts, bold/italic state.
             hook(Bitmap.prototype, '_makeFontNameText', function (original) { return function () {

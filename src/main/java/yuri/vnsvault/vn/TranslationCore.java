@@ -166,6 +166,7 @@ final class TranslationCore {
     String language=mvDataLanguage(dir.getName());if(language.isEmpty()||!"auto".equals(source)&&!language.equals(source))continue;
     localized.addAll(mvFolderFiles(dir));
    }
+   localized.addAll(MvL10nPack.files(web,source,null));
    if("auto".equals(source)||localized.isEmpty())for(File dir:baseDirs)root.addAll(mvFolderFiles(dir));
   }catch(IOException ignored){}
   if("auto".equals(source)){root.addAll(localized);return root;}
@@ -181,7 +182,7 @@ final class TranslationCore {
    File[] files=dir.listFiles();if(files==null)continue;
    for(File f:files){checkInterrupted();if(mvDataFile(f.getName())&&f.isFile()&&!java.nio.file.Files.isSymbolicLink(f.toPath()))return true;}
   }
-  return false;
+  return MvL10nPack.hasLanguage(g.webRoot(),source);
  }
  // Keep the stock JSON schema walker rooted at the table name; only the
  // emitted context is qualified with its actual data directory.
@@ -189,6 +190,7 @@ final class TranslationCore {
  static void visitMv(File f,Object data,String source,Mapper m)throws Exception{
   source=TranslationLanguage.normalize(source,true);
   String directory=f.getParentFile().getName();
+  if(MvL10nPack.visit(f,data,m))return;
   if("N_Localize.json".equals(f.getName())){
    // This specific schema maps an ORIGINAL KEY to language-tagged display
    // text. Never mutate the jp lookup key, language names or other metadata.
@@ -276,6 +278,7 @@ final class TranslationCore {
  static Catalog extract(Game g){return extract(g,"auto");}
  static Catalog extract(Game g,String source){
   checkInterrupted();Catalog c=new Catalog();
+  if(g.engine.startsWith("RPG Maker M"))MvL10nPack.files(g.webRoot(),TranslationLanguage.normalize(source,true),c.errors);
   if(Game.rgss(g.engine)){
    // Games often mix a few loose database files with the remaining maps in
    // Game.rgssad/rgss2a/rgss3a. Resolve the complete edition-specific Data set

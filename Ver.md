@@ -2,6 +2,13 @@
 
 Các phiên bản được sắp xếp từ mới nhất đến cũ nhất.
 
+## 0.2.71 — Tương thích L10nMV đa ngôn ngữ (kiểm thử)
+- RPG Maker MV: nhận dạng bản địa hóa dạng `www/lang/<ngôn ngữ>/` (bảng thưa sự kiện/map và choice), ngoài các thư mục `data_<ngôn ngữ>` cũ. Auto nhận tất cả nguồn; chọn cụ thể Nhật/Anh/Trung giản thể dùng đúng bộ dữ liệu, không trộn file; làm mới catalog cũ mà vẫn giữ từ điển đã dịch. Xuất bản vá ZIP đúng cấu trúc gốc, giữ nguyên ID, chỉ số trang, mã điều khiển, tên tài nguyên và khóa bảng. Bảng nhãn phụ JSON gốc bị lỗi được báo và giữ nguyên.
+- Với plugin tương thích L10nMV, không ghi đè dữ liệu native trước/sau khi ghép ngôn ngữ hoặc lúc refresh từ điển; dịch văn bản ở lớp hiển thị. Kiểm tra kiểu, số slot text và lựa chọn trước khi ghép; nếu bản ngôn ngữ thiếu dòng, giữ nguyên event gốc và để plugin xử lý cảnh báo/chế độ strict. Sửa vòng lặp 401/405 không tiến khi gặp tham số không phải chuỗi.
+- Kiểm tra trên dữ liệu mẫu do người dùng cung cấp: Map289 có 49 slot cuộn văn bản gốc và 28 slot bản địa hóa Anh/Trung, làm bản cũ treo ở vòng lặp khi bật dịch; bản sửa không còn vòng lặp, giữ nguyên trang gốc. Đối chiếu 269 map mỗi ngôn ngữ (1.105 trang sự kiện/ngôn ngữ) không thay đổi các bản ghép native hợp lệ. Trích xuất Nhật 18.972, Anh 11.322, Trung giản thể 19.062 mục; Auto 49.277 mục không trùng, đối chiếu native ZIP 30/30 mỗi nguồn. Chưa kiểm tra trực tiếp trường hợp màn đen trên điện thoại người báo.
+- Nhật ký MV: không tính 404 kiểm tra tồn tại tài nguyên bản địa hóa một byte của plugin L10nMV non-strict đã xác minh. Vẫn ghi lỗi 404 tải thực, tài nguyên gốc, trang chính và lỗi máy chủ.
+- Ren’Py plugin không đổi trong bản thử nghiệm lỗi MV này.
+
 ## 0.2.70 — WOLF RPG Beta tích hợp và tương thích lưu game MV
 - Thêm nhận diện WOLF RPG Editor sau giải nén hoặc quét thư mục; runtime ARM64 tích hợp trong cùng APK Yuri (Android 11+), không chạy Game.exe Windows và không cần APK WOLF riêng. Dựa trên wolf-core và Tyranor-Next-WOLF, mã nguồn/giấy phép công khai.
 - WOLF: đọc tên game từ Game.dat hợp lệ, nhận Data và Data.wolf; nạp dữ liệu nền tránh khóa giao diện, giới hạn bộ nhớ đệm ảnh và kích thước dữ liệu, loại đường dẫn/offset archive không an toàn, giải nén theo chỉ mục. Tùy chọn 30/60 FPS dựng hình, giữ nhịp logic gốc; quản lý chuột/cuộn, Unicode chuẩn (ưu tiên UTF-8 theo header WOLF mới) và giải phóng phiên khi đóng hoặc lỗi.

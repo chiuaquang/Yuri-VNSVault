@@ -37,6 +37,22 @@ final class WebGameDiagnostics {
             String name=path.substring(prefix.length());return !name.contains("/")&&!name.contains("\\")&&name.matches("(?i)[^.][^/]{0,220}\\.(?:rpgsave|rmmzsave)(?:\\.bak)?");
         }catch(IllegalArgumentException e){return false;}
     }
+    // Verified non-strict L10nMV asks whether a localized file exists via
+    // one-byte GET. Its 404 is a normal fallback to original data/asset;
+    // the subsequent real read, base asset, remote or main-frame errors
+    // must still be logged. If headers are unavailable, err on reporting.
+    static boolean expectedMissingLanguageProbe(boolean verified,boolean main,int status,String method,String url,String origin,Map<String,String> headers){
+        if(!verified||main||status!=404||!"GET".equals(method)||url==null||origin==null||headers==null)return false;
+        boolean oneByte=false;for(Map.Entry<String,String> h:headers.entrySet())if("range".equalsIgnoreCase(h.getKey())&&"bytes=0-0".equals(h.getValue())){oneByte=true;break;}
+        if(!oneByte)return false;
+        try{
+            java.net.URI request=java.net.URI.create(url),local=java.net.URI.create(origin);
+            if(!"http".equals(local.getScheme())||!"127.0.0.1".equals(local.getHost())||local.getPort()<1||!Objects.equals(request.getScheme(),local.getScheme())||!Objects.equals(request.getHost(),local.getHost())||request.getPort()!=local.getPort()||request.getUserInfo()!=null||request.getQuery()!=null||request.getFragment()!=null)return false;
+            String path=request.getPath();if(path==null||!path.startsWith("/lang/")||path.contains("\\")||path.contains("/../")||path.contains("/./"))return false;
+            String rest=path.substring(6);int slash=rest.indexOf('/');if(slash<2||slash==rest.length()-1||!rest.substring(0,slash).matches("[a-zA-Z0-9_-]{2,40}"))return false;
+            return path.matches("(?i).+\\.(?:json|png|jpg|jpeg|webp|rpgmvp|ogg|m4a|rpgmvo|rpgmvm)");
+        }catch(IllegalArgumentException e){return false;}
+    }
     private static boolean rpg(RuntimeKind k){return k==RuntimeKind.RPG_MV||k==RuntimeKind.RPG_MZ;}
     static Session begin(Context c,Game g){
         if(!supports(g))return null;

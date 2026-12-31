@@ -2,6 +2,8 @@ package yuri.vnsvault.vn;
 
 import java.io.*;
 import java.nio.file.*;
+import java.util.Map;
+import java.util.Collections;
 import java.nio.charset.StandardCharsets;
 import org.json.*;
 import static yuri.vnsvault.vn.WebGameDiagnostics.*;
@@ -16,6 +18,9 @@ public final class WebGameDiagnosticsTest {
         ok(expectedMissingSave(false,404,"GET",slot,origin)&&expectedMissingSave(false,404,"HEAD",origin+"/__tsumigeya__/save/file1.rmmzsave.bak",origin),"Only normal same-origin missing MV/MZ slots are ignored");
         ok(!expectedMissingSave(false,404,"GET",origin+"/img/missing.png",origin)&&!expectedMissingSave(false,404,"PUT",slot,origin)&&!expectedMissingSave(true,404,"GET",slot,origin)&&!expectedMissingSave(false,500,"GET",slot,origin),"Real missing assets and save write/server/main-document errors remain visible");
         ok(!expectedMissingSave(false,404,"GET",slot.replace(":24567",":24568"),origin)&&!expectedMissingSave(false,404,"GET",slot.replace("127.0.0.1","example.com"),origin)&&!expectedMissingSave(false,404,"GET",origin+"/__tsumigeya__/save/../foo.rpgsave",origin),"Other ports, remote origins and traversing paths are never suppressed");
+        String localized=origin+"/lang/en/Animations.json";Map<String,String> probe=Collections.singletonMap("Range","bytes=0-0");
+        ok(expectedMissingLanguageProbe(true,false,404,"GET",localized,origin,probe),"Verified optional locale probe 404 is not a load failure");
+        ok(!expectedMissingLanguageProbe(false,false,404,"GET",localized,origin,probe)&&!expectedMissingLanguageProbe(true,false,404,"GET",localized,origin,Collections.emptyMap())&&!expectedMissingLanguageProbe(true,false,404,"GET",origin+"/img/base.png",origin,probe)&&!expectedMissingLanguageProbe(true,false,404,"GET",origin+"/lang/en/../base.png",origin,probe)&&!expectedMissingLanguageProbe(true,false,500,"GET",localized,origin,probe),"Actual loads, unknown plugins, base assets, unsafe paths and 500 remain diagnosed");
         Session first=begin(root,"tyrano-fixture",RuntimeKind.TYRANO_ASAR,37,"0.2.57",111);
         first.stage(Stage.SERVER_READY);first.stage(Stage.LAUNCH_CHECKED);first.stage(Stage.WEBVIEW_CREATED);first.stage(Stage.COOKIE_READY);
         first.stage(Stage.PAGE_LOADING);first.stage(Stage.PAGE_FINISHED);first.stage(Stage.TYRANO_READY);
