@@ -31,3 +31,10 @@ if [[ -n "${WOLF_GAME_DATA:-}" ]]; then
   ${CXX:-c++} -std=c++20 -O2 -I "$root/wolf-runtime/wolf-core/native" "$root/tests/wolf-corpus-audit.cpp" "$out/libwolf_core.a" "$out/libwolf_lz4.a" -o "$out/yuri-wolf-corpus-audit"
   "$out/yuri-wolf-corpus-audit" "$WOLF_GAME_DATA"
 fi
+
+# Optional exact user-reported map-11 decision and timeout route. Never
+# download or package the fixture in CI; provide the authorized Data folder.
+if [[ -n "${WOLF_GATEKEEPER_DATA:-}" ]]; then
+  ${CXX:-c++} -std=c++20 -O2 -I "$root/wolf-runtime/wolf-core/native" "$root/tests/wolf-gatekeeper-regression.cpp" "$out/libwolf_core.a" "$out/libwolf_lz4.a" -o "$out/yuri-wolf-gatekeeper-regression"
+  "$out/yuri-wolf-gatekeeper-regression" "$WOLF_GATEKEEPER_DATA"
+fi

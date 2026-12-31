@@ -2838,115 +2838,93 @@ bool World::condition(const Command& cmd) {
 bool World::jump(const Command& cmd) {
     if (cmd.texts.empty()) return false;
     const auto name = expand(cmd.texts.front());
-    for (size_t depth = frames.size(); depth; --depth) {
-        const auto& frame = frames[depth-1];
-        const auto& program = frame.program;
-        bool helper_loop = false;
-        for (size_t j = 0; j < program.size(); ++j) {
-            const auto& c = program[j];
-            if (c.indent == frame.indent)
-                helper_loop = c.opcode == 179 && c.args.size() == 1 &&
-                              (c.args.front() == 0 || c.args.front() == 1);
-            if (c.opcode != 212 || c.texts.empty() || c.texts.front() != name) continue;
-            if (c.indent == frame.indent) {
-                frames.resize(depth);
-                frames.back().pc = j + 1;
-                return true;
-            }
-            // Shared helpers may also run once during initialization.
-            // Keep the caller block reachable for its return label.
-            if (helper_loop && c.indent == frame.indent + 1) {
-                auto end = j + 1;
-                while (end < program.size() && program[end].indent > frame.indent) ++end;
-                if (end == program.size() || program[end].opcode != 498) return false;
-                Frame helper{{program.begin()+j+1, program.begin()+end}, 0, c.indent};
-                frames.push_back(std::move(helper));
-                return true;
-            }
-        }
-        if (frame.call_boundary()) break;
-    }
-    // Fall back to jumping into any nested block (if/else/choice/loop) inside the
-    // current event or common-event root program, matching official Game.exe label jumps.
+    if (frames.empty()) return false;
+    // Labels belong to the current event/common event, not to an invented
+    // subroutine. Game.exe 2.x/3.x abandons loops and branches not enclosing
+    // the target; entering a new counted loop executes its remaining pass.
+    // In particular, a jump to a label inside a sibling loop must NOT push
+    // that loop over the old one and subsequently return to the old loop.
     size_t root = 0;
-    for (size_t depth = frames.size(); depth; --depth) {
+    for (size_t depth = frames.size(); depth; --depth)
         if (frames[depth - 1].call_boundary()) { root = depth - 1; break; }
-    }
     const auto& program = frames[root].program;
     const int base_indent = frames[root].indent;
-    for (size_t j = 0; j < program.size(); ++j) {
-        const auto& target = program[j];
-        if (target.opcode != 212 || target.texts.empty() || target.texts.front() != name) continue;
-        if (target.indent < base_indent) continue;
-        if (target.indent == base_indent) {
-            frames.resize(root + 1);
-            frames.back().pc = j + 1;
-            return true;
-        }
-        // Build the chain of enclosing blocks from base_indent up to target.indent - 1.
-        struct Block { size_t body_start, body_end, resume_pc; int indent, repeats; };
-        std::vector<Block> chain;
-        bool valid = true;
-        size_t cur_begin = 0, cur_end = program.size();
-        for (int lvl = base_indent; lvl < target.indent; ++lvl) {
-            // Find the nearest command at indent == lvl strictly before j inside [cur_begin, cur_end).
-            size_t opener = j;
-            bool found_opener = false;
-            for (size_t k = j; k > cur_begin; --k) {
-                if (program[k - 1].indent == lvl) {
-                    opener = k - 1;
-                    found_opener = true;
-                    break;
-                }
-            }
-            if (!found_opener) { valid = false; break; }
-            const int op = program[opener].opcode;
-            if (op == 170 || op == 179) {
-                size_t close = j + 1;
-                while (close < cur_end && program[close].indent > lvl) ++close;
-                if (close >= cur_end || program[close].indent != lvl || program[close].opcode != 498) {
-                    valid = false;
-                    break;
-                }
-                const int reps = op == 170 ? -1 : 1;
-                chain.push_back({opener + 1, close, close + 1, lvl + 1, reps});
-                cur_begin = opener + 1;
-                cur_end = close;
-            } else if (op == 401 || op == 420 || op == 421) {
-                size_t branch_end = j + 1;
-                while (branch_end < cur_end && program[branch_end].indent > lvl) ++branch_end;
-                size_t end_if = branch_end;
-                while (end_if < cur_end) {
-                    if (program[end_if].indent == lvl && program[end_if].opcode == 499) break;
-                    ++end_if;
-                }
-                if (end_if >= cur_end || program[end_if].indent != lvl || program[end_if].opcode != 499) {
-                    valid = false;
-                    break;
-                }
-                chain.push_back({opener + 1, branch_end, end_if + 1, lvl + 1, 0});
-                cur_begin = opener + 1;
-                cur_end = branch_end;
-            } else {
-                valid = false;
-                break;
-            }
-        }
-        if (!valid) continue;
-        frames.resize(root + 1);
-        size_t parent_offset = 0;
-        for (size_t idx = 0; idx < chain.size(); ++idx) {
-            const auto& blk = chain[idx];
-            frames.back().pc = blk.resume_pc - parent_offset;
-            const size_t next_pc = (idx + 1 == chain.size()) ? (j + 1 - blk.body_start) : 0;
-            Frame child{{program.begin() + blk.body_start, program.begin() + blk.body_end},
-                        next_pc, blk.indent, {}, blk.repeats};
-            frames.push_back(std::move(child));
-            parent_offset = blk.body_start;
-        }
+    size_t j=program.size();
+    for(size_t i=0;i<program.size();++i) {
+        const auto& c=program[i];
+        if(c.opcode==212&&!c.texts.empty()&&expand(c.texts.front())==name) { j=i;break; }
+    }
+    // A missing label is a no-op in the legacy and modern Windows runtime.
+    if(j==program.size()) return true;
+    const auto target_indent=int(program[j].indent);
+    if(target_indent<base_indent) return false;
+    if(target_indent==base_indent) {
+        frames.resize(root+1);
+        frames.back().pc=j+1;
         return true;
     }
-    return false;
+
+    struct Block { size_t body_start, body_end, resume_pc; int indent, repeats; };
+    std::vector<Block> chain;
+    size_t cur_begin=0,cur_end=program.size();
+    for(int lvl=base_indent;lvl<target_indent;++lvl) {
+        size_t opener=j;
+        bool found=false;
+        for(size_t k=j;k>cur_begin;--k)
+            if(program[k-1].indent==lvl){opener=k-1;found=true;break;}
+        if(!found) return false;
+        const auto op=program[opener].opcode;
+        size_t body_end=j+1;
+        while(body_end<cur_end&&program[body_end].indent>lvl)++body_end;
+        if(op==170||op==179) {
+            if(body_end>=cur_end||program[body_end].indent!=lvl||program[body_end].opcode!=498)
+                return false;
+            chain.push_back({opener+1,body_end,body_end+1,lvl+1,op==170?-1:1});
+        } else if(op==401||op==402||op==420||op==421) {
+            size_t end_if=body_end;
+            while(end_if<cur_end&&!(program[end_if].indent==lvl&&program[end_if].opcode==499))
+                ++end_if;
+            if(end_if>=cur_end) return false;
+            chain.push_back({opener+1,body_end,end_if+1,lvl+1,0});
+        } else return false;
+        cur_begin=opener+1;
+        cur_end=body_end;
+    }
+    if(chain.empty()||chain.size()+root+1>max_frames) return false;
+
+    // Build all copied frames before resizing the active vector. Its
+    // reallocation must never invalidate a reference into the root program.
+    // Shared enclosing loops keep their real remaining counters. Source
+    // indices are assigned by the native loaders and survive block copies.
+    auto same_command=[](const Command& x,const Command& y) {
+        if(x.source_index&&y.source_index) return x.source_index==y.source_index;
+        return x.opcode==y.opcode&&x.indent==y.indent&&x.args==y.args&&x.texts==y.texts;
+    };
+    std::vector<Frame> replacement;
+    replacement.reserve(chain.size());
+    bool shared=true;
+    for(size_t k=0;k<chain.size();++k) {
+        const auto& block=chain[k];
+        size_t pc=(k+1==chain.size())?j+1-block.body_start:
+                    chain[k+1].resume_pc-block.body_start;
+        if(pc>block.body_end-block.body_start) return false;
+        Frame child{{program.begin()+block.body_start, program.begin()+block.body_end},
+                    pc,block.indent,{},block.repeats};
+        const size_t active=root+1+k;
+        if(shared&&active<frames.size()&&!child.program.empty()) {
+            const auto& prior=frames[active];
+            shared=!prior.call_boundary()&&prior.indent==child.indent&&
+                prior.program.size()==child.program.size()&&
+                same_command(prior.program.front(),child.program.front())&&
+                same_command(prior.program.back(),child.program.back());
+            if(shared&&block.repeats) child.repeats=prior.repeats;
+        } else shared=false;
+        replacement.push_back(std::move(child));
+    }
+    frames.resize(root+1);
+    frames.back().pc=chain.front().resume_pc;
+    for(auto& frame:replacement)frames.push_back(std::move(frame));
+    return true;
 }
 
 bool World::shop_menu(int result) {

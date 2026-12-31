@@ -20,6 +20,7 @@ java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.MvLocal
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.MvNodeCompatTest
 node tests/mv-node-compat-test.js
 node tests/mv-custom-save-test.js
+node tests/mv-optional-steam-test.js
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.EasyRpgPatchWriterTest
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.EasyRpgWebPolicyTest
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.NativePathTest
@@ -90,6 +91,8 @@ java -jar "$ECJ_JAR" -source 17 -target 17 -encoding UTF-8 -nowarn -cp "build/te
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.RgssCustomSaveBackupTest
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.GameSaveExportTest
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.LibraryRemovalTest
+java -jar "$ECJ_JAR" -source 17 -target 17 -encoding UTF-8 -nowarn -cp "build/test:$JSON_JAR:build/android-stubs.jar" -d build/test src/main/java/yuri/vnsvault/vn/GameDeletion.java tests/GameDeletionTest.java
+java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.GameDeletionTest
 
 java -jar "$ECJ_JAR" -source 17 -target 17 -d build/test mkxp-runtime/src/main/java/com/hatkid/mkxpz/FloatingMenuPosition.java tests/FloatingMenuPositionTest.java
 java -cp build/test com.hatkid.mkxpz.FloatingMenuPositionTest

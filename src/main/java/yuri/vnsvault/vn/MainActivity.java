@@ -236,9 +236,6 @@ public class MainActivity extends Activity {
    if(!privacy)previewGallery(content,g);
    LinearLayout details=ui.panel();ui.add(details,ui.label("Thông tin chi tiết",16,TXT,true),0);infoLine(details,"Engine",g.engine);if(!privacy){if(!g.creator.isEmpty())infoLine(details,"Nhà phát triển",g.creator);if(!g.releaseDate.isEmpty())infoLine(details,"Phát hành",g.releaseDate);if(!g.source.isEmpty())infoLine(details,"Nguồn",g.source);if(!g.workId.isEmpty())infoLine(details,"Mã tác phẩm",g.workId);}infoLine(details,"Trạng thái",RuntimeManager.ready(this,g.engine)?"Sẵn sàng":"Cần runtime");infoLine(details,"Thời gian chơi",g.minutes+" phút");ui.add(content,details,14);
    LinearLayout note=ui.panel();ui.add(note,ui.label("Ghi chú",16,TXT,true),0);ui.add(note,ui.label(privacy?"Đã ẩn":g.notes.isEmpty()?"Chưa có ghi chú":g.notes,13,MUTED,false),6);ui.add(note,ui.button("Chỉnh sửa",null,()->editGame(g),false),9);ui.add(content,note,14);
-   LinearLayout removal=ui.panel();ui.add(removal,ui.label("Quản lý game",16,TXT,true),0);
-   ui.add(removal,ui.label("Xóa game khỏi thư viện, không xóa các tệp trong bộ nhớ.",12,MUTED,false),6);
-   TextView remove=ui.button("Xóa game","trash",()->confirmGameRemoval(g),false);remove.setTextColor(ROSE);ui.add(removal,remove,9);ui.add(content,removal,14);
   }setContentView(page);
  }
  void showGameErrorLog(Game g){
@@ -259,7 +256,7 @@ public class MainActivity extends Activity {
  void saveMenu(Game g){chosen=g;new AlertDialog.Builder(this).setTitle("Lưu game").setItems(new String[]{"Xuất file save game (ZIP)","Khôi phục từ ZIP","Sửa save EasyRPG / NScripter"},(d,w)->{if(w==0)startSaveExport(g);else if(w==2)offlineEditor(g);else new AlertDialog.Builder(this).setMessage("Giữ bản save hiện tại trong bản dự phòng trước khi khôi phục.").setNegativeButton("Hủy",null).setPositiveButton("Chọn ZIP",(di,i)->pick(RESTORE)).show();}).show();}
  void offlineEditor(Game g){boolean ns=g.engine.equals("NScripter");if(!ns&&!g.engine.equals("RPG Maker 2000/2003")){toast("Trình sửa save offline dành cho EasyRPG và NScripter");return;}ArrayList<File> files=new ArrayList<>();OfflineSave.findFiles(g.root(),files,ns,0);OfflineSave.findFiles(new File(getFilesDir(),"saves/"+g.id),files,ns,0);if(files.isEmpty()){toast("Hãy lưu game ít nhất một lần");return;}String[] names=files.stream().map(File::getName).toArray(String[]::new);new AlertDialog.Builder(this).setTitle("Chọn save cần sửa").setItems(names,(d,w)->{try{OfflineSave.Editor e=ns?OfflineSave.ns(files.get(w),200):OfflineSave.easy(files.get(w));showSaveEditor(e);}catch(Exception ex){toast("Không đọc được save: "+ex.getMessage());}}).show();}
  void showSaveEditor(OfflineSave.Editor editor){LinearLayout l=col();l.setPadding(dp(14),0,dp(14),0);EditText q=new EditText(this);q.setHint("Tìm biến, vật phẩm, nhân vật");l.addView(q);ListView list=new ListView(this);l.addView(list,new LinearLayout.LayoutParams(-1,dp(330)));ArrayList<OfflineSave.Entry> filtered=new ArrayList<>();ArrayList<String> labels=new ArrayList<>();ArrayAdapter<String> a=new ArrayAdapter<>(this,android.R.layout.simple_list_item_1,labels);list.setAdapter(a);Runnable refresh=()->{filtered.clear();labels.clear();String text=q.getText().toString().toLowerCase(Locale.ROOT);for(OfflineSave.Entry x:editor.entries)if((x.label+" "+x.value).toLowerCase(Locale.ROOT).contains(text)){filtered.add(x);labels.add(x.label+"  =  "+x.value);if(labels.size()>=500)break;}a.notifyDataSetChanged();};q.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int x,int y,int z){}public void onTextChanged(CharSequence s,int x,int y,int z){refresh.run();}public void afterTextChanged(Editable s){}});refresh.run();list.setOnItemClickListener((parent,v,pos,id)->{OfflineSave.Entry x=filtered.get(pos);EditText val=new EditText(this);val.setText(x.value);new AlertDialog.Builder(this).setTitle(x.label).setView(val).setNegativeButton("Hủy",null).setPositiveButton("Lưu và sao lưu",(d,w)->{try{x.change.apply(val.getText().toString());editor.write();x.value=val.getText().toString();refresh.run();toast("Đã sửa, giữ .yuri-bak gốc");}catch(Exception ex){toast(ex.getMessage());}}).show();});new AlertDialog.Builder(this).setTitle("Trainer offline").setMessage("Đóng game trước khi sửa. Mọi thay đổi giữ bản sao lưu gốc.").setView(l).setPositiveButton("Đóng",null).show();}
- void gameMenu(Game g){chosen=g;new AlertDialog.Builder(this).setTitle(g.title).setItems(new String[]{g.favorite?"Bỏ yêu thích":"Thêm yêu thích","Sửa thông tin","Tìm metadata","Lưu game","Việt hóa / trợ giúp","Đổi thư mục game","Xóa khỏi thư viện"},(d,w)->{if(w==0){g.favorite=!g.favorite;save();if(detailId!=null)detail(g);else render();}if(w==1)editGame(g);if(w==2)lookup(g);if(w==3)saveMenu(g);if(w==4)assistMenu(g);if(w==5)pick(RELOCATE);if(w==6)confirmGameRemoval(g);}).show();}
+ void gameMenu(Game g){chosen=g;new AlertDialog.Builder(this).setTitle(g.title).setItems(new String[]{g.favorite?"Bỏ yêu thích":"Thêm yêu thích","Sửa thông tin","Tìm metadata","Lưu game","Việt hóa / trợ giúp","Đổi thư mục game","Xóa khỏi thư viện","Xóa game"},(d,w)->{if(w==0){g.favorite=!g.favorite;save();if(detailId!=null)detail(g);else render();}if(w==1)editGame(g);if(w==2)lookup(g);if(w==3)saveMenu(g);if(w==4)assistMenu(g);if(w==5)pick(RELOCATE);if(w==6)confirmGameRemoval(g);if(w==7)confirmPhysicalGameDeletion(g);}).show();}
  void confirmGameRemoval(Game g){
   if(find(g.id)==null){toast("Game không còn trong thư viện.");return;}
   if(busy){toast("Đang xử lý tác vụ khác. Hãy thử lại sau.");return;}
@@ -269,6 +266,79 @@ public class MainActivity extends Activity {
    .setNegativeButton("Hủy",null).setPositiveButton("Xóa khỏi thư viện",(d,w)->removeLibraryGame(g.id)).show();
   warning.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(ROSE);
   warning.getButton(AlertDialog.BUTTON_NEGATIVE).requestFocus();
+ }
+ /** Physical deletion is separate from reversible library removal. */
+ private GameDeletion.Policy deletionPolicy()throws IOException{
+  ArrayList<File> volumes=new ArrayList<>(),dedicated=new ArrayList<>(),containers=new ArrayList<>(),forbidden=new ArrayList<>();
+  volumes.add(Environment.getExternalStorageDirectory());
+  if(Build.VERSION.SDK_INT>=30){android.os.storage.StorageManager sm=getSystemService(android.os.storage.StorageManager.class);if(sm!=null)for(android.os.storage.StorageVolume v:sm.getStorageVolumes())if(v.getDirectory()!=null)volumes.add(v.getDirectory());}
+  dedicated.addAll(GameFolders.namedDirectories(getFilesDir(),"games"));
+  File[] ext=getExternalFilesDirs(null);if(ext!=null)for(File dir:ext)if(dir!=null)dedicated.addAll(GameFolders.namedDirectories(dir,"games"));
+  containers.add(importRoot());containers.add(com.hatkid.mkxpz.AppPaths.legacyTraditional());
+  containers.add(getFilesDir());if(volume!=null)containers.add(volume);
+  for(File base:volumes){
+   for(String name:new String[]{"Download","Downloads","Games","Documents","Android","Yuri VNSVault","mkxp-z"}){containers.add(new File(base,name));}
+   for(String name:new String[]{"DCIM","Pictures","Movies","Music","Recordings","Ringtones","Alarms","Notifications","Podcasts","Audiobooks"})forbidden.add(new File(base,name));
+  }
+  return new GameDeletion.Policy(volumes,dedicated,containers,forbidden,importRoot());
+ }
+ private ArrayList<Game> deletionActiveSnapshot()throws JSONException{return LibraryRemoval.decode(LibraryRemoval.encode(games));}
+ private boolean deletionBlocked(Game g){
+  if(busy){toast("Đang xử lý tác vụ khác. Hãy thử lại sau.");return true;}
+  if(GameImportService.snapshot()!=null){toast("Đang nhập/giải nén game. Hãy chờ hoàn tất trước khi xóa.");return true;}
+  if(AutoTranslationService.runningGame(g)){toast("Hãy dừng dịch tự động của game trước khi xóa.");return true;}
+  return false;
+ }
+ void confirmPhysicalGameDeletion(Game g){
+  Game live=find(g.id);if(live==null){toast("Game không còn trong thư viện.");return;}
+  if(deletionBlocked(live))return;
+  if(privacy){new AlertDialog.Builder(this).setTitle("Cảnh báo: Xóa game vĩnh viễn")
+   .setMessage("Đường dẫn game đang được ẩn. Hãy tắt chế độ che ảnh bìa riêng tư để kiểm tra chính xác thư mục trước khi xóa dữ liệu.")
+   .setPositiveButton("Đóng",null).show();return;}
+  try{
+   Game selected=new Game(live.json());ArrayList<Game> active=deletionActiveSnapshot(),removed=removedGames();
+   GameDeletion.Plan[] plan={null};
+   task("Đang kiểm tra thư mục game",()->{plan[0]=GameDeletion.prepare(selected,active,removed,deletionPolicy());},()->{
+    if(isFinishing()||isDestroyed())return;
+    String scope=plan[0].archive?"Chỉ xóa tệp ASAR đã chọn; thư mục cha và các tệp .unpacked khác được giữ nguyên.":"Xóa toàn bộ thư mục game và các tệp/thư mục bên trong, kể cả bản gốc nếu game được liên kết trực tiếp.";
+    AlertDialog warning=new AlertDialog.Builder(this).setTitle("Cảnh báo: Xóa game vĩnh viễn?")
+     .setMessage("Game: "+selected.title+"\nĐường dẫn: "+plan[0].target+"\n\n"+scope+"\n\nSave, bản dịch và các tệp khác nằm bên trong dữ liệu bị xóa sẽ mất. Save/bản dịch riêng của Yuri và ZIP xuất ra ngoài thư mục game được giữ nguyên. Hãy xuất save và bản dịch quan trọng trước.\n\nKhông thể hoàn tác hoặc khôi phục game bằng danh sách game đã xóa.")
+     .setNegativeButton("Hủy",null).setNeutralButton("Xuất save trước",(d,w)->startSaveExport(selected))
+     .setPositiveButton("Xóa vĩnh viễn",(d,w)->executePhysicalGameDeletion(plan[0])).show();
+    warning.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(ROSE);warning.getButton(AlertDialog.BUTTON_NEGATIVE).requestFocus();
+   });
+  }catch(Exception e){toast(e.getMessage()==null?"Không kiểm tra được game.":e.getMessage());}
+ }
+ void executePhysicalGameDeletion(GameDeletion.Plan expected){
+  Game live=find(expected.id);if(live==null){toast("Game không còn trong thư viện.");return;}
+  if(deletionBlocked(live))return;
+  try{
+   Game current=new Game(live.json());ArrayList<Game> active=deletionActiveSnapshot(),removed=removedGames();
+   GameDeletion.Result[] result={null};
+   task("Đang xóa game vĩnh viễn",()->{
+    try(Closeable imports=GameImportService.reserveDeletion(this);Closeable translation=AutoTranslationService.reserveDeletion(current);
+        com.hatkid.mkxpz.RgssGameLock lock=com.hatkid.mkxpz.RgssGameLock.acquire(this,current.id)){
+     if(AutoTranslationService.runningGame(current))throw new IOException("Hãy dừng dịch tự động trước khi xóa.");
+     SaveRuntimeStatus.requireIdle(this,current);
+     result[0]=GameDeletion.execute(expected,current,active,removed,deletionPolicy());
+    }catch(Exception e){
+     if(result[0]==null)throw e;
+     // A lock-close error after verified deletion cannot undo disk deletion.
+     android.util.Log.w("YuriGameDeletion","Deletion finished; closing reservation failed.",e);
+    }
+   },()->{
+    // Filesystem success is authoritative; never create a recoverable entry
+    // for files that were physically deleted. If metadata commit fails,
+    // explicitly report that the folder is gone rather than claim rollback.
+    try{
+     LibraryRemoval.Change change=LibraryRemoval.removePermanently(games,removedGames(),current.id);commitLibraryRemoval(change);
+     if(chosen!=null&&chosen.id.equals(current.id))chosen=null;
+     detailId=null;detailTab="Tổng quan";tab="Thư viện";render();
+     new AlertDialog.Builder(this).setTitle("Đã xóa game").setMessage("Đã xóa "+result[0].deleted+" mục dữ liệu game khỏi bộ nhớ. Mục game cũng đã được xóa khỏi thư viện. Save/bản dịch nằm ngoài đường dẫn đã chọn vẫn được giữ.").setPositiveButton("OK",null).show();
+    }catch(Exception metadata){new AlertDialog.Builder(this).setTitle("Đã xóa tệp game, chưa cập nhật thư viện")
+     .setMessage("Dữ liệu game đã bị xóa khỏi bộ nhớ nhưng không lưu được thay đổi thư viện. Mục game cũ có thể vẫn còn; không thể khôi phục tệp đã xóa.").setPositiveButton("OK",null).show();}
+   });
+  }catch(Exception e){toast(e.getMessage()==null?"Không xóa được game.":e.getMessage());}
  }
  ArrayList<Game> removedGames()throws JSONException{return LibraryRemoval.decode(getSharedPreferences("library",0).getString("removed_games","[]"));}
  private void commitLibraryRemoval(LibraryRemoval.Change change)throws Exception{

@@ -28,6 +28,13 @@ final class LibraryRemoval {
   a.removeIf(g->g.id.equals(id));r.removeIf(g->g.id.equals(id));r.add(0,selected);
   return new Change(a,r,selected);
  }
+ /** Physical deletion succeeded; no recoverable library tombstone. */
+ static Change removePermanently(List<Game> active,List<Game> removed,String id)throws IOException{
+  Game selected=byId(active,id);if(selected==null)throw new IOException("Không còn tìm thấy game trong thư viện.");
+  ArrayList<Game> a=new ArrayList<>(active),r=new ArrayList<>(removed);
+  a.removeIf(g->g.id.equals(id));r.removeIf(g->g.id.equals(id));
+  return new Change(a,r,selected);
+ }
  /** Re-import of the same folder and engine reactivates the old ID rather
   * than making a duplicate slot with disconnected saves. Removed ports are
   * reserved, since WebView storage can be tied to the original origin. */
