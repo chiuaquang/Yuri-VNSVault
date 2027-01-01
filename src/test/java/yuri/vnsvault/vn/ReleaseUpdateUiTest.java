@@ -71,4 +71,17 @@ public class ReleaseUpdateUiTest{
    assertEquals(version,p.getString("snoozed",""));assertEquals(version,p.getString("notified_version",""));
   }finally{controller.pause().stop().destroy();}
  }
+ @Test public void packagedCurrentUpdateBeginsWithExactCreditsAndRecentVersionsAppear()throws Exception{
+  MainActivity a=Robolectric.buildActivity(MainActivity.class).setup().get();
+  try{
+   java.util.List<yuri.vnsvault.shared.ReleaseHistory.Entry> rows;
+   try(Reader r=new InputStreamReader(a.getAssets().open("Ver.md"),java.nio.charset.StandardCharsets.UTF_8)){rows=yuri.vnsvault.shared.ReleaseHistory.read(r);}
+   assertFalse(rows.isEmpty());assertEquals("0.2.74",rows.get(0).version);
+   assertTrue(rows.get(0).details.startsWith("Cảm ơn đặc biệt Ziolken đã hỗ trợ dự án.\nCảm ơn Lemmi201102 Lem đã xuất bản Godot hỗ trợ."));
+   assertEquals("0.2.73",rows.get(1).version);assertEquals("0.2.72",rows.get(2).version);assertEquals("0.2.71",rows.get(3).version);
+   a.introShowing=false;a.showUpdateInfo();View content=a.findViewById(android.R.id.content);
+   assertTrue(contains(content,"Cảm ơn đặc biệt Ziolken đã hỗ trợ dự án."));
+   assertTrue(contains(content,"Cảm ơn Lemmi201102 Lem đã xuất bản Godot hỗ trợ."));
+  }finally{a.finish();}
+ }
 }

@@ -1,5 +1,17 @@
-# v0.2.74 · Ren’Py Auto và bản vá dùng ngoài Yuri (kiểm thử)
-- Nhánh thử nghiệm Godot 3/4 (Beta): Godot 3.6.3 nhận PCK v1 (3.x không mới hơn runtime), Godot 4.6.3 nhận PCK v3 đúng phiên bản, hỗ trợ nhiều PCK cùng thư mục. Hai plugin ARM64 riêng, cùng chữ ký Yuri, không quyền mạng/bộ nhớ chung; sao chép PCK đã kiểm tra vào vùng riêng, không chạy EXE. Chưa xác nhận gameplay Android; chưa phát hành, chưa hỗ trợ dịch/Trainer/xuất save Godot.
+## v0.2.74 · Godot Beta, Ren’Py Auto và bản vá dùng ngoài Yuri (kiểm thử)
+
+Cảm ơn đặc biệt Ziolken đã hỗ trợ dự án.
+Cảm ơn Lemmi201102 Lem đã xuất bản Godot hỗ trợ.
+
+- Godot (Beta): nhận PCK Godot 3.6.3, 4.6.3 và 4.7.2 tương thích bằng plugin native ARM64 riêng, cùng chữ ký Yuri. PCK rời được sao chép riêng và tái sử dụng khi không thay đổi; Godot 4.7.2 đọc trực tiếp PCK nhúng trong EXE gốc, không chạy mã Windows, không giải nén hoặc sao chép EXE. Hỗ trợ runtime Spine 4.3 chính thức trong plugin tương thích. Người dùng đã xác nhận Phoenixes và Goodbye Eternity khởi chạy trên A17; chưa xác nhận mọi cảnh hay mọi game.
+- Godot 4.7.2 tự chọn plugin Internet đúng chữ ký/phiên bản khi đã cài, nếu không thì dùng plugin Offline. Bỏ dòng chọn mạng thủ công; giữ nguyên EXE và dữ liệu riêng của từng plugin. Người dùng đã xác nhận đồng bộ mạng của Goodbye Eternity hoạt động trên A17. Không tự sao chép save hay dữ liệu tải giữa hai plugin.
+- Godot: nhật ký lần trước ghi các mốc phiên, lỗi tải tài nguyên và thống kê đọc EXE/giải mã texture đã lọc, phân biệt dò tồn tại tài nguyên với lỗi tải thật và kết thúc tiến trình được yêu cầu. Không ghi đường dẫn, URL hay lời thoại; giữ thông báo nếu vượt giới hạn nhật ký.
+- Godot: thêm xuất/khôi phục ZIP các tệp save nhận dạng được qua plugin tương thích. Chọn đúng kho riêng Internet/Offline, thoát hẳn game trước khi thao tác; giữ các tệp khác. Bỏ qua cache, log, tải xuống, tên tệp gợi ý thông tin đăng nhập và tên chưa nhận dạng. Nội dung save do game tự ghi, chỉ chia sẻ ZIP với người tin cậy. Đã kiểm tra ZIP và quyền truy cập; còn kiểm thử thiết bị.
+- Godot PO/POT (Beta): mở catalog gettext UTF-8 rời, hiệu đính, nhập từ điển JSON/CSV và xuất PO hoặc JSON. Giữ mã và placeholder; không đọc/giải mã PCK hay tự áp dụng khi chơi, bỏ qua mục không an toàn. Codec đã qua kiểm tra Java, cần thử game trên Android.
+- Điều khiển ảo và hiển thị FPS thật đang được thử nghiệm trong các plugin Godot tương thích; chưa cam kết tương thích mọi game/thiết bị.
+- Ren’Py: ghi nhớ xác nhận loader gốc theo ID game và fingerprint loader đã kiểm tra, không hỏi lại khi dùng đúng loader trong runtime tương thích đã xác minh. Vẫn hỏi nếu loader thay đổi hoặc chưa được xác nhận; không sửa game/loader gốc.
+- Cập nhật ảnh nhận diện Yuri trên launcher, thanh bên, plugin và icon thông báo.
+
 - Auto → Việt: ngoài hội thoại gốc, nhận các khóa old do chính bảng bản địa hóa Ren’Py đánh dấu (không lấy new tiếng Anh/Trung hay code). Trích lại catalog Ren’Py, giữ nguyên từ điển đã lưu. RoomForRent: 3.790 → 5.459 mục, phục hồi 1.669 khóa hợp lệ, gồm tên/nhãn nhân vật, giao diện và các chữ tiếng Hàn/Anh.
 - Auto ML Kit phân biệt nhãn tiếng Anh ngắn với ngữ cảnh tiếng Hàn/Nhật, nhận một âm tiết Hangul, không gửi chữ Latin sang model khác hệ chữ vì câu trước đó. Từ chưa dịch có thể kiểm tra và thử lại mà không xóa bản dịch đã hiệu đính.
 - Dịch trực tiếp Ren’Py nhận cả TEXT đã token hóa ở các screen/namebox, giữ nguyên tag, hình ảnh, bố cục và token gốc.
@@ -8,7 +20,7 @@
 - Sửa lỗi mất dấu thoát Ren’Py `[[` khiến nhãn hiển thị bị đọc thành biến Python (RoomForRent, dòng 129). Kiểm tra lại bản dịch do Yuri tạo, bỏ mục sai mã và giữ nguyên các mục hợp lệ.
 - Kiểm thử dữ liệu PC RoomForRent: 7/7 khóa UI mẫu Auto và 6/6 khóa UI mẫu Anh → Việt xuất đúng native RPY, có nút chọn ngôn ngữ nội tuyến, không ép khởi động. Chọn Anh → Việt đọc 3.226 mục, không có chữ Hàn trong nguồn đã lọc. Đối chiếu data/languages.rpyc, ui/start.rpyc và screens.rpyc thực: bộ chọn ngôn ngữ dùng available_languages() và lần đầu gọi detect_language(); kiểm tra câu gốc dòng 129 giữ [[ trong ZIP. Chưa xác minh gameplay mọi cảnh trên Android, PC hoặc ứng dụng khác.
 
-# v0.2.73 · Khôi phục câu dịch còn thiếu
+## v0.2.73 · Khôi phục câu dịch còn thiếu
 - Xưởng Việt hóa có nút xuất file đã dịch và đóng gói ZIP ngay phía trên nút xuất file rời, cho MV/MZ (JSON), XP/VX/Ace (Data), Ren’Py (.rpy), TyranoScript (.ks), EasyRPG (LCF) và NScripter (script). Giữ đúng cấu trúc thư mục và không nén toàn bộ game; dùng chung tiến độ xuất patch ZIP. WOLF vẫn Beta, chưa có xuất bản dịch native.
 - Tất cả thao tác xuất Patch ZIP, từ điển JSON, lưu JSON cạnh game, data và gói bản dịch đều có thông báo nền. ZIP/JSON hiển thị tiến độ ghi thật, dùng từ điển đã lưu mới nhất. Báo số mục có vị trí tĩnh xác minh được và phân biệt các mục chỉ còn trong từ điển với mục tĩnh chưa khớp.
 - Xưởng Việt hóa: lập chỉ mục danh sách một lần theo game/ngôn ngữ và giữ các thẻ đang hiển thị; Trang trước/Trang sau chỉ lấy 20 mục; công tắc Chỉ hiện câu chưa dịch đổi ngay giữa hai chỉ mục. Không đọc lại toàn bộ từ điển hoặc quét mã game, cả khi dịch nền.
@@ -26,7 +38,7 @@
 - Thêm công tắc Chỉ hiện câu chưa dịch trong Văn bản & bản dịch để tìm và hiệu đính các mục còn sót. Tiến độ không báo hoàn thành nếu còn câu lỗi.
 - Kiểm thử mô phỏng 11.259/11.268 mục: phục hồi 9 mục lỗi, giữ nguyên toàn bộ 11.259 mục đã lưu; cần xác minh trên game và API thực tế.
 
-# v0.2.72 · Gỡ AI Chat
+## v0.2.72 · Gỡ AI Chat
 - Kiểm tra kết quả dịch tiếng Anh có dấu hiệu model giữ nguyên: không ghi nhận lời thoại/menu chưa dịch là hoàn thành; tên riêng và chuỗi mơ hồ được bảo toàn. Thêm nút Kiểm tra câu giữ nguyên để duyệt và thử lại các mục cũ có độ tin cậy cao.
 - Index-Translate: giới hạn kích thước lô theo độ dài, tách lô sai định dạng có giới hạn, chờ HTTP 429 thay vì dừng ngay, giảm ghi file lặp cho từ điển lớn. Cảm ơn Sói cô độc thiện (Discord) đã báo lỗi dịch tiếp Unholy Maiden.
 - Nút Dừng dịch ngay dưới tiến độ Xưởng Việt hóa; ngắt yêu cầu đang chạy trước khi chờ checkpoint, xử lý race lúc khởi động dịch nền và giữ lại các câu đã lưu.
@@ -34,7 +46,7 @@
 - Sửa dịch trực tiếp MV/MZ/Tyrano không nhận provider Yuri DeepSeek Free và Ren’Py chọn nhầm tuyến dịch đơn; giữ nguyên model, mã game và bộ đệm. Relay HTTP 429 chờ trước khi gửi tiếp, không tự đổi model.
 - Yuri DeepSeek Free vẫn dùng model dịch cố định và relay như trước; cấu hình riêng trong Models. Không xóa lịch sử chat cũ trên máy.
 
-# v0.2.71 · Bổ sung Yuri AI
+## v0.2.71 · Bổ sung Yuri AI
 - Chat nổi avatar Yuri, khung chat 2 chiều, chọn văn bản UTF-8, đề xuất quy tắc xưng hô/ngữ cảnh riêng game và sửa các câu dịch đã lưu (xem trước, duyệt tối đa 100 câu/lượt, giữ key và mã game); người dùng xem và xác nhận trước khi lưu. Không ghi đè file gốc hoặc tự xóa từ điển.
 - Mở Yuri AI từ thư viện và runtime (MV/MZ, RGSS, EasyRPG, NScripter, Tyrano/HTML5, Ren’Py companion, WOLF Beta). Mở trợ lý độc lập ở runtime native; cần thử lại thiết bị thật.
 - MV/MZ: Cheat theo danh sách vật phẩm/trang bị hiện tại, giới hạn số lượng, xác nhận rõ trước khi thực hiện và báo kết quả game trả về. Các runtime khác tiếp tục dùng Trainer hiện có, chưa hỗ trợ AI thực thi trực tiếp.

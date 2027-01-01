@@ -88,4 +88,19 @@ public class GameSaveExportUiTest {
   assertFalse(staged.exists());assertArrayEquals(new byte[]{7,8,9},Files.readAllBytes(dest.toPath()));a.finish();
  }
 
+ @Test public void godotSaveButtonsArePresentAndNoSilentSandboxFallback()throws Exception{
+  MainActivity a=Robolectric.buildActivity(MainActivity.class).setup().get();a.introShowing=false;
+  File root=new File(a.getCacheDir(),"godot-save-ui-"+UUID.randomUUID());assertTrue(root.mkdir());
+  for(String engine:new String[]{Game.GODOT3,Game.GODOT,Game.GODOT47}){
+   Game g=new Game("Fixture",engine,root,"sample.pck");
+   View b=exportButton(a,g);
+   assertNotNull(find(a.findViewById(android.R.id.content),"Khôi phục từ ZIP"));
+   b.performClick();AlertDialog alert=ShadowAlertDialog.getLatestAlertDialog();assertNotNull(alert);
+   if(Game.GODOT47.equals(engine))assertEquals(2,GodotSaveBridge.choices(a,g).size());
+   else assertEquals(1,GodotSaveBridge.choices(a,g).size());
+   assertNull(a.pendingSaveExport());alert.dismiss();
+  }
+  a.finish();
+ }
+
 }

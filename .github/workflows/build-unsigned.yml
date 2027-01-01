@@ -1,7 +1,7 @@
 name: Verify Yuri v0.2.74 RenPy Auto and portable translation
 on:
   push:
-    branches: [candidate/v0.2.74-renpy-auto-portable, candidate/v0.2.74-godot-beta, candidate/v0.2.74-godot3-beta, candidate/v0.2.74-godot-embedded-pe, candidate/v0.2.74-godot-embedded-direct, candidate/v0.2.74-godot-perf-log, candidate/v0.2.74-godot-network, candidate/v0.2.74-godot-auto-network, candidate/v0.2.74-godot-network-native]
+    branches: [candidate/v0.2.74-renpy-auto-portable, candidate/v0.2.74-godot-beta, candidate/v0.2.74-godot3-beta, candidate/v0.2.74-godot-embedded-pe, candidate/v0.2.74-godot-embedded-direct, candidate/v0.2.74-godot-perf-log, candidate/v0.2.74-godot-network, candidate/v0.2.74-godot-auto-network, candidate/v0.2.74-godot-network-native, candidate/v0.2.74-godot-integrated]
   workflow_dispatch:
 permissions:
   contents: read
@@ -187,6 +187,9 @@ jobs:
           tar -xzf third_party/cabextract/cabextract-1.12.tar.gz -C "$RUNNER_TEMP"
           (cd "$RUNNER_TEMP/cabextract-1.12" && ./configure --disable-shared && make -j2)
           CABEXTRACT_TEST_BIN="$RUNNER_TEMP/cabextract-1.12/cabextract" ANDROID_JAR="$ANDROID_HOME/platforms/android-35/android.jar" ECJ_JAR="$RUNNER_TEMP/ecj.jar" JSON_JAR="$RUNNER_TEMP/json.jar" bash tests/run-jvm.sh
+          mkdir -p "$RUNNER_TEMP/godot-save-host"
+          javac -encoding UTF-8 -d "$RUNNER_TEMP/godot-save-host" shared/src/main/java/yuri/vnsvault/shared/GodotSaveArchive.java tests/GodotSaveArchiveTest.java
+          java -cp "$RUNNER_TEMP/godot-save-host" GodotSaveArchiveTest
           ECJ_JAR="$RUNNER_TEMP/ecj.jar" JSON_JAR="$RUNNER_TEMP/json.jar" bash tests/run-archive-decoder.sh
           bash tests/run-easy-live-settings.sh "$RUNNER_TEMP/ecj.jar" "$RUNNER_TEMP/json.jar"
           python3 tests/native-hook-test.py
@@ -320,7 +323,7 @@ jobs:
       - name: Verify simulated Android controls and language selectors
         run: |
           chmod +x gradlew
-          timeout 12m ./gradlew --no-daemon --console=plain :testReleaseUnitTest --tests 'yuri.vnsvault.vn.ReleaseUpdateUiTest' --tests 'yuri.vnsvault.vn.UpdateNotificationJobTest' --tests 'yuri.vnsvault.vn.RgssAssistUiTest' --tests 'yuri.vnsvault.vn.WorkshopProgressUiTest' --tests 'yuri.vnsvault.vn.NativeExportUiTest' --tests 'yuri.vnsvault.vn.GameSaveExportUiTest' --tests 'yuri.vnsvault.vn.LibraryRemovalUiTest' --tests 'yuri.vnsvault.vn.WolfFailureTest' --tests 'yuri.vnsvault.vn.YuriFreeUiTest' --tests 'yuri.vnsvault.vn.GodotPreviousLogTest' --tests 'yuri.vnsvault.vn.GodotNetworkModeTest'
+          timeout 12m ./gradlew --no-daemon --console=plain :testReleaseUnitTest --tests 'yuri.vnsvault.vn.ReleaseUpdateUiTest' --tests 'yuri.vnsvault.vn.UpdateNotificationJobTest' --tests 'yuri.vnsvault.vn.RgssAssistUiTest' --tests 'yuri.vnsvault.vn.WorkshopProgressUiTest' --tests 'yuri.vnsvault.vn.NativeExportUiTest' --tests 'yuri.vnsvault.vn.GameSaveExportUiTest' --tests 'yuri.vnsvault.vn.LibraryRemovalUiTest' --tests 'yuri.vnsvault.vn.WolfFailureTest' --tests 'yuri.vnsvault.vn.YuriFreeUiTest' --tests 'yuri.vnsvault.vn.GodotPreviousLogTest' --tests 'yuri.vnsvault.vn.GodotNetworkModeTest' --tests 'yuri.vnsvault.vn.GodotSaveBridgeTest' --tests 'yuri.vnsvault.vn.GodotPoUiTest'
       - name: Print precise failing test messages
         if: failure()
         run: |

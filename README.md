@@ -1,9 +1,10 @@
 <p align="center">
-  <img src="docs/features/v0.2.10/banner.png" width="100%" alt="Yuri VNSVault — Một thư viện, nhiều thế giới">
+  <img src="src/main/res/drawable-nodpi/yuri_brand.png" width="192" alt="Yuri VNSVault">
 </p>
 
 <p align="center">
-  <b>Trình chơi Visual Novel &amp; RPG Maker đa engine trên Android</b><br>
+  <b>Yuri VNSVault</b><br>
+  Trình chơi Visual Novel, RPG Maker &amp; Godot đa engine trên Android<br>
   Thư viện trò chơi · Khởi chạy · Việt hóa trực tiếp
 </p>
 
@@ -31,7 +32,7 @@
 
 <img src="src/main/res/drawable-nodpi/yuri_brand.png" align="right" width="132" alt="Yuri VNSVault">
 
-**Yuri VNSVault** là ứng dụng chơi và quản lý Visual Novel, RPG Maker trên Android. Tập hợp những trò chơi bạn yêu thích vào một thư viện, tự nhận diện engine và khởi chạy trên điện thoại. Công cụ Việt hóa tích hợp giúp đọc bản dịch đã lưu hoặc dịch ngay khi chơi, với nhiều model trực tuyến và ngoại tuyến.
+**Yuri VNSVault** là ứng dụng chơi và quản lý Visual Novel, RPG Maker và các game Godot tương thích trên Android. Tập hợp những trò chơi bạn yêu thích vào một thư viện, tự nhận diện engine và khởi chạy trên điện thoại. Công cụ Việt hóa tích hợp giúp đọc bản dịch đã lưu hoặc dịch ngay khi chơi, với nhiều model trực tuyến và ngoại tuyến.
 
 > [!NOTE]
 > Yuri VNSVault không bán, phân phối hoặc tải game thay người dùng. Khả năng chạy từng game phụ thuộc engine, script, plugin và thiết bị.
@@ -59,7 +60,7 @@
     <td width="50%" valign="top">
       <p align="center"><img src="docs/features/v0.2.10/03-engines.png" width="220" alt="Quản lý engine trò chơi"></p>
       <b>⚙️ Nhiều engine, một ứng dụng</b><br>
-      <sub>Nhận diện định dạng game và quản lý môi trường chạy RPG Maker, Ren’Py, TyranoScript, EasyRPG, NScripter và WOLF RPG Editor.</sub>
+      <sub>Nhận diện định dạng game và quản lý môi trường chạy RPG Maker, Ren’Py, TyranoScript, EasyRPG, NScripter, WOLF RPG Editor và Godot (Beta).</sub>
     </td>
   </tr>
   <tr>
@@ -92,7 +93,7 @@
 
 **[Bản phát hành v0.2.73](https://github.com/chiuaquang/Yuri-VNSVault/releases/tag/v0.2.73)** · Android ARM64
 
-Mã nguồn `main` đang phát triển v0.2.74; APK chính thức vẫn là v0.2.73.
+Mã nguồn v0.2.74 đang được phát triển và kiểm thử; APK chính thức vẫn là v0.2.73. Các plugin Godot dưới đây là Beta, chưa phát hành công khai.
 
 | Gói cài đặt | Tải APK |
 | :--- | :--- |
@@ -122,8 +123,19 @@ Có thể cập nhật đè bản cũ có cùng chữ ký. Không cần gỡ ứ
 | TyranoScript | `index.html`, `tyrano/` | WebView |
 | NScripter | `nscript.dat`, `0.txt`, `00.txt` | ONScripter |
 | WOLF RPG Editor (Beta) | `Data/BasicData/Game.dat`, `Data/MapData/*.mps` hoặc `Data.wolf` | Native ARM64 tích hợp · Android 11+ |
+| Godot 3.6.3 (Beta) | `.pck` Godot 3 | Plugin native ARM64 riêng |
+| Godot 4.6.3 (Beta) | `.pck` Godot 4 | Plugin native ARM64 riêng |
+| Godot 4.7.2 (Beta) | `.pck` phù hợp, EXE có PCK nhúng tương thích | Plugin native ARM64 Offline hoặc Internet |
 
 **Lưu ý:** WOLF đang ở giai đoạn Beta, chưa kiểm thử hết mọi game; có giới hạn tương thích theo phiên bản game, dùng save WCS riêng của runtime; không thay đổi save PC `.sav`. Xưởng Việt hóa, Trainer và xuất bản dịch native cho WOLF chưa được hỗ trợ.
+
+**Godot Beta (v0.2.74 đang kiểm thử):** cài plugin đúng phiên bản và cùng chữ ký Yuri. Game `.pck` rời được sao chép vào bộ nhớ plugin lúc nhập lần đầu; những lần sau dùng lại nếu nguồn không đổi. Với Godot 4.7.2 và plugin tương thích, Yuri đọc trực tiếp PCK nhúng trong EXE gốc, không chạy mã Windows, giải nén hoặc ghi đè EXE. Godot 4.7.2 ưu tiên tự động plugin Internet đã cài, có chữ ký và phiên bản hợp lệ; nếu không có thì dùng plugin Offline. Có thể mở **Nhật ký lỗi lần trước** để xem thông tin phiên chạy đã ghi nhận. Không cam kết chạy mọi game, plugin/module tùy biến hay tốc độ trên từng điện thoại; Việt hóa trực tiếp và Trainer Godot chưa được hỗ trợ.
+
+**Việt hóa PO/POT (Godot Beta):** trình biên tập ngoại tuyến cho catalog gettext UTF-8 rời. Chọn nguồn `msgid` hoặc `msgstr`, hiệu đính, nhập từ điển JSON/CSV và xuất PO mới theo ngôn ngữ đích hoặc từ điển JSON. Giữ khóa, context, placeholder và xuống dòng; bỏ qua mục số nhiều, fuzzy, obsolete, mã nội bộ và khóa mơ hồ. Không quét/giải mã PCK/EXE, không tự đăng ký PO hay dịch khi chơi; game cần hệ thống localization tương thích. Codec đạt 22 kiểm tra Java, UI và game thực trên Android vẫn cần thử. [Hướng dẫn PO/POT Beta](https://github.com/chiuaquang/Yuri-VNSVault/blob/fde414508d05df49a3df3f15d6c4e3b12595ece3/docs/Godot-PO-Beta.md).
+
+**Lưu game Godot (Beta):** plugin tương thích có thể xuất và khôi phục ZIP các tệp save nhận dạng được qua thẻ **Lưu game**. Kho của mỗi game và mỗi plugin (Internet/Offline) tách riêng; không tự di chuyển save. Hãy thoát game trước khi xuất/khôi phục. Không bao gồm cache, log, tệp tải xuống hay tên tệp gợi ý dữ liệu đăng nhập; vì nội dung save do game tự ghi, chỉ chia sẻ ZIP với người tin cậy. Tên save riêng chưa nhận dạng có thể bị bỏ qua. Đã có kiểm tra ZIP/khôi phục và quyền truy cập; vẫn đang thử trên Android.
+
+**Điều khiển Godot (Beta):** khả năng điều khiển ảo và đo FPS thật đang được kiểm thử trên các plugin tương thích; chưa cam kết tất cả phiên bản/game hoặc hiệu năng thiết bị.
 
 <details>
 <summary><b>Phiên bản Ren’Py native</b></summary>
@@ -194,7 +206,7 @@ Trong **Việt hóa trò chơi → 3. Áp dụng vào game**, chọn **Xuất fi
 
 Yuri VNSVault phát hành theo [GPL-3.0](LICENSE). Mỗi runtime và thành phần bên thứ ba giữ giấy phép riêng; xem [THIRD_PARTY_NOTICES.md](https://github.com/chiuaquang/Yuri-VNSVault/blob/v0.2.73/THIRD_PARTY_NOTICES.md).
 
-Cảm ơn [Tsumigeya](https://github.com/Yometenma/Tsumigeya), [TrRPG](https://github.com/chiuaquang/TrRPG), [Tyranor-Next](https://github.com/SIRENA-Core/Tyranor-Next), [Tyranor-Next-WOLF](https://github.com/SIRENA-Core/Tyranor-Next-WOLF), [wolf-core](https://github.com/SIRENA-Core/wolf-core), [JoiPad](https://github.com/joiplay/joipad) (MIT), [mkxp-z Android Reworked](https://github.com/BookerRues9/mkxp-z-android-reworked), [RenPlay](https://github.com/Reset171/RenPlay), [MINE-SE](https://github.com/New-Traduction-Club/MINE-SE), [Ren’Py](https://www.renpy.org/), [EasyRPG](https://easyrpg.org/) và [ONScripter Android](https://github.com/matthewn4444/onscripter-engine-android).
+Cảm ơn [Tsumigeya](https://github.com/Yometenma/Tsumigeya), [TrRPG](https://github.com/chiuaquang/TrRPG), [Tyranor-Next](https://github.com/SIRENA-Core/Tyranor-Next), [Tyranor-Next-WOLF](https://github.com/SIRENA-Core/Tyranor-Next-WOLF), [wolf-core](https://github.com/SIRENA-Core/wolf-core), [JoiPad](https://github.com/joiplay/joipad) (MIT), [mkxp-z Android Reworked](https://github.com/BookerRues9/mkxp-z-android-reworked), [RenPlay](https://github.com/Reset171/RenPlay), [MINE-SE](https://github.com/New-Traduction-Club/MINE-SE), [Ren’Py](https://www.renpy.org/), [EasyRPG](https://easyrpg.org/) [ONScripter Android](https://github.com/matthewn4444/onscripter-engine-android) và [Godot Engine](https://godotengine.org/).
 
 ---
 

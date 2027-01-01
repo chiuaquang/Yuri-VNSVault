@@ -161,3 +161,7 @@ java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.YuriFre
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.IndexResumeTest
 
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.UntranslatedTextTest
+
+# Godot explicit gettext editor (pure Java; no game files or runtime injection).
+java -jar "$ECJ_JAR" -source 17 -target 17 -encoding UTF-8 -nowarn -cp build/test -d build/test src/main/java/yuri/vnsvault/vn/GodotPo.java tests/jvm/yuri/vnsvault/vn/GodotPoTest.java
+java -cp build/test yuri.vnsvault.vn.GodotPoTest
