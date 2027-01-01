@@ -72,7 +72,7 @@ public class GodotRuntimeOverlayTest {
   p.addView(game,new FrameLayout.LayoutParams(-1,-1));a.setContentView(p);layout(p);
   Capture h=new Capture();GodotRuntimeOverlay overlay=new GodotRuntimeOverlay(a,p,UUID.randomUUID().toString(),h);
   overlay.setControlsEnabled(true);overlay.setActive(true);layout(p);
-  View up=find(p,"Phím ↑"),z=find(p,"Phím Z");assertNotNull(up);assertNotNull(z);
+  View up=find(p,"Phím ↑"),z=find(p,"Phím Z");assertNotNull("Up button",up);assertNotNull("Z button",z);
   float ux=up.getLeft()+up.getWidth()/2f,uy=up.getTop()+up.getHeight()/2f;
   float zx=z.getLeft()+z.getWidth()/2f,zy=z.getTop()+z.getHeight()/2f;
   long t=android.os.SystemClock.uptimeMillis();int pd=MotionEvent.ACTION_POINTER_DOWN|(1<<MotionEvent.ACTION_POINTER_INDEX_SHIFT),pu=MotionEvent.ACTION_POINTER_UP|(1<<MotionEvent.ACTION_POINTER_INDEX_SHIFT);
