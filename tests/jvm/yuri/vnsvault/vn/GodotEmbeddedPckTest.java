@@ -48,7 +48,15 @@ public final class GodotEmbeddedPckTest {
    // A deliberately generated standalone PCK fixture (not an app export path).
    File standalone=tmp.resolve("standalone").toFile();check(standalone.mkdir(),"Standalone PCK fixture folder");
    File pck=new File(standalone,"game.pck");Files.write(pck.toPath(),packBytes(exe,length));
-   check(GodotPck.discover47(standalone)!=null&&Game.GODOT47.equals(Game.detect(standalone).engine)&&!Game.detect(standalone).embeddedExe(),"Separate PCK import still recognized");
+   Game existing=Game.detect(standalone);
+   check(GodotPck.discover47(standalone)!=null&&Game.GODOT47.equals(existing.engine)&&!existing.embeddedExe(),"Separate PCK import still recognized");
+   String oldId=existing.id;
+   Game candidate=BackgroundGameImport.linkEmbedded(exe,existing.engine,progress,()->{}).get(0);
+   check(Game.canRelinkEmbedded(existing,candidate,Collections.singletonList(existing))&&existing.id.equals(oldId)&&pck.isFile(),"Explicit same-engine relink plan keeps existing library UUID and extracted PCK until user confirms");
+   check(!Game.canRelinkEmbedded(existing,candidate,Arrays.asList(existing,game)),"Reject relink if another entry already points to exact EXE");
+   File ordinary=tmp.resolve("ordinary.exe").toFile();Files.write(ordinary.toPath(),new byte[]{'M','Z',0,0});
+   try{BackgroundGameImport.linkEmbedded(ordinary,"",progress,()->{});throw new AssertionError("Generic Windows EXE accepted");}catch(IOException expected){}
+   check(ordinary.length()==4,"Generic Windows EXE rejected without modifying source");
    try{GodotPck.inspect(pck);throw new AssertionError("Wrong runtime accepted");}catch(IOException ok){System.out.println("PASS Existing 4.6.3 validator still rejects v4");}
    File old=tmp.resolve("old.exe").toFile();fixture(old,3,6,3,128,2,"project.binary");
    check(Game.GODOT.equals(Game.detectEmbedded(old).engine),"4.6.3 embedded format recognized separately");

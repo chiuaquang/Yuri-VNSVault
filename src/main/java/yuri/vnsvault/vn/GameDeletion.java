@@ -108,7 +108,7 @@ final class GameDeletion {
   return archive;
  }
  private static void checkOverlap(Game selected,Path target,Path root,Game other)throws IOException{
-  if(overlap(target,otherTarget(other))||(!selected.singleFile()&&overlap(root,canon(other.root()))))
+  if(overlap(target,otherTarget(other))||(!selected.singleFile()&&!other.embeddedExe()&&overlap(root,canon(other.root()))))
    throw new IOException("Đường dẫn trùng hoặc chứa game khác trong thư viện/mục đã xóa. Không xóa để bảo vệ dữ liệu.");
  }
  static Plan prepare(Game game,Collection<Game> active,Collection<Game> removed,Policy policy)throws Exception{

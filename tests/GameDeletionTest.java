@@ -77,6 +77,11 @@ public final class GameDeletionTest {
   check(ep.archive&&ep.target.equals(exe1.toPath()),"Direct EXE deletion plan selects exact original file, not Download parent");
   GameDeletion.Result er=GameDeletion.execute(ep,eg1,Arrays.asList(eg1,eg2),Collections.emptyList(),policy);
   check(er.deleted==1&&!exe1.exists()&&exe2.isFile()&&two.isFile()&&other.isFile()&&downloads.isDirectory(),"Direct EXE deletion retains parent, sibling EXE and ASAR");
+  File extracted=new File(imports,"old-extracted");extracted.mkdirs();File syntheticPack=new File(extracted,"game.pck");
+  Files.write(syntheticPack.toPath(),GodotEmbeddedPckTest.packBytes(exe2,yuri.vnsvault.shared.GodotEmbeddedPck.inspect(exe2).length));
+  Game oldPack=Game.detect(extracted);GameDeletion.Plan oldPlan=GameDeletion.prepare(oldPack,Arrays.asList(oldPack,eg2),Collections.emptyList(),policy);
+  GameDeletion.execute(oldPlan,oldPack,Arrays.asList(oldPack,eg2),Collections.emptyList(),policy);
+  check(!extracted.exists()&&exe2.isFile(),"Separately confirmed old PCK deletion retains direct original in enclosing Download");
   Game dup=Asar.discoverFile(downloads,two);reject(()->GameDeletion.prepare(gb,Collections.singletonList(gb),Collections.singletonList(dup),policy),"Removed duplicate ASAR blocks deletion");
  }
  static void cleanup(File f)throws IOException{if(Files.isDirectory(f.toPath(),LinkOption.NOFOLLOW_LINKS)){File[] a=f.listFiles();if(a!=null)for(File x:a)cleanup(x);}Files.deleteIfExists(f.toPath());}

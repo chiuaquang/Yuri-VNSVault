@@ -42,7 +42,7 @@ final class GodotPreviousLog {
    ByteArrayOutputStream bytes=new ByteArrayOutputStream();byte[] buffer=new byte[4096];int n;
    while((n=in.read(buffer))>0){if(bytes.size()+n>MAX_BYTES)throw new IOException("Nhật ký vượt giới hạn an toàn");bytes.write(buffer,0,n);}
    String snapshot=sanitize(new String(bytes.toByteArray(),StandardCharsets.UTF_8));
-   return snapshot.isEmpty()?"Chưa có nhật ký lần chơi trước hoặc nhật ký không hợp lệ.":snapshot;
+   return (snapshot.isEmpty()||snapshot.equals("NO_PREVIOUS_LOG"))?"Chưa có nhật ký lần chơi trước hoặc nhật ký không hợp lệ.":snapshot;
   }catch(FileNotFoundException missing){return "Chưa có nhật ký lần chơi trước. Hãy chạy game bằng plugin mới một lần rồi mở lại mục này.";}
   catch(SecurityException denied){throw new IOException("Không đọc được nhật ký từ plugin Yuri cùng chữ ký");}
  }

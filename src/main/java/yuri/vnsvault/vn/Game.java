@@ -20,6 +20,12 @@ final class Game {
   yuri.vnsvault.shared.GodotEmbeddedPck.Pack pack=yuri.vnsvault.shared.GodotEmbeddedPck.inspect(file);
   Game game=new Game(ImportNames.base(file.getName(),true),pack.engine,file.getParentFile(),file.getName());game.linked=true;return game;
  }
+ /** Relink an existing library UUID to the explicitly chosen original EXE only. */
+ static boolean canRelinkEmbedded(Game target,Game candidate,Collection<Game> entries){
+  if(target==null||candidate==null||!candidate.embeddedExe()||!target.engine.equals(candidate.engine))return false;
+  for(Game other:entries)if(!target.id.equals(other.id)&&candidate.storageKey().equals(other.storageKey()))return false;
+  return true;
+ }
  static void scanEmbedded(File dir,List<Game> out,int limit)throws IOException{
   File[] files=dir.listFiles(f->f.isFile()&&yuri.vnsvault.shared.GodotEmbeddedPck.validName(f.getName()));
   if(files==null||files.length>128)return;
