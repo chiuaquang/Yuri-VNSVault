@@ -167,7 +167,6 @@ Có **13 lựa chọn** trong **Cài đặt → Models**, Xưởng Việt hóa v
 
 | Model / dịch vụ | Phương thức |
 | :--- | :--- |
-| **Yuri DeepSeek Free** | DeepSeek V4.1 Flash JB · relay mặc định, không cần nhập key |
 | **Index-Translate 2B** | API công khai |
 | **Index-Translate 9B** | API công khai |
 | **Index-Translate 35B-A3B** | API công khai |
@@ -184,7 +183,7 @@ Có **13 lựa chọn** trong **Cài đặt → Models**, Xưởng Việt hóa v
 | **DeepLX** | Endpoint tương thích, key tùy máy chủ |
 
 > [!TIP]
-> Dùng Google ML Kit hoặc model GGUF đã tải để dịch tại thiết bị. Dịch vụ miễn phí có thể giới hạn tốc độ hoặc hạn mức. Yuri DeepSeek Free không tự chuyển sang model khác; có thể chọn model khác thủ công. API trả phí có thể phát sinh phí. Các khóa API được lưu mã hóa trên thiết bị.
+> Dùng Google ML Kit hoặc model GGUF đã tải để dịch tại thiết bị. Dịch vụ miễn phí có thể giới hạn tốc độ hoặc hạn mức. Yuri không tự chuyển sang model khác khi dịch vụ lỗi; có thể chọn model khác thủ công. API trả phí có thể phát sinh phí. Các khóa API được lưu mã hóa trên thiết bị.
 
 ## ✦ Xuất và chia sẻ bản dịch
 

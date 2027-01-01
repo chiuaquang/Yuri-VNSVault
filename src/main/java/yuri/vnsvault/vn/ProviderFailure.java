@@ -7,9 +7,6 @@ final class ProviderFailure extends IOException {
  ProviderFailure(String message,boolean stop){this(message,stop,false);}
  ProviderFailure(String message,boolean stop,boolean quota){this(message,stop,quota,false);}
  private ProviderFailure(String message,boolean stop,boolean quota,boolean busy){super(message);this.stop=stop;this.quota=quota;this.busy=busy;}
- static ProviderFailure yuriFreeAuth(boolean publicRelay){
-  return new ProviderFailure(publicRelay?"Yuri DeepSeek Free: relay từ chối xác thực (HTTP 401); thử lại sau.":"Yuri DeepSeek Free: key hoặc endpoint riêng bị từ chối (HTTP 401). Kiểm tra key hoặc chọn Models → Relay mặc định → Lưu.",true);
- }
  static ProviderFailure busy(String message){return new ProviderFailure(message,false,false,true);}
  /** A sentence or language is temporarily unavailable, not a broken provider. */
  static final class RowDeferred extends IOException {

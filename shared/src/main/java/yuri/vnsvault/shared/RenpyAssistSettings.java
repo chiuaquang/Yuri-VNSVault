@@ -5,7 +5,7 @@ import android.content.SharedPreferences;
 public final class RenpyAssistSettings {
  private RenpyAssistSettings(){}
  public static boolean live(SharedPreferences prefs,String id,boolean enabled){
-  return enabled&&!prefs.getBoolean(id+"-dictionary-only",!prefs.contains(id)&&enabled);
+  return enabled&&!LiveChoices.retired(prefs.getString(id+"-renpy-live-choice",""))&&!prefs.getBoolean(id+"-dictionary-only",!prefs.contains(id)&&enabled);
  }
  public static void save(SharedPreferences prefs,String id,boolean enabled,boolean trainer,boolean live,String choice){
   stage(prefs.edit(),id,enabled,trainer,live,choice).apply();

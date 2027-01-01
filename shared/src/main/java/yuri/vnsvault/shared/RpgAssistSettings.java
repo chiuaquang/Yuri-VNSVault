@@ -6,7 +6,7 @@ import android.content.SharedPreferences;
 public final class RpgAssistSettings {
  private RpgAssistSettings(){}
  public static boolean live(SharedPreferences p,String id,boolean rgss){
-  return p.getBoolean(id+(rgss?"-rgss-live":"-live"),false);
+  return !LiveChoices.retired(p.getString(id+(rgss?"-rgss-live-choice":"-live-provider"),""))&&p.getBoolean(id+(rgss?"-rgss-live":"-live"),false);
  }
  public static String choice(SharedPreferences p,String id,boolean rgss,String defaultChoice){
   String fallback=LiveChoices.normalize(defaultChoice);
