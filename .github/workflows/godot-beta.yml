@@ -1,7 +1,7 @@
 name: Verify isolated Godot 4.6.3 Beta
 on:
   push:
-    branches: [candidate/v0.2.74-godot-beta, candidate/v0.2.74-godot-launch-fix]
+    branches: [candidate/v0.2.74-godot-beta, candidate/v0.2.74-godot-launch-fix, candidate/v0.2.74-godot-resources-fix]
   workflow_dispatch:
 permissions:
   contents: read
@@ -21,6 +21,11 @@ jobs:
           mkdir -p "$RUNNER_TEMP/pck-test"
           javac -encoding UTF-8 -d "$RUNNER_TEMP/pck-test" shared/src/main/java/yuri/vnsvault/shared/GodotPck.java tests/jvm/yuri/vnsvault/vn/GodotPckTest.java
           java -cp "$RUNNER_TEMP/pck-test" yuri.vnsvault.vn.GodotPckTest
+      - name: Verify native bounded read on forced partial and truncated fixtures
+        run: |
+          set -euo pipefail
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror tests/godot-pack-read-test.cpp -o "$RUNNER_TEMP/godot-pack-read-test"
+          "$RUNNER_TEMP/godot-pack-read-test"
       - name: Run benign external main and sibling pack using official desktop Godot
         run: |
           set -euo pipefail

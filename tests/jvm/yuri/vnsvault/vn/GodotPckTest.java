@@ -17,7 +17,7 @@ public final class GodotPckTest {
  }
  static boolean rejected(File f){try{GodotPck.inspect(f);return false;}catch(IOException ex){return true;}}
  public static void main(String[] a)throws Exception{
-  if(a.length>0){GodotPck.GamePack actual=GodotPck.discover(new File(a[0]));check(actual!=null&&actual.main.getName().equals("sample.pck")&&actual.files.size()==2,"Official Godot-generated PCK and sibling accepted");return;}
+  if(a.length>0){GodotPck.GamePack actual=GodotPck.discover(new File(a[0]));check(actual!=null&&actual.main.getName().equals("sample.pck")&&actual.files.size()==4,"Official Godot-generated main PCK and three siblings accepted");return;}
   File dir=Files.createTempDirectory("godot-beta").toFile().getCanonicalFile();
   try{
    File main=new File(dir,"Phoenixes.pck"),core=new File(dir,"core.pck");

@@ -85,6 +85,17 @@ public class PlayActivityTest {
   assertFalse(host.calls.contains("render"));assertNotNull(ShadowAlertDialog.getLatestAlertDialog());
   assertArrayEquals(original,Files.readAllBytes(pck.toPath()));c.pause().stop().destroy();
  }
+ @Test public void nativeDiagnosticFilterRedactsUntrustedLines()throws Exception{
+  File root=RuntimeEnvironment.getApplication().getFilesDir();
+  File log=NativePackLog.file(root);
+  Files.writeString(log.toPath(),"PACK_MOUNT 100.pck absolute 1 50\nRESOURCE_FAILED ctex aabbccddeeff0011 12\nPACK_SHORT_READ 100.pck 1000 12\nsecret /data/private/game/path\nRESOURCE_FAILED ctex /absolute/private 12\n");
+  String result=NativePackLog.read(root);
+  assertTrue(result.contains("PACK_MOUNT 100.pck absolute 1 50"));
+  assertTrue(result.contains("PACK_SHORT_READ 100.pck 1000 12"));
+  assertTrue(result.contains("RESOURCE_FAILED ctex aabbccddeeff0011 12"));
+  assertFalse(result.contains("/data/private"));assertFalse(result.contains("/absolute/private"));
+  assertTrue(log.delete());
+ }
  @Test public void missingCacheNeverCreatesEngine(){
   ActivityController<TestHost> c=Robolectric.buildActivity(TestHost.class,intent(UUID.randomUUID().toString())).create();
   TestHost h=c.get();assertTrue(h.diagnosticText().contains("ERROR VALIDATE_CACHE IOException"));
