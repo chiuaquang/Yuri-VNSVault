@@ -66,4 +66,34 @@ public class LaunchHistoryTest {
    assertFalse(previous.contains("private/path"));assertFalse(previous.contains("secret"));
   }finally{remove(root);}
  }
+ @Test public void oldReadFloodCannotHideLateErrorsOrFinalSamples()throws Exception{
+  File root=Files.createTempDirectory("flood-history").toFile();String id=UUID.randomUUID().toString();
+  try{
+   LaunchHistory.ExitLookup exit=(pid,start)->LaunchHistory.Exit.unknown();
+   LaunchHistory h=LaunchHistory.begin(root,id,101,1000,37,true,exit);
+   h.write(Arrays.asList("0ms ACTIVITY","15912ms ENGINE_SETUP_COMPLETED"));
+   StringBuilder raw=new StringBuilder("DIRECT_FD_READY\n");
+   for(int i=1;i<=464;i++)raw.append("DIRECT_IO 1 ").append(i*8192).append(" 4900000 82 4900000 17\n");
+   raw.append("TEXTURE_DECODE 16 23456789 120\nRESOURCE_FAILED ctex aabbccddeeff0011 12\n");
+   raw.append("RESOURCE_THREAD_REQUEST_FAILED gd aabbccddeeff0012 19\nPACK_SHORT_READ private_game.pck 4096 7\n");
+   raw.append("DIRECT_IO 2 4000000 5000000 90 5000000 18\nTEXTURE_DECODE 32 25000000 130\n");
+   raw.append("DIRECT_IO 1 2 /private/path 4 5 6\nPACK_LOG_LIMIT\nRESOURCE_ERROR_OVERFLOW_COUNT 17\n");
+   raw.append("DIRECT_IO 8 9 1 2 3 4"); // incomplete final write
+   Files.write(NativePackLog.file(h.dir).toPath(),raw.toString().getBytes(StandardCharsets.UTF_8));
+   String log=LaunchHistory.snapshot(root,id,exit);
+   assertEquals(4,log.lines().filter(x->x.startsWith("DIRECT_IO ")).count());
+   for(String expected:Arrays.asList("DIRECT_FD_READY","15912ms ENGINE_SETUP_COMPLETED","TEXTURE_DECODE 32 25000000 130",
+     "RESOURCE_FAILED ctex aabbccddeeff0011 12","RESOURCE_THREAD_REQUEST_FAILED gd aabbccddeeff0012 19","PACK_SHORT_READ pack 4096 7",
+     "DIRECT_IO 2 4000000 5000000 90 5000000 18","PACK_LOG_LIMIT","RESOURCE_ERROR_OVERFLOW_COUNT 17"))assertTrue(expected,log.contains(expected));
+   assertFalse(log.contains("private_game"));assertFalse(log.contains("/private/path"));assertFalse(log.contains("DIRECT_IO 8 9 1 2 3 4"));
+   LaunchHistory next=LaunchHistory.begin(root,id,102,2000,37,true,(pid,start)->pid==101?LaunchHistory.Exit.unknown():LaunchHistory.Exit.running());
+   next.write(Arrays.asList("0ms ACTIVITY"));
+   String previous=LaunchHistory.snapshot(root,id,(pid,start)->pid==101?LaunchHistory.Exit.unknown():LaunchHistory.Exit.running());
+   assertTrue(previous.contains("RESOURCE_FAILED ctex aabbccddeeff0011 12"));assertEquals(4,previous.lines().filter(x->x.startsWith("DIRECT_IO ")).count());
+   // All valid code6 phase samples survive compact; duplicate exact error is represented once.
+   List<String> compact=NativePackLog.compact(Arrays.asList("DIRECT_IO 1 100 100 1 100 1","DIRECT_IO 2 200 200 2 200 2",
+      "DIRECT_IO 3 300 300 3 300 3","RESOURCE_FAILED ctex aabbccddeeff0011 12","RESOURCE_FAILED ctex aabbccddeeff0011 12"));
+   assertEquals(4,compact.size());
+  }finally{remove(root);}
+ }
 }

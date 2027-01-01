@@ -108,11 +108,18 @@ final class LaunchHistory {
   return NativePackLog.safeHistoryLine(line);
  }
  private static List<String> clean(List<String> input){
-  ArrayList<String> out=new ArrayList<>();int bytes=0;HashSet<String> header=new HashSet<>();
-  for(String line:input){String safe=safe(line);if(safe==null)continue;
+  ArrayList<String> out=new ArrayList<>(),nativeLines=new ArrayList<>();int bytes=0;HashSet<String> header=new HashSet<>();
+  for(String line:input){
+   String nativeLine=NativePackLog.safeHistoryLine(line);
+   if(nativeLine!=null){nativeLines.add(nativeLine);continue;}
+   String safe=safe(line);if(safe==null)continue;
    String key=safe.split(" ",2)[0];
    if(Arrays.asList("RUNTIME","API","PID","START_EPOCH_MS","MODE").contains(key)&&!header.add(key))continue;
    int n=safe.getBytes(StandardCharsets.UTF_8).length+1;if(n>MAX-bytes)break;out.add(safe);bytes+=n;
+  }
+  // Compact old persisted snapshots as well as new raw logs.
+  for(String line:NativePackLog.compact(nativeLines)){
+   int n=line.getBytes(StandardCharsets.UTF_8).length+1;if(n>MAX-bytes)break;out.add(line);bytes+=n;
   }
   return out;
  }

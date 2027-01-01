@@ -1,6 +1,7 @@
 package yuri.vnsvault.godot47;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
+import java.util.*;
 import java.util.regex.Pattern;
 
 /** Copy only bounded, structured native diagnostics; never log an arbitrary path or message. */
@@ -13,6 +14,7 @@ final class NativePackLog {
   "|PORTABLE_FALLBACK_COUNT [0-9]{1,10}"+
   "|DIRECT_FD_(?:READY|FALLBACK)"+
   "|DIRECT_IO(?: [0-9]{1,20}){6}"+
+  "|RESOURCE_ERROR_OVERFLOW_COUNT [0-9]{1,20}"+
   "|DECOMP_FALLBACK_COUNT [0-9]{1,10}"+
   "|TEXTURE_DECODE(?: [0-9]{1,20}){3}"+
   "|PACK_SHORT_READ [A-Za-z0-9._-]{1,80} [0-9]{1,20} [0-9]{1,20}"+
@@ -32,13 +34,49 @@ final class NativePackLog {
     while(offset<bytes.length){int n=in.read(bytes,offset,bytes.length-offset);if(n<=0)break;offset+=n;}
    }
    if(offset>MAX_BYTES)return "\nPACK_LOG_LIMIT";
-   StringBuilder out=new StringBuilder();int accepted=0;
-   for(String line:new String(bytes,0,offset,StandardCharsets.UTF_8).split("\\r?\\n")){
-    if(accepted>=512)break;
-    if(line.length()<=160&&LINE.matcher(line).matches()){out.append('\n').append(line);accepted++;}
-   }
-   return accepted==0?"": "\n--- Godot native diagnostics: RESOURCE_MISSING = existence probe; RESOURCE_FAILED = load error ---"+out;
+   String data=new String(bytes,0,offset,StandardCharsets.UTF_8);
+   // Native process might be interrupted mid-write. Do not accept an unterminated numeric line.
+   int last=data.lastIndexOf('\n');
+   if(last<0)return "";
+   List<String> selected=compact(Arrays.asList(data.substring(0,last).split("\\r?\\n")));
+   return selected.isEmpty()?"":"\n--- Godot native diagnostics: RESOURCE_MISSING = existence probe; RESOURCE_FAILED = load error ---\n"+String.join("\n",selected);
   }catch(IOException|RuntimeException ignored){return "\nPACK_LOG_UNAVAILABLE";}
+ }
+ /** Keep essential faults and force summaries; compact legacy v5 read floods. */
+ static List<String> compact(List<String> lines){
+  LinkedHashSet<String> errors=new LinkedHashSet<>(),status=new LinkedHashSet<>(),probes=new LinkedHashSet<>(),variant=new LinkedHashSet<>();
+  List<String> direct=new ArrayList<>(),texture=new ArrayList<>(),decompCount=new ArrayList<>(),portableCount=new ArrayList<>(),overflowCount=new ArrayList<>();
+  boolean limit=false;
+  for(String raw:lines){
+   String s=safeHistoryLine(raw);if(s==null)continue;
+   if(s.equals("PACK_LOG_LIMIT")){limit=true;continue;}
+   if(s.startsWith("RESOURCE_FAILED ")||s.startsWith("RESOURCE_THREAD_REQUEST_FAILED ")||s.startsWith("RESOURCE_PC_PORTABLE_REJECTED ")||s.startsWith("PACK_SHORT_READ ")||s.startsWith("PACK_MOUNT ")){
+    if(errors.size()<384||errors.contains(s))errors.add(s);else limit=true;
+   }else if(s.startsWith("DIRECT_IO "))direct.add(s);
+   else if(s.startsWith("TEXTURE_DECODE "))texture.add(s);
+   else if(s.startsWith("DECOMP_FALLBACK_COUNT "))decompCount.add(s);
+   else if(s.startsWith("PORTABLE_FALLBACK_COUNT "))portableCount.add(s);
+   else if(s.startsWith("RESOURCE_ERROR_OVERFLOW_COUNT "))overflowCount.add(s);
+   else if(s.startsWith("RESOURCE_MISSING ")||s.startsWith("PACK_EXISTS ")){
+    if(probes.size()<24)probes.add(s);
+   }else if(s.startsWith("RESOURCE_DECOMP_FALLBACK ")||s.startsWith("RESOURCE_PC_PORTABLE_FALLBACK ")){
+    if(variant.size()<16)variant.add(s);
+   }else if(status.size()<16)status.add(s);
+  }
+  ArrayList<String> out=new ArrayList<>(status);
+  // v6 emits no more than 10 direct or 14 texture summaries including lifecycle.
+  // For an old v5 flood retain the first and most recent values, not 450 lines.
+  samples(out,direct,10,3);samples(out,texture,14,3);
+  samples(out,decompCount,10,2);samples(out,portableCount,10,2);
+  out.addAll(errors);
+  if(limit)out.add("PACK_LOG_LIMIT");
+  samples(out,overflowCount,2,1);
+  out.addAll(probes);out.addAll(variant);
+  return out;
+ }
+ private static void samples(List<String> out,List<String> values,int expected,int recent){
+  if(values.size()<=expected){out.addAll(values);return;}
+  out.add(values.get(0));out.addAll(values.subList(values.size()-recent,values.size()));
  }
  static String safeHistoryLine(String line){
   if(line==null||line.length()>160)return null;

@@ -4,7 +4,10 @@ import pathlib, shutil, sys, subprocess
 root=pathlib.Path(sys.argv[1])
 assert subprocess.check_output(["git","rev-parse","HEAD"],cwd=root,text=True).strip()=="ed1daf0bf001b61586d9930840f2f1394092c079"
 helper=pathlib.Path(__file__).resolve().parent/"godot"
-shutil.copyfile(helper/"yuri_direct_pread.h",root/"platform/android/yuri_direct_pread.h")
+for name in ("yuri_direct_pread.h","yuri_direct_diagnostics.h","yuri_diagnostic_budget.h"):
+ shutil.copyfile(helper/name,root/"platform/android"/name)
+# Keep shared diagnostics for Godot 3 / 4.6 untouched; only replace generated 4.7.2 header.
+shutil.copyfile(helper/"yuri_pack_diagnostics_v6.h",root/"platform/android/yuri_pack_diagnostics.h")
 def patch(path, edits):
  f=root/path
  s=f.read_text()
@@ -19,7 +22,7 @@ patch("platform/android/file_access_filesystem_jandroid.h",[
 path="platform/android/file_access_filesystem_jandroid.cpp"
 patch(path,[
  ('#include "file_access_filesystem_jandroid.h"', '''#include "file_access_filesystem_jandroid.h"
-#include "platform/android/yuri_pack_diagnostics.h"
+#include "platform/android/yuri_direct_diagnostics.h"
 #include <cstdlib>
 #include <limits>
 #include <string>
@@ -62,18 +65,7 @@ void yuri_direct_setup() {
   YuriPackDiagnostics::line("DIRECT_FD_FALLBACK");
  }
 }
-void yuri_direct_report() {
- auto &s = YuriDirectPread::stats;
- const uint64_t reads = s.reads.load(std::memory_order_relaxed);
- static std::atomic<uint64_t> last{0};
- const uint64_t bucket = reads / 8192 + 1;
- uint64_t prev = last.load(std::memory_order_relaxed);
- if (!reads || prev >= bucket || !last.compare_exchange_strong(prev,bucket,std::memory_order_relaxed)) return;
- YuriPackDiagnostics::line(std::string("DIRECT_IO ") + std::to_string(s.opens.load(std::memory_order_relaxed)) + " " +
-  std::to_string(reads) + " " + std::to_string(s.bytes.load(std::memory_order_relaxed)) + " " +
-  std::to_string(s.syscalls.load(std::memory_order_relaxed)) + " " + std::to_string(s.actual.load(std::memory_order_relaxed)) + " " +
-  std::to_string(s.nanos.load(std::memory_order_relaxed) / 1000000));
-}
+
 }
 '''),
  ('''	if (_file_open) {
@@ -119,7 +111,7 @@ void yuri_direct_report() {
 	if (_file_read)''','''uint64_t FileAccessFilesystemJAndroid::get_buffer(uint8_t *p_dst, uint64_t p_length) const {
 	if (yuri_reader.is_open()) {
 		const uint64_t got = yuri_reader.read(p_dst, p_length);
-		yuri_direct_report();
+		YuriDirectDiagnostics::direct_summary();
 		return got;
 	}
 	if (_file_read)'''),
@@ -180,22 +172,11 @@ patch("drivers/gles3/storage/texture_storage.cpp",[
  ('\t\t\timage->decompress();\n\t\t\tERR_FAIL_COND_V(image->is_compressed(), image);',
   '\t\t\tconst auto yuri_started = std::chrono::steady_clock::now();\n\t\t\timage->decompress();\n\t\t\tYuriPackDiagnostics::texture_decode(uint64_t(image->get_width()) * uint64_t(image->get_height()), uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - yuri_started).count()));\n\t\t\tERR_FAIL_COND_V(image->is_compressed(), image);')
 ])
-patch("platform/android/yuri_pack_diagnostics.h",[
- ('// Successful variants can number in the thousands; retain mount/failure log budget.',
- '''inline void decomp_fallback(const String &path) {
- static std::atomic<unsigned> count{0};
- const unsigned n=++count;
- if(n<=24) resource("RESOURCE_DECOMP_FALLBACK",path,0);
- else if(n%64==0) line(std::string("DECOMP_FALLBACK_COUNT ")+std::to_string(n));
-}
-inline void texture_decode(uint64_t pixels,uint64_t us) {
- static std::atomic<uint64_t> count{0}, total_pixels{0}, total_us{0};
- total_pixels.fetch_add(pixels,std::memory_order_relaxed);
- total_us.fetch_add(us,std::memory_order_relaxed);
- const uint64_t n=count.fetch_add(1,std::memory_order_relaxed)+1;
- if(n<=2||n%16==0) line(std::string("TEXTURE_DECODE ")+std::to_string(n)+" "+
-  std::to_string(total_pixels.load(std::memory_order_relaxed))+" "+std::to_string(total_us.load(std::memory_order_relaxed)/1000));
-}
-// Successful variants can number in the thousands; retain mount/failure log budget.''')
+# Lifecycle summaries reserve capacity independent of periodic/error logs.
+patch("platform/android/java_godot_lib_jni.cpp",[
+ ('#include "java_godot_lib_jni.h"', '#include "java_godot_lib_jni.h"\n#include "platform/android/yuri_direct_diagnostics.h"'),
+ ('\tstep.set(STEP_TERMINATED); // Ensure no further steps are attempted and no further events are sent',
+  '\tstep.set(STEP_TERMINATED); // Ensure no further steps are attempted and no further events are sent\n\tYuriDirectDiagnostics::lifecycle_summary();'),
+ ('\t\tgodot_java->on_godot_setup_completed(env);','\t\tYuriDirectDiagnostics::lifecycle_summary();\n\t\tgodot_java->on_godot_setup_completed(env);')
 ])
 print("Patched exact Godot 4.7.2 Android filesystem and bounded non-mutating texture profiling")
