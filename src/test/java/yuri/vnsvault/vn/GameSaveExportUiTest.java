@@ -2,7 +2,11 @@ package yuri.vnsvault.vn;
 
 import android.app.Activity;
 import android.app.AlertDialog;
-import android.content.Intent;
+import android.content.*;
+import android.content.pm.*;
+import android.database.Cursor;
+import android.os.Bundle;
+import android.os.ParcelFileDescriptor;
 import android.net.Uri;
 import android.os.Looper;
 import android.view.*;
@@ -98,9 +102,61 @@ public class GameSaveExportUiTest {
    b.performClick();AlertDialog alert=ShadowAlertDialog.getLatestAlertDialog();assertNotNull(alert);
    if(Game.GODOT47.equals(engine))assertEquals(2,GodotSaveBridge.choices(a,g).size());
    else assertEquals(1,GodotSaveBridge.choices(a,g).size());
-   assertNull(a.pendingSaveExport());alert.dismiss();
+   assertNull(a.pendingSaveExport());assertFalse("No extra runtime picker",alert.getButton(AlertDialog.BUTTON_NEGATIVE)!=null&&alert.getButton(AlertDialog.BUTTON_NEGATIVE).isShown());assertTrue(Shadows.shadowOf(alert).getMessage().toString().contains("Godot save: NOT_INSTALLED"));alert.dismiss();
   }
   a.finish();
  }
 
+ private static void installSavePlugin(MainActivity a,String pkg,Signature signer,int code){
+  PackageInfo info=new PackageInfo();info.packageName=pkg;info.versionName="0.2.74";info.versionCode=code;
+  info.signatures=new Signature[]{signer};info.applicationInfo=new ApplicationInfo();info.applicationInfo.packageName=pkg;info.applicationInfo.enabled=true;
+  ProviderInfo provider=new ProviderInfo();provider.packageName=pkg;provider.name=pkg+".GodotSaveProvider";provider.authority=pkg+".saves";provider.enabled=true;provider.exported=true;provider.applicationInfo=info.applicationInfo;provider.readPermission=GodotNative.PERMISSION;provider.writePermission=GodotNative.PERMISSION;
+  info.providers=new ProviderInfo[]{provider};Shadows.shadowOf(a.getPackageManager()).installPackage(info);
+ }
+ private static final class SaveProvider extends ContentProvider {
+  final File zip;final String gameId;int calls;
+  SaveProvider(File zip,String gameId){this.zip=zip;this.gameId=gameId;}
+  @Override public boolean onCreate(){return true;}
+  @Override public Bundle call(String method,String arg,Bundle extras){
+   assertEquals("export",method);assertEquals(gameId,arg);calls++;
+   Bundle out=new Bundle();out.putBoolean("ok",true);out.putInt("files",1);out.putLong("bytes",1L);out.putString("scope","USERDATA");
+   try{out.putParcelable("zip",ParcelFileDescriptor.open(zip,ParcelFileDescriptor.MODE_READ_ONLY));}catch(FileNotFoundException e){throw new AssertionError(e);}
+   return out;
+  }
+  public Cursor query(Uri u,String[] p,String s,String[] args,String sort){return null;}
+  public String getType(Uri u){return null;}
+  public Uri insert(Uri u,ContentValues v){return null;}
+  public int delete(Uri u,String s,String[] args){return 0;}
+  public int update(Uri u,ContentValues v,String s,String[] args){return 0;}
+ }
+ @Test public void godotExportUsesLastStoreDirectlyAndKeepsOtherStoreUntouched()throws Exception{
+  MainActivity a=Robolectric.buildActivity(MainActivity.class).setup().get();a.introShowing=false;
+  File root=Files.createTempDirectory("godot-export-route").toFile();Game g=new Game("Godot fixture",Game.GODOT47,root,"sample.pck");
+  Signature signer=new Signature("01112233");PackageInfo main=a.getPackageManager().getPackageInfo(a.getPackageName(),PackageManager.GET_SIGNATURES);main.signatures=new Signature[]{signer};Shadows.shadowOf(a.getPackageManager()).installPackage(main);
+  installSavePlugin(a,GodotNative.PKG47NET,signer,9);installSavePlugin(a,GodotNative.PKG47,signer,5);
+  File zip=new File(root,"fixture.zip");
+  try(ZipOutputStream out=new ZipOutputStream(new FileOutputStream(zip))){out.putNextEntry(new ZipEntry("save1.sav"));out.write(7);out.closeEntry();}
+  SaveProvider net=new SaveProvider(zip,g.id),off=new SaveProvider(zip,g.id);
+  ShadowContentResolver.registerProviderInternal(GodotNative.PKG47NET+".saves",net);
+  ShadowContentResolver.registerProviderInternal(GodotNative.PKG47+".saves",off);
+  try{
+   GodotNative.markLaunched(a,g,GodotNative.PKG47NET);
+   exportButton(a,g).performClick();await(a);
+   ShadowActivity.IntentForResult request=Shadows.shadowOf(a).getNextStartedActivityForResult();
+   assertNotNull("One tap reaches ZIP destination without a store chooser",request);
+   assertEquals(Intent.ACTION_CREATE_DOCUMENT,request.intent.getAction());assertEquals("Godot fixture-save.zip",request.intent.getStringExtra(Intent.EXTRA_TITLE));assertEquals(1,net.calls);assertEquals(0,off.calls);
+   assertArrayEquals(Files.readAllBytes(zip.toPath()),Files.readAllBytes(a.pendingSaveExport().toPath()));
+   a.onActivityResult(request.requestCode,Activity.RESULT_CANCELED,null);
+   // A previously used old offline plugin is not silently replaced by Internet.
+   GodotNative.markLaunched(a,g,GodotNative.PKG47);
+   exportButton(a,g).performClick();await(a);
+   assertNull(a.pendingSaveExport());assertNull(Shadows.shadowOf(a).getNextStartedActivityForResult());
+   AlertDialog error=ShadowAlertDialog.getLatestAlertDialog();assertTrue(Shadows.shadowOf(error).getMessage().toString().contains("UPDATE_REQUIRED"));assertTrue(Shadows.shadowOf(error).getMessage().toString().contains(GodotNative.PKG47));
+   assertEquals(1,net.calls);assertEquals(0,off.calls);error.dismiss();
+   installSavePlugin(a,GodotNative.PKG47,signer,9);
+   exportButton(a,g).performClick();await(a);request=Shadows.shadowOf(a).getNextStartedActivityForResult();
+   assertNotNull(request);assertEquals(1,net.calls);assertEquals(1,off.calls);
+   a.onActivityResult(request.requestCode,Activity.RESULT_CANCELED,null);
+  }finally{a.finish();zip.delete();root.delete();}
+ }
 }

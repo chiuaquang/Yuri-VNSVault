@@ -214,7 +214,7 @@ public class MainActivity extends Activity {
  LinearLayout card(Game g){LinearLayout box=col();box.setBackground(ui.shape(CARD,11,true));box.setClipToOutline(true);box.setElevation(dp(ui.dark?0:1.5f));FrameLayout poster=art(g,0);poster.setLayoutParams(new LinearLayout.LayoutParams(-1,dp(Math.max(80,(contentWidthDp()-10*(currentGalleryColumns-1))/(float)currentGalleryColumns*.75f))));box.addView(poster);LinearLayout d=col();d.setPadding(dp(10),dp(10),dp(10),dp(11));TextView title=ui.label(privacy?"Game riêng tư":g.title,14,TXT,true);title.setMaxLines(2);title.setMinHeight(dp(34));title.setEllipsize(android.text.TextUtils.TruncateAt.END);ui.add(d,title,0);LinearLayout bottom=row();TextView e=ui.label(privacy||Game.WOLF.equals(g.engine)||godotGame(g)?shortEngine(g):(!g.creator.isEmpty()?"• "+g.creator:shortEngine(g)),11,MUTED,false);e.setSingleLine(true);e.setEllipsize(android.text.TextUtils.TruncateAt.END);bottom.addView(e,new LinearLayout.LayoutParams(0,-2,1));TextView played=ui.label(!privacy&&!g.workId.isEmpty()?g.workId:g.minutes>0?g.minutes+"m":g.favorite?"♥":"",10,MUTED,false);played.setSingleLine(true);played.setMaxWidth(dp(82));played.setEllipsize(android.text.TextUtils.TruncateAt.END);bottom.addView(played);ui.add(d,bottom,5);box.addView(d);box.setOnClickListener(v->detail(g));box.setOnLongClickListener(v->{gameMenu(g);return true;});return box;}
  LinearLayout listCard(Game g){LinearLayout box=row();box.setPadding(dp(10),dp(10),dp(10),dp(10));box.setBackground(ui.actionBg(CARD,14,true));FrameLayout poster=art(g,0);box.addView(poster,new LinearLayout.LayoutParams(dp(96),dp(72)));space(box,11);LinearLayout col=col();TextView t=ui.label(privacy?"Game riêng tư":g.title,15,TXT,true);t.setMaxLines(2);ui.add(col,t,0);if(!privacy&&!g.creator.isEmpty())ui.add(col,ui.label(g.creator,12,MUTED,false),2);ui.add(col,ui.label(shortEngine(g)+(g.minutes>0?" · "+g.minutes+" phút":""),12,MUTED,false),5);box.addView(col,new LinearLayout.LayoutParams(0,-2,1));box.addView(ui.icon("chevron",MUTED,17));box.setOnClickListener(v->detail(g));box.setOnLongClickListener(v->{gameMenu(g);return true;});return box;}
  private boolean godotGame(Game g){return Game.GODOT.equals(g.engine)||Game.GODOT3.equals(g.engine)||Game.GODOT47.equals(g.engine);}
- private static final String GODOT_SAVE_NOTE="Save Godot được giữ trong plugin riêng theo từng game. Plugin Offline và Internet có kho riêng, không tự chuyển qua lại. Cài đè plugin code 9 trở lên trước khi mở lại game PCK để giữ dữ liệu game tạo cạnh PCK khi kiểm tra cache. Có thể xuất/khôi phục ZIP tệp save nhận dạng ở user://; save cạnh PCK/EXE đã xác minh có thể xuất ZIP nhưng chưa hỗ trợ khôi phục tự động. Bỏ qua cache không liên quan, log, tải xuống và tên tệp gợi ý thông tin đăng nhập; nội dung save do game tự ghi, chỉ chia sẻ ZIP với người tin cậy. Không gỡ plugin cũ vì có thể mất save. Xóa game trong thư viện chưa xóa cache riêng của plugin. Godot 4.6.3 code 10 tự giữ bản sao tệp trạng thái save nhận dạng trong Yuri Saves gần thư mục game nếu ghi được; chưa đồng bộ ảnh xem trước, không xóa hoặc di chuyển save riêng.";
+ private static final String GODOT_SAVE_NOTE="Save Godot được giữ trong plugin riêng theo từng game. Plugin Offline và Internet có kho riêng, không tự chuyển qua lại. Xuất ZIP tự dùng plugin của phiên chơi gần nhất. Cài đè plugin code 9 trở lên trước khi mở lại game PCK để giữ dữ liệu game tạo cạnh PCK khi kiểm tra cache. Có thể xuất/khôi phục ZIP tệp save nhận dạng ở user://; save cạnh PCK/EXE đã xác minh có thể xuất ZIP nhưng chưa hỗ trợ khôi phục tự động. Bỏ qua cache không liên quan, log, tải xuống và tên tệp gợi ý thông tin đăng nhập; nội dung save do game tự ghi, chỉ chia sẻ ZIP với người tin cậy. Không gỡ plugin cũ vì có thể mất save. Xóa game trong thư viện chưa xóa cache riêng của plugin. Godot 4.6.3 code 10 tự giữ bản sao tệp trạng thái save nhận dạng trong Yuri Saves gần thư mục game nếu ghi được; chưa đồng bộ ảnh xem trước, không xóa hoặc di chuyển save riêng.";
  void detail(Game g){
   theme();if(!g.id.equals(detailId))detailTab="Tổng quan";chosen=g;detailId=g.id;page=col();page.setBackgroundColor(BG);
   LinearLayout bar=toolbar(privacy?"Game riêng tư":"Chi tiết tác phẩm",true);
@@ -1040,7 +1040,17 @@ public class MainActivity extends Activity {
  // Snapshot before opening Android's destination picker, so no empty export
  // is created for a game with no saves, and the selected game cannot change
  // while the picker is open. Cache contains only the temporary ZIP and counts.
- void startSaveExport(Game g){if(godotGame(g)){chooseGodotSaveRuntime(g,pkg->startSaveExport(g,pkg));return;}startSaveExport(g,null);}
+ void startSaveExport(Game g){
+  if(godotGame(g)){
+   // Export from the same private store used by the last game session.
+   // Never switch to a different sandbox merely because that plugin is ready.
+   String pkg=GodotNative.lastPackage(this,g);
+   GodotSaveBridge.Readiness status=GodotSaveBridge.diagnose(this,g,pkg);
+   if(!status.ready()){showGodotSaveReadiness(pkg,status);return;}
+   startSaveExport(g,pkg);return;
+  }
+  startSaveExport(g,null);
+ }
  void startSaveExport(Game g,String godotPkg){
   if(godotPkg==null&&!GameSaveExport.supports(g.engine)){toast("Engine này chưa có cầu nối save chuẩn để xuất tệp.");return;}
   final File[] staged={null};final GameSaveExport.Result[] result={null};
