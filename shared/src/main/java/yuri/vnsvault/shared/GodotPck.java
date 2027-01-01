@@ -6,7 +6,7 @@ import java.nio.charset.*;
 
 /** Bounded Godot PCK metadata; never executes a pack or desktop binary. */
 public final class GodotPck {
- public static final String ENGINE="Godot 4", VERSION="4.6.3", ENGINE3="Godot 3", VERSION3="3.6.3";
+ public static final String ENGINE="Godot 4", VERSION="4.6.3", ENGINE3="Godot 3", VERSION3="3.6.3", ENGINE47="Godot 4.7.2", VERSION47="4.7.2";
  public static final int MAX_FILES=200000, MAX_PACKS=128, MAX_PATH_BYTES=4096;
  public static final long MAX_TOTAL=64L*1024*1024*1024;
  public static final class Info {
@@ -29,20 +29,26 @@ public final class GodotPck {
   for(String component:p.split("/",-1))if(component.isEmpty()||component.equals(".")||component.equals("..")||component.chars().anyMatch(Character::isISOControl))throw new IOException("Đường dẫn PCK không an toàn");
   return p;
  }
- public static Info inspect(File f)throws IOException{
+ public static Info inspect(File f)throws IOException{return inspect4(f,3,6,3);}
+ public static Info inspect47(File f)throws IOException{return inspect4(f,4,7,2);}
+ private static Info inspect4(File f,int format,int minor,int patch)throws IOException{
   if(!f.isFile()||!f.canRead()||f.length()<116||!f.getCanonicalFile().equals(f.getAbsoluteFile()))throw new IOException("PCK không hợp lệ");
-  try(RandomAccessFile r=new RandomAccessFile(f,"r")){
-   long len=r.length();
-   if(u32(r)!=0x43504447L||u32(r)!=3||u32(r)!=4||u32(r)!=6||u32(r)!=3)throw new IOException("Chỉ thử nghiệm Godot 4.6.3 PCK v3");
+  try(RandomAccessFile r=new RandomAccessFile(f,"r")){return inspect4At(r,f,0,r.length(),format,minor,patch);}
+ }
+ /** Validate embedded pack metadata in-place. V3/V4 offsets are relative to the PCK header. */
+ static Info inspect4At(RandomAccessFile r,File f,long start,long len,int format,int minor,int patch)throws IOException{
+  if(start<0||len<116||len>MAX_TOTAL||start>r.length()||len>r.length()-start)throw new IOException("Phạm vi PCK không hợp lệ");
+  long end=start+len;r.seek(start);
+   if(u32(r)!=0x43504447L||u32(r)!=format||u32(r)!=4||u32(r)!=minor||u32(r)!=patch)throw new IOException("PCK không đúng Godot 4."+minor+"."+patch+" v"+format);
    if(u32(r)!=2)throw new IOException("PCK mã hóa, sparse hoặc chưa hỗ trợ");
    long base=i64(r),directory=i64(r);
    if(base<112||directory<base||directory>len-4)throw new IOException("Offset PCK sai");
-   r.seek(directory);long count=u32(r);
+   r.seek(start+directory);long count=u32(r);
    if(count<1||count>MAX_FILES)throw new IOException("Số mục PCK sai");
    boolean project=false;HashSet<String> paths=new HashSet<>();
    for(int k=0;k<count;k++){
-    if(r.getFilePointer()>len-40)throw new IOException("PCK bị thiếu dữ liệu");
-    long n=u32(r);if(n<1||n>MAX_PATH_BYTES||n>len-r.getFilePointer()-36)throw new IOException("Tên mục PCK sai");
+    if(r.getFilePointer()>end-40)throw new IOException("PCK bị thiếu dữ liệu");
+    long n=u32(r);if(n<1||n>MAX_PATH_BYTES||n>end-r.getFilePointer()-36)throw new IOException("Tên mục PCK sai");
     byte[] b=new byte[(int)n];r.readFully(b);String p=path(b);
     if(!paths.add(p))throw new IOException("PCK có đường dẫn trùng");
     long off=i64(r),size=i64(r);r.skipBytes(16);long flags=u32(r);
@@ -51,7 +57,7 @@ public final class GodotPck {
     if(p.equals("project.binary")||p.equals("project.godot"))project=true;
    }
    return new Info(f,project,(int)count);
-  }
+
  }
  /** Godot 3 PCK format 1: inline index, absolute file offsets; no v3 flags/base. */
  public static Info inspect3(File f)throws IOException{
@@ -80,9 +86,10 @@ public final class GodotPck {
    return new Info(f,project,(int)count);
   }
  }
- public static GamePack discover3(File selected)throws IOException{return discover(selected,true);}
- public static GamePack discover(File selected)throws IOException{return discover(selected,false);}
- private static GamePack discover(File selected,boolean legacy)throws IOException{
+ public static GamePack discover3(File selected)throws IOException{return discover(selected,1);}
+ public static GamePack discover47(File selected)throws IOException{return discover(selected,4);}
+ public static GamePack discover(File selected)throws IOException{return discover(selected,3);}
+ private static GamePack discover(File selected,int format)throws IOException{
   File root=selected.getCanonicalFile();
   if(!root.isDirectory())return null;
   File[] entries=root.listFiles();if(entries==null)return null;
@@ -98,7 +105,7 @@ public final class GodotPck {
   }
   if(packs.isEmpty())return null;
   packs.sort(Comparator.comparing(File::getName));List<Info> infos=new ArrayList<>(),projects=new ArrayList<>(),matching=new ArrayList<>();long bytes=0;
-  for(File f:packs){Info info=legacy?inspect3(f):inspect(f);infos.add(info);if(f.length()>MAX_TOTAL-bytes)throw new IOException("Dung lượng PCK quá lớn");bytes+=f.length();
+  for(File f:packs){Info info=format==1?inspect3(f):format==4?inspect47(f):inspect(f);infos.add(info);if(f.length()>MAX_TOTAL-bytes)throw new IOException("Dung lượng PCK quá lớn");bytes+=f.length();
    if(info.project){projects.add(info);String n=f.getName().toLowerCase(Locale.ROOT);if(exeNames.contains(n.substring(0,n.length()-4)))matching.add(info);}
   }
   Info chosen=matching.size()==1?matching.get(0):matching.isEmpty()&&projects.size()==1?projects.get(0):null;
