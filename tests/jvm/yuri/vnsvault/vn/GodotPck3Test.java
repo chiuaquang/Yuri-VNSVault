@@ -14,7 +14,7 @@ public final class GodotPck3Test {
  }
  static boolean rejected(File f){try{GodotPck.inspect3(f);return false;}catch(IOException ex){return true;}}
  public static void main(String[] a)throws Exception{
-  if(a.length>0){GodotPck.GamePack g=GodotPck.discover3(new File(a[0]));check(g!=null&&g.main.getName().equals("sample.pck")&&g.files.size()==2,"Official Godot3 PCK + sibling accepted");return;}
+  if(a.length>0){GodotPck.GamePack g=GodotPck.discover3(new File(a[0]));check(g!=null&&g.main.getName().equals("sample.pck")&&g.files.size()==4,"Official Godot3 main + three sibling PCKs accepted");return;}
   File dir=Files.createTempDirectory("godot3-beta").toFile().getCanonicalFile();
   try{
    File main=new File(dir,"sample.pck"),addon=new File(dir,"addon.pck"),bad=new File(dir,"bad.pck");

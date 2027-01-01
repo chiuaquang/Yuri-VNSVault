@@ -1,7 +1,7 @@
 name: Verify isolated Godot 3.6.3 Beta
 on:
   push:
-    branches: [candidate/v0.2.74-godot3-beta]
+    branches: [candidate/v0.2.74-godot3-beta, candidate/v0.2.74-godot3-resources-fix]
   workflow_dispatch:
 permissions:
   contents: read
@@ -21,7 +21,12 @@ jobs:
           mkdir -p "$RUNNER_TEMP/pck-test"
           javac -encoding UTF-8 -d "$RUNNER_TEMP/pck-test" shared/src/main/java/yuri/vnsvault/shared/GodotPck.java tests/jvm/yuri/vnsvault/vn/GodotPck3Test.java
           java -cp "$RUNNER_TEMP/pck-test" yuri.vnsvault.vn.GodotPck3Test
-      - name: Run benign external main and sibling pack using official desktop Godot
+      - name: Verify actual byte counts, truncated file and bounded JNI reads
+        run: |
+          set -euo pipefail
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -Itools/godot -Itools/godot3 tests/godot3-pack-read-test.cpp -o "$RUNNER_TEMP/pck-read-test"
+          "$RUNNER_TEMP/pck-read-test"
+      - name: Run benign external multi-pack scene/media/state save reopen using official desktop Godot
         run: |
           set -euo pipefail
           curl -fL --retry 2 https://github.com/godotengine/godot-builds/releases/download/3.6.3-stable/Godot_v3.6.3-stable_linux_headless.64.zip -o "$RUNNER_TEMP/godot.zip"
@@ -109,7 +114,7 @@ jobs:
           sha256sum "$apk"
       - uses: actions/upload-artifact@v4
         with:
-          name: Yuri-Godot3-Plugin-v0.2.74-beta-unsigned
+          name: Yuri-Godot3-Plugin-v0.2.74-resources-fix-unsigned
           path: godot3-plugin/build/outputs/apk/release/*-unsigned.apk
           if-no-files-found: error
           retention-days: 7
