@@ -1,3 +1,14 @@
 pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
-dependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }
+dependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories {
+    google()
+    // CI pins and verifies this exact large test-only artifact before native compilation.
+    def pinnedTestMaven = System.getenv('YURI_GODOT_TEST_MAVEN')
+    if (pinnedTestMaven) {
+        exclusiveContent {
+            forRepository { maven { url = uri(pinnedTestMaven) } }
+            filter { includeVersion('org.robolectric', 'nativeruntime-dist-compat', '1.0.18') }
+        }
+    }
+    mavenCentral()
+}  }
 rootProject.name = 'YuriGodotPlugin'
