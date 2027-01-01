@@ -35,13 +35,10 @@ final class RenpyLanguageMenu {
   Export(Map<String,String> f,String d){files=f;detail=d;}
  }
  static Export export(Game g)throws IOException{
-  File root=new Game.Probe(g.root()).find("game");
-  if(root==null||!root.isDirectory())return new Export(Collections.emptyMap(),"Không tìm thấy thư mục game.");
-  File source=RenpyLocalization.safe(root,new File(root,FILE));
-  File compiled=RenpyLocalization.safe(root,new File(root,FILE+"c"));
-  if((source.exists()&&!RenpyLocalization.ownedFile(source))||(!source.exists()&&compiled.exists()))
-   return new Export(Collections.emptyMap(),"Game đã có "+FILE+" riêng; giữ nguyên, không ghi đè.");
-  return new Export(Collections.singletonMap(FILE,script()),"Đã thêm "+FILE+"; giữ nguyên màn hình và dữ liệu gốc.");
+  // The destination is a newly created portable ZIP, not the source game.
+  // Its contents must not depend on an earlier patch installed in that game.
+  return new Export(Collections.singletonMap(FILE,script()),
+   "Đã thêm "+FILE+" vào ZIP. Không sửa game nguồn. Nếu game đích đã có file cùng tên, sao lưu trước khi chép patch.");
  }
  static void retireLegacy(Game g)throws IOException{
   File root=new Game.Probe(g.root()).find("game");if(root==null||!root.isDirectory())return;

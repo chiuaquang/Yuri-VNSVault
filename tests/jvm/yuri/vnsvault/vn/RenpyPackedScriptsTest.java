@@ -56,8 +56,17 @@ public class RenpyPackedScriptsTest {
   }Files.delete(screen.toPath());
   File existing=new File(root,"game/zz_vietnamese_lang.rpy");Files.writeString(existing.toPath(),"# User script");
   File collision=new File(root,"collision.zip");String note=RenpyLocalization.zip(g,translated,collision,"auto","vi");
-  try(java.util.zip.ZipFile z=new java.util.zip.ZipFile(collision)){check(z.getEntry("game/zz_vietnamese_lang.rpy")==null&&note.contains("giữ nguyên")&&Files.readString(existing.toPath()).equals("# User script"),"Preserve externally owned same-name script");}
+  try(java.util.zip.ZipFile z=new java.util.zip.ZipFile(collision)){
+   java.util.zip.ZipEntry e=z.getEntry("game/zz_vietnamese_lang.rpy");
+   check(e!=null&&new String(z.getInputStream(e).readAllBytes(),java.nio.charset.StandardCharsets.UTF_8).equals(RenpyLanguageMenu.script())&&note.contains("Không sửa game nguồn")&&Files.readString(existing.toPath()).equals("# User script"),"Portable ZIP includes fresh registration even if source game has an externally owned same-name script");
+  }
   Files.delete(existing.toPath());
+  File compiledExisting=new File(existing.getPath()+"c");byte[] originalCompiled={1,2,3,4};Files.write(compiledExisting.toPath(),originalCompiled);
+  File compiledCollision=new File(root,"compiled-collision.zip");RenpyLocalization.zip(g,translated,compiledCollision,"auto","vi");
+  try(java.util.zip.ZipFile z=new java.util.zip.ZipFile(compiledCollision)){
+   java.util.zip.ZipEntry e=z.getEntry("game/zz_vietnamese_lang.rpy");
+   check(e!=null&&new String(z.getInputStream(e).readAllBytes(),java.nio.charset.StandardCharsets.UTF_8).equals(RenpyLanguageMenu.script())&&Arrays.equals(Files.readAllBytes(compiledExisting.toPath()),originalCompiled),"Portable ZIP includes fresh registration with compiled-only same-name source; source bytes unchanged");
+  }Files.delete(compiledExisting.toPath());
   File helper=new File(root,"game/yuri_language/screens.rpy");helper.getParentFile().mkdirs();Files.writeString(helper.toPath(),RenpyLocalization.MARK+"\n# Native Vietnamese choice in the existing settings layout (compiled-only safe).\n");
   File helperCompiled=new File(helper.getPath()+"c");Files.writeString(helperCompiled.toPath(),"compiled");RenpyLanguageMenu.retireLegacy(g);check(!helper.exists()&&!helperCompiled.exists(),"Retire only old Yuri-created helper");
   File conflict=new File(root,"game/zz_yuri_vietnamese_lang.rpy");Files.writeString(conflict.toPath(),"# Original game file");
@@ -69,7 +78,7 @@ public class RenpyPackedScriptsTest {
   try(java.util.zip.ZipFile zip=new java.util.zip.ZipFile(autoFrenchZip)){
    java.util.zip.ZipEntry entry=zip.getEntry("game/tl/french/yuri_generated/packed/chapters/script.rpy");
    String body=entry==null?"":new String(zip.getInputStream(entry).readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);
-   check(body.contains("translate french strings:")&&body.contains("old \"The garden is open.\"")&&body.contains("new \"Le jardin ouvre.\"")&&!body.contains("translate vietnamese"),"Auto to French ZIP builds the correct native target blocks without replacing original key");
+   check(z.getEntry("game/zz_vietnamese_lang.rpy")==null&&body.contains("translate french strings:")&&body.contains("old \"The garden is open.\"")&&body.contains("new \"Le jardin ouvre.\"")&&!body.contains("translate vietnamese"),"Auto to French ZIP builds the correct native target blocks without replacing original key");
   }
   Map<String,String> liveAuto=new LinkedHashMap<>();liveAuto.put("A saved English dialogue [name].","Một câu thoại đã lưu [name].");liveAuto.put("The English localized line.","Dòng bản địa hóa đã dịch.");liveAuto.put("A dialogue with other commands.","Thoại có lệnh khác.");liveAuto.put("Different English dialogue.","Tiếng Anh đã dịch.");liveAuto.put("Bonjour tout le monde.","Tiếng Pháp đã dịch.");
   RenpyLocalization.Result mapped=RenpyLocalization.generate(g,liveAuto,false,"auto");

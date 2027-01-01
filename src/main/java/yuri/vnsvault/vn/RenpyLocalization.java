@@ -240,6 +240,19 @@ final class RenpyLocalization {
     z.write(fallback.getBytes(StandardCharsets.UTF_8));z.closeEntry();
    }
   }
+  // Do not report a successful Vietnamese ZIP with a missing or incorrect
+  // startup script, even if an older patch exists in the source game.
+  if("vietnamese".equals(targetId)){
+   try(java.util.zip.ZipFile check=new java.util.zip.ZipFile(dest)){
+    java.util.zip.ZipEntry entry=check.getEntry("game/"+RenpyLanguageMenu.FILE);
+    byte[] expected=RenpyLanguageMenu.script().getBytes(StandardCharsets.UTF_8);
+    if(entry==null||entry.getSize()!=expected.length)throw new IOException("ZIP thiếu file "+RenpyLanguageMenu.FILE);
+    try(InputStream in=check.getInputStream(entry)){
+     byte[] actual=new byte[expected.length];new DataInputStream(in).readFully(actual);
+     if(in.read()!=-1||!Arrays.equals(expected,actual))throw new IOException("File đăng ký Tiếng Việt trong ZIP không hợp lệ");
+    }
+   }
+  }
   return detail;
  }
  static String exportLanguageScript(String targetId,Map<String,String> dict){
