@@ -81,6 +81,7 @@
 - **Xuất file Việt hóa:** xuất file rời hoặc đóng gói ZIP đúng cấu trúc engine. Hỗ trợ Data JSON (MV/MZ), `.rxdata` / `.rvdata` / `.rvdata2` (XP/VX/Ace), `.rpy` (Ren’Py), `.ks` (TyranoScript), LCF `.lmu` / `.ldb` / `.lmt` (EasyRPG) và `.txt` / `.dat` (NScripter).
 - **Việt hóa tiện lợi:** dịch tự động theo lô, dừng/tiếp tục, lọc nhanh câu chưa dịch, bảo toàn biến và mã điều khiển; dùng lại từ điển khi chơi. Các thao tác xuất có thông báo tiến độ nền.
 - **Nhập &amp; quản lý game:** hỗ trợ ZIP, RAR và định dạng nén tương thích; kiểm tra lỗi giải nén, hỗ trợ xuất/khôi phục save và xác nhận trước khi xóa thư mục game.
+- **Đồng bộ thư viện:** khi quay lại Yuri, mục game đã bị xóa khỏi bộ nhớ sẽ tự biến mất nếu xác minh được. Giữ save và bản dịch riêng; không coi mất quyền hoặc ngắt thẻ nhớ là xóa game.
 - **Giao diện riêng tư:** chế độ sáng/tối và tùy chọn ẩn ảnh thư viện.
 - **Quản lý dữ liệu:** giữ bản dịch, tiến độ và cài đặt riêng theo từng game; hỗ trợ chia sẻ gói Việt hóa cho game tương thích.
 

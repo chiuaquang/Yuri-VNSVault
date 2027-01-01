@@ -3,8 +3,8 @@ import android.app.*;import android.os.*;import android.content.*;import android
 public class MainActivity extends Activity {
  int BG,CARD,SOFT,TXT,MUTED,ACC,ROSE; YuriUi ui; String category="Tất cả"; boolean onlyPlayable=false; String detailId=null;ArrayList<Game> games=new ArrayList<>();LinearLayout page,body,nav;ScrollView scroll;String tab="Thư viện",query="",filter="Tất cả",sort="Gần đây";boolean grid=true,privacy=false,busy=false,returningFromGame=false,introShowing=false,introFirst=false;String detailTab="Tổng quan",runtimeFilter="Tất cả";int currentGalleryColumns=2;Game chosen;String onsRunningId;long onsStarted;File volume; final int FOLDER=11,ZIP=12,COVER=13,BACKUP=14,RESTORE=15,DICTIONARY=16,RELOCATE=17,RTP=18,DIRECT_SETTINGS=19,FOLDER_COPY=20,PREVIEW=21,IMPORT_SETTINGS=22,IMPORT_LEGACY=23,FONT_IMPORT=24,RELOCATE_EXE=25,GODOT_SAVE_RESTORE=26; final String[] engines={"RPG Maker MV","RPG Maker MZ","RPG Maker XP","RPG Maker VX","RPG Maker VX Ace","RPG Maker 2000/2003","Ren'Py","Ren'Py Web","TyranoScript","NScripter",Game.WOLF,Game.GODOT3,Game.GODOT,Game.GODOT47,"HTML5"};
  @Override public void onCreate(Bundle b){MlKitBridge.initialize(this);YuriUi.apply(this);super.onCreate(b);receiveUpdateNotification(getIntent());receiveImportNotification(getIntent());theme();getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);load();ModelSettings.retireYuriFree(this,games);String vp=getPreferences(0).getString("volume",getFilesDir().getPath());volume=new File(vp);grid=getPreferences(0).getBoolean("grid",true);privacy=getPreferences(0).getBoolean("privacy",false);sort=getPreferences(0).getString("sort","Gần đây");if(!getPreferences(0).getBoolean("intro-seen",false)){showIntroduction(true);}else{render();initialStoragePermission(b==null);}}
- @Override public void onResume(){super.onResume();prepareGameStorage();migrateRtpStorage();if(page!=null&&returningFromGame){returningFromGame=false;load();if(onsRunningId!=null){for(Game g:games)if(g.id.equals(onsRunningId)){g.minutes+=Math.max(1,(System.currentTimeMillis()-onsStarted)/60000);if(g.engine.equals("Ren'Py"))new Thread(()->{try{RenpyNative.mergeCached(this,g);if("vi".equals(AssistConfig.target(this,g)))RenpyLocalization.exportSaved(this,g);}catch(Exception ignored){}},"yuri-native-translation-merge").start();else if(g.engine.equals("RPG Maker 2000/2003")&&EasyRpgNative.installed(this))new Thread(()->{try{EasyRpgNative.mergeSaves(this,g);}catch(Exception ignored){}},"yuri-easy-save-merge").start();else if(Game.rgss(g.engine))new Thread(()->{try{AssistConfig.restoreVisible(this,g);AssistConfig.scheduleRgss(this,g,WorkshopCache.readDictionary(AssistConfig.dictionaryFile(this,g)));}catch(Exception ignored){}},"yuri-rgss-export-after-play").start();}onsRunningId=null;save();}if(detailId!=null){Game g=find(detailId);if(g!=null)detail(g);else render();}else render();}releaseNotice().onResume();startImportUi();consumeEasySettings();}
- @Override protected void onPause(){pauseImportUi();if(releaseNotice!=null)releaseNotice.onPause();super.onPause();}
+ @Override public void onResume(){super.onResume();missingGamesForeground=true;prepareGameStorage();migrateRtpStorage();if(page!=null&&returningFromGame){returningFromGame=false;load();if(onsRunningId!=null){for(Game g:games)if(g.id.equals(onsRunningId)){g.minutes+=Math.max(1,(System.currentTimeMillis()-onsStarted)/60000);if(g.engine.equals("Ren'Py"))new Thread(()->{try{RenpyNative.mergeCached(this,g);if("vi".equals(AssistConfig.target(this,g)))RenpyLocalization.exportSaved(this,g);}catch(Exception ignored){}},"yuri-native-translation-merge").start();else if(g.engine.equals("RPG Maker 2000/2003")&&EasyRpgNative.installed(this))new Thread(()->{try{EasyRpgNative.mergeSaves(this,g);}catch(Exception ignored){}},"yuri-easy-save-merge").start();else if(Game.rgss(g.engine))new Thread(()->{try{AssistConfig.restoreVisible(this,g);AssistConfig.scheduleRgss(this,g,WorkshopCache.readDictionary(AssistConfig.dictionaryFile(this,g)));}catch(Exception ignored){}},"yuri-rgss-export-after-play").start();}onsRunningId=null;save();}if(detailId!=null){Game g=find(detailId);if(g!=null)detail(g);else render();}else render();}releaseNotice().onResume();startImportUi();consumeEasySettings();checkMissingLibraryGames();}
+ @Override protected void onPause(){missingGamesForeground=false;pauseImportUi();if(releaseNotice!=null)releaseNotice.onPause();super.onPause();}
  private UpdateNotice releaseNotice;
  private boolean tappedUpdateNotification;
  private void receiveUpdateNotification(Intent intent){if(intent!=null&&UpdateNotificationJob.OPEN_ACTION.equals(intent.getAction())){tappedUpdateNotification=true;intent.setAction(null);}}
@@ -342,6 +342,48 @@ public class MainActivity extends Activity {
      .setMessage("Dữ liệu game đã bị xóa khỏi bộ nhớ nhưng không lưu được thay đổi thư viện. Mục game cũ có thể vẫn còn; không thể khôi phục tệp đã xóa.").setPositiveButton("OK",null).show();}
    });
   }catch(Exception e){toast(e.getMessage()==null?"Không xóa được game.":e.getMessage());}
+ }
+ // Reconcile registered paths after returning from a file manager. Do not walk
+ // storage, delete files, or mistake missing access for a missing game.
+ boolean missingGamesChecking,missingGamesForeground;
+ void checkMissingLibraryGames(){
+  if(missingGamesChecking||!missingGamesForeground||busy||introShowing||games.isEmpty()||GameImportService.snapshot()!=null)return;
+  ArrayList<LibraryPresence.Target> snapshot=new ArrayList<>();
+  for(Game g:games)if(!AutoTranslationService.runningGame(g))snapshot.add(new LibraryPresence.Target(g));
+  if(snapshot.isEmpty())return;
+  missingGamesChecking=true;
+  new Thread(()->{
+   ArrayList<LibraryPresence.Target> missing=new ArrayList<>();
+   try{
+    List<LibraryPresence.Root> roots=LibraryPresence.availableRoots(this,importAccess());
+    for(LibraryPresence.Target target:snapshot)if(LibraryPresence.confirmedAbsent(target,roots))missing.add(target);
+   }catch(Exception ignored){}
+   runOnUiThread(()->{
+    missingGamesChecking=false;
+    if(isFinishing()||isDestroyed()||!missingGamesForeground||busy||GameImportService.snapshot()!=null||missing.isEmpty())return;
+    try{
+     ArrayList<Game> active=new ArrayList<>(games),removed=removedGames();
+     List<LibraryPresence.Root> roots=LibraryPresence.availableRoots(this,importAccess());
+     HashSet<String> gone=new HashSet<>();
+     for(LibraryPresence.Target target:missing){
+      Game current=find(target.id);
+      // Recheck current permissions/mount and identity in case a file was
+      // restored, a path relinked or an SD card disconnected during the probe.
+      if(!target.matches(current)||AutoTranslationService.runningGame(current)||!LibraryPresence.confirmedAbsent(target,roots))continue;
+      LibraryRemoval.Change change=LibraryRemoval.remove(active,removed,current.id);
+      active=change.active;removed=change.removed;gone.add(current.id);
+     }
+     if(gone.isEmpty())return;
+     // Keep a reversible metadata entry and UUID so re-importing the same
+     // game can recover its private saves and dictionary; no disk deletion.
+     commitLibraryRemoval(new LibraryRemoval.Change(active,removed,null));
+     if(chosen!=null&&gone.contains(chosen.id))chosen=null;
+     if(detailId!=null&&gone.contains(detailId)){detailId=null;detailTab="Tổng quan";tab="Thư viện";render();}
+     else if(detailId==null&&page!=null&&"library".equals(page.getTag()))render();
+     toast("Đã bỏ "+gone.size()+" game không còn trên bộ nhớ khỏi thư viện. Save và bản dịch riêng được giữ.");
+    }catch(Exception ignored){}
+   });
+  },"yuri-library-missing").start();
  }
  ArrayList<Game> removedGames()throws JSONException{return LibraryRemoval.decode(getSharedPreferences("library",0).getString("removed_games","[]"));}
  private void commitLibraryRemoval(LibraryRemoval.Change change)throws Exception{
