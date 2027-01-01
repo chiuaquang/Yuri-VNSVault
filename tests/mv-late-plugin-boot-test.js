@@ -1,6 +1,6 @@
 // The engine's PluginManager appends async=false scripts during main.js;
 // a parser-injected assist script can run before those scripts are executed.
-const http=require('http'),fs=require('fs'),path=require('path'),{execFile}=require('child_process'),assert=require('assert');
+const http=require('http'),fs=require('fs'),path=require('path'),os=require('os'),{execFile}=require('child_process'),assert=require('assert');
 const assets=process.env.YURI_ASSIST_ASSETS||'src/main/assets/tsumigeya-assist';
 const html=`<!doctype html><html><head><script src="/mv-plugin-boot.js"></script></head><body><div id="result">pending</div>
 <script>
@@ -32,9 +32,12 @@ const server=http.createServer((req,res)=>{
 });
 server.listen(0,'127.0.0.1',()=>{
  const port=server.address().port;
- execFile(process.env.CHROMIUM||'chromium',['--headless','--no-sandbox','--disable-gpu','--disable-dev-shm-usage','--dump-dom','--virtual-time-budget=4000','http://127.0.0.1:'+port+'/'],{timeout:30000},(err,out,stderr)=>{
+ // Isolate Chromium startup from the runner's default browser profile and background network.
+ const profile=fs.mkdtempSync(path.join(os.tmpdir(),'yuri-mv-headless-'));
+ execFile(process.env.CHROMIUM||'chromium',['--headless','--no-sandbox','--disable-gpu','--disable-dev-shm-usage','--no-first-run','--no-default-browser-check','--disable-background-networking','--user-data-dir='+profile,'--dump-dom','--virtual-time-budget=4000','http://127.0.0.1:'+port+'/'],{timeout:90000},(err,out,stderr)=>{
   server.close();
-  try{if(err)throw Error(stderr||err.message);assert(out.includes('<div id="result">PASS</div>'),out.match(/<div id="result">[^<]*<\/div>/)?.[0]||out.slice(0,200));console.log('PASS MV plugins finish loading before saved and live hooks; first dialogue is translated');}
+  try{if(err)throw Error('Chromium: '+err.message+' '+(stderr||'').slice(-1000));assert(out.includes('<div id="result">PASS</div>'),out.match(/<div id="result">[^<]*<\/div>/)?.[0]||out.slice(0,200));console.log('PASS MV plugins finish loading before saved and live hooks; first dialogue is translated');}
   catch(e){console.error(e.message);process.exitCode=1;}
+  finally{try{fs.rmSync(profile,{recursive:true,force:true,maxRetries:2,retryDelay:100});}catch(e){console.warn('Unable to remove isolated Chromium test profile: '+e.code);}}
  });
 });

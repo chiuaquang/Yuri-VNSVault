@@ -16,6 +16,52 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Restore pinned Robolectric native test distribution
+        id: main-test-maven
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/main-test-maven
+          key: main-robolectric-dist-1.0.16-sha512-7c255b9a-91f6daab
+      - name: Prepare verified test-only Maven distribution before native build
+        run: |
+          set -euo pipefail
+          repo="$RUNNER_TEMP/main-test-maven"
+          coord="org/robolectric/nativeruntime-dist-compat/1.0.16"
+          dest="$repo/$coord"
+          mkdir -p "$dest"
+          prepare() {
+            local name="$1" sha="$2"
+            if ! echo "$sha  $dest/$name" | sha512sum -c -; then
+              curl -fL --retry 3 --connect-timeout 20 --max-time 300 "https://maven-central.storage-download.googleapis.com/maven2/$coord/$name" -o "$dest/$name.tmp"
+              echo "$sha  $dest/$name.tmp" | sha512sum -c -
+              mv "$dest/$name.tmp" "$dest/$name"
+            fi
+          }
+          prepare nativeruntime-dist-compat-1.0.16.jar 7c255b9ad5424e65fc976009489f048dcf4f1ad2a62cf9e95fa5e248359982fcb228103034ba0029b52e6fd597dbedbff574ab4fed550144cc15398419cbd05f
+          prepare nativeruntime-dist-compat-1.0.16.pom 91f6daab057f61d7ecb82ffe4e17179534af245b8f44d17f7926cfd2f472b47be718b87bba0075b525cd3817c015bb38c06584964b999f9820a638e231efd22d
+          echo "YURI_MAIN_TEST_MAVEN=$repo" >> "$GITHUB_ENV"
+          # Only this CI checkout uses the pinned test-only local Maven artifact.
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('settings.gradle')
+          s = p.read_text()
+          needle = 'repositories { google(); mavenCentral() }'
+          assert s.count(needle) == 1
+          p.write_text(s.replace(needle, """repositories {
+              google()
+              exclusiveContent {
+                  forRepository { maven { url = uri(System.getenv('YURI_MAIN_TEST_MAVEN')) } }
+                  filter { includeVersion('org.robolectric', 'nativeruntime-dist-compat', '1.0.16') }
+              }
+              mavenCentral()
+          }"""))
+          PY
+      - name: Cache verified test distribution immediately
+        if: steps.main-test-maven.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/main-test-maven
+          key: ${{ steps.main-test-maven.outputs.cache-primary-key }}
       - name: Await embedded native library verification
         env:
           GH_TOKEN: ${{ github.token }}
@@ -115,6 +161,25 @@ jobs:
           assert 'signingConfig signingConfigs.dev' in s
           p.write_text(s.replace('signingConfig signingConfigs.dev','signingConfig null'))
           PY
+      - name: Preflight external Android unit test dependencies
+        run: |
+          set -euo pipefail
+          cat >> build.gradle <<'GRADLE'
+          tasks.register('verifyMainTestDependencies') {
+            doLast {
+              ['releaseUnitTestCompileClasspath', 'releaseUnitTestRuntimeClasspath'].each { name ->
+                configurations.getByName(name).incoming.artifactView {
+                  componentFilter { id -> id instanceof org.gradle.api.artifacts.component.ModuleComponentIdentifier }
+                }.files.each { f ->
+                  if (!f.isFile() || f.length() == 0) throw new GradleException("Missing dependency: " + f.name)
+                }
+                println("Resolved external " + name)
+              }
+            }
+          }
+          GRADLE
+          chmod +x gradlew
+          ./gradlew --no-daemon --console=plain :verifyMainTestDependencies
       - name: Run JVM and Ren'Py regression tests
         run: |
           curl -fL --retry 1 --retry-max-time 180 --max-time 180 https://repo.maven.apache.org/maven2/org/eclipse/jdt/ecj/3.39.0/ecj-3.39.0.jar -o "$RUNNER_TEMP/ecj.jar"
