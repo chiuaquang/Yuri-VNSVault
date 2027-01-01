@@ -35,11 +35,19 @@ public final class PlayActivity extends FragmentActivity implements GodotHost {
    Os.setenv("YURI_GODOT_USER_DIR",user.getAbsolutePath(),true);
    command=Arrays.asList("--path",packs.getAbsolutePath(),"--main-pack",main.getAbsolutePath());
    getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+   immersive();
    FrameLayout content=new FrameLayout(this);content.setId(0x72690001);setContentView(content);
    fragment=new Godot();getSupportFragmentManager().beginTransaction().replace(content.getId(),fragment).setPrimaryNavigationFragment(fragment).commitNow();
    getOnBackPressedDispatcher().addCallback(this,new OnBackPressedCallback(true){@Override public void handleOnBackPressed(){new AlertDialog.Builder(PlayActivity.this).setTitle("Thoát Godot?").setMessage("Dữ liệu lưu riêng của trò chơi sẽ được giữ. Hãy lưu trong game trước khi thoát.").setNegativeButton("Tiếp tục",null).setPositiveButton("Thoát",(d,w)->finish()).show();}});
   }catch(Exception e){new AlertDialog.Builder(this).setTitle("Godot 3 Beta").setMessage("Không khởi tạo được PCK. Hãy mở lại từ Yuri.").setPositiveButton("OK",(d,w)->finish()).setOnCancelListener(d->finish()).show();}
  }
+ private void immersive(){
+  if(android.os.Build.VERSION.SDK_INT>=30){
+   android.view.WindowInsetsController controller=getWindow().getInsetsController();
+   if(controller!=null){controller.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);controller.hide(android.view.WindowInsets.Type.systemBars());}
+  }else getWindow().getDecorView().setSystemUiVisibility(android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY|android.view.View.SYSTEM_UI_FLAG_FULLSCREEN|android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+ }
+ @Override public void onWindowFocusChanged(boolean focus){super.onWindowFocusChanged(focus);if(focus&&fragment!=null)immersive();}
  @Override public List<String> getCommandLine(){return command;}
  @Override public void onGodotMainLoopStarted(){Log.i("YuriGodot3","Godot main loop started");}
  @Override public void onGodotForceQuit(Godot g){runOnUiThread(this::finish);}
