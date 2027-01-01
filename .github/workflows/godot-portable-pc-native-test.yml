@@ -1,0 +1,48 @@
+name: Verify actual patched Godot importer with synthetic Android features
+on:
+  push:
+    branches: [candidate/v0.2.74-godot-portable-pc-native-test]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-importer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Fetch exact official Godot fixture runtime and source
+        run: |
+          set -euo pipefail
+          python3 -m pip install --upgrade scons==4.9.1
+          curl -fL --retry 2 https://github.com/godotengine/godot-builds/releases/download/4.6.3-stable/Godot_v4.6.3-stable_linux.x86_64.zip -o "$RUNNER_TEMP/godot.zip"
+          echo "d0bc2113065e481c9c2c2b2c37daa4e8be3fe9e27f0ab9ab0b6096e9a37907f3  $RUNNER_TEMP/godot.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP/official"
+          git clone --depth 1 --branch 4.6.3-stable https://github.com/godotengine/godot.git "$RUNNER_TEMP/godot"
+          test "$(git -C "$RUNNER_TEMP/godot" rev-parse HEAD)" = 35e80b3a8822a9df9be390814b62f44c0a9c69e8
+          python3 tools/prepare-godot-runtime.py "$RUNNER_TEMP/godot" "$PWD/build/godot-notices"
+          # Test-only importer-local feature simulation. Never included in Android production.
+          python3 - "$RUNNER_TEMP/godot/core/io/resource_importer.cpp" <<'PY'
+          import pathlib, sys
+          p=pathlib.Path(sys.argv[1]); s=p.read_text()
+          needle='if (OS::get_singleton()->has_feature(feature)) {'
+          assert s.count(needle)==1
+          p.write_text(s.replace(needle, 'if (feature == "mobile" || (feature != "pc" && OS::get_singleton()->has_feature(feature))) {'))
+          PY
+      - name: Compile patched Linux native runtime (test only)
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/godot"
+          scons platform=linuxbsd target=template_release arch=x86_64 production=yes disable_path_overrides=no vulkan=no opengl3=yes x11=no wayland=no alsa=no pulseaudio=no dbus=no fontconfig=no lto=none debug_symbols=no -j4
+          patched=$(find bin -maxdepth 1 -type f -name 'godot.linuxbsd.template_release.*' -perm -111 -print -quit)
+          test -s "$patched"
+          echo "YURI_PATCHED_LINUX=$PWD/$patched" >> "$GITHUB_ENV"
+      - name: Verify actual patched ResourceLoader fallback, mobile precedence and invalid target refusal
+        run: |
+          set -euo pipefail
+          bash tests/godot-portable-pc-smoke.sh "$RUNNER_TEMP/official/Godot_v4.6.3-stable_linux.x86_64" "$RUNNER_TEMP/portable" "$YURI_PATCHED_LINUX"
+          grep -Fq PORTABLE_MOBILE_PRIORITY_OK "$RUNNER_TEMP/portable/patched-smoke.log"
+          grep -Fq PORTABLE_WRONG_TYPE_AND_MISSING_REJECTED "$RUNNER_TEMP/portable/patched-smoke.log"

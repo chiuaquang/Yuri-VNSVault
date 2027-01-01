@@ -39,6 +39,21 @@ func _ready():
         get_tree().quit(14)
         return
     print("PORTABLE_PC_ORIGINAL_IMPORT_OK")
+    var simulate = OS.has_environment("YURI_EXPECT_ANDROID_IMPORT")
+    var mixed = ResourceLoader.load("res://assets/100/images/mixed.png","",ResourceLoader.CACHE_MODE_IGNORE) as PortableCompressedTexture2D
+    if mixed == null or mixed.get_width() != (8 if simulate else 16):
+        get_tree().quit(20)
+        return
+    if simulate:
+        print("PORTABLE_MOBILE_PRIORITY_OK")
+        if ResourceLoader.load("res://assets/100/images/wrong.png","",ResourceLoader.CACHE_MODE_IGNORE) != null:
+            get_tree().quit(21)
+            return
+        if ResourceLoader.load("res://assets/100/images/missing.png","",ResourceLoader.CACHE_MODE_IGNORE) != null:
+            get_tree().quit(22)
+            return
+        print("PORTABLE_WRONG_TYPE_AND_MISSING_REJECTED")
+    mixed = null
     # Simulate unsupported platform tag on stock desktop Godot; demonstrates empty-remap failure.
     var unsupported = ResourceLoader.load("res://assets/100/images/unsupported.png","",ResourceLoader.CACHE_MODE_IGNORE)
     if unsupported != null:
@@ -88,6 +103,32 @@ func _initialize():
     if ResourceSaver.save(texture,root.path_join(target)) != OK:
         quit(2)
         return
+    var mobile_target=".godot/imported/black.png-fixture.mobile.res"
+    var mobile_image=Image.create_empty(8,8,false,Image.FORMAT_RGBA8)
+    mobile_image.fill(Color.GREEN)
+    var mobile_texture=PortableCompressedTexture2D.new()
+    mobile_texture.set_keep_compressed_buffer(true)
+    mobile_texture.create_from_image(mobile_image,PortableCompressedTexture2D.COMPRESSION_MODE_LOSSLESS)
+    if ResourceSaver.save(mobile_texture,root.path_join(mobile_target)) != OK:
+        quit(23)
+        return
+    var wrong_target=".godot/imported/wrong.png-fixture.pc.res"
+    if ResourceSaver.save(Gradient.new(),root.path_join(wrong_target)) != OK:
+        quit(24)
+        return
+    var prefix='[remap]\n\nimporter="fixture.dual_webp"\ntype="PortableCompressedTexture2D"\n'
+    for item in ["mixed","wrong","missing"]:
+        var file=FileAccess.open(dir_name.path_join(item+".png.import"),FileAccess.WRITE)
+        if file==null:
+            quit(25)
+            return
+        if item=="mixed":
+            file.store_string(prefix+'path.pc="res://'+target+'"\npath.mobile="res://'+mobile_target+'"\n')
+        elif item=="wrong":
+            file.store_string(prefix+'path.pc="res://'+wrong_target+'"\n')
+        else:
+            file.store_string(prefix+'path.pc="res://.godot/imported/missing.pc.res"\n')
+        file.close()
     # Mirror structure (not contents) of reported .import, including EOF after [remap].
     for f in ["black","unsupported","resolved"]:
         var key="path.pc" if f=="black" else ("path.yuri_unsupported_platform" if f=="unsupported" else "path")
@@ -112,7 +153,10 @@ func _initialize():
     if p.pck_start(out.path_join("core.pck"))!=OK or not add_file(p,root,target):
         quit(7)
         return
-    for f in ["black","unsupported","resolved"]:
+    if not add_file(p,root,mobile_target) or not add_file(p,root,wrong_target):
+        quit(26)
+        return
+    for f in ["black","unsupported","resolved","mixed","wrong","missing"]:
         if not add_file(p,root,"assets/100/images/"+f+".png.import"):
             quit(8)
             return
@@ -130,3 +174,19 @@ grep -Fq PORTABLE_PC_ORIGINAL_IMPORT_OK "$out/smoke.log"
 grep -Fq UNSUPPORTED_FEATURE_IMPORT_REPRODUCED "$out/smoke.log"
 grep -Fq PORTABLE_RESOLVED_THREADED_RESOURCE_OK "$out/smoke.log"
 ( cd "$out/runtime" && sha256sum -c "$out/pack-sha256.txt" )
+if test "$#" -ge 3; then
+  patched="$3"
+  cp "$patched" "$out/runtime/sample.x86_64"
+  chmod +x "$out/runtime/sample.x86_64"
+  export YURI_EXPECT_ANDROID_IMPORT=1 YURI_GODOT_PACK_DIAG="$out/native.log"
+  timeout 60 "$out/runtime/sample.x86_64" --headless --path "$out/runtime" --main-pack "$out/runtime/sample.pck" 2>&1 | tee "$out/patched-smoke.log"
+  grep -Fq PORTABLE_PC_ORIGINAL_IMPORT_OK "$out/patched-smoke.log"
+  grep -Fq PORTABLE_MOBILE_PRIORITY_OK "$out/patched-smoke.log"
+  grep -Fq PORTABLE_WRONG_TYPE_AND_MISSING_REJECTED "$out/patched-smoke.log"
+  grep -Fq PORTABLE_RESOLVED_THREADED_RESOURCE_OK "$out/patched-smoke.log"
+  hash=$(printf %s 'res://.godot/imported/black.png-fixture.pc.res' | sha256sum | cut -c1-16)
+  grep -Fq "RESOURCE_PC_PORTABLE_FALLBACK res $hash 0" "$out/native.log"
+  test "$(grep -c 'RESOURCE_PC_PORTABLE_REJECTED res ' "$out/native.log")" -ge 2
+  ( cd "$out/runtime" && sha256sum -c "$out/pack-sha256.txt" )
+  echo PATCHED_ANDROID_IMPORT_SIMULATION_OK
+fi
