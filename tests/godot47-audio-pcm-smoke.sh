@@ -8,7 +8,9 @@ mkdir -m700 "$XDG_RUNTIME_DIR"
 export PULSE_RUNTIME_PATH="$XDG_RUNTIME_DIR/pulse"
 pulseaudio --start --exit-idle-time=-1 --log-target=stderr
 pactl load-module module-null-sink sink_name=yuri_qa rate=44100 channels=2 >/dev/null
+pactl set-default-sink yuri_qa
 export PULSE_SINK=yuri_qa
+export PULSE_LATENCY_MSEC=20
 mkdir -p "$work/project"
 cat > "$work/project/project.godot" <<'GODOT'
 config_version=5
@@ -66,17 +68,25 @@ func _run():
     if not a.stream or not b.stream:
         quit(7)
         return
+    # Allow real PulseAudio stream and null-sink monitor to finish startup.
+    await create_timer(2.5, true).timeout
+    print("AUDIO_PREROLL_DONE")
     a.play()
     b.play()
     print("AUDIO_PLAY")
-    await create_timer(1.3, true).timeout
+    await create_timer(1.6, true).timeout
     paused = true
     print("AUDIO_PAUSE")
-    await create_timer(1.3, true).timeout
+    await create_timer(1.6, true).timeout
     paused = false
     print("AUDIO_RESUME")
-    await create_timer(1.3, true).timeout
+    await create_timer(1.6, true).timeout
     print("AUDIO_DONE")
+    a.stop()
+    b.stop()
+    a.queue_free()
+    b.queue_free()
+    await process_frame
     quit()
 GDSCRIPT
 "$engine" --headless --path "$work/project" --script res://build.gd -- "$work/audio.pck"
@@ -100,22 +110,24 @@ try:
   for line in p.stdout:
    s=line.strip()
    print(s,flush=True)
-   if s in ("AUDIO_PLAY","AUDIO_PAUSE","AUDIO_RESUME","AUDIO_DONE"):markers[s]=time.monotonic()-start
+   if s in ("AUDIO_PLAY","AUDIO_PAUSE","AUDIO_RESUME","AUDIO_DONE"):markers[s]=len(pcm)//4
  th=threading.Thread(target=collect);th.start()
  try: assert p.wait(timeout=30)==0
  finally:
   if p.poll() is None:p.kill()
   th.join(timeout=5)
- time.sleep(.25)
+ time.sleep(.75)
 finally:
  rec.terminate();rec.wait(timeout=5);t.join(timeout=5)
 assert len(markers)==4,markers
+assert markers["AUDIO_PLAY"]>=22050,("monitor not warmed up",markers)
+print("PCM_CAPTURE_FRAMES",len(pcm)//4,"MARKER_FRAMES",markers)
 samples=array.array("h");samples.frombytes(bytes(pcm[:len(pcm)//4*4]))
 if sys.byteorder!="little":samples.byteswap()
 left=samples[0::2]
 def metrics(marker):
  # Ignore startup/queue/transitions: half a second well inside each phase.
- begin=int((markers[marker]+.4)*44100); length=22050;x=left[begin:begin+length];assert len(x)==length
+ begin=markers[marker]+int(.35*44100); length=17640;x=left[begin:begin+length];assert len(x)==length,(marker,begin,length,len(left),markers)
  rms=(sum(v*v for v in x)/length)**.5
  def tone(f):
   w=math.tau*f/44100
