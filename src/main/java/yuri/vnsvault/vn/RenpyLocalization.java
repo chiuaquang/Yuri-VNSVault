@@ -221,15 +221,17 @@ final class RenpyLocalization {
  static boolean compiledOnly(File dir,int depth)throws IOException{if(depth>24)return false;File[] list=dir.listFiles();if(list==null)return false;for(File f:list){if(!f.getCanonicalFile().equals(f.getAbsoluteFile()))continue;if(f.isDirectory()){if(compiledOnly(f,depth+1))return true;}else if(f.getName().toLowerCase(Locale.ROOT).endsWith(".rpyc")&&!new File(f.getPath().substring(0,f.getPath().length()-1)).isFile())return true;}return false;}
  static void zip(Game g,Map<String,String> dict,File dest)throws IOException{zip(g,dict,dest,"en");}
  static void zip(Game g,Map<String,String> dict,File dest,String source)throws IOException{zip(g,dict,dest,source,"vi");}
- static void zip(Game g,Map<String,String> dict,File dest,String source,String target)throws IOException{
+ static void zip(Game g,Map<String,String> dict,File dest,String source,String target)throws IOException{zip(g,dict,dest,source,target,null);}
+ static String zip(Game g,Map<String,String> dict,File dest,String source,String target,RenpyLanguageMenu.Decoder decoder)throws IOException{
   String[] languages=LANGUAGE_DIRS.get(target);if(languages==null||source.equals(target))throw new IOException("Cặp ngôn ngữ xuất RPY không hợp lệ");
   String targetId=languages[0];Result result=generate(g,dict,false,source,targetId);if(result.files.isEmpty())throw new IOException("Chưa có bản dịch .rpy phù hợp");
+  String detail="";
   try(java.util.zip.ZipOutputStream z=new java.util.zip.ZipOutputStream(new FileOutputStream(dest))){for(Map.Entry<String,String> e:result.files.entrySet()){z.putNextEntry(new java.util.zip.ZipEntry("game/tl/"+targetId+"/"+e.getKey()));z.write(e.getValue().getBytes(StandardCharsets.UTF_8));z.closeEntry();}
    // Add the selection inside the original screen, not an overlay or a
-   // forced startup language. For compiled-only games never shadow screens.rpyc.
+   // forced startup language. Compiled-only source is recovered offline.
    if("vietnamese".equals(targetId)){
-    Map<String,String> screens=RenpyLanguageMenu.export(g);
-    for(Map.Entry<String,String> e:screens.entrySet()){
+    RenpyLanguageMenu.MenuExport screens=RenpyLanguageMenu.export(g,decoder);detail=screens.info;
+    for(Map.Entry<String,String> e:screens.files.entrySet()){
      z.putNextEntry(new java.util.zip.ZipEntry("game/"+e.getKey()));
      z.write(e.getValue().getBytes(StandardCharsets.UTF_8));z.closeEntry();
     }
@@ -240,6 +242,7 @@ final class RenpyLocalization {
     z.write(fallback.getBytes(StandardCharsets.UTF_8));z.closeEntry();
    }
   }
+  return detail;
  }
  static String exportLanguageScript(String targetId,Map<String,String> dict){
   StringBuilder out=new StringBuilder(MARK).append("\n# Rendered-text fallback, active only after choosing the target language.\ninit 999 python:\n");

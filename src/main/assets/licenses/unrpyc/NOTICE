@@ -1,0 +1,5 @@
+Unrpyc 2.0.3 decompiler modules (MIT), CensoredUsername/unrpyc
+Upstream commit 3ae8334ed71a05535927dcc559663d3aca51215b.
+https://github.com/CensoredUsername/unrpyc
+Offline source recovery of user-provided original screens.rpyc only.
+No injected un.rpyc, deobfuscation, gameplay execution, or game assets are distributed.

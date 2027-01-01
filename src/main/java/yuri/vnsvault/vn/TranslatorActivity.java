@@ -262,7 +262,7 @@ final java.util.concurrent.ConcurrentHashMap<String,String> dict=new java.util.c
     String detail="";
     if(patch){
      progress.stage("Đang tạo patch ZIP");
-     if(g.engine.equals("Ren'Py"))RenpyLocalization.zip(g,snapshot,temp,from,to);
+     if(g.engine.equals("Ren'Py"))detail=RenpyLocalization.zip(g,snapshot,temp,from,to,pickle->RenpyScreenRecovery.recover(app,pickle));
      else{
       TranslationCore.exportPatch(g,snapshot,temp,from,progress::entries);
       progress.stage("Đang đối chiếu patch ZIP");detail=NativeExportAudit.zip(g,temp,snapshot,from).summary();

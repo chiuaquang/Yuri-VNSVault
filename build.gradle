@@ -1,4 +1,6 @@
-plugins { id 'com.android.application' version '8.7.3' }
+plugins { id 'com.android.application' version '8.7.3'; id 'com.chaquo.python' version '17.0.0' }
+// Lazy offline source recovery only; the Ren'Py companion runtime is unchanged.
+chaquopy { defaultConfig { version = '3.13' } }
 android {
  namespace 'yuri.vnsvault.vn'
  compileSdk 35
