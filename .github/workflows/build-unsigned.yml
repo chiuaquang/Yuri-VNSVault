@@ -1,7 +1,7 @@
 name: Verify Yuri v0.2.74 RenPy Auto and portable translation
 on:
   push:
-    branches: [candidate/v0.2.74-renpy-auto-portable, candidate/v0.2.74-godot-beta, candidate/v0.2.74-godot3-beta, candidate/v0.2.74-godot-embedded-pe, candidate/v0.2.74-godot-embedded-direct, candidate/v0.2.74-godot-perf-log, candidate/v0.2.74-godot-network, candidate/v0.2.74-godot-auto-network, candidate/v0.2.74-godot-network-native, candidate/v0.2.74-godot-integrated]
+    branches: [candidate/v0.2.74-renpy-auto-portable, candidate/v0.2.74-godot-beta, candidate/v0.2.74-godot3-beta, candidate/v0.2.74-godot-embedded-pe, candidate/v0.2.74-godot-embedded-direct, candidate/v0.2.74-godot-perf-log, candidate/v0.2.74-godot-network, candidate/v0.2.74-godot-auto-network, candidate/v0.2.74-godot-network-native, candidate/v0.2.74-godot-integrated, candidate/v0.2.74-renpy-direct-g1t]
   workflow_dispatch:
 permissions:
   contents: read
@@ -180,6 +180,21 @@ jobs:
           GRADLE
           chmod +x gradlew
           ./gradlew --no-daemon --console=plain :verifyMainTestDependencies
+      - name: Verify signature-protected RenPy launch ingress
+        run: |
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          a = '{http://schemas.android.com/apk/res/android}'
+          p = 'yuri.vnsvault.permission.RENPY_BRIDGE'
+          main = ET.parse('src/main/AndroidManifest.xml').getroot()
+          assert any(x.get(a+'name') == p and x.get(a+'protectionLevel') == 'signature' for x in main.findall('permission'))
+          plugin = ET.parse('renpy-plugin/src/main/AndroidManifest.xml').getroot()
+          activities = {x.get(a+'name'): x for x in plugin.findall('./application/activity')}
+          assert activities['.LaunchActivity'].get(a+'permission') == p
+          assert activities['.LaunchActivity'].get(a+'exported') == 'true'
+          for name in ('org.renpy.android.PythonSDLActivity', 'org.renpy.android.LegacyPythonSDLActivity'):
+              assert activities[name].get(a+'exported') == 'false'
+          PY
       - name: Run JVM and Ren'Py regression tests
         run: |
           curl -fL --retry 1 --retry-max-time 180 --max-time 180 https://repo.maven.apache.org/maven2/org/eclipse/jdt/ecj/3.39.0/ecj-3.39.0.jar -o "$RUNNER_TEMP/ecj.jar"
@@ -323,7 +338,9 @@ jobs:
       - name: Verify simulated Android controls and language selectors
         run: |
           chmod +x gradlew
-          timeout 12m ./gradlew --no-daemon --console=plain :testReleaseUnitTest --tests 'yuri.vnsvault.vn.ReleaseUpdateUiTest' --tests 'yuri.vnsvault.vn.UpdateNotificationJobTest' --tests 'yuri.vnsvault.vn.RgssAssistUiTest' --tests 'yuri.vnsvault.vn.WorkshopProgressUiTest' --tests 'yuri.vnsvault.vn.NativeExportUiTest' --tests 'yuri.vnsvault.vn.GameSaveExportUiTest' --tests 'yuri.vnsvault.vn.LibraryRemovalUiTest' --tests 'yuri.vnsvault.vn.WolfFailureTest' --tests 'yuri.vnsvault.vn.YuriFreeUiTest' --tests 'yuri.vnsvault.vn.GodotPreviousLogTest' --tests 'yuri.vnsvault.vn.GodotNetworkModeTest' --tests 'yuri.vnsvault.vn.GodotSaveBridgeTest' --tests 'yuri.vnsvault.vn.GodotPoUiTest'
+          # Synthetic shared-storage root for the real Ren'Py Library button test.
+          sudo install -d -m 0700 -o "$(id -un)" /storage/yuri-renpy-ci
+          timeout 12m ./gradlew --no-daemon --console=plain :testReleaseUnitTest --tests 'yuri.vnsvault.vn.ReleaseUpdateUiTest' --tests 'yuri.vnsvault.vn.UpdateNotificationJobTest' --tests 'yuri.vnsvault.vn.RgssAssistUiTest' --tests 'yuri.vnsvault.vn.WorkshopProgressUiTest' --tests 'yuri.vnsvault.vn.NativeExportUiTest' --tests 'yuri.vnsvault.vn.GameSaveExportUiTest' --tests 'yuri.vnsvault.vn.LibraryRemovalUiTest' --tests 'yuri.vnsvault.vn.WolfFailureTest' --tests 'yuri.vnsvault.vn.YuriFreeUiTest' --tests 'yuri.vnsvault.vn.GodotPreviousLogTest' --tests 'yuri.vnsvault.vn.GodotNetworkModeTest' --tests 'yuri.vnsvault.vn.GodotSaveBridgeTest' --tests 'yuri.vnsvault.vn.GodotPoUiTest' --tests 'yuri.vnsvault.vn.RenpyLaunchRouteUiTest'
       - name: Print precise failing test messages
         if: failure()
         run: |
