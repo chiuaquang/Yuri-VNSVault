@@ -59,6 +59,8 @@ public class GodotSaveBridgeTest {
    assertEquals("PROVIDER_PERMISSION",GodotSaveBridge.diagnose(c,game,pkg).code);
    install(c,pkg,pkg+".saves",signer,GodotNative.PERMISSION,7,true,true);
    GodotSaveBridge.Readiness ready=GodotSaveBridge.diagnose(c,game,pkg);assertEquals("READY",ready.code);assertEquals(7,ready.versionCode);assertTrue(ready.ready());
+   install(c,pkg,pkg+".saves",signer,GodotNative.PERMISSION,9,true,true);
+   assertEquals("READY",GodotSaveBridge.diagnose(c,game,pkg).code);assertEquals(9,GodotSaveBridge.diagnose(c,game,pkg).versionCode);
    assertEquals("INVALID_GAME",GodotSaveBridge.diagnose(c,game,GodotNative.PKG47).code);
   }finally{root.delete();}
  }
@@ -71,4 +73,15 @@ public class GodotSaveBridgeTest {
   String message=GodotSaveBridge.responseError(scan);assertTrue(message.contains("tệp kiểm tra 20000"));assertTrue(message.contains("nhóm save 7"));assertTrue(message.contains("mục bỏ qua 0"));assertTrue(message.contains("ảnh ứng viên 2048"));assertFalse(message.contains("/data/private"));
   scan.putString("error","GAME_ACTIVE");assertFalse(GodotSaveBridge.responseError(scan).contains("tệp kiểm tra"));
  }
+ @Test public void code9CacheDiagnosticsAndAlternateOriginAreTruthful(){
+  android.os.Bundle scan=new android.os.Bundle();scan.putString("error","NO_SAVES");scan.putInt("scan_files",0);scan.putInt("scan_groups",0);scan.putInt("scan_ignored",2);scan.putInt("scan_previews",0);
+  scan.putInt("scan_cache_candidates",99);scan.putInt("scan_cache_roots",1);scan.putInt("scan_cache_groups",3);scan.putInt("scan_cache_files",-1);scan.putString("path","/data/private/example.pck");
+  String message=GodotSaveBridge.responseError(scan);assertTrue(message.contains("ứng viên 64"));assertTrue(message.contains("đã xác minh 1"));assertTrue(message.contains("nhóm save 3"));assertTrue(message.contains("tệp save 0"));assertFalse(message.contains("/data/private"));
+  scan.putString("error","ADJACENT_RESTORE_UNSUPPORTED");assertTrue(GodotSaveBridge.responseError(scan).contains("chưa hỗ trợ khôi phục"));assertFalse(GodotSaveBridge.responseError(scan).contains("ứng viên"));
+  scan.putString("error","AMBIGUOUS_SAVE_ROOTS");assertTrue(GodotSaveBridge.responseError(scan).contains("không tự gộp"));
+  assertEquals("PACK_ADJACENT",GodotSaveBridge.normalizedScope("PACK_ADJACENT"));assertEquals("DIRECT_ADJACENT",GodotSaveBridge.normalizedScope("DIRECT_ADJACENT"));assertEquals("",GodotSaveBridge.normalizedScope("/private/path"));
+  String adjacent=MainActivity.saveExportMessage(2,100,"PACK_ADJACENT");assertTrue(adjacent.contains("2 tệp save"));assertTrue(adjacent.contains("chưa hỗ trợ khôi phục"));assertFalse(adjacent.contains("khôi phục trên Yuri"));
+  assertTrue(MainActivity.saveExportMessage(2,100,"USERDATA").contains("khôi phục trên Yuri"));
+ }
+
 }

@@ -21,8 +21,8 @@ final class GodotSaveBridge {
   String help(String pkg){
    String action;
    switch(code){
-    case "NOT_INSTALLED":action="Chưa cài plugin này. Cài đúng "+label(pkg)+" bản 0.2.74 code 7 trở lên.";break;
-    case "UPDATE_REQUIRED":action="Plugin đang dùng là bản cũ, chưa có cầu nối ZIP save. Cài đè đúng plugin "+label(pkg)+" bản 0.2.74 code 7 trở lên. Không gỡ plugin cũ để tránh mất save.";break;
+    case "NOT_INSTALLED":action="Chưa cài plugin này. Cài đúng "+label(pkg)+" bản 0.2.74 code 9 trở lên để có bảo vệ cache và xuất save.";break;
+    case "UPDATE_REQUIRED":action="Plugin đang dùng là bản cũ, chưa có cầu nối ZIP save. Cài đè đúng plugin "+label(pkg)+" bản 0.2.74 code 9 trở lên. Không gỡ plugin cũ để tránh mất save.";break;
     case "WRONG_SIGNATURE":action="Chữ ký plugin không khớp chữ ký Yuri đang dùng. Cần bản plugin chính thức cùng chữ ký; không gỡ plugin hoặc chép save sang kho khác.";break;
     case "PLUGIN_DISABLED":case "PROVIDER_DISABLED":action="Plugin hoặc cầu nối save đang bị tắt. Kiểm tra Cài đặt Android và cập nhật đúng plugin, không gỡ cài đặt.";break;
     case "PROVIDER_MISSING":action="Đã thấy plugin code 7 trở lên nhưng chưa tìm thấy cầu nối save theo authority chính xác. Cài đè bản chính thức tương ứng; nếu vẫn lỗi, gửi mã dưới đây.";break;
@@ -61,19 +61,23 @@ final class GodotSaveBridge {
   if(out==null||!out.getBoolean("ok"))throw new IOException(responseError(out));
   int files=out.getInt("files",0);long bytes=out.getLong("bytes",-1);if(files<1||files>2048||bytes<0||bytes>GodotSaveArchive.MAX_BYTES)throw new IOException("Phản hồi save không hợp lệ.");return out;
  }
- /** Code8 adds aggregate scan counts only; older companions keep the same error text. */
+ /** Code8/9 add bounded aggregate scan counts only; no path or file content. */
  static String responseError(Bundle out){
   String reason=out==null?null:out.getString("error");String msg=error(reason);
-  if("NO_SAVES".equals(reason)&&out.containsKey("scan_files"))
-   msg+="\n\nGodot save: NO_SAVES · tệp kiểm tra "+scanCount(out,"scan_files",20000)+" · nhóm save "+scanCount(out,"scan_groups",20000)+" · mục bỏ qua "+scanCount(out,"scan_ignored",20000)+" · ảnh ứng viên "+scanCount(out,"scan_previews",2048);
+  if("NO_SAVES".equals(reason)&&out!=null){
+   if(out.containsKey("scan_files"))msg+="\n\nGodot save: NO_SAVES · tệp kiểm tra "+scanCount(out,"scan_files",20000)+" · nhóm save "+scanCount(out,"scan_groups",20000)+" · mục bỏ qua "+scanCount(out,"scan_ignored",20000)+" · ảnh ứng viên "+scanCount(out,"scan_previews",2048);
+   if(out.containsKey("scan_cache_candidates"))msg+="\nKho cạnh PCK/EXE: ứng viên "+scanCount(out,"scan_cache_candidates",64)+" · đã xác minh "+scanCount(out,"scan_cache_roots",64)+" · nhóm save "+scanCount(out,"scan_cache_groups",20000)+" · tệp save "+scanCount(out,"scan_cache_files",20000);
+   else msg+="\n\nHãy cài đè plugin Godot code 9 trở lên trước khi mở lại game; bản cũ chưa bảo vệ dữ liệu nằm cạnh PCK khi làm mới cache.";
+  }
   return msg;
  }
  private static int scanCount(Bundle out,String key,int max){return Math.max(0,Math.min(max,out.getInt(key)));}
- private static String error(String code){if("GAME_ACTIVE".equals(code))return "Game đang chạy. Hãy lưu và thoát hẳn game rồi thử lại.";if("NO_SAVES".equals(code))return "Không tìm thấy tệp save nhận dạng được. Hãy lưu trong game trước; Godot có thể dùng tên save riêng chưa được hỗ trợ.";if("NO_GAME".equals(code))return "Chưa có thư mục riêng của game trong plugin này. Hãy mở game bằng đúng plugin trước.";if("SAVE_LIMIT".equals(code)||"TOO_MANY_OR_DUPLICATE".equals(code)||"TOO_MANY_FILES".equals(code))return "Save vượt giới hạn kích thước hoặc số lượng tệp.";if("INVALID_SAVE_ZIP".equals(code)||"UNSAFE_PATH".equals(code))return "ZIP hoặc thư mục save không hợp lệ; không thay đổi save hiện tại.";if("SAVE_CHANGED".equals(code))return "Save đang thay đổi; hãy thoát hẳn game.";return "Không hoàn thành được tác vụ save Godot. Hãy kiểm tra bộ nhớ trống hoặc thử lại.";}
+ private static String error(String code){if("ADJACENT_RESTORE_UNSUPPORTED".equals(code))return "ZIP này chứa save ở thư mục cạnh PCK/EXE. Yuri đã xuất được dữ liệu nhưng chưa hỗ trợ khôi phục an toàn vào kho đó. Không thay đổi save hiện tại.";if("AMBIGUOUS_SAVE_ROOTS".equals(code))return "Có nhiều kho save cạnh PCK/EXE của game này. Yuri không tự gộp hoặc chọn nhầm kho. Tất cả dữ liệu cũ được giữ nguyên.";if("GAME_ACTIVE".equals(code))return "Game đang chạy. Hãy lưu và thoát hẳn game rồi thử lại.";if("NO_SAVES".equals(code))return "Không tìm thấy tệp save nhận dạng được. Hãy lưu trong game trước; Godot có thể dùng tên save riêng chưa được hỗ trợ.";if("NO_GAME".equals(code))return "Chưa có thư mục riêng của game trong plugin này. Hãy mở game bằng đúng plugin trước.";if("SAVE_LIMIT".equals(code)||"TOO_MANY_OR_DUPLICATE".equals(code)||"TOO_MANY_FILES".equals(code))return "Save vượt giới hạn kích thước hoặc số lượng tệp.";if("INVALID_SAVE_ZIP".equals(code)||"UNSAFE_PATH".equals(code))return "ZIP hoặc thư mục save không hợp lệ; không thay đổi save hiện tại.";if("SAVE_CHANGED".equals(code))return "Save đang thay đổi; hãy thoát hẳn game.";return "Không hoàn thành được tác vụ save Godot. Hãy kiểm tra bộ nhớ trống hoặc thử lại.";}
+ static String normalizedScope(String scope){return "PACK_ADJACENT".equals(scope)||"DIRECT_ADJACENT".equals(scope)||"USERDATA".equals(scope)?scope:"";}
  static GameSaveExport.Result export(Context c,Game g,String pkg,File output)throws IOException{
   Bundle out=invoke(c,g,pkg,"export",new Bundle());ParcelFileDescriptor p=out.getParcelable("zip");if(p==null)throw new IOException("Không nhận được ZIP save.");boolean ok=false;
   try(InputStream in=new ParcelFileDescriptor.AutoCloseInputStream(p)){GodotSaveArchive.stageInput(in,output);ok=true;}finally{if(!ok)output.delete();}
-  return new GameSaveExport.Result(out.getInt("files"),out.getLong("bytes"));
+  return new GameSaveExport.Result(out.getInt("files"),out.getLong("bytes"),normalizedScope(out.getString("scope")));
  }
  static GameSaveExport.Result restore(Context c,Game g,String pkg,Uri input)throws IOException{
   Readiness readiness=diagnose(c,g,pkg);if(!readiness.ready())throw new IOException(readiness.help(pkg));File stage=File.createTempFile("godot-save-import-", ".zip", c.getCacheDir());

@@ -214,7 +214,7 @@ public class MainActivity extends Activity {
  LinearLayout card(Game g){LinearLayout box=col();box.setBackground(ui.shape(CARD,11,true));box.setClipToOutline(true);box.setElevation(dp(ui.dark?0:1.5f));FrameLayout poster=art(g,0);poster.setLayoutParams(new LinearLayout.LayoutParams(-1,dp(Math.max(80,(contentWidthDp()-10*(currentGalleryColumns-1))/(float)currentGalleryColumns*.75f))));box.addView(poster);LinearLayout d=col();d.setPadding(dp(10),dp(10),dp(10),dp(11));TextView title=ui.label(privacy?"Game riêng tư":g.title,14,TXT,true);title.setMaxLines(2);title.setMinHeight(dp(34));title.setEllipsize(android.text.TextUtils.TruncateAt.END);ui.add(d,title,0);LinearLayout bottom=row();TextView e=ui.label(privacy||Game.WOLF.equals(g.engine)||godotGame(g)?shortEngine(g):(!g.creator.isEmpty()?"• "+g.creator:shortEngine(g)),11,MUTED,false);e.setSingleLine(true);e.setEllipsize(android.text.TextUtils.TruncateAt.END);bottom.addView(e,new LinearLayout.LayoutParams(0,-2,1));TextView played=ui.label(!privacy&&!g.workId.isEmpty()?g.workId:g.minutes>0?g.minutes+"m":g.favorite?"♥":"",10,MUTED,false);played.setSingleLine(true);played.setMaxWidth(dp(82));played.setEllipsize(android.text.TextUtils.TruncateAt.END);bottom.addView(played);ui.add(d,bottom,5);box.addView(d);box.setOnClickListener(v->detail(g));box.setOnLongClickListener(v->{gameMenu(g);return true;});return box;}
  LinearLayout listCard(Game g){LinearLayout box=row();box.setPadding(dp(10),dp(10),dp(10),dp(10));box.setBackground(ui.actionBg(CARD,14,true));FrameLayout poster=art(g,0);box.addView(poster,new LinearLayout.LayoutParams(dp(96),dp(72)));space(box,11);LinearLayout col=col();TextView t=ui.label(privacy?"Game riêng tư":g.title,15,TXT,true);t.setMaxLines(2);ui.add(col,t,0);if(!privacy&&!g.creator.isEmpty())ui.add(col,ui.label(g.creator,12,MUTED,false),2);ui.add(col,ui.label(shortEngine(g)+(g.minutes>0?" · "+g.minutes+" phút":""),12,MUTED,false),5);box.addView(col,new LinearLayout.LayoutParams(0,-2,1));box.addView(ui.icon("chevron",MUTED,17));box.setOnClickListener(v->detail(g));box.setOnLongClickListener(v->{gameMenu(g);return true;});return box;}
  private boolean godotGame(Game g){return Game.GODOT.equals(g.engine)||Game.GODOT3.equals(g.engine)||Game.GODOT47.equals(g.engine);}
- private static final String GODOT_SAVE_NOTE="Save Godot được giữ trong plugin riêng theo từng game. Plugin offline và plugin Internet có dữ liệu lưu và tải xuống riêng, không tự chuyển qua lại. Có thể xuất và khôi phục ZIP các tệp save nhận dạng được. Bỏ qua tên save chưa nhận dạng, cache, log, tải xuống và tệp có tên gợi ý thông tin đăng nhập; nội dung save do game tự ghi, chỉ chia sẻ ZIP với người tin cậy. Chưa hỗ trợ sửa trực tiếp save. Gỡ cài đặt plugin có thể xóa save. Xóa game trong thư viện chưa xóa cache riêng của plugin.";
+ private static final String GODOT_SAVE_NOTE="Save Godot được giữ trong plugin riêng theo từng game. Plugin Offline và Internet có kho riêng, không tự chuyển qua lại. Cài đè plugin code 9 trở lên trước khi mở lại game PCK để giữ dữ liệu game tạo cạnh PCK khi kiểm tra cache. Có thể xuất/khôi phục ZIP tệp save nhận dạng ở user://; save cạnh PCK/EXE đã xác minh có thể xuất ZIP nhưng chưa hỗ trợ khôi phục tự động. Bỏ qua cache không liên quan, log, tải xuống và tên tệp gợi ý thông tin đăng nhập; nội dung save do game tự ghi, chỉ chia sẻ ZIP với người tin cậy. Không gỡ plugin cũ vì có thể mất save. Xóa game trong thư viện chưa xóa cache riêng của plugin.";
  void detail(Game g){
   theme();if(!g.id.equals(detailId))detailTab="Tổng quan";chosen=g;detailId=g.id;page=col();page.setBackgroundColor(BG);
   LinearLayout bar=toolbar(privacy?"Game riêng tư":"Chi tiết tác phẩm",true);
@@ -1061,7 +1061,7 @@ public class MainActivity extends Activity {
   },()->{
    if(isFinishing()||isDestroyed()){staged[0].delete();return;}
    File old=pendingSaveExport();if(old!=null)old.delete();
-   if(!getPreferences(0).edit().putString("pending-save-zip",staged[0].getName()).putInt("pending-save-count",result[0].files).putLong("pending-save-bytes",result[0].bytes).commit()){staged[0].delete();toast("Không lưu được trạng thái xuất save.");return;}
+   if(!getPreferences(0).edit().putString("pending-save-zip",staged[0].getName()).putInt("pending-save-count",result[0].files).putLong("pending-save-bytes",result[0].bytes).putString("pending-save-scope",result[0].scope).commit()){staged[0].delete();toast("Không lưu được trạng thái xuất save.");return;}
    String name=GameSaveExport.filename(g.title);
    Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/zip").putExtra(Intent.EXTRA_TITLE,name).addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
    try{startActivityForResult(i,BACKUP);}catch(Exception e){clearPendingSaveExport();staged[0].delete();toast("Không mở được nơi lưu ZIP.");}
@@ -1100,9 +1100,9 @@ public class MainActivity extends Activity {
   }).show();
  }
  File pendingSaveExport(){String n=getPreferences(0).getString("pending-save-zip","");return n.matches("yuri-export-save-[A-Za-z0-9_-]{1,80}\\.zip")?new File(getCacheDir(),n):null;}
- void clearPendingSaveExport(){getPreferences(0).edit().remove("pending-save-zip").remove("pending-save-count").remove("pending-save-bytes").apply();}
+ void clearPendingSaveExport(){getPreferences(0).edit().remove("pending-save-zip").remove("pending-save-count").remove("pending-save-bytes").remove("pending-save-scope").apply();}
  void finishSaveExport(int code,Intent data){
-  File staged=pendingSaveExport();int count=getPreferences(0).getInt("pending-save-count",0);long bytes=getPreferences(0).getLong("pending-save-bytes",0);clearPendingSaveExport();
+  File staged=pendingSaveExport();int count=getPreferences(0).getInt("pending-save-count",0);long bytes=getPreferences(0).getLong("pending-save-bytes",0);String scope=GodotSaveBridge.normalizedScope(getPreferences(0).getString("pending-save-scope",""));clearPendingSaveExport();
   if(code!=RESULT_OK||data==null||data.getData()==null){if(staged!=null)staged.delete();return;}
   if(staged==null||!staged.isFile()||count<1){toast("Bản sao save đã hết hạn. Hãy xuất lại.");return;}
   Uri dest=data.getData();if(busy){staged.delete();toast("Đang xử lý tác vụ khác. Hãy xuất lại save.");return;}
@@ -1111,10 +1111,10 @@ public class MainActivity extends Activity {
   final boolean[] existing={false};
   task("Đang kiểm tra tệp đích",()->{existing[0]=saveDestinationHasBytes(dest);},()->{
    if(isFinishing()||isDestroyed()){staged.delete();return;}
-   if(!existing[0]){writeSaveExport(staged,dest,count,bytes);return;}
+   if(!existing[0]){writeSaveExport(staged,dest,count,bytes,scope);return;}
    AlertDialog warning=new AlertDialog.Builder(this).setTitle("Tệp ZIP đã tồn tại")
     .setMessage("Tệp đích đang có dữ liệu. Anh có muốn ghi đè tệp ZIP đã chọn không? Save gốc của game vẫn được giữ nguyên.")
-    .setNegativeButton("Hủy",(d,w)->staged.delete()).setPositiveButton("Ghi đè ZIP",(d,w)->writeSaveExport(staged,dest,count,bytes)).show();
+    .setNegativeButton("Hủy",(d,w)->staged.delete()).setPositiveButton("Ghi đè ZIP",(d,w)->writeSaveExport(staged,dest,count,bytes,scope)).show();
    warning.setOnCancelListener(d->staged.delete());
   });
  }
@@ -1124,13 +1124,18 @@ public class MainActivity extends Activity {
    return c!=null&&c.moveToFirst()&&!c.isNull(0)&&c.getLong(0)>0;
   }catch(RuntimeException ignored){return false;} // SAF's create-document contract still applies.
  }
- private void writeSaveExport(File staged,Uri dest,int count,long bytes){
+ private void writeSaveExport(File staged,Uri dest,int count,long bytes,String scope){
   if(busy){staged.delete();toast("Đang xử lý tác vụ khác. Hãy xuất lại save.");return;}
   task("Đang lưu ZIP",()->{
    try(InputStream in=new FileInputStream(staged);OutputStream out=getContentResolver().openOutputStream(dest,"wt")){
     if(out==null)throw new IOException("Không mở được tệp đích");FilesUtil.copy(in,out);
    }finally{staged.delete();}
-  },()->new AlertDialog.Builder(this).setTitle("Đã xuất file save game").setMessage(count+" tệp save • "+String.format(Locale.US,"%.1f MB",bytes/1048576d)+"\nSave gốc không bị ghi đè. Có thể chia sẻ tệp ZIP hoặc khôi phục trên Yuri.").setPositiveButton("OK",null).show());
+  },()->new AlertDialog.Builder(this).setTitle("Đã xuất file save game").setMessage(saveExportMessage(count,bytes,scope)).setPositiveButton("OK",null).show());
+ }
+ static String saveExportMessage(int count,long bytes,String scope){
+  String msg=count+" tệp save • "+String.format(Locale.US,"%.1f MB",bytes/1048576d)+"\nSave gốc không bị ghi đè.";
+  if("PACK_ADJACENT".equals(scope)||"DIRECT_ADJACENT".equals(scope))return msg+"\nĐã xuất kho save cạnh PCK/EXE. ZIP có đánh dấu nguồn; chưa hỗ trợ khôi phục tự động vào kho này.";
+  return msg+" Có thể chia sẻ tệp ZIP hoặc khôi phục trên Yuri.";
  }
  File saveDir(Game g){if(g.engine.equals("Ren'Py")&&RenpyNative.shared(g.root())){File legacy=new File(g.root(),"game/saves");return legacy.isDirectory()?legacy:new File(g.root(),"saves");}return new File(getFilesDir(),"saves/"+g.id);}
  LinearLayout renpyPluginCard(Game g){
