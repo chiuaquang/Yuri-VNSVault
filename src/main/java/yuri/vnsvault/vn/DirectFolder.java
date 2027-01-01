@@ -39,6 +39,21 @@ final class DirectFolder {
             return inside(root, path);
         } catch (Exception ignored) { return null; }
     }
+    /** Resolve an explicitly selected local file, never a cloud/provider guess. */
+    static File resolveFile(Context context, Uri uri) {
+        File local=resolve(context,uri);
+        if(local!=null&&local.isFile()&&local.canRead())return local;
+        // Android Downloads document provider may expose a raw local path.
+        if(uri==null||!"com.android.providers.downloads.documents".equals(uri.getAuthority()))return null;
+        try {
+            if(!DocumentsContract.isDocumentUri(context,uri))return null;
+            String id=DocumentsContract.getDocumentId(uri);
+            if(!id.startsWith("raw:"))return null;
+            File base=Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS).getCanonicalFile();
+            File file=new File(id.substring(4)).getCanonicalFile();
+            return file.getPath().startsWith(base.getPath()+File.separator)&&file.isFile()&&file.canRead()?file:null;
+        }catch(Exception unavailable){return null;}
+    }
     // Canonical path guard: selected subtree only; never expand access to the volume root.
     static File inside(File volume, String relative) throws IOException {
         if (relative == null || relative.isEmpty() || relative.startsWith("/") || relative.contains("\\") || relative.indexOf('\0') >= 0) return null;

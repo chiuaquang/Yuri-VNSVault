@@ -11,7 +11,20 @@ final class Game {
  JSONObject json() throws JSONException {return new JSONObject().put("id",id).put("title",title).put("engine",engine).put("path",path).put("entry",entry).put("asar",asar).put("cover",cover).put("category",category).put("notes",notes).put("creator",creator).put("workId",workId).put("releaseDate",releaseDate).put("description",description).put("source",source).put("remoteCover",remoteCover).put("tags",tags).put("previewUrls",previewUrls).put("favorite",favorite).put("linked",linked).put("last",last).put("minutes",minutes).put("port",port);}
  File root(){return new File(path);}
  boolean packedAsar(){return engine.equals("TyranoScript")&&!asar.isEmpty();}
- String storageKey(){return packedAsar()?GameFolders.key(new File(root(),asar)):GameFolders.key(root());}
+ boolean embeddedExe(){return (GODOT.equals(engine)||GODOT47.equals(engine))&&yuri.vnsvault.shared.GodotEmbeddedPck.validName(entry);}
+ File embeddedFile(){return new File(root(),entry);}
+ boolean singleFile(){return packedAsar()||embeddedExe();}
+ String storageKey(){return packedAsar()?GameFolders.key(new File(root(),asar)):embeddedExe()?GameFolders.key(embeddedFile()):GameFolders.key(root());}
+ static Game detectEmbedded(File file)throws IOException{
+  if(file==null||!yuri.vnsvault.shared.GodotEmbeddedPck.validName(file.getName())||!file.isFile()||!file.canRead()||!file.getCanonicalFile().equals(file.getAbsoluteFile()))throw new IOException("Chọn đúng tệp EXE Godot gốc trong bộ nhớ thiết bị");
+  yuri.vnsvault.shared.GodotEmbeddedPck.Pack pack=yuri.vnsvault.shared.GodotEmbeddedPck.inspect(file);
+  Game game=new Game(ImportNames.base(file.getName(),true),pack.engine,file.getParentFile(),file.getName());game.linked=true;return game;
+ }
+ static void scanEmbedded(File dir,List<Game> out,int limit)throws IOException{
+  File[] files=dir.listFiles(f->f.isFile()&&yuri.vnsvault.shared.GodotEmbeddedPck.validName(f.getName()));
+  if(files==null||files.length>128)return;
+  for(File f:files){ImportProgress.check();if(out.size()>=limit)return;try{out.add(detectEmbedded(f));}catch(IOException|SecurityException unsupported){}}
+ }
  File webRoot(){if(packedAsar())return root();File ent=new File(root(),entry);return entry.contains("/")?ent.getParentFile():root();}
  static boolean has(File f,String name){File x=new Probe(f).find(name);return x!=null&&x.isFile();}
  // Match Windows-style case-insensitive filenames without walking asset files.
@@ -108,8 +121,8 @@ final class Game {
   return false;
  }
  static boolean rgss(String e){return e.equals("RPG Maker XP")||e.equals("RPG Maker VX")||e.equals("RPG Maker VX Ace");}
- static void inferMetadata(Game g){try{java.util.regex.Matcher m=java.util.regex.Pattern.compile("(?i)\\b(?:RJ|VJ)\\d{6,10}\\b").matcher(g.title+" "+g.path);if(g.workId.isEmpty()&&m.find())g.workId=m.group().toUpperCase(Locale.ROOT);File steam=new File(g.root(),"steam_appid.txt");if(g.workId.isEmpty()&&steam.isFile()){String id=TranslationCore.read(steam).trim();if(id.matches("[0-9]+"))g.workId="steam:"+id;}if(!GameCover.valid(g.cover)){File cover=GameCover.findLoose(g);if(cover!=null)g.cover=cover.getAbsolutePath();}if(g.engine.startsWith("RPG Maker M")){File system=new Probe(g.webRoot()).find("data/System.json");if(system!=null&&system.isFile()){String title=new JSONObject(TranslationCore.read(system)).optString("gameTitle");if(!title.trim().isEmpty())g.title=title;}}else if(WOLF.equals(g.engine)){String title=wolfTitle(g.root());if(!title.isEmpty())g.title=title;}else if(rgss(g.engine)){File ini=new File(g.root(),"Game.ini");if(ini.isFile())for(String l:TranslationCore.read(ini).split("\\r?\\n"))if(l.startsWith("Title=")&&!l.substring(6).trim().isEmpty())g.title=l.substring(6).trim();}if(g.category.isEmpty()){if(g.engine.startsWith("RPG Maker")||WOLF.equals(g.engine))g.category="RPG";else if(g.engine.startsWith("Ren'Py")||g.engine.equals("TyranoScript")||g.engine.equals("NScripter"))g.category="Visual Novel";}}catch(Exception ignored){}}
- static boolean refreshCover(Game g,File coversDir){return GameCover.refresh(g,coversDir);}
+ static void inferMetadata(Game g){if(g.embeddedExe())return;try{java.util.regex.Matcher m=java.util.regex.Pattern.compile("(?i)\\b(?:RJ|VJ)\\d{6,10}\\b").matcher(g.title+" "+g.path);if(g.workId.isEmpty()&&m.find())g.workId=m.group().toUpperCase(Locale.ROOT);File steam=new File(g.root(),"steam_appid.txt");if(g.workId.isEmpty()&&steam.isFile()){String id=TranslationCore.read(steam).trim();if(id.matches("[0-9]+"))g.workId="steam:"+id;}if(!GameCover.valid(g.cover)){File cover=GameCover.findLoose(g);if(cover!=null)g.cover=cover.getAbsolutePath();}if(g.engine.startsWith("RPG Maker M")){File system=new Probe(g.webRoot()).find("data/System.json");if(system!=null&&system.isFile()){String title=new JSONObject(TranslationCore.read(system)).optString("gameTitle");if(!title.trim().isEmpty())g.title=title;}}else if(WOLF.equals(g.engine)){String title=wolfTitle(g.root());if(!title.isEmpty())g.title=title;}else if(rgss(g.engine)){File ini=new File(g.root(),"Game.ini");if(ini.isFile())for(String l:TranslationCore.read(ini).split("\\r?\\n"))if(l.startsWith("Title=")&&!l.substring(6).trim().isEmpty())g.title=l.substring(6).trim();}if(g.category.isEmpty()){if(g.engine.startsWith("RPG Maker")||WOLF.equals(g.engine))g.category="RPG";else if(g.engine.startsWith("Ren'Py")||g.engine.equals("TyranoScript")||g.engine.equals("NScripter"))g.category="Visual Novel";}}catch(Exception ignored){}}
+ static boolean refreshCover(Game g,File coversDir){return !g.embeddedExe()&&GameCover.refresh(g,coversDir);}
  /** Read-only bounded scan. Test the selected root before listing game assets. */
  static final Set<String> SKIP_SCAN=new HashSet<>(Arrays.asList("img","audio","movies","graphics","sound","music","fonts","assets","node_modules","save","saves","cache","renpy","lib","tyrano","js"));
  static final int MAX_DEPTH=10,MAX_GAMES=1000,MAX_DIRS=10000;
@@ -131,10 +144,11 @@ final class Game {
    Game packed=Asar.discover(f,managed);if(packed!=null){out.add(packed);return;}
   }catch(InterruptedIOException e){throw e;}catch(Exception e){errors.add(new IOException("Không thể nhập ASAR "+f.getName()+": "+e.getMessage(),e));return;}
   if(g!=null){g.linked=true;out.add(g);return;}
+  scanEmbedded(f,out,MAX_GAMES);
   if(depth==MAX_DEPTH)return;
   File[] dirs;try{dirs=f.listFiles(File::isDirectory);}catch(SecurityException e){return;}if(dirs==null)return;
   Arrays.sort(dirs,Comparator.comparing(File::getName,String.CASE_INSENSITIVE_ORDER));
   for(File child:dirs){ImportProgress.check();if(child.isHidden()||GameFolders.skip(child)||child.getName().toLowerCase(Locale.ROOT).endsWith(".asar.unpacked"))continue;String childPath;try{childPath=child.getCanonicalPath();}catch(IOException|SecurityException e){continue;}if(!childPath.startsWith(base+File.separator))continue;if(SKIP_SCAN.contains(child.getName().toLowerCase(Locale.ROOT))&&detect(child)==null)continue;scanFast(allowed,child,out,depth+1,visited,managed,errors);}
  }
- static void scan(File f,List<Game> out,int depth)throws IOException{ImportProgress.check();if(depth>4||out.size()>=500||new File(f,".yuri-import-incomplete").exists())return;Game g=detect(f);if(g!=null&&!"HTML5".equals(g.engine)){out.add(g);return;}try{Game packed=Asar.discover(f,null);if(packed!=null){out.add(packed);return;}}catch(InterruptedIOException e){throw e;}catch(Exception e){throw new IOException("Không thể nhập ASAR "+f.getName()+": "+e.getMessage(),e);}if(g!=null){out.add(g);return;}ImportProgress.check();File[] files=f.listFiles();if(files!=null)for(File d:files)if(d.isDirectory()&&!d.isHidden()&&!d.getName().toLowerCase(Locale.ROOT).endsWith(".asar.unpacked"))scan(d,out,depth+1);}
+ static void scan(File f,List<Game> out,int depth)throws IOException{ImportProgress.check();if(depth>4||out.size()>=500||new File(f,".yuri-import-incomplete").exists())return;Game g=detect(f);if(g!=null&&!"HTML5".equals(g.engine)){out.add(g);return;}try{Game packed=Asar.discover(f,null);if(packed!=null){out.add(packed);return;}}catch(InterruptedIOException e){throw e;}catch(Exception e){throw new IOException("Không thể nhập ASAR "+f.getName()+": "+e.getMessage(),e);}if(g!=null){out.add(g);return;}scanEmbedded(f,out,500);ImportProgress.check();File[] files=f.listFiles();if(files!=null)for(File d:files)if(d.isDirectory()&&!d.isHidden()&&!d.getName().toLowerCase(Locale.ROOT).endsWith(".asar.unpacked"))scan(d,out,depth+1);}
 }

@@ -70,6 +70,13 @@ public final class GameDeletionTest {
   check(direct.archive&&direct.target.equals(one.toPath()),"ASAR plan selects only exact archive from shared parent");
   GameDeletion.Result ar=GameDeletion.execute(direct,ga,Arrays.asList(ga,gb),Collections.emptyList(),policy);
   check(ar.deleted==1&&!one.exists()&&two.isFile()&&companion.isFile()&&other.isFile()&&downloads.isDirectory(),"ASAR deletion retains parent, other archive, companion and sibling");
+  File exe1=new File(downloads,"one.exe"),exe2=new File(downloads,"two.exe");
+  GodotEmbeddedPckTest.fixture(exe1,4,7,2,128,2,"project.binary");GodotEmbeddedPckTest.fixture(exe2,4,7,2,128,2,"project.binary");
+  Game eg1=Game.detectEmbedded(exe1),eg2=Game.detectEmbedded(exe2);
+  GameDeletion.Plan ep=GameDeletion.prepare(eg1,Arrays.asList(eg1,eg2),Collections.emptyList(),policy);
+  check(ep.archive&&ep.target.equals(exe1.toPath()),"Direct EXE deletion plan selects exact original file, not Download parent");
+  GameDeletion.Result er=GameDeletion.execute(ep,eg1,Arrays.asList(eg1,eg2),Collections.emptyList(),policy);
+  check(er.deleted==1&&!exe1.exists()&&exe2.isFile()&&two.isFile()&&other.isFile()&&downloads.isDirectory(),"Direct EXE deletion retains parent, sibling EXE and ASAR");
   Game dup=Asar.discoverFile(downloads,two);reject(()->GameDeletion.prepare(gb,Collections.singletonList(gb),Collections.singletonList(dup),policy),"Removed duplicate ASAR blocks deletion");
  }
  static void cleanup(File f)throws IOException{if(Files.isDirectory(f.toPath(),LinkOption.NOFOLLOW_LINKS)){File[] a=f.listFiles();if(a!=null)for(File x:a)cleanup(x);}Files.deleteIfExists(f.toPath());}

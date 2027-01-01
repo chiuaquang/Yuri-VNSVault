@@ -24,7 +24,7 @@ final class FilesUtil {
  // A user-selected SAF descriptor often represents a regular, seekable file.
  // Read it directly rather than copying multi-gigabyte archives into cache.
  static File extractArchive(Context c,Uri uri,File dest,char[] password)throws Exception {
-  String suffix=archiveSuffix(name(c,uri));android.os.ParcelFileDescriptor descriptor=null;long expectedCopySize=-1;
+  String suffix=archiveSuffix(name(c,uri));if(suffix.equals(".exe"))throw new IOException("EXE Godot chỉ được liên kết trực tiếp từ tệp gốc, không giải nén");android.os.ParcelFileDescriptor descriptor=null;long expectedCopySize=-1;
   if(suffix.equals(".rar")){
    File source=DirectFolder.resolve(c,uri);
    if(source!=null&&source.isFile()&&source.canRead()){
@@ -126,13 +126,7 @@ final class FilesUtil {
   else if(suffix.equals(".7z"))decoder("SevenZip",archive,dest,password,true);
   else if(suffix.equals(".asar"))return Asar.copyContainer(archive,null,dest);
   else if(suffix.equals(".rar"))decoder("RarGameImport",archive,dest,password,true);
-  else if(suffix.equals(".exe")){
-   phase("Đang kiểm tra PCK nhúng trong EXE Godot");
-   yuri.vnsvault.shared.GodotEmbeddedPck.Pack info=yuri.vnsvault.shared.GodotEmbeddedPck.inspect(archive);
-   ImportProgress.check();phase("Đang trích PCK Godot • không chạy EXE");ImportProgress.expect(info.length);
-   yuri.vnsvault.shared.GodotEmbeddedPck.extract(archive,safe(dest,"game.pck"),n->{ImportProgress.check();ImportProgress.bytes(n);});
-   ImportProgress.finish();
-  }
+  else if(suffix.equals(".exe"))throw new IOException("EXE Godot chỉ được liên kết trực tiếp từ tệp gốc, không giải nén");
   else throw new IOException("Định dạng tệp nén chưa hỗ trợ");
   return null;
  }

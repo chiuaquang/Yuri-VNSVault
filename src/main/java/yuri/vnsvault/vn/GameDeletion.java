@@ -61,7 +61,7 @@ final class GameDeletion {
   final String id,engine,entry,asar;final Path root,target,parent;final boolean archive;
   private final BasicFileAttributes identity,parentIdentity;
   Plan(Game game,Path root,Path target,BasicFileAttributes attrs,BasicFileAttributes parentAttrs){
-   this.id=game.id;engine=game.engine;entry=game.entry;asar=game.asar;this.root=root;this.target=target;parent=target.getParent();archive=game.packedAsar();identity=attrs;parentIdentity=parentAttrs;
+   this.id=game.id;engine=game.engine;entry=game.entry;asar=game.asar;this.root=root;this.target=target;parent=target.getParent();archive=game.singleFile();identity=attrs;parentIdentity=parentAttrs;
   }
  }
  static final class Result {final long deleted;Result(long count){deleted=count;}}
@@ -93,23 +93,28 @@ final class GameDeletion {
   for(String part:rel.split("/",-1))if(part.isEmpty()||part.equals(".")||part.equals(".."))throw new IOException("Đường dẫn ASAR không an toàn.");
   Path target=exact(new File(root.toFile(),rel));if(!strictBelow(target,root))throw new IOException("ASAR nằm ngoài thư mục đã chọn.");return target;
  }
+ private static Path embeddedPath(Game game,Path root)throws IOException{
+  if(!game.embeddedExe()||!yuri.vnsvault.shared.GodotEmbeddedPck.validName(game.entry))throw new IOException("Đường dẫn EXE không an toàn.");
+  Path target=exact(new File(root.toFile(),game.entry));if(!strictBelow(target,root))throw new IOException("EXE nằm ngoài thư mục đã chọn.");return target;
+ }
  private static Path otherTarget(Game other)throws IOException{
   if(other.path==null||other.path.trim().isEmpty())throw new IOException("Không kiểm tra được đường dẫn của game khác.");
   // Resolve even other entries using aliases, so overlapping data cannot be missed.
   Path root=canon(other.root());
+  if(other.embeddedExe())return embeddedPath(other,root);
   if(!other.packedAsar())return root;
   Path archive=canon(new File(root.toFile(),other.asar));
   if(!strictBelow(archive,root))throw new IOException("Không kiểm tra được ASAR của game khác.");
   return archive;
  }
  private static void checkOverlap(Game selected,Path target,Path root,Game other)throws IOException{
-  if(overlap(target,otherTarget(other))||(!selected.packedAsar()&&overlap(root,canon(other.root()))))
+  if(overlap(target,otherTarget(other))||(!selected.singleFile()&&overlap(root,canon(other.root()))))
    throw new IOException("Đường dẫn trùng hoặc chứa game khác trong thư viện/mục đã xóa. Không xóa để bảo vệ dữ liệu.");
  }
  static Plan prepare(Game game,Collection<Game> active,Collection<Game> removed,Policy policy)throws Exception{
   if(game==null||game.id.isEmpty()||game.path==null||game.path.trim().isEmpty())throw new IOException("Không tìm thấy game.");
-  Path root=policy.exactGame(game.root());Path target=game.packedAsar()?archivePath(game,root):root;
-  policy.check(target,game.packedAsar());
+  Path root=policy.exactGame(game.root());Path target=game.packedAsar()?archivePath(game,root):game.embeddedExe()?embeddedPath(game,root):root;
+  policy.check(target,game.singleFile());
   for(Game other:active)if(!other.id.equals(game.id))checkOverlap(game,target,root,other);
   for(Game other:removed){
    if(other.id.equals(game.id))throw new IOException("Có mục đã xóa trùng ID. Hãy kiểm tra thư viện trước khi xóa.");
@@ -119,6 +124,9 @@ final class GameDeletion {
   if(game.packedAsar()){
    if(!a.isRegularFile()||a.isSymbolicLink())throw new IOException("Không tìm thấy tệp ASAR hợp lệ.");
    Asar.Reader reader=Asar.open(game);if(!(reader.layout.webPrefix+"index.html").equalsIgnoreCase(game.entry))throw new IOException("ASAR đã đổi nội dung khởi chạy.");
+  }else if(game.embeddedExe()){
+   if(!a.isRegularFile()||a.isSymbolicLink())throw new IOException("Không tìm thấy tệp EXE Godot hợp lệ.");
+   Game detected=Game.detectEmbedded(target.toFile());if(!detected.engine.equals(game.engine)||!detected.entry.equals(game.entry))throw new IOException("EXE Godot đã đổi phiên bản; chọn lại tệp gốc.");
   }else{
    if(!a.isDirectory()||a.isSymbolicLink())throw new IOException("Không tìm thấy thư mục game.");
    Game detected=Game.detect(root.toFile());
