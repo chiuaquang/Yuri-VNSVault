@@ -34,6 +34,7 @@ public class PlayActivity extends FragmentActivity implements GodotHost {
  private final ArrayList<String> checkpoints=new ArrayList<>();
  private final long created=SystemClock.elapsedRealtime();
  private Engine engine;
+ private static yuri.vnsvault.shared.GodotSaveArchive.Lease saveLease;
  private LaunchPlan plan;
  private DirectPackSession directSession;
  private LaunchHistory history;
@@ -110,6 +111,8 @@ public class PlayActivity extends FragmentActivity implements GodotHost {
     (pid,start)->AndroidExitLookup.lookup(this,pid,start));}catch(IOException|RuntimeException ignored){}
   checkpoint("ACTIVITY");record("SPINE43_BUILD");record("NETWORK_PERMISSION_ENABLED");
   try{
+   saveLease=yuri.vnsvault.shared.GodotSaveArchive.acquire(getFilesDir(),i.getStringExtra("game_id"));
+   yuri.vnsvault.shared.GodotSaveArchive.recoverIfPresent(getFilesDir(),i.getStringExtra("game_id"));
    if(direct){
     checkpoint("VALIDATE_DIRECT");
     plan=LaunchPlan.openDirect(getFilesDir(),DirectLaunchInput.parse(i));

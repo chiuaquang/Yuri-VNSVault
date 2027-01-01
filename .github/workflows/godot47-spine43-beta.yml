@@ -1,7 +1,7 @@
 name: Verify Godot 4.7.2 Internet runtime controls and actual FPS
 on:
   push:
-    branches: [candidate/v0.2.74-godot47-net-controls-v7]
+    branches: [candidate/v0.2.74-godot47-net-combined-v7]
   workflow_dispatch:
 permissions:
   contents: read
@@ -15,6 +15,12 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Verify bounded Godot save roundtrip/restore safety and lease
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/godot-save-test"
+          javac -encoding UTF-8 -d "$RUNNER_TEMP/godot-save-test" shared/src/main/java/yuri/vnsvault/shared/GodotSaveArchive.java tests/GodotSaveArchiveTest.java
+          java -cp "$RUNNER_TEMP/godot-save-test" GodotSaveArchiveTest
       - name: Test bounded metadata validator
         run: |
           set -euo pipefail
@@ -215,6 +221,8 @@ jobs:
           blocks=re.findall(r'(?m)^[ \t]+E: provider[^\n]*\n(?:[ \t]+A:[^\n]*\n)+',open(sys.argv[1]).read())
           direct=next(b for b in blocks if 'yuri.vnsvault.godot47net.direct' in b)
           logs=next(b for b in blocks if 'yuri.vnsvault.godot47net.lastlog' in b)
+          saves=next(b for b in blocks if 'yuri.vnsvault.godot47net.saves' in b)
+          assert 'android:exported' in saves and re.search(r'android:exported.*0xffffffff\b',saves) and 'yuri.vnsvault.permission.GODOT_BRIDGE' in saves
           assert 'android:exported' in direct and re.search(r'android:exported.*0x0\b',direct) and re.search(r'android:process.*:game',direct)
           assert 'android:exported' in logs and re.search(r'android:exported.*0xffffffff\b',logs) and 'yuri.vnsvault.permission.GODOT_BRIDGE' in logs
           activities=re.findall(r'(?m)^[ \t]+E: activity[^\n]*\n(?:[ \t]+A:[^\n]*\n)+',open(sys.argv[1]).read())
@@ -255,7 +263,7 @@ jobs:
           sha256sum "$apk"
       - uses: actions/upload-artifact@v4
         with:
-          name: Yuri-Godot47-Internet-Controls7-v0.2.74-beta-unsigned
+          name: Yuri-Godot47-Internet-Combined7-v0.2.74-beta-unsigned
           path: godot47-plugin/build/outputs/apk/release/*-unsigned.apk
           if-no-files-found: error
           retention-days: 3
