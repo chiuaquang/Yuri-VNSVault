@@ -156,7 +156,7 @@ no_op.set_text(["Reused text before model reply."])
 assert no_op.render()=="Câu dùng lại đã dịch."
 print("PASS received translation on first native render before timer, despite 100 pending history rows; reused dialogue is immediate")
 # The user's reference mod intercepts layout tokens. Yuri uses its own
-# cache-only variant for pre-tokenized Text, preserving all non-text parts.
+# asynchronous variant for pre-tokenized Text, preserving all non-text parts.
 hook._text_token=1
 raw=[(2,"b"),(1,"Only a visible sentence."),(2,"/b"),(4,"image-value")]
 tokenized=Text();tokenized.tokenized=True;tokenized.text=raw
@@ -166,8 +166,11 @@ assert tokenized.render()==[(2,"b"),(1,"Chỉ một câu hiển thị."),(2,"/b"
 assert tokenized.text is raw and not Bridge.requests
 late_token=Text();late_token.tokenized=True;late_token.text=[(1,"Another token."),(2,"w")]
 assert late_token.render()==late_token.text
+assert Bridge.requests==[("normal","Another token.")], "unseen TEXT token is submitted, not its tag"
+Bridge.requests.clear()
 Bridge.translations["Another token."]="Một đoạn chữ khác.";Bridge.version+=1
 assert late_token.render()==[(1,"Một đoạn chữ khác."),(2,"w")] and not Bridge.requests
+assert late_token.text==[(1,"Another token."),(2,"w")], "never mutate the source token list"
 print("PASS pre-tokenized Ren'Py text displays cached result, keeps game tags/displayables untouched")
 
 

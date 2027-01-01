@@ -13,3 +13,13 @@ final class ArchivePasswordRequired extends IOException {
   return false;
  }
 }
+
+/** Header/CRC failure before any extraction output: retrying the input source is safe. */
+final class ArchiveHeaderFailure extends IOException {
+ ArchiveHeaderFailure(String message,Throwable cause){super(message,cause);}
+}
+
+/** CRC or truncated output; a fresh input may help but verification is mandatory. */
+final class ArchiveDataFailure extends IOException {
+ ArchiveDataFailure(String message,Throwable cause){super(message,cause);}
+}

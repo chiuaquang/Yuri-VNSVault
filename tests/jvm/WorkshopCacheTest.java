@@ -40,8 +40,10 @@ public final class WorkshopCacheTest{
   check(!reopened.migrated&&reopened.rejected.contains("Internal comment")&&reopened==WorkshopCache.readCompatible(dir,"game-old","RPG Maker VX Ace","en"),"Reopen reuses filtered migrated catalog and keeps excluded keys");
   File mv=new File(dir,"catalog-v2/mv-old.json");mv.getParentFile().mkdirs();
   Files.write(mv.toPath(),new JSONObject().put("Start game","Map001.json/event 401/0").put("Not a dialogue","Map001.json/event 355/0").put("Face name","Map001.json/event 101/0").put("Speaker name","Map001.json/event 101/4").toString().getBytes("UTF-8"));
-  TranslationCore.Catalog mvCache=WorkshopCache.readCompatible(dir,"mv-old","RPG Maker MV","auto");
-  check(mvCache.context.size()==2&&mvCache.rejected.size()==2,"MV old cache retains visible dialogue/speaker and blocks scripts/face assets");
+  check(WorkshopCache.readCompatible(dir,"mv-old","RPG Maker MV","auto")==null&&mv.isFile(),"Old MV root-only catalog triggers source-aware rescan and stays on disk");
+  TranslationCore.Catalog mvCache=WorkshopCache.readCatalog(mv);
+  check(mvCache.context.size()==2&&mvCache.rejected.size()==2,"MV legacy cache parser still blocks scripts/face assets");
+  check(!WorkshopCache.catalogFile(dir,"mv-old","RPG Maker MV","auto").equals(WorkshopCache.catalogFile(dir,"mv-old","RPG Maker MV","en")),"MV cache is scoped to source language");
   File renOld=new File(dir,"catalog-v5/ren-en.json");renOld.getParentFile().mkdirs();
   Files.write(renOld.toPath(),new JSONObject().put("Truncated phrase","tl/english/script.rpy:9").toString().getBytes("UTF-8"));
   File renDict=TranslationLanguage.dictionary(dir,"ren","en","vi");ManualDictionary.update(renDict,"Previously translated phrase","Câu đã dịch");
@@ -60,7 +62,27 @@ public final class WorkshopCacheTest{
   WorkshopPage.Result page=WorkshopPage.build(c,dict,"",999999,true,(x,y)->true);
   check(page.rows.size()==4&&page.page==5000&&page.done==80000&&page.total==100003,"100k rows: bounded final page, preserved translated count");
   WorkshopPage.Result search=WorkshopPage.build(c,dict,"Câu đã dịch 79999",0,true,(x,y)->true);
-  check(search.matches==1&&search.rows.get(0).equals("Dialogue number 79999"),"Search includes translation; no full result list");
+  check(search.matches==1&&search.rows.get(0).equals("Dialogue number 79999"),"Search includes translation without rescanning on later pages");
+  // Navigation reuses references into an immutable key index, not a fresh
+  // 100k-entry scan. Also reuse the validated source across search/refresh.
+  java.util.concurrent.atomic.AtomicInteger inspected=new java.util.concurrent.atomic.AtomicInteger();
+  java.util.function.BiPredicate<String,String> counted=(x,y)->{inspected.incrementAndGet();return true;};
+  WorkshopPage.SourceIndex approved=WorkshopPage.source(c,counted);
+  WorkshopPage.Index index=WorkshopPage.index(approved,c,dict,"",true,counted,Collections.emptySet(),false);
+  int afterIndex=inspected.get();long started=System.nanoTime();
+  for(int i=0;i<10000;i++){int requested=i%5001;WorkshopPage.Result visible=index.page(requested);if(visible.page!=requested||visible.rows.size()!=(requested==5000?4:20))throw new AssertionError("wrong indexed page");}
+  long elapsed=System.nanoTime()-started;
+  check(inspected.get()==afterIndex&&afterIndex==100004,"10k cached page changes across 100k rows, zero source rescans");
+  System.out.printf(java.util.Locale.ROOT,"BENCH cached page slices 10000: %.3f ms%n",elapsed/1e6);
+  check(index.page(-1).page==0&&index.page(Integer.MAX_VALUE).rows.size()==4,"Index clamps page bounds");
+  long flipStarted=System.nanoTime();for(int i=0;i<10000;i++){WorkshopPage.Index visible=index.select(i%2==0);if(visible.matches!=(i%2==0?20003:100004))throw new AssertionError("incorrect filter index");}
+  check(inspected.get()==afterIndex&&index.select(true).page(0).rows.get(0).equals("Dialogue number 80000"),"10k missing-only filter toggles: correct results and zero source rescans");
+  System.out.printf(java.util.Locale.ROOT,"BENCH cached filter toggles 10000: %.3f ms%n",(System.nanoTime()-flipStarted)/1e6);
+  WorkshopPage.Index searchIndex=WorkshopPage.index(approved,c,dict,"Câu đã dịch 79999",true,counted,Collections.emptySet(),false);
+  check(searchIndex.page(0).rows.equals(Collections.singletonList("Dialogue number 79999"))&&inspected.get()==afterIndex+1,"Search refresh reuses approved catalog and checks only dictionary-only entries");
+  dict.put("Dialogue number 80000","Câu đã dịch mới");
+  WorkshopPage.Index refreshedIndex=WorkshopPage.index(approved,c,dict,"",true,counted,Collections.emptySet(),true);
+  check(refreshedIndex.done==80001&&refreshedIndex.page(0).rows.get(0).equals("Dialogue number 80001"),"Updated dictionary refreshes missing-only index without stale rows");
   // Reproduce the two different counts seen in a completed 19k-row MV job.
   LinkedHashMap<String,String> gameRows=new LinkedHashMap<>(),savedRows=new LinkedHashMap<>();
   Set<String> excluded=new HashSet<>();
@@ -80,6 +102,8 @@ public final class WorkshopCacheTest{
   gameRows.put("New missing dialogue","Map002.json");gameRows.put("100 + textSize * 10","Plugin");
   WorkshopPage.Result next=WorkshopPage.build(gameRows,savedRows,"",0,false,(x,y)->!x.startsWith("100 +"),restored);
   check(next.total-next.done==1&&next.excluded==44&&WorkshopPage.percent(next.done,next.total,next.excluded)<100,"New missing text stays pending; technical formula never counted or translated");
+  WorkshopPage.Result missing=WorkshopPage.build(gameRows,savedRows,"",0,true,(x,y)->!x.startsWith("100 +"),restored,true);
+  check(missing.matches==1&&missing.rows.equals(Collections.singletonList("New missing dialogue"))&&missing.done==next.done&&missing.total==next.total,"Missing-only filter excludes saved and foreign rows without changing progress");
   WorkshopPage.Result allSkipped=WorkshopPage.build(Collections.singletonMap("Foreign text","Map"),Collections.emptyMap(),"",0,false,(x,y)->true,Collections.singleton("Foreign text"));
   check(allSkipped.total==0&&allSkipped.done==0&&allSkipped.excluded==1&&WorkshopPage.percent(0,0,1)==100&&WorkshopPage.percent(0,0,0)==0,"Entirely foreign catalog reports no eligible rows; empty scan stays zero");
 

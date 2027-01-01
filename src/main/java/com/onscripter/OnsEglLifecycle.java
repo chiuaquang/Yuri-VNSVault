@@ -13,6 +13,8 @@ final class OnsEglLifecycle {
  private final Driver driver;
  private boolean context,window;
  OnsEglLifecycle(Driver driver){this.driver=driver;}
+ /** Called with the renderer monitor held, including the event queue. */
+ static boolean shouldAwaitSignal(boolean blocked,boolean done,boolean queued){return blocked&&!done&&!queued;}
  boolean hasContext(){return context;}
  boolean ready(){return context&&window;}
  boolean bind(boolean available,boolean changed){

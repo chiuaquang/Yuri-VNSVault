@@ -69,15 +69,22 @@
         }
         function safePair(src,dst) {
             if(!safeText(src)||typeof dst!=='string'||!dst.trim()||dst.length>16384||hasFormulaLine(dst))return false;
-            return JSON.stringify(src.match(SAFE_TOKEN)||[])===JSON.stringify(dst.match(SAFE_TOKEN)||[]) &&
-                JSON.stringify(src.match(/\r\n|\r|\n/g)||[])===JSON.stringify(dst.match(/\r\n|\r|\n/g)||[]);
+            if(JSON.stringify(src.match(/\r\n|\r|\n/g)||[])!==JSON.stringify(dst.match(/\r\n|\r|\n/g)||[]))return false;
+            var a=src.match(SAFE_TOKEN)||[],b=dst.match(SAFE_TOKEN)||[],positional=function(t){return /^%[1-9][0-9]*$/.test(t);};
+            if(!a.some(positional)&&!b.some(positional))return JSON.stringify(a)===JSON.stringify(b);
+            // RPG Maker format() resolves explicit %n by argument identity.
+            // Preserve anonymous/escaped controls and line breaks as barriers.
+            var layout=new RegExp(SAFE_TOKEN.source+'|\\r\\n|\\r|\\n','g');
+            function groups(text){var out=[],run=[];function flush(){run.sort();out=out.concat(run);run=[];}
+                (text.match(layout)||[]).forEach(function(t){if(positional(t))run.push(t);else{flush();out.push(t);}});flush();return out;}
+            return JSON.stringify(groups(src))===JSON.stringify(groups(dst));
         }
         function cleanDictionary(next){
             var clean=Object.create(null);Object.keys(next).forEach(function(key){if(safePair(key,next[key]))clean[key]=next[key];});return clean;
         }
         assist.safeText=safeText;assist.safePair=safePair;
         dictionary=cleanDictionary(dictionary);
-        var dictionarySize=Object.keys(dictionary).length;
+        var dictionarySize=Object.keys(dictionary).length,templateMemo=new Map();
         function indexEntry(key,value) {
             if (typeof value !== 'string') return;
             targets[value] = true;
@@ -87,13 +94,18 @@
                 if(has.call(dictionary,core)&&dictionary[core].replace(/^[ \t]+|[ \t]+$/g,'')!==v||has.call(trimmed,core)&&trimmed[core]!==v)trimmed[core]=null;
                 else trimmed[core]=v;
             }else if(has.call(trimmed,key)&&trimmed[key]!==v)trimmed[key]=null;
-            if (key.indexOf('%') < 0 || !/%\d+/.test(key) || !/%\d+/.test(value)) return;
-            var parts = key.split(/(%\d+)/), names = [], pattern = '^';
+            // RPG Maker and custom localization tables substitute numbered
+            // parameters at runtime. Reuse a saved translation for the expanded
+            // text rather than translating the same template on every value.
+            var placeholder=/(?:%\d+|<value\d*>)/;
+            if(!placeholder.test(key)||!placeholder.test(value))return;
+            var parts=key.split(/(%\d+|<value\d*>)/),names=[],pattern='^';
             // Prevent pathological template regexes from freezing the render
             // thread. Exact dictionary lookups are unaffected.
             if(key.length>512||parts.length>9)return;
+            for(var i=2;i<parts.length-1;i+=2)if(!parts[i])return; // ambiguous adjacent values
             for(var i=0;i<parts.length;i++){
-                if(/^%\d+$/.test(parts[i])){names.push(parts[i]);pattern+='([\\s\\S]+?)';}
+                if(/^(?:%\d+|<value\d*>)$/.test(parts[i])){names.push(parts[i]);pattern+='([\\s\\S]+?)';}
                 else pattern+=parts[i].replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
             }
             try{templates.push({re:new RegExp(pattern+'$'),names:names,target:value,length:key.length,prefix:parts[0],suffix:parts[parts.length-1]});}catch(e){}
@@ -101,7 +113,7 @@
         function reindex() {
             targets=Object.create(null);trimmed=Object.create(null);templates=[];
             Object.keys(dictionary).forEach(function(key){indexEntry(key,dictionary[key]);});
-            templates.sort(function(a,b){return b.length-a.length;});
+            templates.sort(function(a,b){return b.length-a.length;});templateMemo.clear();
         }
         reindex();
 
@@ -232,21 +244,28 @@
             var compact=false;
             Object.keys(missing).forEach(function(text){if(has.call(dictionary,text)||targets[text]){delete missing[text];compact=true;dirty=true;}});
             if(compact){var kept=[];for(var i=missingHead;i<missingOrder.length;i++)if(missing[missingOrder[i]])kept.push(missingOrder[i]);missingOrder=kept;missingHead=0;}
-            lookupMemo.clear();
+            lookupMemo.clear();templateMemo.clear();
             if(refresh&&assist.translationReady)refreshLoaded();
             if(window.__YuriLive&&window.__YuriLive.dictionaryChanged)window.__YuriLive.dictionaryChanged();
         }
 
         function fromTemplate(text) {
+            if(templateMemo.has(text))return templateMemo.get(text);
+            function memo(value){if(text.length<=512){templateMemo.set(text,value);if(templateMemo.size>512)templateMemo.delete(templateMemo.keys().next().value);}return value;}
             for (var i = 0; i < templates.length; i++) {
                 var template=templates[i];if(template.prefix&&!text.startsWith(template.prefix)||template.suffix&&!text.endsWith(template.suffix))continue;var match=template.re.exec(text);
                 if (!match) continue;
-                return template.target.replace(/%(\d+)/g, function (whole, number) {
-                    var slot = template.names.indexOf('%' + number);
-                    return slot >= 0 ? match[slot + 1] : whole;
-                });
+                // Repeated placeholders represent one value; reject a match
+                // where that position differs instead of inventing a value.
+                var values=Object.create(null),valid=true;
+                function slotName(name){return name==='<value>'?'<value1>':name;}
+                template.names.forEach(function(name,n){var slot=slotName(name),actual=match[n+1];if(has.call(values,slot)&&values[slot]!==actual)valid=false;else values[slot]=actual;});
+                if(!valid)continue;
+                return memo(template.target.replace(/%\d+|<value\d*>/g,function(whole){
+                    var slot=slotName(whole);return has.call(values,slot)?values[slot]:whole;
+                }));
             }
-            return null;
+            return memo(null);
         }
 
         function exactStored(text) {
@@ -391,7 +410,7 @@
             if(displayMode===mode)return;
             displayMode = mode;
             if(assist.translationReady)refreshLoaded();
-            if(mode==='translated'&&window.__YuriLive&&window.__YuriLive.dictionaryChanged)window.__YuriLive.dictionaryChanged();
+            if(window.__YuriLive&&window.__YuriLive.dictionaryChanged)window.__YuriLive.dictionaryChanged();
             showModeToast(mode);
         }
 
@@ -417,7 +436,7 @@
         assist.replaceDictionary = function (next) { if (next && !Array.isArray(next) && typeof next === "object") addDictionary(next); };
         assist.dictionaryCount = function () { return dictionarySize; };
         assist.exactText = exactStored;
-        assist.knownText = function(text) { var saved=exactStored(text);if(saved!==null)return saved;if(targets[text]||typeof text==='string'&&targets[text.replace(/^[ \t]+|[ \t]+$/g,'')])return text;return null; };
+        assist.knownText = function(text) { var saved=exactStored(text);if(saved!==null)return saved;if(targets[text]||typeof text==='string'&&targets[text.replace(/^[ \t]+|[ \t]+$/g,'')])return text;return templates.length&&typeof text==='string'&&text.length<=4096&&safeText(text)?fromTemplate(text):null; };
         assist.mergeDictionary = function(next) { if(!next||Array.isArray(next)||typeof next!=="object")return;addDictionary(next,false); };
         assist.flushMissing = function () { if(window.TsumigeyaIOSBridge) window.TsumigeyaIOSBridge.syncMissing(Object.keys(missing)); };
         assist.wrapText = wrapText;
@@ -446,7 +465,54 @@
             ['$dataActors','$dataClasses','$dataSkills','$dataItems','$dataWeapons','$dataArmors','$dataEnemies','$dataStates','$dataSystem','$dataMapInfos','$dataMap','$dataCommonEvents','$dataTroops'].forEach(function(name){if(window[name])database(window[name]);});
         }
         var fields = ['name', 'nickname', 'profile', 'description', 'message1', 'message2', 'message3', 'message4'];
+        function nativeSparseLocalization() {
+            var l=window.L10nMV;
+            // L10nMV merges a positional string/choice overlay after stock
+            // onLoad. Mutating the Japanese event list before that merge
+            // changes slot consumption; retaining old source metadata also
+            // overwrites the active language. Leave its data entirely raw and
+            // resolve the dictionary at the existing visible render hooks.
+            return !!(l&&typeof l.LoadL10nDataFile==='function'&&typeof l.ApplyToEventList==='function'&&
+                typeof l.MergeCommonEventsData==='function'&&typeof l.MergeMapEventsData==='function');
+        }
+        function protectSparseOverlay() {
+            if(!nativeSparseLocalization())return;
+            var l=window.L10nMV,code=l.EventCode,status=l.ApplyStatus;
+            // The native positional merger can write undefined or an array
+            // into a dialogue row when a source language pack has fewer
+            // strings than its current event page. Check the exact native
+            // command/return contract, then reject the whole mismatched page
+            // before any native mutation. Keep its original language text;
+            // L10nMV still decides whether to warn or fail in strict mode.
+            if(!code||code.Dialog!==401||code.ScrollText!==405||code.Choice!==102||code.ChoiceWhen!==402||
+               !status||status.OK!==0||status.StringsNotValid!==1||status.EventsNotValid!==2||status.CountNotMatch!==3)return;
+            hook(l,'ApplyToEventList',function(original){return function(overlay,list){
+                if(!Array.isArray(overlay)||!overlay.length)return status.StringsNotValid;
+                if(!Array.isArray(list)||!list.length)return status.EventsNotValid;
+                var slot=0;
+                for(var i=0;i<list.length;i++){
+                    var cmd=list[i],p=cmd&&cmd.parameters;
+                    if(!cmd||[code.Dialog,code.ScrollText,code.Choice].indexOf(cmd.code)<0)continue;
+                    if(!Array.isArray(p)||!p.length)return status.EventsNotValid;
+                    if(cmd.code===code.Dialog||cmd.code===code.ScrollText){
+                        if(typeof p[0]!=='string')return status.EventsNotValid;
+                        if(!p[0])continue;
+                        if(slot>=overlay.length)return status.CountNotMatch;
+                        if(typeof overlay[slot]!=='string')return status.StringsNotValid;
+                    }else{
+                        if(!Array.isArray(p[0])||!p[0].every(function(t){return typeof t==='string';}))return status.EventsNotValid;
+                        if(slot>=overlay.length)return status.CountNotMatch;
+                        var c=overlay[slot];
+                        if(!Array.isArray(c)||!c.every(function(t){return typeof t==='string';}))return status.StringsNotValid;
+                        if(c.length!==p[0].length)return status.CountNotMatch;
+                    }
+                    slot++;
+                }
+                return slot===overlay.length?original.apply(this,arguments):status.CountNotMatch;
+            };});
+        }
         function database(object) {
+            if(nativeSparseLocalization())return;
             captureSuppressed++;
             try { translateDatabase(object); } finally { captureSuppressed--; }
         }
@@ -491,6 +557,9 @@
                         lines.push(list[i]._yuriOriginalText);
                         i++;
                     }
+                    // A malformed/custom 401/405 parameter is not text.
+                    // Always advance even if the first row is non-string.
+                    if(i===start){i++;continue;}
                     var merged = lines.join('\n');
                     if (displayMode !== 'original' && has.call(dictionary, merged) && typeof dictionary[merged] === 'string') {
                         var translatedBlock = displayMode === 'bilingual' && dictionary[merged] !== merged
@@ -560,6 +629,7 @@
         }
         function install() {
             if (!window.DataManager || !window.Bitmap || !window.Window_Base) return false;
+            protectSparseOverlay();
             // Apply the live selected face to native render AND measurement,
             // preserving all game-supplied fallback fonts, bold/italic state.
             hook(Bitmap.prototype, '_makeFontNameText', function (original) { return function () {

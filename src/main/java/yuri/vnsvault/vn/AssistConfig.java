@@ -75,7 +75,8 @@ final class AssistConfig {
    if(!rows.isEmpty()&&!local.exists())yuri.vnsvault.shared.TranslationStorage.write(local,new JSONObject(rows).toString());
   }catch(Exception ignored){}
  }
- static File mvPatchDirectory(Context c,Game g)throws IOException{File dir=backupFile(c,g).getParentFile();return RenpyLocalization.safe(dir,new File(dir,"patch-"+source(c,g)+"-"+target(c,g)));}
+ static File mvPatchDirectory(Context c,Game g)throws IOException{return mvPatchDirectory(c,g,source(c,g),target(c,g));}
+ static File mvPatchDirectory(Context c,Game g,String from,String to)throws IOException{File dir=(adjacentGame(g)?adjacentFile(g,from,to):yuri.vnsvault.shared.TranslationStorage.download(downloads(),g.title,g.id,from,to)).getParentFile();return RenpyLocalization.safe(dir,new File(dir,"patch-"+from+"-"+to+(TranslationCore.hasMvLocalization(g,from)?"-localized":"")));}
  static void scheduleRgss(Context c,Game g,java.util.Map<String,String> dict){if(!Game.rgss(g.engine))return;try{String from=source(c,g),to=target(c,g);File legacy=adjacentFile(g,from,to),working=TranslationLanguage.dictionary(c.getFilesDir(),g.id,from,to);RgssPatchWriter.request(g,mvPatchDirectory(c,g),dict,"en".equals(from),()->removeMigratedRgssJson(working,legacy));}catch(Exception ignored){}}
  // Old public dictionaries are retired only after native export succeeded
  // and every original entry is verified in the private working dictionary.
@@ -88,20 +89,22 @@ final class AssistConfig {
    return stamp==legacy.lastModified()&&length==legacy.length()&&old.equals(TranslationCore.read(legacy))&&legacy.delete();
   }catch(Exception ignored){return false;}}
  }
- static boolean nativeScenario(Game g){return "TyranoScript".equals(g.engine)||"RPG Maker 2000/2003".equals(g.engine);}
+ static boolean nativeScenario(Game g){return "TyranoScript".equals(g.engine)||"RPG Maker 2000/2003".equals(g.engine)||"NScripter".equals(g.engine);}
  static File downloads(){try{return android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS);}catch(RuntimeException e){return null;}}
  static void requestNativePatch(Game g,File dictionary,String from,String to,File downloads){
   if("TyranoScript".equals(g.engine))TyranoPatchWriter.request(g,dictionary,from,to,downloads);
   else if("RPG Maker 2000/2003".equals(g.engine))EasyRpgPatchWriter.request(g,dictionary,from,to,downloads);
+  else if("NScripter".equals(g.engine))OnsPatchWriter.request(g,dictionary,from,to,downloads);
  }
  static File writeNativePatch(Game g,File dictionary,String from,String to,File downloads)throws Exception{
   if("TyranoScript".equals(g.engine))return TyranoPatchWriter.writeNow(g,dictionary,from,to,downloads);
   if("RPG Maker 2000/2003".equals(g.engine))return EasyRpgPatchWriter.writeNow(g,dictionary,from,to,downloads);
+  if("NScripter".equals(g.engine))return OnsPatchWriter.writeNow(g,dictionary,from,to,downloads);
   throw new IOException("Engine không hỗ trợ xuất file bản dịch này");
  }
  static void scheduleMv(Context c,Game g,java.util.Map<String,String> dict){
   if(nativeScenario(g)){String from=source(c,g),to=target(c,g);requestNativePatch(g,TranslationLanguage.dictionary(c.getFilesDir(),g.id,from,to),from,to,downloads());return;}
-  if(Game.rgss(g.engine)){scheduleRgss(c,g,dict);return;}if(!g.engine.startsWith("RPG Maker M"))return;try{MvPatchWriter.request(g,mvPatchDirectory(c,g),dict);}catch(Exception ignored){}
+  if(Game.rgss(g.engine)){scheduleRgss(c,g,dict);return;}if(!g.engine.startsWith("RPG Maker M"))return;try{MvPatchWriter.request(g,mvPatchDirectory(c,g),dict,source(c,g));}catch(Exception ignored){}
  }
  static void restoreVisible(Context c,Game g){restoreForLaunch(c,g,source(c,g),target(c,g));}
  static void restoreForLaunch(Context c,Game g,String source,String target){

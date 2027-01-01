@@ -25,6 +25,7 @@ public class GameTextSafetyTest {
         for(String code:rubyCode)if(TranslationCore.useful(code))throw new AssertionError("Ruby or mixed script accepted: "+code);
         ok(true,"Reject Ruby commands and embedded executable lines, not only JavaScript");
         ok(TranslationCore.useful("If you have time, help me.")&&TranslationCore.useful("Return to the village.")&&TranslationCore.useful("End")&&TranslationCore.useful("End of story."),"Keep ordinary conditional dialogue and menu labels");
+        ok(TranslationCore.valid("Open [[지도] now.", "Mở [[Bản đồ] ngay.")&&!TranslationCore.valid("Open [[지도] now.","Mở [지도] ngay.")&&!TranslationCore.valid("Hello [name]","Xin chào [[name]"),"Preserve RenPy literal bracket escape, translate visible label, reject lost or introduced escape");
         ok(!TranslationCore.valid("Hello there","return true"),"Reject code-shaped model output before dictionary or export");
         String[] accepted={"Let me go.","Hello world","Yes","No","Well-being","Open the door, please.","Open Map003 now","Hi [player_name]","Use \\C[27] red text","Find the entrance to 【T01】 B1F."};
         for(int i=0;i<accepted.length;i++)if(!TranslationCore.useful(accepted[i]))throw new AssertionError("Natural dialogue rejected at index "+i);
@@ -38,6 +39,35 @@ public class GameTextSafetyTest {
         ok(!TranslationCore.valid(easyTerm,"%S gây %V sát thương lên %O."),"EasyRPG rejects a missing native format token");
         String easyMasked=ProtectedTranslation.mask(Collections.singletonList(easyTerm)).inputs.get(0);
         ok(!easyMasked.contains("%S")&&!easyMasked.contains("%V")&&!easyMasked.contains("%U")&&!easyMasked.contains("%O"),"No native EasyRPG format token sent to model");
+        String drain="Stole %3 of %1's %2!",drainVi="Đã lấy %3 %2 của %1!";
+        ok(TranslationCore.valid(drain,drainVi)&&yuri.vnsvault.shared.ManualTranslation.valid(drain,drainVi),"RPG Maker numbered arguments may reorder naturally by identity");
+        ok(!TranslationCore.valid(drain,"Đã lấy %3 %2 của %2!")&&!TranslationCore.valid(drain,"Đã lấy %3 của %1!")&&!TranslationCore.valid(drain,"Đã lấy %3 %2 của %4!"),"Reject duplicate, missing or changed numbered argument");
+        ok(!TranslationCore.valid("First %1\nSecond %2","Đầu %2\nSau %1")&&!TranslationCore.valid("First %1 \\C[2] second %2","Đầu %2 \\C[2] sau %1")&&!TranslationCore.valid("First %1 %s %2","Đầu %2 %s %1"),"Numbered arguments cannot cross newline, escape or anonymous argument barriers");
+        ok(!TranslationCore.valid("First %1\nSecond","Đầu\nSau %1")&&!TranslationCore.valid("First %1 %01","Đầu %01 %1"),"Cannot move one numbered token across a line, or move ambiguous leading-zero code");
+        ProtectedTranslation.Batch drainMask=ProtectedTranslation.mask(Collections.singletonList(drain));
+        String expectedMask="Stole ⟦YURI_PH0_0_P3⟧ of ⟦YURI_PH0_1_P1⟧'s ⟦YURI_PH0_2_P2⟧!";
+        ok(drainMask.inputs.get(0).equals(expectedMask),"Model receives tagged positional identities, never raw engine format tokens");
+        String drainResponse="Đã lấy ⟦YURI_PH0_0_P3⟧ ⟦YURI_PH0_2_P2⟧ của ⟦YURI_PH0_1_P1⟧!";
+        ok(drainMask.restore(Collections.singletonList(drainResponse)).get(0).equals(drainVi),"Masked provider result restores correct reordered MV argument identities");
+        ok(drainMask.restore(Collections.singletonList(drainResponse.replace("_P2","_P1"))).get(0).isEmpty()&&drainMask.restore(Collections.singletonList(drainResponse.replace("0_2_P2","1_2_P2"))).get(0).isEmpty(),"Reject falsified marker identity and foreign-row marker");
+        ProtectedTranslation.Batch blocked=ProtectedTranslation.mask(Collections.singletonList("First value %1\nSecond value %2"));
+        ok(blocked.restore(Collections.singletonList("A ⟦YURI_PH0_2_P2⟧⟦YURI_PH0_1⟧B ⟦YURI_PH0_0_P1⟧")).get(0).isEmpty(),"Masked numbered markers cannot cross newline boundary");
+        ProtectedTranslation.Batch controls=ProtectedTranslation.mask(Collections.singletonList("First value %1 \\C[2] second value %2"));
+        ok(controls.restore(Collections.singletonList("A ⟦YURI_PH0_2_P2⟧ ⟦YURI_PH0_1⟧ B ⟦YURI_PH0_0_P1⟧")).get(0).isEmpty(),"Masked numbered markers cannot cross control boundary");
+        String dynamic="<value1> points distributed\nto everyone.";
+        String dynamicResult="Đã chia <value1> điểm\ncho mọi người.";
+        ProtectedTranslation.Batch dynamicMask=ProtectedTranslation.mask(Collections.singletonList(dynamic));
+        ok(!dynamicMask.inputs.get(0).contains("<value1>")&&!dynamicMask.inputs.get(0).contains("\n"),"DText numeric template and newline are masked before provider");
+        String dynamicResponse="Đã chia ⟦YURI_PH0_0⟧ điểm⟦YURI_PH0_1⟧cho mọi người.";
+        ok(dynamicMask.restore(Collections.singletonList(dynamicResponse)).get(0).equals(dynamicResult)&&TranslationCore.valid(dynamic,dynamicResult),"DText provider restore preserves numeric template and exact multiline layout");
+        ok(!TranslationCore.valid(dynamic,dynamicResult.replace("<value1>","<value2>"))&&dynamicMask.restore(Collections.singletonList(dynamicResponse.replace("⟦YURI_PH0_0⟧",""))).get(0).isEmpty(),"DText rejects lost or changed numeric placeholder");
+        // Real failure shape: a numeric limit and translated words are
+        // immediately followed by bracketed RPG Maker escapes.
+        String adjacent="\\c[2]Score: \\v[6]/100\\c[0] • Wins: \\v[8]Time(s)\\c[0]";
+        String adjacentVi="\\c[2]Điểm: \\v[6]/100\\c[0] • Thắng: \\v[8]lần\\c[0]";
+        ok(TranslationCore.valid(adjacent,adjacentVi),"Adjacent variable/color escapes no longer misdetected as Windows paths");
+        ok(!TranslationCore.valid(adjacent,adjacentVi.replace("/100","/999")),"Numeric limit beside variable remains protected");
+        ok(TranslationCore.valid("Open C:\\Game\\data.json now","Mở C:\\Game\\data.json ngay")&&!TranslationCore.valid("Open C:\\Game\\data.json now","Mở C:\\Other\\data.json ngay"),"Real Windows file path remains protected");
         String source="Find 【T01】 B1F, [player_name].\\C[27]\r\nThen open img/pictures/door.png.";
         String translated="Tìm 【T01】 B1F, [player_name].\\C[27]\r\nSau đó mở img/pictures/door.png.";
         ok(TranslationCore.valid(source,translated),"Preserve map marker, floor, actor variable, control code, file path and exact newline");
@@ -53,6 +83,11 @@ public class GameTextSafetyTest {
         String span=ProtectedTranslation.translate(source,part->{for(String code:TranslationCore.codes(source))if(part.contains(code))throw new AssertionError("Real token sent");return part.toUpperCase(Locale.ROOT);});
         ok(TranslationCore.valid(source,span),"Span fallback never sends actual game code and preserves layout");
         File tmp=Files.createTempDirectory("yuri-filter-fixture").toFile();
+        File drainDictionary=new File(tmp,"drain.json");ManualDictionary.update(drainDictionary,drain,drainVi);
+        ok(drainVi.equals(ManualDictionary.read(drainDictionary).get(drain)),"Reviewed reordered format round-trips through the real dictionary");
+        JSONObject drainTable=new JSONObject().put("terms",new JSONObject().put("messages",new JSONObject().put("enemyDrain",drain)));
+        TranslationCore.visitMv(new File(tmp,"www/lang/en/System.json"),drainTable,"en",(t,c)->drainVi);
+        ok(drainVi.equals(drainTable.getJSONObject("terms").getJSONObject("messages").getString("enemyDrain")),"L10n native System.json visitor accepts reordered safe battle format");
         try{
             File mv=new File(tmp,"MV");write(new File(mv,"index.html"),"<html></html>");write(new File(mv,"js/rmmz_core.js"),"// fixture");
             write(new File(mv,"data/MapInfos.json"),new JSONArray().put(JSONObject.NULL).put(new JSONObject().put("name","Castle Entrance")).toString());

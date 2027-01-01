@@ -5,3 +5,4 @@ include ':mkxp-runtime'
 include ':renpy-plugin'
 
 include ':easyrpg-runtime'
+include ':wolf-runtime'

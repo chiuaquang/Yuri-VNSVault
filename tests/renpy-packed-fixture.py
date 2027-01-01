@@ -58,7 +58,7 @@ archive(game/"archive.rpa",{
  "screens/inventory.rpyc":rpyc([screen("screens/inventory.rpy",39,"Open inventory now."),node("Say",what="Dialogue after a custom screen.")],2),
  "screens/menu.rpyc":rpyc([screen("screens/menu.rpy",51,"Change the settings.")],4),
  "chapters/source.rpy":b'label scene:\n    "Archived source dialogue."\n',
- "tl/french/scene.rpyc":rpyc([node("Translate",language="french",block=[node("Say",what="Bonjour tout le monde.")]),node("TranslateString",language="french",old="The garden is open.",new="Le jardin est ouvert."),screen("tl/french/scene.rpy",63,"Afficher le menu.")],4),
+ "tl/french/scene.rpyc":rpyc([node("Translate",language="french",identifier="same_id_conflict",block=[node("Say",what="Bonjour tout le monde.",who="hero",interact=True)]),node("TranslateString",language="french",old="The garden is open.",new="Le jardin est ouvert."),screen("tl/french/scene.rpy",63,"Afficher le menu.")],4),
  "tl/japanese/scene.rpyc":rpyc([node("TranslateSay",language="japanese",what="こんにちは世界！")],2),
  "tl/vietnamese/scene.rpyc":rpyc([node("TranslateSay",language="vietnamese",what="Bản dịch không được trộn.")],2),
  "images/cover.png":b"synthetic image", "../outside.rpy":b'"Outside path must be ignored."'
@@ -70,4 +70,13 @@ archive(game/"archive.rpa",{
 
 # A packed English source introduced after the baseline assertions. This
 # recreates a switch from Auto to an explicitly selected compiled localization.
-(root/"english-switch.fixture").write_bytes(rpyc([node("TranslateString",language="english",old="A hidden original line.",new="The English localized line.")],2))
+(root/"english-switch.fixture").write_bytes(rpyc([
+ node("TranslateString",language="english",old="A hidden original line.",new="The English localized line."),
+ node("TranslateString",language="english",old="이름",new="Name"),
+ node("TranslateString",language="english",old="Rent",new="Rent"),
+ node("TranslateString",language="english",old="internal_flag",new="Internal flag"),
+ node("Translate",language="english",identifier="intro_safe_one",block=[node("Say",what="A saved English dialogue [name].",who="hero",interact=True)]),
+ node("Translate",language="english",identifier="intro_safe_two",block=[node("Say",what="A saved English dialogue [name].",who="hero",interact=True)]),
+ node("Translate",language="english",identifier="same_id_conflict",block=[node("Say",what="Different English dialogue.",who="hero",interact=True)]),
+ node("Translate",language="english",identifier="complex_dialogue",block=[node("Python",code="dangerous_expression()"),node("Say",what="A dialogue with other commands.",who="hero",interact=True)])
+],2))

@@ -33,7 +33,7 @@ final class RgssLivePoll {
  /** Current visible rows may be batched. ML Kit guesses are grouped with a per-row interrupt; online guesses stay small so a newly
   * visible message is not stuck behind a speculative multi-sentence request. */
  static int cap(String provider,boolean visible){
-  if("index".equals(provider)||"ai".equals(provider))return visible?4:1;
+  if("index".equals(provider)||yuri.vnsvault.shared.LiveChoices.ai(provider))return visible?4:1;
   if("mlkit".equals(provider))return visible?4:6;
   return 1;
  }

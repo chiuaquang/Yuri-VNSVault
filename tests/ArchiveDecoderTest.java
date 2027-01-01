@@ -41,6 +41,36 @@ public final class ArchiveDecoderTest {
     File dest=out(work,name+"-plain");ProgressTrace trace=new ProgressTrace();trace.run(()->RarGameImport.extract(new File(fixtures,name),dest,null));trace.known(size(dest),name);
     ok(dest.list()!=null&&dest.list().length>0,name+" ordinary RAR opens without password");
    }
+   // Simulate a provider's broken direct descriptor, with a valid fresh stream.
+   // Deliberately zero the first FILE block header size rather than payload.
+   File goodRar=new File(fixtures,"rar5.rar"),brokenDirect=new File(work,"broken-direct.rar");
+   byte[] archiveBytes=Files.readAllBytes(goodRar.toPath()),corrupt=archiveBytes.clone();
+   corrupt[28]=0;Files.write(brokenDirect.toPath(),corrupt);
+   File recovered=out(work,"rar-stream-recovery");
+   ok(!FilesUtil.trySeekableRar(brokenDirect,recovered,null)&&recovered.list().length==0,"Broken direct RAR header triggers retry before writing");
+   File copied=new File(work,"copied.rar");
+   try(InputStream stream=new FileInputStream(goodRar)){FilesUtil.copyArchive(stream,copied,goodRar.length());}
+   FilesUtil.decodeFile(copied,".rar",recovered,null);
+   ok(size(recovered)==size(new File(work,"rar5.rar-plain")),"Fresh provider stream recovers actual RAR contents");
+   try{FilesUtil.copyArchive(new ByteArrayInputStream(new byte[2]),copied,3);throw new AssertionError("Truncated RAR provider stream accepted");}catch(IOException expected){ok(expected.getMessage().contains("chưa tải đầy đủ"),"Truncated provider stream reports actual byte count");}
+   // The pinned fixture has two 7-byte stored members. Flip the second
+   // member's last byte, leaving both headers and the first output valid.
+   byte[] badPayload=archiveBytes.clone();badPayload[121]^=1;
+   File brokenCrc=new File(work,"broken-crc.rar");Files.write(brokenCrc.toPath(),badPayload);
+   File crcDest=out(work,"rar-crc-recovery");
+   ok(!FilesUtil.trySeekableRar(brokenCrc,crcDest,null)&&crcDest.list().length==0,"CRC failure after output discards attempt before retry");
+   FilesUtil.decodeFile(goodRar,".rar",crcDest,null);
+   ok(size(crcDest)==size(recovered),"Fresh complete RAR after CRC extracts every member");
+   try{FilesUtil.decodeFile(brokenCrc,".rar",out(work,"crc-reject"),null);throw new AssertionError("Bad CRC accepted");}
+   catch(ArchiveDataFailure expected){ok(expected.getMessage().contains("CRC")&&expected.getMessage().contains("FILE2.TXT"),"Bad CRC remains an error and names failed member");}
+   ByteArrayOutputStream validFolder=new ByteArrayOutputStream();
+   FilesUtil.copyFolderFile(new ByteArrayInputStream(new byte[4]),validFolder,4);
+   ok(validFolder.size()==4,"Folder provider exact declared size accepted");
+   try{FilesUtil.copyFolderFile(new ByteArrayInputStream(new byte[2]),new ByteArrayOutputStream(),4);throw new AssertionError("Truncated folder copy accepted");}
+   catch(IOException expected){ok(expected.getMessage().contains("2 / 4"),"Truncated folder copy rejected with byte counts");}
+   try{FilesUtil.copyFolderFile(new ByteArrayInputStream(new byte[5]),new ByteArrayOutputStream(),4);throw new AssertionError("Oversize folder copy accepted");}
+   catch(IOException expected){ok(true,"Oversize folder data rejected");}
+   try{FilesUtil.trySeekableRar(brokenDirect,recovered,null);throw new AssertionError("Unsafe retry over extracted files accepted");}catch(ArchiveHeaderFailure expected){ok(true,"RAR fallback will not retry over nonempty destination");}
    for(String name:new String[]{"rar4-password-junrar.rar","rar5-password-junrar.rar","rar4-encrypted-junrar.rar","rar5-encrypted-junrar.rar"}){
     File rar=new File(fixtures,name);
     password(()->RarGameImport.extract(rar,out(work,name+"-none"),null),false,name+" correctly requests password");
@@ -48,6 +78,11 @@ public final class ArchiveDecoderTest {
     File dest=out(work,name+"-correct");RarGameImport.extract(rar,dest,"junrar".toCharArray());
     ok(new File(dest,"file1.txt").isFile()&&new File(dest,"file1.txt").length()==6,name+" correct password extracts expected file");
    }
+   try{ArchivePath.requireSpace(4294967295L,4607286606L,"giải nén RAR");throw new AssertionError("Insufficient space accepted");}
+   catch(IOException expected){ok(expected.getMessage().contains("4607286606"),"Large RAR disk-space check uses 64-bit sizes");}
+   ArchivePath.requireSpace(0,4607286606L,"giải nén RAR");
+   ArchivePath.requireSpace(4607286606L,4607286606L,"giải nén RAR");
+   ok(true,"Unknown or sufficient available storage does not block RAR");
    File seven=new File(fixtures,"protected.7z");
    password(()->SevenZip.extract(seven,out(work,"7z-no-password"),null),false,"7z AES requires password");
    password(()->SevenZip.extract(seven,out(work,"7z-wrong"),"incorrect".toCharArray()),true,"7z AES rejects wrong password");

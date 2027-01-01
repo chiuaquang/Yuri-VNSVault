@@ -1,4 +1,5 @@
-(function(){'use strict';if(window.TsumigeyaAssist)return;const base='/__yuri_assist__/';const assist=window.TsumigeyaAssist={base:base,errors:[],options:{},version:1};assist.read=function(n){const x=new XMLHttpRequest();x.open('GET',base+n,false);x.send();if(x.status!==200)throw Error('Không thể đọc '+n);return JSON.parse(x.responseText)};
+(function(){'use strict';
+function boot(){if(window.TsumigeyaAssist)return;const base='/__yuri_assist__/';const assist=window.TsumigeyaAssist={base:base,errors:[],options:{},version:1};assist.read=function(n){const x=new XMLHttpRequest();x.open('GET',base+n,false);x.send();if(x.status!==200)throw Error('Không thể đọc '+n);return JSON.parse(x.responseText)};
 function load(n){const x=new XMLHttpRequest();x.open('GET',base+n,false);x.send();if(x.status!==200)throw Error('Không thể tải '+n);const s=document.createElement('script');s.textContent=x.responseText;document.head.appendChild(s)};
 const sent=new Set(),pending=new Set();let captureSending=false;
 function pumpCapture(){
@@ -57,4 +58,9 @@ setInterval(function(){if(refreshing||(assist.options.engine!=='TyranoScript'&&!
  }).catch(()=>{}).finally(()=>refreshing=false);
 },2500);
 try{assist.options=assist.read('config.json');const e=assist.options.engine;if(e==='TyranoScript')load('tyrano-appearance.js');if(assist.options.translation||assist.options.liveTranslation||assist.options.selectedFont||(String(e).startsWith('RPG Maker M')&&assist.options.fontSizeExplicit))assist.enableTranslation(assist.options.translation||assist.options.liveTranslation?assist.options.displayMode||"translated":"original");if(e==='TyranoScript'){if(assist.options.cheats){load('tyrano-cheats.js');load('tyrano-panel.js')}}else if(e==='HTML5'){if(assist.options.cheats){load('web-cheats.js');load('web-panel.js')}}else{if(assist.options.cheats){load('cheats.js');load('panel.js')}}}catch(e){assist.errors.push(String(e));console.warn('[Yuri]',e)}
+}
+// The early head bridge runs these callbacks after all game plugins,
+ // in the registration order (saved dictionary before live translation).
+if(typeof window.__YuriAfterMvPlugins==='function')window.__YuriAfterMvPlugins(boot);
+else boot();
 })();

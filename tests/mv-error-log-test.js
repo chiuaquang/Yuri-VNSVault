@@ -28,6 +28,13 @@ function fixture(id, preexisting) {
     printer.children = [node("TypeError"),node("secret game text and API key")];
     observers[1].callback();
     assert.equal(reports[1], "[Yuri MV/MZ error screen] TypeError: ");
+    printer.children = [node("Error"),node("Uncaught ReferenceError: require is not defined"),node("private game text")];
+    observers[1].callback(); observers[1].callback();
+    assert.equal(reports[2], "[Yuri MV/MZ error screen] ReferenceError: require is not defined");
+    assert.equal(reports.length, 3, "custom printer missing NW.js API logged once");
+    printer.children = [node("Error"),node("Uncaught ReferenceError: require is not defined; private game text")];
+    observers[1].callback();
+    assert.equal(reports[3], "[Yuri MV/MZ error screen] Error: ", "reject non-exact exception detail");
     vm.runInContext(source, context);
     assert.equal(observers.length, 2, "duplicate injections do not add another observer");
 }

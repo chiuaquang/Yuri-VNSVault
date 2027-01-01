@@ -164,7 +164,13 @@ final class OnsScript {
                 }
                 // Only explicit safe text tokens may be converted; preserve every
                 // command, indentation, line ending, label and control delimiter.
-                out.append(part.lead).append(dst).append(part.tail);
+                out.append(part.lead);
+                 // Raw non-ASCII text is recognized as dialogue by its first
+                 // byte. A Latin translation beginning with ASCII must keep
+                 // an explicit dialogue marker, never become a command.
+                 if(runtime==null&&catalog==null&&!dst.equals(part.body)&&part.lead.trim().isEmpty()&&
+                    (dst.charAt(0)<128||Character.UnicodeScript.of(dst.codePointAt(0))==Character.UnicodeScript.LATIN))out.append('`');
+                 out.append(dst).append(part.tail);
             }else{
                 if(line.codePoints().anyMatch(c->c>127))safe=false;
                 out.append(line);

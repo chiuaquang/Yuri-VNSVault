@@ -51,3 +51,6 @@ Yuri does not distribute Cubism Core, SDK sample models, or proprietary binaries
 
 ## Vietnamese fonts (0.2.47)
 - [Noto Sans and Noto Serif](https://github.com/notofonts/noto-fonts), SIL Open Font License 1.1. The font binaries and full OFL license are bundled in `src/main/assets/yuri-fonts/`. Original font names are preserved.
+
+### WOLF RPG (embedded ARM64 experimental)
+- [Tyranor-Next-WOLF](https://github.com/SIRENA-Core/Tyranor-Next-WOLF), host pin `639be51cadbb191398a4e4bd5f307d0479cc084f`, GPL-3.0-or-later; [wolf-core](https://github.com/SIRENA-Core/wolf-core), core pin `486ae3dd4258cf8a25b93f03cd5fa3930853fbab`, Apache-2.0. Original notices and modified corresponding host/core source are under `wolf-runtime/`. LZ4 1.10.0 BSD-2-Clause; nlohmann/json 3.12.0 MIT; Kotlin stdlib Apache-2.0; Android NDK libc++ Apache-2.0 with LLVM exception. CMake dependencies are checksum-pinned. All relevant notices are packaged as APK assets. No original WOLF Editor or game content is included.

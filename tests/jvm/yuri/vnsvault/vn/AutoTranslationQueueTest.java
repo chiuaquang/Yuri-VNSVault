@@ -71,8 +71,47 @@ public final class AutoTranslationQueueTest {
    return Arrays.asList("Xin chào","anh hùng!","Hãy chọn",".").subList(0,inputs.size());
   });
   ok(requests[0]==2&&TranslationCore.valid(protectedSource,spans.get(0))&&spans.get(0).contains("\\C[27]")&&spans.get(0).contains("\r\n"),"Fallback restores exact original control codes and CRLF");
-  List<String> badSegments=ProtectedTranslation.batch(Collections.singletonList(protectedSource),inputs->{if(inputs.size()==1)return Collections.singletonList("Broken");return new ArrayList<>(Collections.nCopies(inputs.size(),"Added [other]"));});
+  List<String> badSegments=ProtectedTranslation.batch(Collections.singletonList(protectedSource),inputs->{return new ArrayList<>(Collections.nCopies(inputs.size(),"Added [other]"));});
   ok(badSegments.get(0).isEmpty(),"Malformed segment result rejects whole sentence instead of saving damaged code");
+  // Reproduce the screenshot's exact 11,259/11,268 count, with an
+  // injected provider that echoes masked English and drops one segment.
+  Store almost=new Store();Control finish=new Control();List<String> catalog=new ArrayList<>();
+  for(int i=0;i<11259;i++){String row="Saved dialogue "+i;catalog.add(row);almost.values.put(row,"Bản dịch "+i);}
+  for(int i=0;i<9;i++)catalog.add("Open the door. \\V["+i+"]\r\nChoose [name].");
+  int[] fallbackCalls={0};
+  r=AutoTranslationQueue.run(catalog,20,source->ProtectedTranslation.batch(source,inputs->{
+   fallbackCalls[0]++;
+   if(inputs.stream().anyMatch(x->x.contains("YURI_PH")))return new ArrayList<>(inputs);
+   ArrayList<String> out=new ArrayList<>();
+   for(String x:inputs)out.add(x.equals("Open the door.")?"Mở cửa.":x.equals("Choose")&&inputs.size()==1?"Chọn":x);
+   return out;
+  },"en","vi"),almost,finish);
+  ok(r.remaining==0&&almost.values.size()==11268&&r.retries==9&&almost.values.get("Saved dialogue 11258").equals("Bản dịch 11258"),"Screenshot-count regression: nine rejected rows repaired, 11259 saved rows untouched");
+  for(String original:catalog.subList(11259,11268))ok(TranslationCore.valid(original,almost.values.get(original))&&almost.values.get(original).contains("Chọn"),"Repair preserves exact newline, variable and natural-language result");
+  // Exact last-row Princess Quest count, with an injected provider that
+  // chooses the natural Vietnamese positional order. No saved row resent.
+  Store last=new Store();Control lastControl=new Control();List<String> lastCatalog=new ArrayList<>();
+  for(int i=0;i<11321;i++){String row="Saved text "+i;lastCatalog.add(row);last.values.put(row,"Đã lưu "+i);}
+  String drain="Stole %3 of %1's %2!",drainVi="Đã lấy %3 %2 của %1!";lastCatalog.add(drain);int[] lastCalls={0};
+  r=AutoTranslationQueue.run(lastCatalog,20,source->ProtectedTranslation.batch(source,inputs->{lastCalls[0]++;throw ProviderFailure.http(401,null);},"en","vi"),last,lastControl);
+  ok(r.remaining==0&&r.retries==0&&lastCalls[0]==0&&last.values.size()==11322&&drainVi.equals(last.values.get(drain))&&"Đã lưu 11320".equals(last.values.get("Saved text 11320")),"Actual last-row HTTP 401 regression: completed without API, previous 11321 rows preserved");
+  ok(ProtectedTranslation.missingStock(lastCatalog,Collections.singletonMap(drain,"Bản thủ công"),"en","vi").isEmpty(),"Stock repair never overwrites a user's translation");
+  ok(ProtectedTranslation.missingStock(lastCatalog,Collections.emptyMap(),"ja","vi").isEmpty(),"Stock repair does not bypass explicit source language");
+  List<String> providerMissing=ProtectedTranslation.batch(Collections.singletonList(drain),inputs->Collections.singletonList("Đã lấy trộm ⟦YURI_PH0_0_P3⟧ của ⟦YURI_PH0_1_P1⟧!"),"en","vi");
+  ok(providerMissing.equals(Collections.singletonList(drainVi)),"Verified stock RPG Maker message is resolved before a relay can drop any ID");
+  ok(ProtectedTranslation.batch(Collections.singletonList(drain),inputs->Collections.singletonList("Đã lấy trộm ⟦YURI_PH0_0_P3⟧ của ⟦YURI_PH0_1_P1⟧!"),"auto","vi").equals(Collections.singletonList(drainVi)),"Auto also recovers recognized English stock template");
+  ok(!ProtectedTranslation.batch(Collections.singletonList(drain),inputs->Collections.singletonList("⟦YURI_PH0_0_P3⟧"),"en","fr").equals(Collections.singletonList(drainVi)),"Vietnamese stock fallback never changes another selected target language");
+  ok(UntranslatedText.suspect("en","vi",drain,drain)&&!UntranslatedText.suspect("en","vi",drain,drainVi),"Exact English battle template echo not counted as completed");
+  ok(!UntranslatedText.suspect("en","vi","HP %1 / %2","HP %1 / %2"),"Ambiguous numeric HUD label may remain unchanged");
+  ok(String.format(Locale.US,"%.1f%%",WorkshopPage.percent(11321,11322,0)).equals("99.9%")&&WorkshopPage.percent(11322,11322,0)==100,"Workshop and notification never show 100.0% with one row pending");
+  String longRow=String.join("\r\n",Collections.nCopies(18,"Open the door."));
+  List<String> longAnswer=ProtectedTranslation.batch(Collections.singletonList(longRow),inputs->{
+   if(inputs.get(0).contains("YURI_PH"))return Collections.singletonList("Lost markers");
+   return new ArrayList<>(Collections.nCopies(inputs.size(),"Mở cửa."));
+  },"en","vi");
+  ok(TranslationCore.valid(longRow,longAnswer.get(0))&&longAnswer.get(0).equals(String.join("\r\n",Collections.nCopies(18,"Mở cửa."))),"More than twelve formatted spans repaired in bounded groups");
+  List<String> cannotRepair=ProtectedTranslation.batch(Collections.singletonList("Choose [name]."),inputs->new ArrayList<>(inputs),"en","vi");
+  ok(cannotRepair.get(0).isEmpty(),"Persistent untranslated response remains missing, not fake completion");
   JSONObject partial=new JSONObject().put("choices",new JSONArray().put(new JSONObject().put("message",new JSONObject().put("content",new JSONObject().put("2","Last").put("0","First").toString()))));
   ok(IndexTranslate.parse(partial.toString(),3).equals(Arrays.asList("First","","Last")),"Exact Index response IDs salvage valid rows without shifting missing row");
   boolean hardFallback=false;try{ProtectedTranslation.batch(Collections.singletonList(protectedSource),inputs->{throw ProviderFailure.http(401,null);});}catch(ProviderFailure ex){hardFallback=ex.stop;}

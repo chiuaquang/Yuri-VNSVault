@@ -77,6 +77,15 @@ public class PythonSDLActivity extends SDLActivity {
      */
     public StoreInterface mStore = null;
 
+    private File customLoaderPrivate;
+    // A game-supplied loader may create symlinks in its own session. Never
+    // follow them while deleting that isolated session.
+    static void deleteLoaderSession(File f){
+        if(!java.nio.file.Files.isSymbolicLink(f.toPath())&&f.isDirectory()){
+            File[] children=f.listFiles();if(children!=null)for(File c:children)deleteLoaderSession(c);
+        }
+        f.delete();
+    }
     public String mGamePath = "";
     public String mGameName = "";
     public String mEnginePath = "";
@@ -281,7 +290,31 @@ public class PythonSDLActivity extends SDLActivity {
         }
 
         File privateDir = new File(mEnginePath, "private");
-        unpackData(mEnginePath + "/private.mp3", privateDir);
+        String customDigest=getIntent().getStringExtra("ORIGINAL_LOADER_DIGEST");
+        if(customDigest!=null&&!customDigest.isEmpty()){
+            // Never alter the cached/shared stock runtime. The native Ren'Py
+            // process loads the exact original source only in this session.
+            try{
+                File cache=getCacheDir().getCanonicalFile();
+                File[] old=cache.listFiles();
+                if(old!=null)for(File f:old)if(f.getName().startsWith("renpy-origin-loader-")&&f.lastModified()<System.currentTimeMillis()-24L*60*60*1000)
+                    deleteLoaderSession(f);
+                privateDir=java.nio.file.Files.createTempDirectory(cache.toPath(),"renpy-origin-loader-").toFile();
+                customLoaderPrivate=privateDir;
+                unpackData(mEnginePath + "/private.mp3",privateDir);
+                yuri.vnsvault.shared.RenpyGameLoader.installOriginal(new File(mGamePath),mEngineVersion,customDigest,privateDir);
+                yuri.vnsvault.renpy.RenpyDiagnostics.checkpoint("Original game loader staged in isolated runtime");
+                yuri.vnsvault.shared.RenpyGameLoader.Candidate candidate=yuri.vnsvault.shared.RenpyGameLoader.inspect(new File(mGamePath));
+                if(candidate!=null)for(String info:yuri.vnsvault.shared.RenpyGameLoader.archiveDiagnostics(new File(mGamePath),candidate.extension))
+                    yuri.vnsvault.renpy.RenpyDiagnostics.checkpoint(info);
+
+            }catch(Exception ex){
+                yuri.vnsvault.renpy.RenpyDiagnostics.checkpoint("Original game loader preparation failed");
+                if(customLoaderPrivate!=null)deleteLoaderSession(customLoaderPrivate);
+                customLoaderPrivate=null;toastError("Không chuẩn bị được loader Ren’Py gốc. Hãy kiểm tra lại bộ game và engine.");
+                throw new IllegalStateException("Original game loader preparation failed",ex);
+            }
+        }else unpackData(mEnginePath + "/private.mp3", privateDir);
         yuri.vnsvault.renpy.RenpyDiagnostics.checkpoint("Engine private extracted: renpy="+new File(privateDir,"renpy").isDirectory()+", lib="+new File(privateDir,"lib").isDirectory());
 
         nativeSetEnv("ANDROID_PRIVATE", privateDir.getAbsolutePath());
@@ -524,6 +557,7 @@ public class PythonSDLActivity extends SDLActivity {
             mStore.destroy();
         }
         yuri.vnsvault.renpy.RenpyDiagnostics.activityClosed();
+        if(customLoaderPrivate!=null){deleteLoaderSession(customLoaderPrivate);customLoaderPrivate=null;}
         // Python may be initialized only once in a process. Next game starts clean.
         android.os.Process.killProcess(android.os.Process.myPid());
     }

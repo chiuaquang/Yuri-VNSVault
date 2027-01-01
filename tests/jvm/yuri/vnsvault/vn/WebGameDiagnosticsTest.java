@@ -2,6 +2,8 @@ package yuri.vnsvault.vn;
 
 import java.io.*;
 import java.nio.file.*;
+import java.util.Map;
+import java.util.Collections;
 import java.nio.charset.StandardCharsets;
 import org.json.*;
 import static yuri.vnsvault.vn.WebGameDiagnostics.*;
@@ -12,6 +14,13 @@ public final class WebGameDiagnosticsTest {
     public static void main(String[] args)throws Exception{
         File root=Files.createTempDirectory("web-report").toFile(),dir=new File(root,"web-game-diagnostics");
         ok(!hasReport(root,"tyrano-fixture")&&report(root,"tyrano-fixture").equals(MISSING)&&!dir.exists(),"Web diagnostics missing report is explicit and read-only");
+        String origin="http://127.0.0.1:24567",slot=origin+"/__tsumigeya__/save/common.rpgsave";
+        ok(expectedMissingSave(false,404,"GET",slot,origin)&&expectedMissingSave(false,404,"HEAD",origin+"/__tsumigeya__/save/file1.rmmzsave.bak",origin),"Only normal same-origin missing MV/MZ slots are ignored");
+        ok(!expectedMissingSave(false,404,"GET",origin+"/img/missing.png",origin)&&!expectedMissingSave(false,404,"PUT",slot,origin)&&!expectedMissingSave(true,404,"GET",slot,origin)&&!expectedMissingSave(false,500,"GET",slot,origin),"Real missing assets and save write/server/main-document errors remain visible");
+        ok(!expectedMissingSave(false,404,"GET",slot.replace(":24567",":24568"),origin)&&!expectedMissingSave(false,404,"GET",slot.replace("127.0.0.1","example.com"),origin)&&!expectedMissingSave(false,404,"GET",origin+"/__tsumigeya__/save/../foo.rpgsave",origin),"Other ports, remote origins and traversing paths are never suppressed");
+        String localized=origin+"/lang/en/Animations.json";Map<String,String> probe=Collections.singletonMap("Range","bytes=0-0");
+        ok(expectedMissingLanguageProbe(true,false,404,"GET",localized,origin,probe),"Verified optional locale probe 404 is not a load failure");
+        ok(!expectedMissingLanguageProbe(false,false,404,"GET",localized,origin,probe)&&!expectedMissingLanguageProbe(true,false,404,"GET",localized,origin,Collections.emptyMap())&&!expectedMissingLanguageProbe(true,false,404,"GET",origin+"/img/base.png",origin,probe)&&!expectedMissingLanguageProbe(true,false,404,"GET",origin+"/lang/en/../base.png",origin,probe)&&!expectedMissingLanguageProbe(true,false,500,"GET",localized,origin,probe),"Actual loads, unknown plugins, base assets, unsafe paths and 500 remain diagnosed");
         Session first=begin(root,"tyrano-fixture",RuntimeKind.TYRANO_ASAR,37,"0.2.57",111);
         first.stage(Stage.SERVER_READY);first.stage(Stage.LAUNCH_CHECKED);first.stage(Stage.WEBVIEW_CREATED);first.stage(Stage.COOKIE_READY);
         first.stage(Stage.PAGE_LOADING);first.stage(Stage.PAGE_FINISHED);first.stage(Stage.TYRANO_READY);
@@ -48,10 +57,13 @@ public final class WebGameDiagnosticsTest {
         mv.consoleError("ReferenceError: Textsize is not defined\n    at plugin (http://127.0.0.1:24567/js/plugins/WindowText.js:125:17)\n    at SceneManager (http://127.0.0.1:24567/js/rpg_managers.js:88:2)", "http://127.0.0.1:24567/js/rpg_managers.js",88);
         mv.consoleError("[Yuri MV/MZ error screen] ReferenceError: Textsize is not defined","http://127.0.0.1:24567/index.html",87);
         mv.consoleError("TypeError: "+secret,"http://127.0.0.1:24567/js/plugins/BadPlugin.js?token="+secret,200);
+        // Verify the same missing desktop runtime API as the reported MV screen.
+        mv.consoleError("Uncaught ReferenceError: require is not defined\n    at SceneManager.run (http://127.0.0.1:24567/js/plugins/DesktopOnly.js:1076:14)", "http://127.0.0.1:24567/js/plugins/DesktopOnly.js",1076);
         // Error remains visible without the process crashing or activity closing.
         awaitWrites();String mvReport=report(root,"mv-fixture"),mvDisk=Files.readString(new File(dir,"mv-fixture.json").toPath());
         ok(mvReport.contains("RPG Maker MV")&&mvReport.contains("ReferenceError: Textsize is not defined")&&mvReport.contains("js/plugins/WindowText.js · dòng 125")&&mvReport.contains("Chưa ghi nhận kết thúc")&&!mvReport.contains("dòng 87"),"MV records visible error and precise first local stack frame before exiting");
         ok(mvReport.contains("js/plugins/BadPlugin.js · dòng 200")&&!mvReport.contains(secret)&&!mvDisk.contains(secret)&&!mvDisk.contains("127.0.0.1")&&!mvDisk.contains("token="),"MV report keeps safe relative plugin name, never raw stack, query, credentials or dialogue");
+        ok(mvReport.contains("ReferenceError: require is not defined")&&mvReport.contains("Node.js/NW.js")&&mvReport.contains("js/plugins/DesktopOnly.js · dòng 1076"),"MV exposes missing desktop runtime API without suppressing the error");
         Session mz=begin(root,"mz-fixture",RuntimeKind.RPG_MZ,37,"0.2.62",702);
         mz.consoleError("TypeError: "+secret+"\n at bad (https://external.example/js/plugins/SECRET.js:45:1)","http://127.0.0.1:24567/js/../PrivateFile.js",12);
         mz.consoleError("Uncaught SyntaxError: unexpected token","http://127.0.0.1:24567/www/js/plugins/Story.js",48);

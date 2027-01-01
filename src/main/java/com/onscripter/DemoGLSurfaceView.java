@@ -167,24 +167,44 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
         // The bounded header estimate provides the initial view aspect ratio.
     }
 
+    private final OnsInputState input=new OnsInputState(new OnsInputState.Sink(){
+        public void mouse(int x,int y,int action){if(!mExitted)nativeMouse(x,y,action);}
+        public void key(int code,int action){if(!mExitted)nativeKey(code,action);}
+    });
+
     @Override
     public boolean onTouchEvent(final MotionEvent event) {
-        // TODO: add multitouch support (added in Android 2.0 SDK)
-        int action = -1;
-        if( event.getAction() == MotionEvent.ACTION_DOWN ) {
-            action = 0;
+        if(mExitted)return true;
+        final int action=event.getActionMasked();
+        final int index=event.getActionIndex();
+        switch(action){
+            case MotionEvent.ACTION_DOWN:
+                input.begin(event.getPointerId(index),(int)event.getX(index),(int)event.getY(index));
+                break;
+            case MotionEvent.ACTION_MOVE:
+                if(input.pointer()>=0){
+                    int active=event.findPointerIndex(input.pointer());
+                    if(active<0)input.cancelPointer();
+                    else input.move(input.pointer(),(int)event.getX(active),(int)event.getY(active));
+                }
+                break;
+            case MotionEvent.ACTION_POINTER_UP:
+            case MotionEvent.ACTION_UP:
+                input.end(event.getPointerId(index),(int)event.getX(index),(int)event.getY(index));
+                break;
+            case MotionEvent.ACTION_CANCEL:
+                input.cancelPointer();
+                break;
+            default: // The engine has one mouse; ignore extra fingers.
+                break;
         }
-        if( event.getAction() == MotionEvent.ACTION_UP ) {
-            action = 1;
-        }
-        if( event.getAction() == MotionEvent.ACTION_MOVE ) {
-            action = 2;
-        }
-        if ( action >= 0 && !mExitted ) {
-            nativeMouse( (int)event.getX(), (int)event.getY(), action );
-        }
-
         return true;
+    }
+
+    @Override
+    public void onWindowFocusChanged(boolean focused){
+        super.onWindowFocusChanged(focused);
+        if(!focused&&input!=null)input.releaseAll();
     }
 
     @Override
@@ -198,6 +218,7 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
     }
 
     public void exitApp() {
+        input.releaseAll();
         mExitted = true;
         mRenderer.exitApp();
     };
@@ -219,7 +240,7 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
             super.onKeyDown(keyCode, event);
             return false;
         }
-        triggerKeyEvent(keyCode, 1);
+        if(!mExitted)input.keyDown(keyCode);
         return true;
     }
 
@@ -229,12 +250,13 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
             super.onKeyUp(keyCode, event);
             return false;
         }
-        triggerKeyEvent(keyCode, 0);
+        if(!mExitted)input.keyUp(keyCode);
         return true;
     }
 
     @Override
     public void onPause() {
+        input.releaseAll();
         triggerKeyEvent(0, 3); // send SDL_ACTIVEEVENT
 
         // Some games require saving the gloval again when going to overview to save last file
@@ -276,7 +298,7 @@ class DemoGLSurfaceView extends GLSurfaceView_SDL {
     };
 
     private Point mLastGameSize=new Point(0,0);
-    private boolean mExitted;
+    private volatile boolean mExitted;
 
     DemoRenderer mRenderer;
 

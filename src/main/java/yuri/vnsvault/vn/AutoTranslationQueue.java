@@ -73,13 +73,13 @@ final class AutoTranslationQueue {
     // Keep the same unresolved batch at the front and apply a global backoff.
     for(int i=batch.size()-1;i>=0;i--)if(!store.has(batch.get(i)))queue.addFirst(batch.get(i));
     control.report(retries,failed,lastError);
-    control.backoff(rate(fault)?Math.max(15000,DELAYS[networkStreak]):DELAYS[networkStreak],lastError);
+    control.backoff(rate(fault)?Math.max(fault instanceof ProviderFailure&&((ProviderFailure)fault).busy?60000:15000,DELAYS[networkStreak]):DELAYS[networkStreak],lastError);
     continue;
    }
    if(fault!=null||valid.size()<batch.size()){
     if(fault instanceof ProviderFailure.RowDeferred&&!((ProviderFailure.RowDeferred)fault).retry||fault instanceof yuri.vnsvault.shared.LiveRowFailure&&yuri.vnsvault.shared.LiveRowFailure.SKIP.equals(((yuri.vnsvault.shared.LiveRowFailure)fault).kind))
      for(String s:batch)attempts.put(s,MAX_ATTEMPTS);
-    if(fault==null){boolean unresolved=false;for(String s:batch)if(!store.has(s)){unresolved=true;break;}if(unresolved)lastError="Bản dịch không giữ mã game hoặc xuống dòng";}
+    if(fault==null){boolean unresolved=false;for(String s:batch)if(!store.has(s)){unresolved=true;break;}if(unresolved)lastError="Model trả câu chưa dịch hoặc sai mã game/xuống dòng";}
     for(String s:batch)if(!store.has(s)){
      if(attempts.get(s)>=MAX_ATTEMPTS)failed++;
      else queue.addLast(s);

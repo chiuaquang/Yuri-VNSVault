@@ -92,6 +92,8 @@
 
 **[Bản phát hành v0.2.73](https://github.com/chiuaquang/Yuri-VNSVault/releases/tag/v0.2.73)** · Android ARM64
 
+Mã nguồn `main` đang phát triển v0.2.74; APK chính thức vẫn là v0.2.73.
+
 | Gói cài đặt | Tải APK |
 | :--- | :--- |
 | Yuri VNSVault | [Tải APK chính](https://github.com/chiuaquang/Yuri-VNSVault/releases/download/v0.2.73/Yuri-VNSVault-v0.2.73-arm64.apk) |

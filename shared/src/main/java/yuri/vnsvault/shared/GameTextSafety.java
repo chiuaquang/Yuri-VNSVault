@@ -10,14 +10,17 @@ public final class GameTextSafety {
     private static final String EXT = "(?:png|jpe?g|webp|gif|bmp|ogg|m4a|wav|mp3|mid|avi|mp4|webm|ttf|otf|js|json|rb|rpyc?|rpa|rvdata2?|rxdata|rgss[23]?a|rpgm[vom]|exe|dll|ini|dat|zip|7z|rar)";
     private static final String MARKER = "(?:【[A-Z]{1,8}[-_]?\\d{1,8}[A-Z]*】|\\[[A-Z]{1,8}[-_]?\\d{1,8}[A-Z]*\\]|[①-⑳◆◇■□])";
     private static final String ID = "(?:[A-Za-z]{1,8}\\d{1,8}[A-Za-z]{0,5}|(?:B?\\d{1,4}F)|[A-Za-z]{1,8}[-_]\\d{1,8})";
+    // A Windows-path match must not swallow the backslash of an engine
+    // code followed by a bracket, e.g. 100\\c[0] or Word\\v[7].
     public static final Pattern PROTECTED = Pattern.compile(
             "\\\\(?:[nrt](?=[A-Z])|[A-Za-z]+(?:\\[[^\\]\\r\\n]*\\])?|#\\[[^\\]\\r\\n]*\\]|[^\\r\\n])"+
-            "|#(?:[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})\\b|%\\{[^{}\\r\\n]+\\}|\\{\\{[^{}\\r\\n]*\\}\\}|\\{[^{}\\r\\n]*\\}|\\[[^\\[\\]\\r\\n]*\\]|<[/!?]?[A-Za-z_][^<>\\r\\n]*>"+
+            "|/\\d+(?=\\\\[A-Za-z]+\\[)"+
+            "|#(?:[0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})\\b|%\\{[^{}\\r\\n]+\\}|\\{\\{[^{}\\r\\n]*\\}\\}|\\{[^{}\\r\\n]*\\}|\\[\\[|\\[(?:[^\\[\\]\\r\\n]|\\[[^\\[\\]\\r\\n]*\\])*\\]|\\[|\\]|<[/!?]?[A-Za-z_][^<>\\r\\n]*>"+
             "|%(?:\\([^)]+\\))?(?:\\d+\\$)?[#0 +\\-]*[0-9]*(?:\\.[0-9]+)?[sdifoxXegc%]|%\\d+|%[SOVU]"+
             "|\\$[A-Za-z_][A-Za-z_0-9]*(?:\\.[A-Za-z_][A-Za-z_0-9]*)*"+
             "|"+MARKER+
             "|(?<![\\p{L}\\p{N}_])(?:[\\p{L}\\p{N}]+(?:_[\\p{L}\\p{N}-]+)+|"+ID+")(?![\\p{L}\\p{N}_])"+
-            "|(?i:(?:https?://|file://)[^\\s<>]+|(?:[A-Za-z]:)?(?:[\\p{L}\\p{N}_-]+\\\\)+[\\p{L}\\p{N}_.-]+|(?:img|audio|Graphics|Audio|Data|Scripts|game|www|assets|plugins|tl)/[\\p{L}\\p{N}_.\\/-]+|(?:[\\p{L}\\p{N}_-]+/){2,}[\\p{L}\\p{N}_.-]+|[\\p{L}\\p{N}_-]+\\."+EXT+")(?![\\p{L}\\p{N}_])");
+            "|(?i:(?:https?://|file://)[^\\s<>]+|(?:[A-Za-z]:)?(?:[\\p{L}\\p{N}_-]+\\\\)+[\\p{L}\\p{N}_.-]+(?![\\p{L}\\p{N}_.\\[\\-])|(?:img|audio|Graphics|Audio|Data|Scripts|game|www|assets|plugins|tl)/[\\p{L}\\p{N}_.\\/-]+|(?:[\\p{L}\\p{N}_-]+/){2,}[\\p{L}\\p{N}_.-]+|[\\p{L}\\p{N}_-]+\\."+EXT+")(?![\\p{L}\\p{N}_])");
     private static final Pattern STANDALONE_ID = Pattern.compile("(?i)(?:"+ID+"|battlebacks?\\s*[12]?|autotiles|tilesets|[a-z][a-z0-9]*_[a-z0-9_-]+)");
     private static final Pattern FILE_NAME = Pattern.compile("(?i)\\S+\\."+EXT+"(?:\\s*)$");
     private static final Pattern SCRIPT = Pattern.compile(
@@ -79,9 +82,29 @@ public final class GameTextSafety {
         Matcher m=PROTECTED.matcher(text);while(m.find())result.add(m.group());
         return result;
     }
+    // Bare RPG Maker-style %1, %2, ... are identity-based arguments, not
+    // anonymous printf slots. Only these may change order within a run; all
+    // other tokens (including line breaks and formatting) stay boundaries.
+    private static final Pattern POSITIONAL=Pattern.compile("%[1-9][0-9]*");
+    private static final Pattern LAYOUT=Pattern.compile(PROTECTED.pattern()+"|\\r\\n|\\r|\\n");
+    public static boolean positional(String token){return token!=null&&POSITIONAL.matcher(token).matches();}
+    private static List<String> layout(String text){
+        ArrayList<String> out=new ArrayList<>();Matcher m=LAYOUT.matcher(text);while(m.find())out.add(m.group());return out;
+    }
+    private static List<String> orderedGroups(List<String> original){
+        ArrayList<String> normalized=new ArrayList<>(original.size()),group=new ArrayList<>();
+        for(String token:original){
+            if(positional(token)){group.add(token);continue;}
+            Collections.sort(group);normalized.addAll(group);group.clear();normalized.add(token);
+        }
+        Collections.sort(group);normalized.addAll(group);return normalized;
+    }
+    static boolean sameTokenOrder(List<String> original,List<String> translated){return orderedGroups(original).equals(orderedGroups(translated));}
     public static boolean valid(String original,String translated){
-        return useful(original)&&translated!=null&&!translated.trim().isEmpty()&&translated.length()<=16384&&!codeLine(translated)&&
-                lineBreaks(original).equals(lineBreaks(translated))&&tokens(original).equals(tokens(translated));
+        if(!useful(original)||translated==null||translated.trim().isEmpty()||translated.length()>16384||codeLine(translated)||!lineBreaks(original).equals(lineBreaks(translated)))return false;
+        List<String> a=tokens(original),b=tokens(translated);
+        if(a.stream().noneMatch(GameTextSafety::positional)&&b.stream().noneMatch(GameTextSafety::positional))return a.equals(b);
+        return sameTokenOrder(layout(original),layout(translated));
     }
     private static List<String> lineBreaks(String s){
         ArrayList<String> out=new ArrayList<>();Matcher m=Pattern.compile("\\r\\n|\\r|\\n").matcher(s);while(m.find())out.add(m.group());return out;

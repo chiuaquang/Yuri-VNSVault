@@ -30,6 +30,7 @@ _last_visible_pending = None
 _text_token = None
 _tokenized_misses = weakref.WeakKeyDictionary()
 _tokenized_observed = weakref.WeakKeyDictionary()
+_tokenized_captured = weakref.WeakKeyDictionary()
 _last_retry = 0.0
 _observed = weakref.WeakKeyDictionary()
 _raw_observed = weakref.WeakKeyDictionary()
@@ -738,12 +739,35 @@ def _cached_tokens(obj, *args, **kwargs):
     mapped = []
     pending = False
     revision = _frame_generation()
+    # A pre-tokenized displayable can contain name boxes and UI text that
+    # never went through set_text. Submit real TEXT tokens only, and keep
+    # every tag, image, and original token sequence unchanged.
+    text_keys = tuple(_string(t[1]) for t in original if isinstance(t, (tuple, list)) and len(t) == 2 and t[0] == _text_token and isinstance(t[1], string_types) and t[1].strip())
+    if _tokenized_captured.get(obj) != text_keys:
+        _tokenized_captured[obj] = text_keys
+        for key in text_keys[:128]:
+            try:
+                _bridge.captureOriginal(key)
+            except Exception:
+                pass
+    prior = _tokenized_misses.get(obj)
+    request = prior is None or prior != revision
     for token in original:
         if isinstance(token, (tuple, list)) and len(token) == 2 and token[0] == _text_token and isinstance(token[1], string_types) and token[1].strip():
             saved = _saved(token[1])
             if saved is None:
-                pending = True
-            else:
+                # Bridge deduplicates pending work; bounded retry occurs on
+                # generation change or the periodic pending-text sweep.
+                complete = [True]
+                try:
+                    if request:
+                        saved = _request_line(_string(token[1]), complete, False)
+                    else:
+                        complete[0] = bool(not _bridge.shouldRetryText(_string(token[1])))
+                except Exception:
+                    complete[0] = False
+                pending = pending or not complete[0]
+            if saved is not None:
                 token = (token[0], saved)
         mapped.append(token)
     if pending:
@@ -866,6 +890,8 @@ def _tick():
                 _raw_observed.clear()
                 _applied.clear()
                 _pending_text.clear()
+                _tokenized_misses.clear()
+                _tokenized_captured.clear()
                 _refresh_queue.clear()
                 return
             generation = _bridge.generation()
@@ -903,6 +929,7 @@ def _tick():
                 continue
             if getattr(obj, "tokenized", False):
                 try:
+                    if obj in _tokenized_misses: _tokenized_misses[obj] = None
                     obj.dirty = True
                     renpy.display.render.redraw(obj, 0)
                 except Exception:

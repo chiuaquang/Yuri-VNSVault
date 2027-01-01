@@ -8,6 +8,12 @@ final class ArchivePath {
     static final int MAX_ENTRIES = 250000;
     static final long MAX_BYTES = 64L * 1024 * 1024 * 1024;
 
+    static void requireSpace(long available,long needed,String action)throws IOException{
+        // Some Android providers report zero when available space is unknown.
+        // Never reject based on that sentinel, but fail early on known scarcity.
+        if(available>0&&needed>available)throw new IOException("Không đủ dung lượng "+action+": cần "+needed+" byte, còn "+available+" byte.");
+    }
+
     static String checked(String raw, boolean windows) throws IOException {
         if (raw == null) throw new IOException("Tên tệp nén không hợp lệ");
         String name = windows ? raw.replace('\\', '/') : raw;

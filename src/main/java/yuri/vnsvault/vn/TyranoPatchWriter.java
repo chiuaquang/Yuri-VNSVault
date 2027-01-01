@@ -22,7 +22,7 @@ final class TyranoPatchWriter {
    for(Asar.Entry e:reader.scenarios()){
     TranslationCore.checkInterrupted();
     String path=ArchivePath.checked(e.name.substring(reader.layout.webPrefix.length()),false);String rel="data/scenario/"+path.substring("data/scenario/".length());
-    result.add(new Source(rel,e.name,()->reader.text(e)));
+    result.add(new Source(rel,rel,()->reader.text(e)));
    }
   }else{
    File web=g.webRoot().getCanonicalFile(),scenario=new Game.Probe(web).find("data/scenario");
@@ -45,7 +45,26 @@ final class TyranoPatchWriter {
    else if(f.isFile()&&f.getName().toLowerCase(Locale.ROOT).endsWith(".ks")){
     String rel="data/scenario/"+base.toPath().relativize(c.toPath()).toString().replace(File.separatorChar,'/');
     ArchivePath.checked(rel,false);
-    result.add(new Source(rel,f.getName(),()->TranslationCore.read(c)));
+    result.add(new Source(rel,rel,()->TranslationCore.read(c)));
+   }
+  }
+ }
+ static void scan(Game g,TranslationCore.Mapper mapper,List<String> errors){
+  try{for(Source s:sources(g))try{
+   TranslationCore.checkInterrupted();TranslationCore.tyranoText(s.input.read(),s.context,mapper);
+  }catch(java.util.concurrent.CancellationException e){throw e;}catch(Exception e){errors.add(s.rel+": "+e.getMessage());}}
+  catch(java.util.concurrent.CancellationException e){throw e;}catch(Exception e){errors.add("Tyrano: "+e.getMessage());}
+ }
+ static void writeZip(Game g,Map<String,String> rows,File dest)throws Exception{
+  String prefix=g.packedAsar()?"":g.root().getCanonicalFile().toURI().relativize(g.webRoot().getCanonicalFile().toURI()).getPath();
+  List<Source> files=sources(g);Set<String> names=new HashSet<>();
+  try(java.util.zip.ZipOutputStream zip=new java.util.zip.ZipOutputStream(new FileOutputStream(dest))){
+   for(Source s:files){TranslationCore.checkInterrupted();String name=ArchivePath.checked(prefix+s.rel,false);
+    if(!names.add(name.toLowerCase(Locale.ROOT)))throw new IOException("Trùng tệp Tyrano: "+name);
+    String translated=TranslationCore.tyranoText(s.input.read(),s.context,(t,c)->TranslationCore.valid(t,rows.get(t))?rows.get(t):t);
+    byte[] bytes=translated.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+    if(bytes.length>32*1024*1024)throw new IOException("Tệp .ks quá lớn");
+    zip.putNextEntry(new java.util.zip.ZipEntry(name));zip.write(bytes);zip.closeEntry();
    }
   }
  }

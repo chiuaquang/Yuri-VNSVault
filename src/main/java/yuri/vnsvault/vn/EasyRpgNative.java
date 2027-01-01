@@ -57,7 +57,19 @@ final class EasyRpgNative {
  }
  /** Copy only stable, newer private runtime slots (read-only migration of a preexisting v0.2.53 save provider when applicable); retain existing main save when
   * it diverged from launch baseline, leave originals untouched on failure. */
- static synchronized int mergeSaves(Context c,Game g)throws Exception{
+ static synchronized int mergeSaves(Context c,Game g)throws Exception{return mergeSaves(c,g,null);}
+ /** Export only: copy private slots into a scratch directory, then apply the
+  * same conflict-aware native session merge to that copy, never the live saves. */
+ static synchronized void snapshotSavesForExport(Context c,Game g,File stage)throws Exception{
+  if(!stage.isDirectory()&&!stage.mkdirs())throw new IOException("Không tạo được bản sao save tạm");
+  long bytes=0;
+  for(File f:saveFiles(new File(c.getFilesDir(),"saves/"+g.id)).values()){
+   bytes+=f.length();if(bytes>64L*1024*1024)throw new IOException("Gói lưu game quá lớn");
+   try(InputStream in=new FileInputStream(f);OutputStream out=new FileOutputStream(new File(stage,f.getName()))){FilesUtil.copy(in,out);}
+  }
+  mergeSaves(c,g,stage);
+ }
+ private static int mergeSaves(Context c,Game g,File exportDir)throws Exception{
   if(!installed(c)||!g.engine.equals("RPG Maker 2000/2003"))return 0;
   SharedPreferences state=EasyNativeBridge.config(c);String token=state.getString(EasyNativeBridge.pref(g.id),"");if(token.isEmpty())return 0;UUID.fromString(token);
   long started=state.getLong(g.id+"-started",Long.MAX_VALUE);
@@ -65,10 +77,13 @@ final class EasyRpgNative {
   if(!embedded&&!hasLegacySaveProvider(c))return 0;
   android.net.Uri provider=android.net.Uri.parse(embedded?SAVES:OLD_SAVES);android.os.Bundle req=new android.os.Bundle();req.putString("token",token);
   android.os.Bundle response=c.getContentResolver().call(provider,"list",g.id,req);
-  if(response==null||!response.getBoolean("ok",false))return 0; // includes active/paused game; retry on actual later return
+  if(response==null||!response.getBoolean("ok",false)){
+   if(exportDir!=null)throw new IOException("Không đọc được phiên save EasyRPG mới nhất. Hãy thoát game trước rồi thử lại.");
+   return 0; // includes active/paused game; retry on actual later return
+  }
   ArrayList<String> names=response.getStringArrayList("names");long[] stamps=response.getLongArray("stamps");if(names==null||stamps==null||names.size()!=stamps.length||names.size()>100)throw new IOException("Invalid save list");
   Map<String,String> base=baseline(new File(EasyNativeBridge.stage(c,g.id,token),"baseline.zip"));
-  File dir=new File(c.getFilesDir(),"saves/"+g.id);if(!dir.mkdirs()&&!dir.isDirectory())throw new IOException("Cannot create saves");int copied=0;long total=0;
+  File dir=exportDir!=null?exportDir:new File(c.getFilesDir(),"saves/"+g.id);if(!dir.mkdirs()&&!dir.isDirectory())throw new IOException("Cannot create saves");int copied=0;long total=0;
   for(int i=0;i<names.size();i++){
    String name=names.get(i);if(!saveSlot(name)||stamps[i]<started-2000)continue;
    File[] matches=dir.listFiles(f->f.getName().equalsIgnoreCase(name));if(matches!=null&&matches.length>1)continue;
@@ -87,7 +102,7 @@ final class EasyRpgNative {
     dest.setLastModified(stamps[i]);copied++;
    }finally{tmp.delete();}
   }
-  EasyNativeBridge.reset(g.id);return copied;
+  if(exportDir==null)EasyNativeBridge.reset(g.id);return copied;
  }
  static LinkedHashMap<String,File> saveFiles(File dir)throws Exception{
   LinkedHashMap<String,File> rows=new LinkedHashMap<>();File[] files=dir.listFiles();if(files==null)return rows;

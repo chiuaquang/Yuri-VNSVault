@@ -9,17 +9,28 @@ with zipfile.ZipFile(sys.argv[1]) as i, zipfile.ZipFile(sys.argv[2],'w',zipfile.
  for n in i.namelist():
   if n.startswith('android/') and n.endswith('.class'): o.writestr(n,i.read(n))
 PY2
-java -jar "$ECJ_JAR" -source 17 -target 17 -encoding UTF-8 -nowarn -cp "$JSON_JAR:build/android-stubs.jar" -d build/test $(find tests/jvm shared/src/main/java -name '*.java') src/main/java/yuri/vnsvault/vn/{MlKitModelWorkflow,RtpImporter,RtpInnoExtractor,CabGameImport,BackgroundGameImport,EasyRpgTranslation,EasyRpgFileIndex,EasyRpgWebPolicy,EasyRpgNative,EasyRpgDiagnostics,EasyNativeBridge,OnsSessionRecord,OnsScript,OnsLiveTranslation,OnsStartup,AutoTranslationQueue,AutoTranslationRegistry,TranslationReservation,PortableTranslation,Game,GameFolders,GameCover,GameLanguageDetection,TranslationCore,ManualDictionary,WorkshopCache,RenpyRuntimeCapture,WorkshopPage,NativePatchOutput,NativePatchMetadata,TyranoPatchWriter,EasyRpgPatchWriter,EasyLcfSchema,EasyLcfNative,RgssAhead,RgssLivePoll,MvPatchWriter,RgssPatchWriter,EssentialsMessages,RenpyLocalization,RenpyPackedScripts,RenpySourceFilter,MarshalScanner,Rijndael256,TesEnglish,FilesUtil,RuntimeManager,RenpyNative,LocalServer,Asar,AssistConfig,YuriFonts,TranslationLanguage,IndexTranslate,ProviderFailure,GoogleFree,BingWeb,OfflineModels,OfflineTranslator,ModelSettings,KeyPool,ProtectedTranslation,LiveAutoLanguage,LiveTranslationSession,WebGameDiagnostics,OfflineSave,DirectFolder,ImportProgress,ReleaseUpdate,ArchivePath,ArchivePasswordRequired,FastZipGameImport,ApkGameImport,ImportNames,SupportInfo,TranslationPrompt,AiModelCatalog,Metadata}.java mkxp-runtime/src/main/java/com/hatkid/mkxpz/TrainerValueScan.java mkxp-runtime/src/main/java/com/hatkid/mkxpz/analyzer/RgssArchive.java renpy-plugin/src/main/java/yuri/vnsvault/renpy/EnginePack.java renpy-plugin/src/main/java/yuri/vnsvault/renpy/NativeText.java renpy-plugin/src/main/java/yuri/vnsvault/renpy/NativeSavedText.java renpy-plugin/src/main/java/yuri/vnsvault/renpy/NativeRowRetry.java renpy-plugin/src/main/java/yuri/vnsvault/renpy/NativeTrainerBridge.java renpy-plugin/src/main/java/yuri/vnsvault/renpy/TrainerCatalog.java src/main/java/com/onscripter/{OnsAudioGate,OnsEglLifecycle}.java
+java -jar "$ECJ_JAR" -source 17 -target 17 -encoding UTF-8 -nowarn -cp "$JSON_JAR:build/android-stubs.jar" -d build/test $(find tests/jvm shared/src/main/java -name '*.java') src/main/java/yuri/vnsvault/vn/{MlKitModelWorkflow,RtpImporter,RtpInnoExtractor,CabGameImport,BackgroundGameImport,EasyRpgTranslation,EasyRpgFileIndex,EasyRpgWebPolicy,EasyRpgNative,EasyRpgDiagnostics,EasyNativeBridge,OnsSessionRecord,OnsScript,OnsLiveTranslation,OnsStartup,AutoTranslationQueue,AutoTranslationRegistry,TranslationReservation,PortableTranslation,Game,GameFolders,GameCover,GameLanguageDetection,TranslationCore,ManualDictionary,WorkshopCache,RenpyRuntimeCapture,WorkshopPage,NativePatchOutput,NativePatchMetadata,NativeExportSnapshot,NativeExportAudit,OnsPatchWriter,TyranoPatchWriter,EasyRpgPatchWriter,EasyLcfSchema,EasyLcfNative,RgssAhead,RgssLivePoll,MvPatchWriter,MvLocaleBoot,MvL10nPack,MvNodeCompat,RgssPatchWriter,EssentialsMessages,RenpyLocalization,RenpyLanguageMenu,RenpyAutoExport,RenpyPackedScripts,RenpySourceFilter,MarshalScanner,Rijndael256,TesEnglish,FilesUtil,RuntimeManager,RenpyNative,LocalServer,Asar,AssistConfig,YuriFonts,TranslationLanguage,IndexTranslate,ProviderFailure,GoogleFree,BingWeb,OfflineModels,OfflineTranslator,ModelSettings,KeyPool,ProtectedTranslation,UntranslatedText,LiveAutoLanguage,LiveTranslationSession,WebGameDiagnostics,OfflineSave,DirectFolder,ImportProgress,ReleaseUpdate,ArchivePath,ArchivePasswordRequired,FastZipGameImport,ApkGameImport,ImportNames,SupportInfo,TranslationPrompt,AiModelCatalog,Metadata}.java mkxp-runtime/src/main/java/com/hatkid/mkxpz/TrainerValueScan.java mkxp-runtime/src/main/java/com/hatkid/mkxpz/analyzer/RgssArchive.java renpy-plugin/src/main/java/yuri/vnsvault/renpy/EnginePack.java renpy-plugin/src/main/java/yuri/vnsvault/renpy/NativeText.java renpy-plugin/src/main/java/yuri/vnsvault/renpy/NativeSavedText.java renpy-plugin/src/main/java/yuri/vnsvault/renpy/NativeRowRetry.java renpy-plugin/src/main/java/yuri/vnsvault/renpy/NativeTrainerBridge.java renpy-plugin/src/main/java/yuri/vnsvault/renpy/TrainerCatalog.java src/main/java/com/onscripter/{OnsAudioGate,OnsEglLifecycle}.java
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.CoreTest
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.GameLanguageDetectionTest
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.EasyRpgTranslationTest
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.TyranoPatchWriterTest
+java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.AllEngineExportTest "$PWD/build/test/ons-native-export"
+java -jar "$ECJ_JAR" -source 17 -target 17 -encoding UTF-8 -nowarn -cp "build/test:$JSON_JAR:build/android-stubs.jar" -d build/test tests/MvLocaleBootTest.java
+java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.MvLocaleBootTest
+java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.MvL10nPackTest
+java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.MvNodeCompatTest
+node tests/mv-node-compat-test.js
+node tests/mv-custom-save-test.js
+node tests/mv-optional-steam-test.js
+node tests/mv-dynamic-text-test.js
+node tests/mv-l10n-merge-test.js
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.EasyRpgPatchWriterTest
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.EasyRpgWebPolicyTest
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.NativePathTest
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.NativeSavePolicyTest
 
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.renpy.NativeEngineTest
+java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.shared.RenpyGameLoaderTest
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.shared.CubismCoreFileTest
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.shared.CubismSdkDiscoveryTest
 
@@ -32,6 +43,7 @@ java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.RenpyLo
 PACKED_FIXTURE="$(mktemp -d)"
 python3 tests/renpy-packed-fixture.py "$PACKED_FIXTURE"
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.RenpyPackedScriptsTest "$PACKED_FIXTURE"
+python3 tests/renpy-portable-language-test.py "$PACKED_FIXTURE"
 rm -rf "$PACKED_FIXTURE"
 
 
@@ -80,8 +92,12 @@ java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.SavedTr
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.RenpySavedLaunchTest
 
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.RgssPatchWriterTest
-java -jar "$ECJ_JAR" -source 17 -target 17 -encoding UTF-8 -nowarn -cp "build/test:$JSON_JAR:build/android-stubs.jar" -d build/test src/main/java/yuri/vnsvault/vn/RgssSaveBackup.java tests/RgssCustomSaveBackupTest.java
+java -jar "$ECJ_JAR" -source 17 -target 17 -encoding UTF-8 -nowarn -cp "build/test:$JSON_JAR:build/android-stubs.jar" -d build/test src/main/java/yuri/vnsvault/vn/{RgssSaveBackup,GameSaveExport,WolfSave,LibraryRemoval}.java tests/{RgssCustomSaveBackupTest,GameSaveExportTest,LibraryRemovalTest}.java
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.RgssCustomSaveBackupTest
+java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.GameSaveExportTest
+java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.LibraryRemovalTest
+java -jar "$ECJ_JAR" -source 17 -target 17 -encoding UTF-8 -nowarn -cp "build/test:$JSON_JAR:build/android-stubs.jar" -d build/test src/main/java/yuri/vnsvault/vn/GameDeletion.java tests/GameDeletionTest.java
+java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.GameDeletionTest
 
 java -jar "$ECJ_JAR" -source 17 -target 17 -d build/test mkxp-runtime/src/main/java/com/hatkid/mkxpz/FloatingMenuPosition.java tests/FloatingMenuPositionTest.java
 java -cp build/test com.hatkid.mkxpz.FloatingMenuPositionTest
@@ -112,12 +128,17 @@ java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.RgssLiv
 
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.ReleaseUpdateTest
 
+# Web controller/overlay DOM-key ownership and focus/pause cleanup.
+java -jar "$ECJ_JAR" -source 17 -target 17 -encoding UTF-8 -cp build/test -d build/test src/main/java/yuri/vnsvault/vn/WebHeldKeys.java tests/WebHeldKeysTest.java
+java -cp build/test yuri.vnsvault.vn.WebHeldKeysTest
+
 java -cp "$JSON_JAR:build/android-stubs.jar:build/test" yuri.vnsvault.vn.BackgroundGameImportTest
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.TyranoLiveLaunchTest
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.WebGameDiagnosticsTest
+java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.WebSaveTransactionTest
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.OnsScriptTest "$PWD/build/test/ons-fixture.bin"
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.OnsLiveTranslationTest
-bash tests/run-ons-saved.sh "$PWD/build/test/ons-fixture.bin"
+bash tests/run-ons-saved.sh "$PWD/build/test/ons-fixture.bin" "$PWD/build/test/ons-native-export"
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" com.onscripter.OnsRuntimeLifecycleTest
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.OnsStartupTest
 
@@ -128,3 +149,12 @@ java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.shared.Ren
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.EasyRpgDiagnosticsTest
 
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.OnsSessionRecordTest
+
+# Single-pointer input, focus/pause release and renderer queue-wakeup regression.
+java -jar "$ECJ_JAR" -source 17 -target 17 -encoding UTF-8 -cp build/test -d build/test src/main/java/com/onscripter/{OnsInputState,OnsEglLifecycle}.java tests/OnsTouchLifecycleTest.java
+java -cp build/test com.onscripter.OnsTouchLifecycleTest
+java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.YuriFreeLiveTest
+
+java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.IndexResumeTest
+
+java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.UntranslatedTextTest

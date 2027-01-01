@@ -39,6 +39,7 @@ final class YuriUi {
    case "grid":rect(c,3,3,10,10,1.4f);rect(c,14,3,21,10,1.4f);rect(c,3,14,10,21,1.4f);rect(c,14,14,21,21,1.4f);break;
    case "list":for(int y=5;y<=19;y+=7){line(c,8,y,21,y);c.drawCircle(3,y,1.2f,p);}break;
    case "chip":rect(c,6,6,18,18,2);rect(c,9,9,15,15,1);for(int v=9;v<=15;v+=3){line(c,v,3,v,6);line(c,v,18,v,21);line(c,3,v,6,v);line(c,18,v,21,v);}break;
+   case "close":line(c,6,6,18,18);line(c,18,6,6,18);break;
    case "gear":c.drawCircle(12,12,5.8f,p);c.drawCircle(12,12,2.2f,p);for(int i=0;i<8;i++){double t=i*Math.PI/4;line(c,12+(float)Math.cos(t)*6,12+(float)Math.sin(t)*6,12+(float)Math.cos(t)*9.3f,12+(float)Math.sin(t)*9.3f);}break;
    case "translate":line(c,3,5,15,5);line(c,9,3,9,5);path(c,5,8,8,12,12,15);path(c,13,6,10,12,4,16);path(c,13,21,17,11,21,21);line(c,15,17,19,17);break;
    case "folder":path(c,2,6,9,6,11,8,22,8,21,20,3,20,2,6);break;
@@ -58,6 +59,7 @@ final class YuriUi {
    case "mail":rect(c,2,5,22,19,2);path(c,3,6,12,13,21,6);break;
    case "video":rect(c,2,5,22,19,3);path(c,10,8,16,12,10,16,10,8);break;
    case "bug":c.drawOval(6,6,18,21,p);line(c,12,7,12,21);path(c,9,6,7,3);path(c,15,6,17,3);for(int y=9;y<=17;y+=4){line(c,3,y,6,y+1);line(c,18,y+1,21,y);}break;
+   case "trash":line(c,4,6,20,6);path(c,9,6,9,3,15,3,15,6);path(c,6,6,7,21,17,21,18,6);line(c,10,10,10,17);line(c,14,10,14,17);break;
    case "chevron":path(c,9,5,16,12,9,19);break;
    default:c.drawCircle(12,12,9,p);line(c,12,10,12,17);c.drawCircle(12,7,1,p);
   }c.restore();}

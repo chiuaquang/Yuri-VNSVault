@@ -43,8 +43,27 @@ final class LiveAutoLanguage {
    else if(sc==Character.UnicodeScript.THAI&&Character.isLetter(cp))thai++;
   }
   if(kana>0&&kana+han>=Math.max(2,latin))return "ja";
-  if(hangul>=Math.max(2,latin))return "ko";
+  if(hangul>=Math.max(2,latin)||yuri.vnsvault.shared.AutoSourceHints.onlyHangul(text))return "ko";
   if(thai>=Math.max(2,latin))return "th";
+  return "";
+ }
+ static String explicitScript(String original){
+  String text=clean(original),known=script(text);if(!known.isEmpty())return known;
+  // Han-only text is not enough to distinguish Japanese or Chinese, but
+  // is strong foreign-script evidence when it dominates a Latin pack.
+  int latin=0,han=0,cyrillic=0,arabic=0,devanagari=0;
+  for(int cp:text.codePoints().toArray()){
+   Character.UnicodeScript sc=Character.UnicodeScript.of(cp);
+   if(sc==Character.UnicodeScript.HAN)han++;
+   else if(sc==Character.UnicodeScript.CYRILLIC&&Character.isLetter(cp))cyrillic++;
+   else if(sc==Character.UnicodeScript.ARABIC&&Character.isLetter(cp))arabic++;
+   else if(sc==Character.UnicodeScript.DEVANAGARI&&Character.isLetter(cp))devanagari++;
+   else if(sc==Character.UnicodeScript.LATIN&&Character.isLetter(cp))latin++;
+  }
+  if(han>=Math.max(2,latin))return "zh";
+  if(cyrillic>=Math.max(2,latin))return "cyrillic";
+  if(arabic>=Math.max(2,latin))return "ar";
+  if(devanagari>=Math.max(2,latin))return "hi";
   return "";
  }
  private static boolean han(String s){return s.codePoints().anyMatch(c->Character.UnicodeScript.of(c)==Character.UnicodeScript.HAN);}
@@ -70,18 +89,18 @@ final class LiveAutoLanguage {
   String nativeScript=script(line);if(!nativeScript.isEmpty()){lastReliable=nativeScript;return nativeScript;}
   // An English menu phrase should translate immediately even if the dialogue
   // later uses another language. Never use it as the language of all dialogue.
-  if(menu(line))return "en";
-  String direct=detect(line,detector,han(line)?3:9);
-  if(!direct.isEmpty()){lastReliable=direct;return direct;}
+  if(menu(line)||yuri.vnsvault.shared.AutoSourceHints.englishUi(line))return "en";
+  String direct=detect(line,detector,han(line)?3:yuri.vnsvault.shared.AutoSourceHints.onlyLatin(line)?4:9);
+  if(yuri.vnsvault.shared.AutoSourceHints.compatibleContext(line,direct)){lastReliable=direct;return direct;}
   // A new long paragraph that the detector cannot classify must wait instead
   // of inheriting a potentially incorrect language from an unrelated title.
   if(letters(line)>=18)return "";
   observe(Collections.singletonList(text));
-  if(!lastReliable.isEmpty())return lastReliable;
+  if(yuri.vnsvault.shared.AutoSourceHints.compatibleContext(line,lastReliable))return lastReliable;
   String context=sample(observed),resolved=detect(context,detector,18);
-  if(resolved.isEmpty())resolved=detect(sample(catalog),detector,18);
-  if(!resolved.isEmpty())return resolved;
-  if(observed.stream().anyMatch(LiveAutoLanguage::menu))return "en";
+  if(!yuri.vnsvault.shared.AutoSourceHints.compatibleContext(line,resolved))resolved=detect(sample(catalog),detector,18);
+  if(yuri.vnsvault.shared.AutoSourceHints.compatibleContext(line,resolved))return resolved;
+  if(yuri.vnsvault.shared.AutoSourceHints.onlyLatin(line)&&observed.stream().anyMatch(LiveAutoLanguage::menu))return "en";
   return "";
  }
 }
