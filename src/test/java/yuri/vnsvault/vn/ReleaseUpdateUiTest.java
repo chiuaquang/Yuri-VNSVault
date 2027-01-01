@@ -79,7 +79,7 @@ public class ReleaseUpdateUiTest{
    assertFalse(rows.isEmpty());assertEquals("0.2.74",rows.get(0).version);
    assertTrue(rows.get(0).details.startsWith("Cảm ơn đặc biệt Ziolken đã hỗ trợ dự án.\nCảm ơn Lemmi201102 Lem đã xuất bản Godot hỗ trợ."));
    assertEquals("0.2.73",rows.get(1).version);assertEquals("0.2.72",rows.get(2).version);assertEquals("0.2.71",rows.get(3).version);
-   a.introShowing=false;a.showUpdateInfo();View content=a.findViewById(android.R.id.content);
+   a.introShowing=false;a.introFirst=false;a.tab="Cài đặt";a.render();a.showUpdateInfo();View content=a.findViewById(android.R.id.content);
    assertTrue(contains(content,"Cảm ơn đặc biệt Ziolken đã hỗ trợ dự án."));
    assertTrue(contains(content,"Cảm ơn Lemmi201102 Lem đã xuất bản Godot hỗ trợ."));
   }finally{a.finish();}
