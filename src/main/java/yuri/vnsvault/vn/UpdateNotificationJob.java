@@ -64,7 +64,7 @@ public final class UpdateNotificationJob extends JobService {
   PendingIntent open=PendingIntent.getActivity(c,JOB_ID,intent,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
   String desc="Có bản mới "+info.tag+" · Chạm để xem nội dung cập nhật";
   String detail=info.notes.isEmpty()?desc:desc+"\n\n"+(info.notes.length()>700?info.notes.substring(0,700)+"…":info.notes);
-  Notification n=new Notification.Builder(c,CHANNEL).setSmallIcon(android.R.drawable.stat_sys_download_done)
+  Notification n=new Notification.Builder(c,CHANNEL).setSmallIcon(R.drawable.yuri_notification)
    .setContentTitle("Yuri VNSVault • "+info.tag).setContentText(desc).setStyle(new Notification.BigTextStyle().bigText(detail))
    .setContentIntent(open).setAutoCancel(true).setOnlyAlertOnce(true).setCategory(Notification.CATEGORY_STATUS).setVisibility(Notification.VISIBILITY_PUBLIC).build();
   try{
