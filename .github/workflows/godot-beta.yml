@@ -80,8 +80,13 @@ jobs:
           curl -fL --retry 2 --max-time 180 https://github.com/godotengine/godot-swappy/releases/download/from-source-2025-01-31/godot-swappy.zip -o "$RUNNER_TEMP/swappy.zip"
           echo "2dd05484de29a3040106658d6f95915778fd71abc3261130eada6090ed1c153d  $RUNNER_TEMP/swappy.zip" | sha256sum -c -
           swappy="$RUNNER_TEMP/godot/thirdparty/swappy-frame-pacing"
-          mkdir -p "$swappy/arm64-v8a"
-          unzip -p "$RUNNER_TEMP/swappy.zip" arm64-v8a/libswappy_static.a > "$swappy/arm64-v8a/libswappy_static.a"
+          # Upstream detect_swappy() checks all four ABI files, even for arm64.
+          # Only the selected ARM64 library is linked into the companion.
+          for abi in arm64-v8a armeabi-v7a x86 x86_64; do
+            mkdir -p "$swappy/$abi"
+            unzip -p "$RUNNER_TEMP/swappy.zip" "$abi/libswappy_static.a" > "$swappy/$abi/libswappy_static.a"
+            test -s "$swappy/$abi/libswappy_static.a"
+          done
           echo "4e7a74ea57678b30f518537ef2e06bb144a7d15fe93774af18d4ed56c519e68d  $swappy/arm64-v8a/libswappy_static.a" | sha256sum -c -
           cp "$swappy/LICENSE" "$PWD/build/godot-notices/godot/SWAPPY-LICENSE.txt"
       - name: Compile official Godot ARM64 release runtime with external pack support
@@ -89,7 +94,7 @@ jobs:
           set -euo pipefail
           cd "$RUNNER_TEMP/godot"
           export ANDROID_SDK_ROOT="$ANDROID_HOME"
-          scons platform=android target=template_release arch=arm64 production=yes store_release=yes disable_path_overrides=no swappy=yes vulkan=no lto=none debug_symbols=no -j4
+          scons platform=android target=template_release arch=arm64 production=yes store_release=yes disable_path_overrides=no swappy=yes vulkan=yes opengl3=yes lto=none debug_symbols=no -j4
           cd platform/android/java
           bash gradlew --no-daemon --console=plain :lib:assembleTemplateRelease -x :lib:compileGodotNativeLibsTemplateReleaseArm64
           test -s lib/build/outputs/aar/godot-lib.template_release.aar
@@ -97,7 +102,7 @@ jobs:
       - name: Build isolated unsigned companion APK
         run: |
           set -euo pipefail
-          bash "$RUNNER_TEMP/godot/platform/android/java/gradlew" -p "$PWD/godot-plugin" --no-daemon --console=plain assembleRelease
+          bash "$RUNNER_TEMP/godot/platform/android/java/gradlew" -p "$PWD/godot-plugin" --no-daemon --console=plain -Pandroid.useAndroidX=true assembleRelease
           apk=$(find godot-plugin/build/outputs/apk/release -name '*-unsigned.apk' -print -quit)
           test -s "$apk"
           "$ANDROID_HOME/build-tools/36.1.0/aapt" dump badging "$apk" | tee "$RUNNER_TEMP/godot-badging"
