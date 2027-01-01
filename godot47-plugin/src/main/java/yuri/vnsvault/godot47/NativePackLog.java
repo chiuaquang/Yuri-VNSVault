@@ -44,14 +44,20 @@ final class NativePackLog {
  }
  /** Keep essential faults and force summaries; compact legacy v5 read floods. */
  static List<String> compact(List<String> lines){
-  LinkedHashSet<String> errors=new LinkedHashSet<>(),status=new LinkedHashSet<>(),probes=new LinkedHashSet<>(),variant=new LinkedHashSet<>();
+  ArrayList<String> errors=new ArrayList<>();
+  LinkedHashSet<String> resourceSeen=new LinkedHashSet<>(),status=new LinkedHashSet<>(),probes=new LinkedHashSet<>(),variant=new LinkedHashSet<>();
   List<String> direct=new ArrayList<>(),texture=new ArrayList<>(),decompCount=new ArrayList<>(),portableCount=new ArrayList<>(),overflowCount=new ArrayList<>();
   boolean limit=false;
   for(String raw:lines){
    String s=safeHistoryLine(raw);if(s==null)continue;
    if(s.equals("PACK_LOG_LIMIT")){limit=true;continue;}
    if(s.startsWith("RESOURCE_FAILED ")||s.startsWith("RESOURCE_THREAD_REQUEST_FAILED ")||s.startsWith("RESOURCE_PC_PORTABLE_REJECTED ")||s.startsWith("PACK_SHORT_READ ")||s.startsWith("PACK_MOUNT ")){
-    if(errors.size()<384||errors.contains(s))errors.add(s);else limit=true;
+    // Native distinguishes pack events by original name. Once redacted,
+    // preserve their order/count even if the public records look identical.
+    boolean pack=s.startsWith("PACK_SHORT_READ ")||s.startsWith("PACK_MOUNT ");
+    if(pack||!resourceSeen.contains(s)){
+     if(errors.size()<384){errors.add(s);if(!pack)resourceSeen.add(s);}else limit=true;
+    }
    }else if(s.startsWith("DIRECT_IO "))direct.add(s);
    else if(s.startsWith("TEXTURE_DECODE "))texture.add(s);
    else if(s.startsWith("DECOMP_FALLBACK_COUNT "))decompCount.add(s);
