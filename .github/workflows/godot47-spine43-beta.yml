@@ -209,7 +209,7 @@ jobs:
           test -s "$apk"
           "$ANDROID_HOME/build-tools/36.1.0/aapt" dump badging "$apk" | tee "$RUNNER_TEMP/godot-badging"
           "$ANDROID_HOME/build-tools/36.1.0/aapt" dump permissions "$apk" | tee "$RUNNER_TEMP/godot-permissions"
-          grep -F "package: name='yuri.vnsvault.godot47net' versionCode='8' versionName='0.2.74'" "$RUNNER_TEMP/godot-badging"
+          grep -F "package: name='yuri.vnsvault.godot47net' versionCode='9' versionName='0.2.74'" "$RUNNER_TEMP/godot-badging"
           grep -F "native-code: 'arm64-v8a'" "$RUNNER_TEMP/godot-badging"
           grep -F "uses-permission: name='yuri.vnsvault.permission.GODOT_BRIDGE'" "$RUNNER_TEMP/godot-permissions"
           grep -F "uses-permission: name='android.permission.INTERNET'" "$RUNNER_TEMP/godot-permissions"
@@ -263,7 +263,7 @@ jobs:
           sha256sum "$apk"
       - uses: actions/upload-artifact@v4
         with:
-          name: Yuri-Godot47-Internet-Combined8-v0.2.74-beta-unsigned
+          name: Yuri-Godot47-Internet-Combined9-v0.2.74-beta-unsigned
           path: godot47-plugin/build/outputs/apk/release/*-unsigned.apk
           if-no-files-found: error
           retention-days: 3

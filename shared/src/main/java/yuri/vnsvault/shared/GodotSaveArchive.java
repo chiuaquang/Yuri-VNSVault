@@ -12,7 +12,7 @@ public final class GodotSaveArchive {
  public static final long MAX_BYTES=512L*1024*1024, MAX_ARCHIVE=MAX_BYTES+16*1024*1024L;
  private static final long MAX_LOCAL=2L*1024*1024*1024;
  private static final int MAX_FILES=2048,MAX_LOCAL_ENTRIES=20000,MAX_DEPTH=16;
- public static final class Result {public final int files; public final long bytes;Result(int f,long b){files=f;bytes=b;}}
+ public static final class Result {public final int files; public final long bytes; public final String scope;Result(int f,long b){this(f,b,"USERDATA");}Result(int f,long b,String s){files=f;bytes=b;scope=s;}}
  public static boolean validId(String id){try{return id!=null&&UUID.fromString(id).toString().equals(id);}catch(IllegalArgumentException e){return false;}}
  private static File child(File base,String name)throws IOException{
   File f=new File(base,name);if(!base.equals(f.getParentFile())||Files.isSymbolicLink(f.toPath())||!f.getCanonicalFile().equals(f))throw new IOException("UNSAFE_PATH");return f;
@@ -93,8 +93,8 @@ public final class GodotSaveArchive {
  }
  public static final class NoSaves extends IOException{
   private static final long serialVersionUID=1L;
-  public final int files,groups,ignored,previews;
-  NoSaves(int files,int groups,int ignored,int previews){super("NO_SAVES");this.files=files;this.groups=groups;this.ignored=ignored;this.previews=previews;}
+  public final int files,groups,ignored,previews,cacheCandidates,cacheRoots,cacheGroups,cacheFiles;
+  NoSaves(int files,int groups,int ignored,int previews,int cacheCandidates,int cacheRoots,int cacheGroups,int cacheFiles){super("NO_SAVES");this.files=files;this.groups=groups;this.ignored=ignored;this.previews=previews;this.cacheCandidates=cacheCandidates;this.cacheRoots=cacheRoots;this.cacheGroups=cacheGroups;this.cacheFiles=cacheFiles;}
  }
  private static File descend(File base,String rel,boolean mkdirs)throws IOException{File cur=base;String[] p=rel.split("/");for(int i=0;i<p.length;i++){
    if(mkdirs&&cur.isDirectory()){File[] existing=cur.listFiles();if(existing==null)throw new IOException("STORAGE");for(File f:existing)if(f.getName().equalsIgnoreCase(p[i])&&!f.getName().equals(p[i]))throw new IOException("INVALID_SAVE_ZIP");}
@@ -132,9 +132,119 @@ public final class GodotSaveArchive {
    for(File f:a){if(Files.isSymbolicLink(f.toPath()))continue;collect(child(cur,f.getName()),rel.isEmpty()?f.getName():rel+"/"+f.getName(),depth+1,scan,b);}
   }else if(cur.isFile()){scan.files++;if(savePath(rel))scan.add(scan.rows,rel);else if(previewPath(rel))scan.add(scan.previews,rel);else scan.ignored++;}
  }
- public static Result exportZip(File files,String id,File zipFile)throws IOException{
-  try(Lease lease=acquire(files,id)){File u=recover(files,id);if(!u.isDirectory())throw new NoSaves(0,0,0,0);Scan scan=new Scan();collect(u,"",0,scan,new Budget());if(scan.rows.isEmpty())throw new NoSaves(scan.files,scan.groups,scan.ignored,scan.previews.size());List<String> rows=new ArrayList<>(scan.rows);for(String p:scan.previews)if(pairedPreview(p,scan.rows)&&validPreview(descend(u,p,false)))rows.add(p);long total=0;boolean ok=false;
-   try{try(ZipOutputStream zip=new ZipOutputStream(new BufferedOutputStream(new FileOutputStream(zipFile)))){for(String p:rows){File f=descend(u,p,false);if(!f.isFile())throw new IOException("SAVE_CHANGED");long length=f.length(),modified=f.lastModified();ZipEntry e=new ZipEntry(p);e.setTime(modified);zip.putNextEntry(e);try(InputStream in=Files.newInputStream(f.toPath(),LinkOption.NOFOLLOW_LINKS)){long n=copy(in,zip,MAX_BYTES-total);if(n!=length||f.length()!=length||f.lastModified()!=modified)throw new IOException("SAVE_CHANGED");total+=n;}zip.closeEntry();}}ok=true;return new Result(rows.size(),total);}finally{if(!ok)zipFile.delete();}
+
+ // Only our game-scoped private cache may be considered. Existing code8 caches
+ // are discoverable by exact fingerprint directory + real PCK header; new
+ // launches also write a small verified source marker (no source paths).
+ private static final String SCOPE_ENTRY="__yuri_godot_save_scope_v1.txt";
+ private static final String SOURCE_FILE="yuri-save-origin-v1";
+ private static boolean fingerprint(String fp){return fp!=null&&fp.matches("[0-9a-f]{64}");}
+ public static boolean cacheHasOnlyExpectedPacks(File cache,Collection<String> expected)throws IOException{
+  if(!cache.exists())return true;
+  if(!cache.isDirectory()||Files.isSymbolicLink(cache.toPath()))return false;
+  File[] files=cache.listFiles();if(files==null)return false;
+  for(File f:files)if(!expected.contains(f.getName())||Files.isSymbolicLink(f.toPath())||!f.isFile()||!child(cache,f.getName()).equals(f))return false;
+  return true;
+ }
+ /** Publish only an importer-owned, validated pack stage. A target with
+  * any additional file/dir (including unknown saves) is never removed or
+  * renamed. PCK-only repair is atomic with rollback; no recursive deletion. */
+ public static void publishPackCache(File stage,File target,Collection<String> expected)throws IOException{
+  if(stage==null||target==null||!stage.getParentFile().equals(target.getParentFile())||!stage.getName().startsWith("stage-")||!fingerprint(target.getName())||expected.isEmpty()||!cacheHasOnlyExpectedPacks(stage,expected))throw new IOException("INVALID_CACHE");
+  File parent=target.getParentFile();if(!child(parent,stage.getName()).equals(stage)||!child(parent,target.getName()).equals(target))throw new IOException("UNSAFE_PATH");
+  for(String name:expected)if(!name.toLowerCase(Locale.ROOT).endsWith(".pck")||!child(stage,name).isFile())throw new IOException("INVALID_CACHE");
+  if(!target.exists()){rename(stage,target);return;}
+  if(!cacheHasOnlyExpectedPacks(target,expected))throw new IOException("CACHE_HAS_GAME_DATA");
+  File old=child(parent,"repair-old-"+UUID.randomUUID());
+  rename(target,old);
+  try{rename(stage,target);}catch(IOException e){if(!target.exists())rename(old,target);throw e;}
+  // Old directory is known to have only expected PCK files. Never touch a
+  // surprising entry; if cleanup cannot complete, leave the directory intact.
+  try{if(cacheHasOnlyExpectedPacks(old,expected)){
+   for(String name:expected){File p=child(old,name);if(p.isFile())p.delete();}
+   old.delete();
+  }}catch(IOException ignored){}
+ }
+ public interface PackVerifier{boolean valid(File pack)throws IOException;}
+ private static boolean pckRoot(File dir,PackVerifier verifier)throws IOException{
+  if(!dir.isDirectory()||Files.isSymbolicLink(dir.toPath()))return false;
+  File[] files=dir.listFiles();if(files==null)return false;
+  int visited=0;for(File f:files){if(++visited>MAX_LOCAL_ENTRIES)return false;
+   if(!f.getName().toLowerCase(Locale.ROOT).endsWith(".pck")||f.length()<116||Files.isSymbolicLink(f.toPath())||!f.isFile())continue;
+   try(InputStream in=Files.newInputStream(child(dir,f.getName()).toPath(),LinkOption.NOFOLLOW_LINKS)){
+    if(in.read()=='G'&&in.read()=='D'&&in.read()=='P'&&in.read()=='C'&&(verifier==null||verifier.valid(f)))return true;
+   }catch(IOException ignored){/* A stale or corrupt cache is not a verified source. */}
+  }return false;
+ }
+ /** Called only after the launch plan verifies the original PCK/direct input,
+  * while the exact game lease is held. Never records an absolute path. */
+ public static void rememberLaunchRoot(File files,String id,String kind,String fp)throws IOException{
+  if(!fingerprint(fp)||!("PACK".equals(kind)||"DIRECT".equals(kind)))throw new IOException("INVALID_GAME");
+  File g=folder(game(files,id),false),root=child(child(g,"PACK".equals(kind)?"packs":"direct"),fp);
+  if(!root.isDirectory()||("PACK".equals(kind)&&!pckRoot(root,null)))throw new IOException("NO_GAME");
+  File marker=child(g,SOURCE_FILE),tmp=File.createTempFile("save-origin-",".tmp",g);
+  try{try(FileOutputStream out=new FileOutputStream(tmp)){out.write((kind+"\n"+fp+"\n").getBytes(java.nio.charset.StandardCharsets.US_ASCII));out.getFD().sync();}
+   Files.move(tmp.toPath(),marker.toPath(),StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
+  }finally{tmp.delete();}
+ }
+ private static String[] launchRoot(File g)throws IOException{
+  File marker=child(g,SOURCE_FILE);if(!marker.isFile()||marker.length()>80)return null;
+  byte[] bytes=new byte[(int)marker.length()];try(DataInputStream in=new DataInputStream(Files.newInputStream(marker.toPath(),LinkOption.NOFOLLOW_LINKS))){in.readFully(bytes);if(in.read()!=-1)return null;}
+  String[] parts=new String(bytes,java.nio.charset.StandardCharsets.US_ASCII).split("\n");
+  return parts.length==2&&("PACK".equals(parts[0])||"DIRECT".equals(parts[0]))&&fingerprint(parts[1])?parts:null;
+ }
+ private static final class Adjacent {
+  final File dir;final String scope;final Scan scan;
+  Adjacent(File d,String s,Scan c){dir=d;scope=s;scan=c;}
+ }
+ private static final class CacheScan {
+  int candidates,roots,groups,files;final List<Adjacent> found=new ArrayList<>();
+ }
+ /** Only inspect save-shaped top-level slots or recognized save-only groups
+  * within two container levels. No recursive scan of arbitrary asset trees. */
+ private static void collectAdjacent(File cur,String rel,int depth,Scan scan,Budget b)throws IOException{
+  if(depth>2||Files.isSymbolicLink(cur.toPath()))return;b.entry();
+  if(!rel.isEmpty()&&!safePath(rel)){scan.ignored++;return;}
+  if(cur.isDirectory()){
+   if(!rel.isEmpty()&&saveStem(basename(rel).toLowerCase(Locale.ROOT))){collect(cur,rel,depth,scan,b);return;}
+   File[] a=cur.listFiles();if(a==null)throw new IOException("STORAGE");if(a.length>MAX_LOCAL_ENTRIES)throw new IOException("TOO_MANY_FILES");Arrays.sort(a,Comparator.comparing(File::getName));
+   for(File f:a){b.entry();if(Files.isSymbolicLink(f.toPath()))continue;String next=rel.isEmpty()?f.getName():rel+"/"+f.getName();
+    if(f.isDirectory()&&depth<2)collectAdjacent(child(cur,f.getName()),next,depth+1,scan,b);
+    else if(f.isFile()&&(savePath(next)||previewPath(next)))collect(child(cur,f.getName()),next,depth+1,scan,b);
+   }
+  }
+ }
+ private static CacheScan adjacent(File g,PackVerifier verifier)throws IOException{
+  CacheScan result=new CacheScan();Budget budget=new Budget();String[] marker=launchRoot(g);
+  for(String kind:new String[]{"PACK","DIRECT"}){
+   File parent=child(g,"PACK".equals(kind)?"packs":"direct");if(!parent.isDirectory())continue;
+   File[] a=parent.listFiles();if(a==null)throw new IOException("STORAGE");if(a.length>MAX_LOCAL_ENTRIES)throw new IOException("TOO_MANY_FILES");Arrays.sort(a,Comparator.comparing(File::getName));
+   int count=0;for(File f:a){
+    if(!fingerprint(f.getName())||Files.isSymbolicLink(f.toPath())||!f.isDirectory())continue;
+    if(++count>32)throw new IOException("TOO_MANY_FILES");result.candidates++;
+    File root=child(parent,f.getName());
+    // Historical pack roots must have an actual PCK magic. Direct cache roots
+    // have no PCK copy, so require a verified launch marker (no legacy guesses).
+    boolean claimed=marker!=null&&kind.equals(marker[0])&&f.getName().equals(marker[1]);boolean verified="PACK".equals(kind)?claimed||pckRoot(root,verifier):claimed;
+    if(!verified)continue;
+    result.roots++;Scan scan=new Scan();collectAdjacent(root,"",0,scan,budget);
+    result.groups+=scan.groups;result.files+=scan.rows.size();
+    if(!scan.rows.isEmpty())result.found.add(new Adjacent(root,"PACK".equals(kind)?"PACK_ADJACENT":"DIRECT_ADJACENT",scan));
+   }
+  }return result;
+ }
+ public static Result exportZip(File files,String id,File zipFile)throws IOException{return exportZip(files,id,zipFile,null);}
+ public static Result exportZip(File files,String id,File zipFile,PackVerifier verifier)throws IOException{
+  try(Lease lease=acquire(files,id)){
+   File u=recover(files,id),source=u;String scope="USERDATA";Scan scan=new Scan();if(u.isDirectory())collect(u,"",0,scan,new Budget());
+   if(scan.rows.isEmpty()){
+    CacheScan cache=adjacent(u.getParentFile(),verifier);
+    if(cache.found.size()>1)throw new IOException("AMBIGUOUS_SAVE_ROOTS");
+    if(cache.found.isEmpty())throw new NoSaves(scan.files,scan.groups,scan.ignored,scan.previews.size(),cache.candidates,cache.roots,cache.groups,cache.files);
+    Adjacent match=cache.found.get(0);source=match.dir;scope=match.scope;scan=match.scan;
+   }
+   List<String> rows=new ArrayList<>(scan.rows);for(String p:scan.previews)if(pairedPreview(p,scan.rows)&&validPreview(descend(source,p,false)))rows.add(p);long total=0;boolean ok=false;
+   try{try(ZipOutputStream zip=new ZipOutputStream(new BufferedOutputStream(new FileOutputStream(zipFile)))){if(!"USERDATA".equals(scope)){zip.putNextEntry(new ZipEntry(SCOPE_ENTRY));zip.write(("YURI_GODOT_ADJACENT_V1\n"+scope+"\n").getBytes(java.nio.charset.StandardCharsets.US_ASCII));zip.closeEntry();}for(String p:rows){File f=descend(source,p,false);if(!f.isFile())throw new IOException("SAVE_CHANGED");long length=f.length(),modified=f.lastModified();ZipEntry e=new ZipEntry(p);e.setTime(modified);zip.putNextEntry(e);try(InputStream in=Files.newInputStream(f.toPath(),LinkOption.NOFOLLOW_LINKS)){long n=copy(in,zip,MAX_BYTES-total);if(n!=length||f.length()!=length||f.lastModified()!=modified)throw new IOException("SAVE_CHANGED");total+=n;}zip.closeEntry();}}ok=true;return new Result(rows.size(),total,scope);}finally{if(!ok)zipFile.delete();}
   }
  }
  /** Input is staged locally before taking the lease; ZipFile requires the real
@@ -142,6 +252,9 @@ public final class GodotSaveArchive {
  public static Result restoreZip(File files,String id,File archive)throws IOException{
   if(!archive.isFile()||archive.length()>MAX_ARCHIVE)throw new IOException("SAVE_LIMIT");
   try(Lease lease=acquire(files,id);ZipFile zip=new ZipFile(archive)){
+   // Adjacent cache export has explicit provenance. Never silently restore
+   // these entries into user:// or replace the PCK directory.
+   if(zip.getEntry(SCOPE_ENTRY)!=null)throw new IOException("ADJACENT_RESTORE_UNSUPPORTED");
    File u=recover(files,id),g=u.getParentFile(),old=child(g,"userdata-yuri-rollback"),stage=child(g,"userdata-yuri-stage");
    if(zip.size()<1||zip.size()>MAX_FILES)throw new IOException("SAVE_LIMIT");
    List<ZipEntry> all=new ArrayList<>();Set<String> names=new HashSet<>();List<String> data=new ArrayList<>(),previews=new ArrayList<>();long claimed=0;
