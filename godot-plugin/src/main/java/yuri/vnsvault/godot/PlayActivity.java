@@ -29,6 +29,7 @@ public class PlayActivity extends FragmentActivity implements GodotHost {
  private final ArrayList<String> checkpoints=new ArrayList<>();
  private final long created=SystemClock.elapsedRealtime();
  private Engine engine;
+ private static yuri.vnsvault.shared.GodotSaveArchive.Lease saveLease; // Held until :game process death.
  private LaunchPlan plan;
  private FrameLayout content;
  private List<String> command=Collections.emptyList();
@@ -85,6 +86,7 @@ public class PlayActivity extends FragmentActivity implements GodotHost {
   try{
    checkpoint("VALIDATE_CACHE");
    Intent i=getIntent();
+   saveLease=yuri.vnsvault.shared.GodotSaveArchive.acquire(getFilesDir(),i.getStringExtra("game_id"));yuri.vnsvault.shared.GodotSaveArchive.recoverIfPresent(getFilesDir(),i.getStringExtra("game_id"));
    plan=LaunchPlan.open(getFilesDir(),i.getStringExtra("game_id"),i.getStringExtra("fingerprint"),i.getStringExtra("main_pack"));
    checkpoint("CACHE_READY");
    File[] cacheEntries=plan.packs.listFiles(f->isPackFile(f));
