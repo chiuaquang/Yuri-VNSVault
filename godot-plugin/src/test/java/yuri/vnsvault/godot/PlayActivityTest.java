@@ -88,7 +88,7 @@ public class PlayActivityTest {
  @Test public void nativeDiagnosticFilterRedactsUntrustedLines()throws Exception{
   File root=RuntimeEnvironment.getApplication().getFilesDir();
   File log=NativePackLog.file(root);
-  Files.writeString(log.toPath(),"PACK_MOUNT 100.pck absolute 1 50\nRESOURCE_FAILED ctex aabbccddeeff0011 12\nPACK_SHORT_READ 100.pck 1000 12\nsecret /data/private/game/path\nRESOURCE_FAILED ctex /absolute/private 12\n");
+  Files.write(log.toPath(),"PACK_MOUNT 100.pck absolute 1 50\nRESOURCE_FAILED ctex aabbccddeeff0011 12\nPACK_SHORT_READ 100.pck 1000 12\nsecret /data/private/game/path\nRESOURCE_FAILED ctex /absolute/private 12\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
   String result=NativePackLog.read(root);
   assertTrue(result.contains("PACK_MOUNT 100.pck absolute 1 50"));
   assertTrue(result.contains("PACK_SHORT_READ 100.pck 1000 12"));
