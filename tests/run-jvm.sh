@@ -42,8 +42,6 @@ java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.KeyPool
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.RenpyLocalizationTest
 PACKED_FIXTURE="$(mktemp -d)"
 python3 tests/renpy-packed-fixture.py "$PACKED_FIXTURE"
-python3 tests/renpy-screen-recovery-fixture.py "$PACKED_FIXTURE"
-python3 tests/renpy-screen-recovery-test.py "$PACKED_FIXTURE"
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.RenpyPackedScriptsTest "$PACKED_FIXTURE"
 python3 tests/renpy-portable-language-test.py "$PACKED_FIXTURE"
 rm -rf "$PACKED_FIXTURE"

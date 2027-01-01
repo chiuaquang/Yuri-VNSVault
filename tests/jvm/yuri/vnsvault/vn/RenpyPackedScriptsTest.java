@@ -39,36 +39,27 @@ public class RenpyPackedScriptsTest {
   check(!rescanned.context.containsKey("Name")&&!rescanned.context.containsKey("The English localized line.")&&!rescanned.context.containsKey("internal_flag"),"Auto does not mix foreign new text or code-like identifiers");
   // Export via Auto even when an English localization exists: use the same
   // base catalog as the active Auto dictionary, not tl/english.
-  File compiledScreen=new File(root,"game/screens.rpyc");Files.copy(new File(root,"original-screens.fixture").toPath(),compiledScreen.toPath());
-  byte[] oldScreen=Files.readAllBytes(compiledScreen.toPath());
-  String recovered=Files.readString(new File(root,"recovered-screens.fixture").toPath());
-  File autoZip=new File(root,"auto-vi-patch.zip");
-  RenpyLocalization.zip(g,translated,autoZip,"auto","vi",pickle->{
-   check(Arrays.equals(pickle,RenpyPackedScripts.pickleData(oldScreen)),"Decoder gets only the actual original compiled screen AST");return recovered;
-  });
+  File autoZip=new File(root,"auto-vi-patch.zip");RenpyLocalization.zip(g,translated,autoZip,"auto");
   try(java.util.zip.ZipFile zip=new java.util.zip.ZipFile(autoZip)){
    java.util.zip.ZipEntry entry=zip.getEntry("game/tl/vietnamese/yuri_generated/packed/chapters/script.rpy");
    check(entry!=null&&new String(zip.getInputStream(entry).readAllBytes(),java.nio.charset.StandardCharsets.UTF_8).contains("# Yuri source policy: auto"),"Auto ZIP uses base script even with English tl present");
-   check(zip.getEntry("game/zz_yuri_vietnamese_lang.rpy")==null&&zip.getEntry("game/zz_yuri_vietnamese_screens.rpy")==null,"No forced language or floating overlay");
-   java.util.zip.ZipEntry options=zip.getEntry("game/screens.rpy");check(options!=null&&zip.getEntry("game/yuri_language/screens.rpy")==null,"Compiled-only menu is recovered at native game/screens.rpy, no helper");
+   check(zip.getEntry("game/zz_yuri_vietnamese_lang.rpy")==null&&zip.getEntry("game/zz_yuri_vietnamese_screens.rpy")==null&&zip.getEntry("game/yuri_language/screens.rpy")==null&&zip.getEntry("game/screens.rpy")==null,"No replacement screens or overlay");
+   java.util.zip.ZipEntry options=zip.getEntry("game/zz_vietnamese_lang.rpy");check(options!=null,"ZIP includes only the portable language-registration script");
    String optionBody=new String(zip.getInputStream(options).readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);
-   check(optionBody.replace("        textbutton \"Tiếng Việt\" action Language(\"vietnamese\")\n","").equals(recovered)&&Arrays.equals(oldScreen,Files.readAllBytes(compiledScreen.toPath())),"Only one button added, original compiled bytes unchanged");
+   check(optionBody.contains("LANGUAGES.append((\"vietnamese\", \"Tiếng Việt\"))")&&optionBody.contains("config.default_language = \"vietnamese\"")&&!optionBody.contains("config.language =")&&!optionBody.contains("always_shown_screens"),"Default Vietnamese, no force or floating UI");
   }
-  File unsupported=new File(root,"unsupported-screens.zip");String warning=RenpyLocalization.zip(g,translated,unsupported,"auto","vi",pickle->{throw new IOException("unsupported");});
-  try(java.util.zip.ZipFile z=new java.util.zip.ZipFile(unsupported)){check(z.getEntry("game/screens.rpy")==null&&z.getEntry("game/yuri_language/screens.rpy")==null&&warning.contains("Chưa khôi phục"),"Incomplete recovery does not replace menus; export reports skipped menu");}
-  Files.delete(compiledScreen.toPath());
-  String menu="screen preferences():\n    vbox:\n        label \"Language\"\n        hbox:\n            textbutton \"English\" action Language(\"english\")\n            textbutton \"Korean\" action Language(None)\n    textbutton \"Back\" action Return()\n";
+  String menu="screen preferences():\n    hbox:\n        textbutton \"English\" action Language(\"english\")\n";
   File screen=new File(root,"game/screens.rpy");Files.writeString(screen.toPath(),menu);
   File direct=new File(root,"direct-menu.zip");RenpyLocalization.zip(g,translated,direct,"auto");
   try(java.util.zip.ZipFile z=new java.util.zip.ZipFile(direct)){
-   String patched=new String(z.getInputStream(z.getEntry("game/screens.rpy")).readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);
-   check(patched.equals(menu.replace("    textbutton \"Back\"","            textbutton \"Tiếng Việt\" action Language(\"vietnamese\")\n    textbutton \"Back\""))&&z.getEntry("game/yuri_language/screens.rpy")==null&&Files.readString(screen.toPath()).equals(menu),"Loose source receives native button exactly in language row, original unchanged");
-   check(RenpyLanguageMenu.patchSource(patched).equals(patched),"Source patch idempotent");
+   check(z.getEntry("game/screens.rpy")==null&&z.getEntry("game/zz_vietnamese_lang.rpy")!=null&&Files.readString(screen.toPath()).equals(menu),"Loose screens.rpy remains unmodified and not exported");
   }Files.delete(screen.toPath());
-  String dynamic="init python:\n    def info():\n        \"\"\"Docstring in unrelated code\"\"\"\n        return 1\n\nscreen preferences():\n    hbox:\n        for code, name in available_languages():\n            textbutton name action Language(code)\n    textbutton \"Back\" action Return()\n";
-  check(RenpyLanguageMenu.patchSource(dynamic).equals(dynamic.replace("    textbutton \"Back\"","        textbutton \"Tiếng Việt\" action Language(\"vietnamese\")\n    textbutton \"Back\"")),"Inline docstrings don't block original dynamic menu patch");
+  File existing=new File(root,"game/zz_vietnamese_lang.rpy");Files.writeString(existing.toPath(),"# User script");
+  File collision=new File(root,"collision.zip");String note=RenpyLocalization.zip(g,translated,collision,"auto","vi");
+  try(java.util.zip.ZipFile z=new java.util.zip.ZipFile(collision)){check(z.getEntry("game/zz_vietnamese_lang.rpy")==null&&note.contains("giữ nguyên")&&Files.readString(existing.toPath()).equals("# User script"),"Preserve externally owned same-name script");}
+  Files.delete(existing.toPath());
   File helper=new File(root,"game/yuri_language/screens.rpy");helper.getParentFile().mkdirs();Files.writeString(helper.toPath(),RenpyLocalization.MARK+"\n# Native Vietnamese choice in the existing settings layout (compiled-only safe).\n");
-  File helperCompiled=new File(helper.getPath()+"c");Files.writeString(helperCompiled.toPath(),"compiled");RenpyLanguageMenu.retireLegacy(g);check(!helper.exists()&&!helperCompiled.exists(),"Retire only old Yuri-created menu helper");
+  File helperCompiled=new File(helper.getPath()+"c");Files.writeString(helperCompiled.toPath(),"compiled");RenpyLanguageMenu.retireLegacy(g);check(!helper.exists()&&!helperCompiled.exists(),"Retire only old Yuri-created helper");
   File conflict=new File(root,"game/zz_yuri_vietnamese_lang.rpy");Files.writeString(conflict.toPath(),"# Original game file");
   RenpyLanguageMenu.retireLegacy(g);check(conflict.isFile(),"Unowned startup script remains intact");Files.delete(conflict.toPath());
   Files.writeString(conflict.toPath(),RenpyLocalization.MARK+"\n# Portable translation: select the exported language at startup.\n");

@@ -2,96 +2,47 @@ package yuri.vnsvault.vn;
 
 import java.io.*;
 import java.util.*;
-import java.util.regex.*;
 
-/** Native language option in the game's original menu. Never force preference
- * language, register an overlay, or replace the original file on disk. */
+/** Portable language selection for a Vietnamese Ren'Py translation.
+ * Do not rewrite screens.rpy, override the player's saved preference,
+ * register an overlay or execute game code during export. */
 final class RenpyLanguageMenu {
- private static final String BUTTON="textbutton \"Tiếng Việt\" action Language(\"vietnamese\")";
- private static final Pattern SCREEN=Pattern.compile("^screen\\s+(preferences|settings|language_select|language_selection|language_menu|language)(?:\\s*\\([^)]*\\))?\\s*:\\s*(?:#.*)?$");
- private static final Pattern LANGUAGE=Pattern.compile("^textbutton\\s+.+?\\baction\\s+Language\\s*\\([^\\r\\n]+\\)\\s*(?:#.*)?$");
- private static final Pattern TARGET=Pattern.compile("Language\\s*\\(\\s*['\"]vietnamese['\"]\\s*\\)");
- static String patchSource(String text){
-  // Only modify a positively identified, ordinary screen-language group.
-  // Ambiguous/custom screens are left intact.
-  if(text.contains("\t"))return null;
-  // Inline docstrings elsewhere do not affect the settings block. Reject
-  // unbalanced triple quotes across physical lines so a string can't masquerade as a screen.
-  for(String line:text.split("\r?\n",-1))for(String delimiter:Arrays.asList("\"\"\"","'''")){
-   int count=0,at=0;while((at=line.indexOf(delimiter,at))>=0){count++;at+=3;}
-   if((count&1)!=0)return null;
-  }
-  String sep=text.contains("\r\n")?"\r\n":"\n";
-  String[] lines=text.split("\\r?\\n",-1);List<String> out=new ArrayList<>(Arrays.asList(lines));boolean changed=false,already=false;
-  for(int i=lines.length-1;i>=0;i--){
-   if(!SCREEN.matcher(lines[i].replaceFirst("^\\uFEFF","")).matches())continue;
-   int end=i+1;while(end<lines.length&&(lines[end].trim().isEmpty()||RenpyLocalization.indent(lines[end])>0||lines[end].trim().startsWith("#")))end++;
-   int insert=-1,indent=-1;boolean exists=false;
-   for(int j=i+1;j<end;j++){
-    String line=lines[j].trim();if(TARGET.matcher(line).find()){exists=true;break;}
-    if(!LANGUAGE.matcher(line).matches())continue;
-    int n=RenpyLocalization.indent(lines[j]),parent=j-1;
-    while(parent>i&&(lines[parent].trim().isEmpty()||lines[parent].trim().startsWith("#")||RenpyLocalization.indent(lines[parent])>=n))parent--;
-    String holder=lines[parent].trim();
-    if(holder.startsWith("for ")&&holder.endsWith(":")){
-     int loopIndent=RenpyLocalization.indent(lines[parent]);int k=parent+1;
-     while(k<end&&(lines[k].trim().isEmpty()||RenpyLocalization.indent(lines[k])>loopIndent))k++;
-     int up=parent-1;while(up>i&&(lines[up].trim().isEmpty()||lines[up].trim().startsWith("#")||RenpyLocalization.indent(lines[up])>=loopIndent))up--;
-     if(lines[up].trim().matches("(?:hbox|vbox)(?:\\s+[^:]*)?:")){insert=k;indent=loopIndent;}
-    }else if(holder.matches("(?:hbox|vbox)(?:\\s+[^:]*)?:")){insert=j+1;indent=n;}
-   }
-   if(exists){already=true;continue;}
-   if(insert>=0){out.add(insert,String.join("",Collections.nCopies(indent," "))+BUTTON);changed=true;}
-  }
-  return changed?String.join(sep,out):already?text:null;
+ static final String FILE="zz_vietnamese_lang.rpy";
+ private static final String COMMENT="# Thêm tiếng Việt vào bộ chọn ngôn ngữ và đặt làm mặc định.";
+ static String script(){
+  return RenpyLocalization.MARK+"\n"+COMMENT+"\n"+
+   "init 999 python:\n"+
+   "    # config.default_language only applies when no language was previously selected.\n"+
+   "    if hasattr(config, 'default_language'):\n"+
+   "        config.default_language = \"vietnamese\"\n"+
+   "    # Only games with the matching dynamic language registry use this adapter.\n"+
+   "    if (isinstance(globals().get('LANGUAGES'), list)\n"+
+   "            and all(isinstance(row, (list, tuple)) and len(row) == 2 for row in LANGUAGES)\n"+
+   "            and isinstance(globals().get('LOCALE_LANGUAGE'), dict)\n"+
+   "            and 'LANGUAGE_FALLBACK' in globals()\n"+
+   "            and callable(globals().get('available_languages'))\n"+
+   "            and callable(globals().get('detect_language'))):\n"+
+   "        if not any(code == \"vietnamese\" for code, name in LANGUAGES):\n"+
+   "            LANGUAGES.append((\"vietnamese\", \"Tiếng Việt\"))\n"+
+   "        LOCALE_LANGUAGE[\"vi\"] = \"vietnamese\"\n"+
+   "        LANGUAGE_FALLBACK = \"vietnamese\"\n"+
+   "        def detect_language():\n"+
+   "            return \"vietnamese\"\n";
  }
- interface Decoder {String recover(byte[] pickle)throws Exception;}
- static final class MenuExport {
-  final Map<String,String> files;final String info;
-  MenuExport(Map<String,String> files,String info){this.files=files;this.info=info;}
+ static final class Export {
+  final Map<String,String> files;
+  final String detail;
+  Export(Map<String,String> f,String d){files=f;detail=d;}
  }
- static MenuExport export(Game g,Decoder decoder)throws IOException{
+ static Export export(Game g)throws IOException{
   File root=new Game.Probe(g.root()).find("game");
-  if(root==null||!root.isDirectory())return missing("Không tìm thấy thư mục game.");
-  File source=new File(root,"screens.rpy"),compiled=new File(root,"screens.rpyc");
-  String original=null;boolean recovered=false;
-  if(source.exists()){
-   if(!source.isFile()||!source.getCanonicalFile().equals(source.getAbsoluteFile())||source.length()>=4*1024*1024)return missing("Không đọc được screens.rpy gốc.");
-   original=TranslationCore.read(source);
-  }else{
-   byte[] raw=null;
-   if(compiled.exists()){
-    if(!compiled.isFile()||!compiled.getCanonicalFile().equals(compiled.getAbsoluteFile())||compiled.length()>8*1024*1024)return missing("Không đọc được screens.rpyc gốc.");
-    raw=TranslationCore.bytes(compiled);
-   }else{
-    // Inspect only original archive entries. Do not extract or execute them.
-    Map<String,RenpyPackedScripts.Source> files=new LinkedHashMap<>();File[] archives=root.listFiles((d,n)->n.toLowerCase(Locale.ROOT).endsWith(".rpa"));
-    if(archives!=null){Arrays.sort(archives,Comparator.comparing(File::getName));
-     for(File f:archives){TranslationCore.checkInterrupted();if(!f.getCanonicalFile().equals(f.getAbsoluteFile()))continue;
-      try{RenpyPackedScripts.archive(f,false,Collections.emptySet(),files);}catch(java.util.concurrent.CancellationException e){throw e;}catch(Exception ignored){}
-     }
-    }
-    RenpyPackedScripts.Source archived=files.get("screens.rpy");
-    if(archived!=null)original=new String(archived.read(),java.nio.charset.StandardCharsets.UTF_8);
-    else if(files.containsKey("screens.rpyc"))raw=files.get("screens.rpyc").read();
-   }
-   if(original==null&&raw!=null&&decoder!=null){
-    try{
-     byte[] pickle=RenpyPackedScripts.pickleData(raw);
-     if(pickle.length>8*1024*1024)return missing("screens.rpyc quá lớn để khôi phục an toàn.");
-     // Validate as inert data first; the Python decoder uses no game runtime.
-     new RenpyPackedScripts.Reader(pickle).read();
-     original=decoder.recover(pickle);recovered=true;
-    }catch(java.util.concurrent.CancellationException e){throw e;}catch(Exception|LinkageError e){return missing("Chưa khôi phục được screens.rpy gốc; không thay thế menu của game.");}
-   }
-  }
-  if(original==null||original.isEmpty()||original.length()>4*1024*1024)return missing("Chưa có screens.rpy gốc có thể đọc; bản dịch vẫn được xuất.");
-  String patched=patchSource(original);
-  if(patched==null)return missing("Không nhận diện được nhóm Ngôn ngữ trong screens.rpy gốc; giữ nguyên menu.");
-  return new MenuExport(Collections.singletonMap("screens.rpy",patched),
-   recovered?"Đã khôi phục screens.rpy từ screens.rpyc gốc và thêm lựa chọn Tiếng Việt.":"Đã xuất screens.rpy gốc với lựa chọn Tiếng Việt.");
+  if(root==null||!root.isDirectory())return new Export(Collections.emptyMap(),"Không tìm thấy thư mục game.");
+  File source=RenpyLocalization.safe(root,new File(root,FILE));
+  File compiled=RenpyLocalization.safe(root,new File(root,FILE+"c"));
+  if((source.exists()&&!RenpyLocalization.ownedFile(source))||(!source.exists()&&compiled.exists()))
+   return new Export(Collections.emptyMap(),"Game đã có "+FILE+" riêng; giữ nguyên, không ghi đè.");
+  return new Export(Collections.singletonMap(FILE,script()),"Đã thêm "+FILE+"; giữ nguyên màn hình và dữ liệu gốc.");
  }
- static MenuExport missing(String reason){return new MenuExport(Collections.emptyMap(),reason);}
  static void retireLegacy(Game g)throws IOException{
   File root=new Game.Probe(g.root()).find("game");if(root==null||!root.isDirectory())return;
   File[] files=root.listFiles();if(files==null)return;

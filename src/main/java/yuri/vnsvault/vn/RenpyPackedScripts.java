@@ -191,7 +191,7 @@ final class RenpyPackedScripts {
  static boolean relevant(String raw,boolean local,Set<String> names){
   String p=raw.replace('\\','/').toLowerCase(Locale.ROOT);if(p.startsWith("game/"))p=p.substring(5);
   if(p.startsWith("/")||p.contains(":")||Arrays.asList(p.split("/")).contains(".."))return false;
-  String[] parts=p.split("/");for(String part:parts)if(part.equals("cache")||part.equals("saves")||part.startsWith("zz_yuri")||part.startsWith("zz_lx")||part.startsWith("yuri_generated"))return false;
+  String[] parts=p.split("/");for(String part:parts)if(part.equals("cache")||part.equals("saves")||part.equals("zz_vietnamese_lang.rpy")||part.equals("zz_vietnamese_lang.rpyc")||part.startsWith("zz_yuri")||part.startsWith("zz_lx")||part.startsWith("yuri_generated"))return false;
   if(p.startsWith("tl/"))return local&&parts.length>2&&names.contains(parts[1]);
   return !local;
  }

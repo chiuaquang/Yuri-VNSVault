@@ -155,9 +155,6 @@ jobs:
           ruby tests/rgss-trainer-test.rb
       - name: Run embedded WOLF native core regression tests
         run: bash tests/run-wolf-core.sh
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.13"
       - name: Compile and package unsigned APK
         run: chmod +x gradlew && ./gradlew --no-daemon --console=plain :packageRelease
       - name: Verify one APK contains isolated EasyRPG and legacy engines
