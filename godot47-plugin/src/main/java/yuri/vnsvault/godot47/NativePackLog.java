@@ -33,7 +33,7 @@ final class NativePackLog {
     if(accepted>=512)break;
     if(line.length()<=160&&LINE.matcher(line).matches()){out.append('\n').append(line);accepted++;}
    }
-   return accepted==0?"": "\n--- Godot native pack/resource diagnostics ---"+out;
+   return accepted==0?"": "\n--- Godot native diagnostics: RESOURCE_MISSING = existence probe; RESOURCE_FAILED = load error ---"+out;
   }catch(IOException|RuntimeException ignored){return "\nPACK_LOG_UNAVAILABLE";}
  }
  static String safeHistoryLine(String line){

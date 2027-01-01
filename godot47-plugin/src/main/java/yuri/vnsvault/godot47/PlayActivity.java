@@ -35,7 +35,7 @@ public class PlayActivity extends FragmentActivity implements GodotHost {
  private LaunchHistory history;
  private FrameLayout content;
  private List<String> command=Collections.emptyList();
- private boolean started,resumed,ready,attempted,failed,nativeLogActive;
+ private boolean started,resumed,ready,attempted,failed,nativeLogActive,closing,destroying;
  private long deadline;
  private String stage="ACTIVITY";
  private final Runnable begin=this::startWhenWindowReady;
@@ -107,20 +107,21 @@ public class PlayActivity extends FragmentActivity implements GodotHost {
    setContentView(content);
    checkpoint("WINDOW_CREATED");
    getOnBackPressedDispatcher().addCallback(this,new OnBackPressedCallback(true){@Override public void handleOnBackPressed(){
-    if(!ready){checkpoint("USER_EXIT_REQUESTED");finish();return;}
-    new AlertDialog.Builder(PlayActivity.this).setTitle("Thoát Godot?").setMessage("Dữ liệu lưu riêng của trò chơi sẽ được giữ. Hãy lưu trong game trước khi thoát.").setNeutralButton("Sao chép nhật ký",(d,w)->copyDiagnostics()).setNegativeButton("Tiếp tục",null).setPositiveButton("Thoát",(d,w)->{checkpoint("USER_EXIT_REQUESTED");finish();}).show();
+    if(closing||destroying||isFinishing())return;
+    if(!ready){requestExit("USER_EXIT_REQUESTED");return;}
+    new AlertDialog.Builder(PlayActivity.this).setTitle("Thoát Godot?").setMessage("Dữ liệu lưu riêng của trò chơi sẽ được giữ. Hãy lưu trong game trước khi thoát.").setNeutralButton("Sao chép nhật ký",(d,w)->copyDiagnostics()).setNegativeButton("Tiếp tục",null).setPositiveButton("Thoát",(d,w)->requestExit("USER_EXIT_REQUESTED")).show();
    }});
   }catch(Exception|LinkageError e){fail(e);}
  }
- @Override protected void onStart(){super.onStart();started=true;if(ready)runStage("START",()->engine.start(this));}
+ @Override protected void onStart(){super.onStart();started=true;if(ready&&!closing&&!destroying)runStage("START",()->engine.start(this));}
  @Override protected void onResume(){
   super.onResume();resumed=true;
-  if(ready)runStage("RESUME",()->engine.resume(this));
-  else if(!attempted&&!failed){deadline=SystemClock.elapsedRealtime()+2500;handler.post(begin);}
+  if(ready&&!closing&&!destroying)runStage("RESUME",()->engine.resume(this));
+  else if(!attempted&&!failed&&!closing&&!destroying){deadline=SystemClock.elapsedRealtime()+2500;handler.post(begin);}
  }
  /** Wait for a real attached window; early Android display-inset callbacks can be absent. */
  private void startWhenWindowReady(){
-  if(!resumed||attempted||failed||isFinishing()||content==null)return;
+  if(!resumed||attempted||failed||closing||destroying||isFinishing()||content==null)return;
   if(!content.isAttachedToWindow()||(content.getRootWindowInsets()==null&&SystemClock.elapsedRealtime()<deadline)){
    if(SystemClock.elapsedRealtime()>=deadline){checkpoint("WINDOW_ATTACH");fail(new IllegalStateException("WINDOW_NOT_ATTACHED"));}
    else handler.postDelayed(begin,50);
@@ -154,17 +155,23 @@ public class PlayActivity extends FragmentActivity implements GodotHost {
    if(controller!=null){controller.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);controller.hide(android.view.WindowInsets.Type.systemBars());}
   }else getWindow().getDecorView().setSystemUiVisibility(android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY|android.view.View.SYSTEM_UI_FLAG_FULLSCREEN|android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
  }
- @Override public void onWindowFocusChanged(boolean focus){super.onWindowFocusChanged(focus);if(focus&&ready&&!failed)immersive();}
+ @Override public void onWindowFocusChanged(boolean focus){super.onWindowFocusChanged(focus);if(focus&&ready&&!failed&&!closing&&!destroying&&!isFinishing())immersive();}
  @Override public List<String> getCommandLine(){return command;}
  @Override public Activity getActivity(){return this;}
  @Override public Godot getGodot(){return engine==null?null:engine.godot();}
- @Override public void onGodotSetupCompleted(){handler.post(()->{if(!failed)checkpoint("ENGINE_SETUP_COMPLETED");});}
- @Override public void onGodotMainLoopStarted(){handler.post(()->{if(!failed)checkpoint("MAIN_LOOP_STARTED");});}
- @Override public void onGodotForceQuit(Godot g){runOnUiThread(()->{if(!failed){checkpoint("ENGINE_REQUESTED_EXIT");finish();}});}
- @Override public void onGodotRestartRequested(Godot g){runOnUiThread(()->{if(!failed){checkpoint("ENGINE_REQUESTED_RESTART");finish();}});}
+ @Override public void onGodotSetupCompleted(){handler.post(()->{if(!failed&&!closing&&!destroying&&!isFinishing())checkpoint("ENGINE_SETUP_COMPLETED");});}
+ @Override public void onGodotMainLoopStarted(){handler.post(()->{if(!failed&&!closing&&!destroying&&!isFinishing())checkpoint("MAIN_LOOP_STARTED");});}
+ /** Host callbacks may be delivered again during native teardown; finish once on the UI thread. */
+ private void requestExit(String reason){
+  if(closing||destroying||isFinishing()||isDestroyed())return;
+  closing=true;handler.removeCallbacks(begin);checkpoint(reason);finish();
+ }
+ @Override public void onGodotForceQuit(Godot g){runOnUiThread(()->{if(!failed)requestExit("ENGINE_REQUESTED_EXIT");});}
+ @Override public void onGodotRestartRequested(Godot g){runOnUiThread(()->{if(!failed)requestExit("ENGINE_REQUESTED_RESTART");});}
  @Override public int onNewGodotInstanceRequested(String[] args){return -1;}
  @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);new AlertDialog.Builder(this).setMessage("Đóng phiên Godot hiện tại trước khi mở game khác.").setPositiveButton("OK",null).show();}
  @Override protected void onDestroy(){
+  destroying=true;closing=true;
   handler.removeCallbacksAndMessages(null);
   checkpoint("DESTROY");
   if(ready&&engine!=null){try{engine.destroy(this);}catch(Exception|LinkageError e){record("DESTROY_FAILURE "+LaunchDiagnostics.type(e));}}
@@ -192,7 +199,7 @@ public class PlayActivity extends FragmentActivity implements GodotHost {
   if(failed)return;failed=true;handler.removeCallbacks(begin);
   String code=stage;
   record("ERROR "+code+" "+LaunchDiagnostics.type(e)+" "+LaunchDiagnostics.frame(e));
-  if(isFinishing())return;
+  if(closing||destroying||isFinishing())return;
   if(!ready)closeDirect();
   String advice=LaunchDiagnostics.advice(code,e);
   if((plan!=null&&plan.direct!=null)||getIntent().getBooleanExtra("embedded_exe",false))advice+="\n\nEXE gốc không được sao chép hay trích xuất. Nếu không đọc trực tiếp được tệp, hãy chọn EXE gốc nằm cục bộ trong bộ nhớ máy.";

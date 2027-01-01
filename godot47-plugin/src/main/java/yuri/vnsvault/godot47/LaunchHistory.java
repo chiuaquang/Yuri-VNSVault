@@ -63,8 +63,15 @@ final class LaunchHistory {
   ArrayList<String> result=new ArrayList<>(lines);
   Exit e=exit(lines,lookup);
   if(e.running)result.add("SESSION_RUNNING");
-  else if(e.timestamp>0&&e.label.matches("[A-Z_]{1,40}")&&e.reason>=0)
-   result.add("ANDROID_EXIT "+e.label+" reason="+e.reason+" status="+e.status+" timestamp="+e.timestamp);
+  else if(e.timestamp>0&&e.label.matches("[A-Z_]{1,40}")&&e.reason>=0){
+   // Android reports killProcess as SIGNALED(9). Only attribute normal own cleanup
+   // if the recorded session intentionally requested exit and reached process cleanup.
+   boolean requested=lines.stream().anyMatch(x->x.endsWith(" USER_EXIT_REQUESTED")||x.endsWith(" ENGINE_REQUESTED_EXIT")||x.endsWith(" ENGINE_REQUESTED_RESTART"));
+   boolean cleanup=lines.stream().anyMatch(x->x.endsWith(" PROCESS_EXIT_REQUESTED"));
+   boolean error=lines.stream().anyMatch(x->x.contains(" ERROR ")||x.contains(" DESTROY_FAILURE "));
+   String label="SIGNALED".equals(e.label)&&e.reason==2&&e.status==9&&requested&&cleanup&&!error?"SELF_CLEANUP":e.label;
+   result.add("ANDROID_EXIT "+label+" reason="+e.reason+" status="+e.status+" timestamp="+e.timestamp);
+  }
   else if(lines.stream().anyMatch(x->x.endsWith(" USER_EXIT_REQUESTED")||x.endsWith(" ENGINE_REQUESTED_EXIT")||x.endsWith(" ENGINE_REQUESTED_RESTART")))
    result.add("SESSION_EXIT_REQUESTED");
   else result.add("SESSION_INCOMPLETE");

@@ -26,7 +26,9 @@ public class PlayActivityTest {
  static final String FP="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
  public static class TestHost extends PlayActivity{
   final List<String> calls=new ArrayList<>();
-  boolean failNative;
+  boolean failNative,callbackInDestroy;
+  int finishCount;
+  @Override public void finish(){finishCount++;super.finish();}
   @Override Engine newEngine(){calls.add("create");return new Engine(){
    public Godot godot(){return null;}
    public boolean initialize(PlayActivity host,List<String> cmd){
@@ -39,7 +41,7 @@ public class PlayActivityTest {
    public void resume(PlayActivity h){calls.add("resume");}
    public void pause(PlayActivity h){calls.add("pause");}
    public void stop(PlayActivity h){calls.add("stop");}
-   public void destroy(PlayActivity h){calls.add("destroy");}
+   public void destroy(PlayActivity h){calls.add("destroy");if(callbackInDestroy)h.onGodotForceQuit(null);}
    public void configuration(Configuration c){}
    public void result(int req,int res,Intent i){}
    public void permissions(int req,String[] p,int[] r){}
@@ -82,6 +84,32 @@ public class PlayActivityTest {
   controller.pause().resume();settle();
   assertEquals(Arrays.asList("environment","create","initialize","render","start","resume","pause","resume"),host.calls);
   controller.pause().stop().destroy();assertTrue(host.calls.contains("destroy"));assertArrayEquals(original,Files.readAllBytes(pck.toPath()));
+ }
+ @Test public void engineQuitFinishesOnceAndIgnoresLateCallbacks()throws Exception{
+  String id=UUID.randomUUID().toString();File pck=stage(id);byte[] original=Files.readAllBytes(pck.toPath());
+  ActivityController<TestHost> c=Robolectric.buildActivity(TestHost.class,intent(id)).create();
+  TestHost h=c.get();h.callbackInDestroy=true;c.start().resume().visible();settle();
+  h.onGodotForceQuit(null);h.onGodotForceQuit(null);h.onGodotRestartRequested(null);settle();
+  assertEquals(1,h.finishCount);
+  assertEquals(1,h.diagnosticText().split("ENGINE_REQUESTED_EXIT",-1).length-1);
+  assertFalse(h.diagnosticText().contains("ENGINE_REQUESTED_RESTART"));
+  c.pause().stop().destroy();h.onGodotForceQuit(null);settle();
+  assertEquals(1,h.finishCount);
+  assertEquals(1,h.diagnosticText().split("ENGINE_REQUESTED_EXIT",-1).length-1);
+  assertEquals(1,Collections.frequency(h.calls,"destroy"));
+  assertEquals(1,Collections.frequency(h.calls,"terminated"));
+  assertTrue(h.diagnosticText().contains("PROCESS_EXIT_REQUESTED"));
+  assertArrayEquals(original,Files.readAllBytes(pck.toPath()));
+ }
+ @Test public void teardownCallbackDoesNotInventEngineQuit()throws Exception{
+  String id=UUID.randomUUID().toString();stage(id);
+  ActivityController<TestHost> c=Robolectric.buildActivity(TestHost.class,intent(id)).create();
+  TestHost h=c.get();h.callbackInDestroy=true;c.start().resume().visible();settle();
+  c.pause().stop().destroy();h.onGodotForceQuit(null);settle();
+  assertEquals(0,h.finishCount);
+  assertFalse(h.diagnosticText().contains("ENGINE_REQUESTED_EXIT"));
+  assertEquals(1,Collections.frequency(h.calls,"destroy"));
+  assertEquals(1,Collections.frequency(h.calls,"terminated"));
  }
  @Test public void nativeFailureIsRedactedAndCacheRemains()throws Exception{
   String id=UUID.randomUUID().toString();File pck=stage(id);byte[] original=Files.readAllBytes(pck.toPath());

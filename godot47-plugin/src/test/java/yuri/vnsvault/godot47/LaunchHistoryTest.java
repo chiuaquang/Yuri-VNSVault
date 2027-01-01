@@ -34,4 +34,21 @@ public class LaunchHistoryTest {
    try{LaunchHistory.snapshot(root,"../user",first);fail();}catch(IOException expected){}
   }finally{remove(root);}
  }
+ @Test public void normalCleanupRequiresExplicitQuitAndCompletedTeardown()throws Exception{
+  File root=Files.createTempDirectory("cleanup-history").toFile();String id=UUID.randomUUID().toString();
+  try{
+   LaunchHistory.ExitLookup killed=(pid,start)->new LaunchHistory.Exit(false,"SIGNALED",2,9,1500);
+   LaunchHistory h=LaunchHistory.begin(root,id,101,1000,37,true,killed);
+   h.write(Arrays.asList("0ms ACTIVITY","20ms ENGINE_REQUESTED_EXIT","30ms DESTROY","31ms PROCESS_EXIT_REQUESTED"));
+   assertTrue(LaunchHistory.snapshot(root,id,killed).contains("ANDROID_EXIT SELF_CLEANUP reason=2 status=9 timestamp=1500"));
+   h.write(Arrays.asList("0ms ACTIVITY","20ms ENGINE_REQUESTED_EXIT","30ms DESTROY"));
+   assertTrue(LaunchHistory.snapshot(root,id,killed).contains("ANDROID_EXIT SIGNALED reason=2 status=9"));
+   h.write(Arrays.asList("0ms ACTIVITY","30ms DESTROY","31ms PROCESS_EXIT_REQUESTED"));
+   assertTrue(LaunchHistory.snapshot(root,id,killed).contains("ANDROID_EXIT SIGNALED reason=2 status=9"));
+   h.write(Arrays.asList("0ms ACTIVITY","20ms USER_EXIT_REQUESTED","30ms DESTROY","31ms DESTROY_FAILURE IOException","32ms PROCESS_EXIT_REQUESTED"));
+   assertTrue(LaunchHistory.snapshot(root,id,killed).contains("ANDROID_EXIT SIGNALED reason=2 status=9"));
+   h.write(Arrays.asList("0ms ACTIVITY","20ms USER_EXIT_REQUESTED","30ms DESTROY","31ms PROCESS_EXIT_REQUESTED"));
+   assertTrue(LaunchHistory.snapshot(root,id,(pid,start)->new LaunchHistory.Exit(false,"NATIVE_CRASH",5,11,1500)).contains("ANDROID_EXIT NATIVE_CRASH reason=5 status=11"));
+  }finally{remove(root);}
+ }
 }
