@@ -62,7 +62,7 @@ public final class AutoTranslationService extends Service {
   PendingIntent content=PendingIntent.getActivity(this,NOTIFICATION,open,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
   PendingIntent toggle=PendingIntent.getService(this,NOTIFICATION+1,new Intent(this,AutoTranslationService.class).setAction(TOGGLE),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
   PendingIntent stop=PendingIntent.getService(this,NOTIFICATION+2,new Intent(this,AutoTranslationService.class).setAction(STOP),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
-  Notification.Builder b=new Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle(job.privacy?"Yuri • Dịch tự động":job.game.title).setContentText(s.done+" / "+s.total+" • "+s.label()).setStyle(new Notification.BigTextStyle().bigText(s.text())).setContentIntent(content).setOnlyAlertOnce(true).setVisibility(Notification.VISIBILITY_PRIVATE).setOngoing(s.running()).setShowWhen(false);
+  Notification.Builder b=new Notification.Builder(this,CHANNEL).setSmallIcon(R.drawable.yuri_notification).setContentTitle(job.privacy?"Yuri • Dịch tự động":job.game.title).setContentText(s.done+" / "+s.total+" • "+s.label()).setStyle(new Notification.BigTextStyle().bigText(s.text())).setContentIntent(content).setOnlyAlertOnce(true).setVisibility(Notification.VISIBILITY_PRIVATE).setOngoing(s.running()).setShowWhen(false);
   if(s.running())b.setProgress(Math.max(1,s.total),s.done,s.state.equals("preparing")).addAction(new Notification.Action.Builder(null,s.state.equals("paused")?"Tiếp tục":"Tạm dừng",toggle).build()).addAction(new Notification.Action.Builder(null,"Dừng",stop).build());
   else b.setAutoCancel(true);
   return b.build();

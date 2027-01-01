@@ -9,10 +9,24 @@ import java.util.regex.*;
 
 /** Recognize a game that supplies its own archive loader without interpreting
  * its custom archive or executing any code in the launcher. Original loader
- * execution requires explicit approval of its digest and runtime; its bytes are never bundled. */
+ * execution requires explicit approval of its digest and a verified compatible runtime; its bytes are never bundled. */
 public final class RenpyGameLoader {
  private RenpyGameLoader(){}
+ /** Set only on the signature-protected handoff after an explicit user launch. */
+ public static final String EXPLICIT_LAUNCH_EXTRA="EXPLICIT_REGISTERED_RENPY_LAUNCH_V1";
  private static final long MAX_LOADER=256*1024;
+ private static boolean validGameId(String id){
+  return id!=null&&id.matches("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
+ }
+ /** Compare the current library registration to the previously prepared
+  * launch request. Called only immediately before the signed handoff. */
+ public static boolean matchesRegisteredLaunch(String registeredId,File registeredRoot,String requestId,String requestPath){
+  if(!validGameId(registeredId)||!registeredId.equals(requestId)||registeredRoot==null||requestPath==null||requestPath.isEmpty())return false;
+  try{
+   File local=registeredRoot.getCanonicalFile();
+   return local.isDirectory()&&local.equals(new File(requestPath).getCanonicalFile());
+  }catch(IOException|SecurityException e){return false;}
+ }
  // Fingerprints of public loader.py from the actual packaged 8.3.4 and
  // 8.5.3 engine packs; no fingerprint or key from a game is embedded.
  private static final String STOCK_834="0741914f840d5b9c3f2b76d13a13866f1b9c08a50871c6e3e1125cdea62f9beb";
@@ -23,19 +37,35 @@ public final class RenpyGameLoader {
   private final File loader;
   Candidate(String e,String x,String sha,File f){engine=e;extension=x;sha256=sha;loader=f;}
   /** Only these exact engine pairings have been inspected against Yuri. */
-  public boolean compatible(String selected){
+  private static boolean compatiblePair(String engine,String selected){
    return ("8.5.3".equals(selected)&&("8.5.2".equals(engine)||"8.5.3".equals(engine)))||("8.3.4".equals(selected)&&"8.3.4".equals(engine));
   }
-  /** One exact, versioned approval per persistent library game ID. Never
-   * carry trust from one game, source engine, digest or runtime to another. */
+  public boolean compatible(String selected){return compatiblePair(engine,selected);}
+  /** Approval is for one persistent library game ID and its exact original
+   * loader bytes. Runtime compatibility and the pinned stock loader are
+   * still verified separately on every launch. */
   public String approvalToken(String gameId,String selected){
-   if(gameId==null||!gameId.matches("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")||
+   if(!validGameId(gameId)||
      !compatible(selected)||!sha256.matches("[0-9a-f]{64}"))return null;
-   return "v1:"+gameId+":"+engine+":"+selected+":"+sha256;
+   return "v2:"+gameId+":"+sha256;
+  }
+  /** Supported .g1t games execute their original Python loader as part of
+   * a deliberate game launch, not during recognition/import or background
+   * scans. The launch grant is never stored as per-game consent.
+   * installOriginal still checks the exact source digest and pinned stock. */
+  public boolean directLaunchApproval(String gameId,String selected,boolean explicitRegisteredLaunch){
+   return explicitRegisteredLaunch&&".g1t".equals(extension)&&approvalToken(gameId,selected)!=null;
   }
   public boolean approved(String gameId,String selected,String remembered){
    String token=approvalToken(gameId,selected);
-   return token!=null&&token.equals(remembered);
+   if(token==null||remembered==null)return false;
+   if(token.equals(remembered))return true;
+   // Old approvals included the runtime. Migrate only an exact game ID and
+   // digest recorded for a previously supported pair; do not trust a new
+   // loader or an unsupported selected runtime.
+   String[] fields=remembered.split(":",-1);
+   return fields.length==5&&"v1".equals(fields[0])&&gameId.equals(fields[1])&&
+     compatiblePair(fields[2],fields[3])&&sha256.equals(fields[4]);
   }
  }
  private static File plain(File root,String relative)throws IOException {

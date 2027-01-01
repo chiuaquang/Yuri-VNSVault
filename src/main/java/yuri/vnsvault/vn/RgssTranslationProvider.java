@@ -100,7 +100,7 @@ public final class RgssTranslationProvider extends ContentProvider {
   if(s.mirroredStamp!=stamp||s.mirroredSize!=length){mirror(c,g);s.mirroredStamp=stamp;s.mirroredSize=length;}
  }
  private static String choice(Context c,Game g){return ModelSettings.gameChoice(c,g);}
- private static int mode(Context c,Game g){SharedPreferences p=c.getSharedPreferences("translation",0);return !AssistConfig.translationEnabled(c,g)?0:(!p.getBoolean(g.id+"-rgss-live",false)||yuri.vnsvault.shared.SessionLiveOverride.skipped(g.id))?1:2;}
+ private static int mode(Context c,Game g){SharedPreferences p=c.getSharedPreferences("translation",0);return !AssistConfig.translationEnabled(c,g)?0:(!yuri.vnsvault.shared.RpgAssistSettings.live(p,g.id,true)||yuri.vnsvault.shared.SessionLiveOverride.skipped(g.id))?1:2;}
  private static void mirror(Context c,Game g)throws Exception{if(AssistConfig.dictionaryFile(c,g).isFile())try{AssistConfig.mirrorDictionary(c,g);}catch(Exception ignored){}else AssistConfig.syncRgss(c,g);}
  private static Bundle state(Context c,Game g)throws Exception{
   String source=AssistConfig.source(c,g),target=AssistConfig.target(c,g);Bundle out=new Bundle();out.putBoolean("ok",true);out.putString("game",g.json().toString());out.putString("source",source);out.putString("target",target);out.putString("choice",choice(c,g));out.putInt("mode",mode(c,g));out.putBoolean("trainer",c.getSharedPreferences("translation",0).getBoolean(g.id+"-trainer",false));

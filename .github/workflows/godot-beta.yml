@@ -1,0 +1,210 @@
+name: Verify isolated Godot 4.6.3 Beta
+on:
+  push:
+    branches: [candidate/v0.2.74-godot-beta, candidate/v0.2.74-godot-launch-fix, candidate/v0.2.74-godot-resources-fix, candidate/v0.2.74-godot-portable-pc-fix]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benign-pack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Test bounded metadata validator
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/pck-test"
+          javac -encoding UTF-8 -d "$RUNNER_TEMP/pck-test" shared/src/main/java/yuri/vnsvault/shared/GodotPck.java tests/jvm/yuri/vnsvault/vn/GodotPckTest.java
+          java -cp "$RUNNER_TEMP/pck-test" yuri.vnsvault.vn.GodotPckTest
+      - name: Verify native bounded read on forced partial and truncated fixtures
+        run: |
+          set -euo pipefail
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror tests/godot-pack-read-test.cpp -o "$RUNNER_TEMP/godot-pack-read-test"
+          "$RUNNER_TEMP/godot-pack-read-test"
+      - name: Verify scoped portable PC import policy
+        run: |
+          set -euo pipefail
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror tests/godot-portable-pc-test.cpp -o "$RUNNER_TEMP/godot-portable-pc-test"
+          "$RUNNER_TEMP/godot-portable-pc-test"
+      - name: Run benign external main and sibling pack using official desktop Godot
+        run: |
+          set -euo pipefail
+          curl -fL --retry 2 https://github.com/godotengine/godot-builds/releases/download/4.6.3-stable/Godot_v4.6.3-stable_linux.x86_64.zip -o "$RUNNER_TEMP/godot.zip"
+          echo "d0bc2113065e481c9c2c2b2c37daa4e8be3fe9e27f0ab9ab0b6096e9a37907f3  $RUNNER_TEMP/godot.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP/godot"
+          bash tests/godot-benign-pack-smoke.sh "$RUNNER_TEMP/godot/Godot_v4.6.3-stable_linux.x86_64" "$RUNNER_TEMP/benign"
+          java -cp "$RUNNER_TEMP/pck-test" yuri.vnsvault.vn.GodotPckTest "$RUNNER_TEMP/benign/runtime"
+          bash tests/godot-portable-pc-smoke.sh "$RUNNER_TEMP/godot/Godot_v4.6.3-stable_linux.x86_64" "$RUNNER_TEMP/portable-pc"
+  android-plugin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    needs: benign-pack
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install exact upstream Android toolchain
+        run: |
+          set -euo pipefail
+          # Exact Google repository packages (repository2-3.xml SHA-1).
+          sdk="$RUNNER_TEMP/android-sdk"
+          mkdir -p "$sdk/platforms" "$sdk/build-tools" "$sdk/ndk" "$RUNNER_TEMP/buildtools"
+          curl -fL --retry 2 --max-time 300 https://dl.google.com/android/repository/platform-36_r02.zip -o "$RUNNER_TEMP/platform36.zip"
+          curl -fL --retry 2 --max-time 300 https://dl.google.com/android/repository/build-tools_r36.1_linux.zip -o "$RUNNER_TEMP/buildtools36.zip"
+          curl -fL --retry 2 --max-time 900 https://dl.google.com/android/repository/android-ndk-r29-linux.zip -o "$RUNNER_TEMP/ndk29.zip"
+          echo "2c1a80dd4d9f7d0e6dd336ec603d9b5c55a6f576  $RUNNER_TEMP/platform36.zip" | sha1sum -c -
+          echo "936a0d6bd5ae3e2118a7567dddbc95ff67ed46e9  $RUNNER_TEMP/buildtools36.zip" | sha1sum -c -
+          echo "87e2bb7e9be5d6a1c6cdf5ec40dd4e0c6d07c30b  $RUNNER_TEMP/ndk29.zip" | sha1sum -c -
+          unzip -q "$RUNNER_TEMP/platform36.zip" -d "$sdk/platforms"
+          unzip -q "$RUNNER_TEMP/buildtools36.zip" -d "$RUNNER_TEMP/buildtools"
+          tools=$(find "$RUNNER_TEMP/buildtools" -maxdepth 2 -name aapt2 -print -quit)
+          test -n "$tools"
+          mv "$(dirname "$tools")" "$sdk/build-tools/36.1.0"
+          unzip -q "$RUNNER_TEMP/ndk29.zip" -d "$sdk/ndk"
+          mv "$sdk/ndk/android-ndk-r29" "$sdk/ndk/29.0.14206865"
+          rm "$RUNNER_TEMP/ndk29.zip" "$RUNNER_TEMP/platform36.zip" "$RUNNER_TEMP/buildtools36.zip"
+          test -f "$sdk/platforms/android-36/android.jar"
+          test -x "$sdk/build-tools/36.1.0/aapt2"
+          grep -F "Pkg.Revision = 29.0.14206865" "$sdk/ndk/29.0.14206865/source.properties"
+          python3 -m pip install --upgrade scons==4.9.1
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$sdk/ndk/29.0.14206865" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$sdk/ndk/29.0.14206865" >> "$GITHUB_ENV"
+      - name: Restore verified Robolectric SDK jars
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.m2/repository/org/robolectric/android-all-instrumented/14-robolectric-10818077-i7
+            ~/.m2/repository/org/robolectric/android-all-instrumented/15-robolectric-13954326-i7
+            ~/.m2/repository/org/robolectric/android-all-instrumented/16-robolectric-13921718-i7
+            ${{ runner.temp }}/godot-test-maven
+          key: godot-robolectric-sdk-14-15-16-i7-dist-1.0.18-sha512-7cdc0b13-5fc64ffc-0576318b-1d4122a1
+          restore-keys: |
+            godot-robolectric-sdk-14-15-16-i7-sha512-7cdc0b13-5fc64ffc-0576318b
+      - name: Prepare exact simulated Android SDK before expensive native build
+        run: |
+          export YURI_GODOT_TEST_MAVEN="$RUNNER_TEMP/godot-test-maven"
+          echo "YURI_GODOT_TEST_MAVEN=$YURI_GODOT_TEST_MAVEN" >> "$GITHUB_ENV"
+          bash tools/prepare-robolectric-godot.sh
+          cat >> godot-plugin/build.gradle <<'GRADLE'
+          tasks.withType(Test).configureEach {
+            systemProperty 'robolectric.offline', 'true'
+            systemProperty 'robolectric.dependency.dir', layout.buildDirectory.dir('robolectric-deps').get().asFile.absolutePath
+          }
+          tasks.register('verifyGodotTestDependencies') {
+            doLast {
+              ['releaseCompileClasspath', 'releaseRuntimeClasspath', 'releaseUnitTestCompileClasspath', 'releaseUnitTestRuntimeClasspath'].each { name ->
+                configurations.getByName(name).incoming.artifactView {
+                  // Resolve external modules only: AGP's own app output has multiple artifact variants.
+                  componentFilter { id -> id instanceof org.gradle.api.artifacts.component.ModuleComponentIdentifier }
+                }.files.each { f ->
+                  if (!f.isFile() || f.length() == 0) throw new GradleException("Missing dependency: ${f.name}")
+                }
+                println("Resolved " + name)
+              }
+            }
+          }
+          GRADLE
+      - name: Pin Godot source and apply isolated host patch
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch 4.6.3-stable https://github.com/godotengine/godot.git "$RUNNER_TEMP/godot"
+          test "$(git -C "$RUNNER_TEMP/godot" rev-parse HEAD)" = 35e80b3a8822a9df9be390814b62f44c0a9c69e8
+          python3 tools/prepare-godot-runtime.py "$RUNNER_TEMP/godot" "$PWD/build/godot-notices/godot"
+          # Exact archive specified by upstream misc/scripts/install_swappy_android.py.
+          curl -fL --retry 2 --max-time 180 https://github.com/godotengine/godot-swappy/releases/download/from-source-2025-01-31/godot-swappy.zip -o "$RUNNER_TEMP/swappy.zip"
+          echo "2dd05484de29a3040106658d6f95915778fd71abc3261130eada6090ed1c153d  $RUNNER_TEMP/swappy.zip" | sha256sum -c -
+          swappy="$RUNNER_TEMP/godot/thirdparty/swappy-frame-pacing"
+          # Upstream detect_swappy() checks all four ABI files, even for arm64.
+          # Only the selected ARM64 library is linked into the companion.
+          for abi in arm64-v8a armeabi-v7a x86 x86_64; do
+            mkdir -p "$swappy/$abi"
+            unzip -p "$RUNNER_TEMP/swappy.zip" "$abi/libswappy_static.a" > "$swappy/$abi/libswappy_static.a"
+            test -s "$swappy/$abi/libswappy_static.a"
+          done
+          echo "4e7a74ea57678b30f518537ef2e06bb144a7d15fe93774af18d4ed56c519e68d  $swappy/arm64-v8a/libswappy_static.a" | sha256sum -c -
+          cp "$swappy/LICENSE" "$PWD/build/godot-notices/godot/SWAPPY-LICENSE.txt"
+      - name: Resolve and download all companion release and test dependencies before native compile
+        run: |
+          set -euo pipefail
+          # A configuration-only stub is never compiled or packaged, and is replaced by the real AAR.
+          mkdir -p "$RUNNER_TEMP/empty-aar"
+          jar cf "$RUNNER_TEMP/dependency-only.aar" -C "$RUNNER_TEMP/empty-aar" .
+          YURI_GODOT_AAR="$RUNNER_TEMP/dependency-only.aar" bash "$RUNNER_TEMP/godot/platform/android/java/gradlew" -p "$PWD/godot-plugin" --no-daemon --console=plain -Pandroid.useAndroidX=true verifyGodotTestDependencies
+          rm "$RUNNER_TEMP/dependency-only.aar"
+      - name: Restore compiled native AAR
+        id: godot-aar-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/godot-aar
+          key: godot-4.6.3-35e80b3-ndk29-arm64-production-swappy-vulkan-gles-no-lto-${{ hashFiles('tools/prepare-godot-runtime.py', 'tools/godot/**') }}
+      - name: Compile official Godot ARM64 release runtime with external pack support
+        if: steps.godot-aar-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/godot"
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
+          scons platform=android target=template_release arch=arm64 production=yes store_release=yes disable_path_overrides=no swappy=yes vulkan=yes opengl3=yes lto=none debug_symbols=no -j4
+          cd platform/android/java
+          bash gradlew --no-daemon --console=plain :lib:assembleTemplateRelease -x :lib:compileGodotNativeLibsTemplateReleaseArm64
+          test -s lib/build/outputs/aar/godot-lib.template_release.aar
+          mkdir -p "$RUNNER_TEMP/godot-aar"
+          cp lib/build/outputs/aar/godot-lib.template_release.aar "$RUNNER_TEMP/godot-aar/"
+          cd "$RUNNER_TEMP/godot-aar"
+          sha256sum godot-lib.template_release.aar > SHA256SUMS
+      - name: Save compiled AAR before packaging or tests
+        if: steps.godot-aar-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/godot-aar
+          key: ${{ steps.godot-aar-cache.outputs.cache-primary-key }}
+      - name: Verify AAR for packaging
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/godot-aar"
+          sha256sum -c SHA256SUMS
+          test -s godot-lib.template_release.aar
+          echo "YURI_GODOT_AAR=$PWD/godot-lib.template_release.aar" >> "$GITHUB_ENV"
+      - name: Build isolated unsigned companion APK
+        run: |
+          set -euo pipefail
+          bash "$RUNNER_TEMP/godot/platform/android/java/gradlew" -p "$PWD/godot-plugin" --no-daemon --console=plain -Pandroid.useAndroidX=true testReleaseUnitTest assembleRelease
+          apk=$(find godot-plugin/build/outputs/apk/release -name '*-unsigned.apk' -print -quit)
+          test -s "$apk"
+          "$ANDROID_HOME/build-tools/36.1.0/aapt" dump badging "$apk" | tee "$RUNNER_TEMP/godot-badging"
+          "$ANDROID_HOME/build-tools/36.1.0/aapt" dump permissions "$apk" | tee "$RUNNER_TEMP/godot-permissions"
+          grep -F "package: name='yuri.vnsvault.godot' versionCode='1' versionName='0.2.74'" "$RUNNER_TEMP/godot-badging"
+          grep -F "native-code: 'arm64-v8a'" "$RUNNER_TEMP/godot-badging"
+          if grep -E 'android.permission.(INTERNET|ACCESS_NETWORK_STATE|MANAGE_EXTERNAL_STORAGE|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE)' "$RUNNER_TEMP/godot-permissions"; then exit 1; fi
+          python3 - "$apk" <<'PY'
+          import zipfile,sys,struct
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              n=z.namelist()
+              assert not any(x.lower().endswith(('.pck','.exe','.x86_64','.rar')) for x in n)
+              assert "assets/godot/LICENSE.txt" in n and "assets/godot/COPYRIGHT.txt" in n
+              libs=[x for x in n if x.startswith('lib/') and x.endswith('.so')]
+              assert any('libgodot_android.so' in x for x in libs)
+              assert all(x.startswith('lib/arm64-v8a/') for x in libs)
+              for x in libs:
+                  b=z.read(x)
+                  assert b[:4]==b'\x7fELF' and struct.unpack_from('<H',b,18)[0]==183,x
+              print("PASS unsigned ARM64 Godot runtime, licenses, no game packs")
+          PY
+          sha256sum "$apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Yuri-Godot-Plugin-v0.2.74-beta-unsigned
+          path: godot-plugin/build/outputs/apk/release/*-unsigned.apk
+          if-no-files-found: error
+          retention-days: 7

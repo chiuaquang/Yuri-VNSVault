@@ -29,8 +29,18 @@ final class BackgroundGameImport {
   }catch(Exception ignored){}
   p.edit().remove("stage").remove("token").commit();
  }
+ static ArrayList<Game> linkEmbedded(File source,String targetEngine,ImportProgress progress,Commit commit)throws Exception{
+  if(source==null)throw new IOException("Hãy chọn tệp EXE gốc đã tải trong Bộ nhớ trong hoặc thẻ SD (không chọn từ đám mây). Yuri không tự sao chép hoặc giải nén EXE.");
+  progress.phase("Đang kiểm tra EXE Godot gốc • không sao chép");
+  Game game=Game.detectEmbedded(source);
+  if(!targetEngine.isEmpty()&&!targetEngine.equals(game.engine))throw new IOException("Chọn đúng một game có cùng phiên bản Godot");
+  ImportProgress.check();commit.begin();progress.phase("Đã liên kết EXE gốc");
+  return new ArrayList<>(Collections.singletonList(game));
+ }
  static ArrayList<Game> extract(Context c,Uri uri,boolean folder,char[] password,String targetEngine,ImportProgress progress,Commit commit)throws Exception{
   if(!access(c))throw new IOException("Chưa cấp quyền lưu game vào "+root());
+  if(!folder&&FilesUtil.name(c,uri).toLowerCase(Locale.ROOT).endsWith(".exe"))
+   return linkEmbedded(DirectFolder.resolveFile(c,uri),targetEngine,progress,commit);
   File base=root().getCanonicalFile();GameFolders.prepare(base);clearInterrupted(c,base);
   if(folder){File source=DirectFolder.resolve(c,uri);if(source!=null){String from=source.getCanonicalPath(),to=base.getCanonicalPath();if(to.equals(from)||to.startsWith(from+File.separator))throw new IOException("Thư mục đã chọn chứa thư mục đích. Hãy liên kết hoặc quét trực tiếp thay vì sao chép.");}}
   String name=ImportNames.base(folder?DocumentsContract.getTreeDocumentId(uri):FilesUtil.name(c,uri),!folder);
@@ -44,7 +54,7 @@ final class BackgroundGameImport {
    File web=null;if(folder)FilesUtil.folder(c,uri,dest);else web=FilesUtil.extractArchive(c,uri,dest,password);
    ImportProgress.check();progress.phase("Đang nhận diện engine");
    ArrayList<Game> found=new ArrayList<>();if(web!=null){Game game=Game.detect(web);if(game!=null){game.title=name;found.add(game);}}else Game.scan(dest,found,0);if(found.isEmpty())CabGameImport.expandImported(c,dest,found);
-   if(found.isEmpty())throw new IOException("Không tìm thấy game hợp lệ. Chỉ hỗ trợ bộ cài RPG Maker dạng CAB tự giải nén, không chạy EXE Windows.");
+   if(found.isEmpty())throw new IOException("Không tìm thấy game hợp lệ. Chỉ hỗ trợ PCK Godot nhúng hoặc bộ cài RPG Maker dạng CAB tự giải nén; không chạy EXE Windows.");
    if(!targetEngine.isEmpty()&&(found.size()!=1||!targetEngine.equals(found.get(0).engine)))throw new IOException("Chọn đúng một game có cùng engine");
    if(found.size()==1&&found.get(0).root().equals(dest))found.get(0).title=name;
    for(Game g:found){ImportProgress.check();g.linked=true;Game.inferMetadata(g);Game.refreshCover(g,new File(c.getFilesDir(),"covers"));}

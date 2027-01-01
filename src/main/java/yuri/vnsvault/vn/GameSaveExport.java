@@ -18,8 +18,9 @@ final class GameSaveExport {
  static final long MAX_BYTES=512L*1024*1024;
  private static final int MAX_FILES=2048, MAX_VISITED=200000;
  static final class Result {
-  final int files; final long bytes;
-  Result(int files,long bytes){this.files=files;this.bytes=bytes;}
+  final int files; final long bytes; final String scope;
+  Result(int files,long bytes){this(files,bytes,"");}
+  Result(int files,long bytes,String scope){this.files=files;this.bytes=bytes;this.scope=scope==null?"":scope;}
  }
  interface Selector {boolean accept(String rel,File f)throws IOException;}
  private static final class Entry {

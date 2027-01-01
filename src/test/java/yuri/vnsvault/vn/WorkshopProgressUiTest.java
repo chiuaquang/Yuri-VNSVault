@@ -49,8 +49,8 @@ public class WorkshopProgressUiTest {
  @Test public void stopSignalsWorkerBeforeDictionaryMonitorIsReleased()throws Exception{
   Context context=RuntimeEnvironment.getApplication();File root=new File(context.getCacheDir(),"stop-fixture");root.mkdirs();
   Game g=new Game("Stop fixture","RPG Maker MV",root,"index.html");
-  AutoTranslationService.Job job=new AutoTranslationService.Job(context,g,"en","vi","yuri-free","",20,Map.of("Hello","Dialogue"),0,false);
-  job.session=new LiveTranslationSession(null,"en","vi","yuri-free","","","");
+  AutoTranslationService.Job job=new AutoTranslationService.Job(context,g,"en","vi","ai","",20,Map.of("Hello","Dialogue"),0,false);
+  job.session=new LiveTranslationSession(null,"en","vi","ai","","","");
   Thread worker=new Thread(()->{try{Thread.sleep(10000);}catch(InterruptedException expected){}});job.worker=worker;worker.start();
   Thread stopper=new Thread(job::stop);
   synchronized(job){stopper.start();stopper.join(1000);assertFalse("stop must not wait for checkpoint monitor",stopper.isAlive());assertTrue(job.stopped);assertFalse(job.session.enabled);}
@@ -60,12 +60,12 @@ public class WorkshopProgressUiTest {
   Context context=RuntimeEnvironment.getApplication();File root=new File(context.getCacheDir(),"stock-401-fixture");root.mkdirs();
   Game game=new Game("Stock fixture","RPG Maker MV",root,"index.html");
   context.getSharedPreferences("translation",0).edit().putString(game.id+"-source-lang","en").putString(game.id+"-target-lang","vi").commit();
-  context.getSharedPreferences("translation_models",0).edit().putString("yuri-free.endpoint","invalid-endpoint").commit();
+  context.getSharedPreferences("translation_models",0).edit().putString("ai.endpoint","invalid-endpoint").commit();
   String drain="Stole %3 of %1's %2!",translated="Đã lấy %3 %2 của %1!";
   LinkedHashMap<String,String> catalog=new LinkedHashMap<>(),saved=new LinkedHashMap<>();
   for(int i=0;i<11321;i++){String row="Saved dialogue "+i;catalog.put(row,"lang/en/Map001.json/event 401");saved.put(row,"Đã dịch "+i);}
   catalog.put(drain,"lang/en/System.json/terms/messages/enemyDrain");
-  AutoTranslationService.Job job=new AutoTranslationService.Job(context,game,"en","vi","yuri-free","",20,catalog,0,false);
+  AutoTranslationService.Job job=new AutoTranslationService.Job(context,game,"en","vi","ai","",20,catalog,0,false);
   ManualDictionary.mergeMissing(job.file,saved);
   job.run();
   assertNull("no provider session for the only missing local row",job.session);
@@ -76,10 +76,10 @@ public class WorkshopProgressUiTest {
  @Test public void automaticLocalStockStaysSavedEvenWhenOtherRowsCannotAuthenticate()throws Exception{
   Context context=RuntimeEnvironment.getApplication();File root=new File(context.getCacheDir(),"stock-mixed-401-fixture");root.mkdirs();
   Game game=new Game("Mixed stock fixture","RPG Maker MV",root,"index.html");
-  context.getSharedPreferences("translation_models",0).edit().putString("yuri-free.endpoint","invalid-endpoint").commit();
+  context.getSharedPreferences("translation_models",0).edit().putString("ai.endpoint","invalid-endpoint").commit();
   String drain="Stole %3 of %1's %2!",old="Hello there",other="Open the door.";
   Map<String,String> catalog=Map.of(old,"lang/en/Map001.json/event 401",drain,"lang/en/System.json/terms/messages/enemyDrain",other,"lang/en/Map001.json/event 401");
-  AutoTranslationService.Job job=new AutoTranslationService.Job(context,game,"en","vi","yuri-free","",20,catalog,0,false);
+  AutoTranslationService.Job job=new AutoTranslationService.Job(context,game,"en","vi","ai","",20,catalog,0,false);
   ManualDictionary.mergeMissing(job.file,Map.of(old,"Xin chào"));
   job.run();
   assertEquals("incomplete",job.snapshot.state);assertEquals(2,job.snapshot.done);

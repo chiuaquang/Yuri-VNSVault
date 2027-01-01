@@ -33,10 +33,20 @@ public class LaunchActivity extends Activity{
    String remembered=null;
    if(token!=null)try{remembered=trusted.getString(gameId,null);}catch(ClassCastException ignored){}
    if(custom.approved(gameId,version,remembered)){
+    // Upgrade valid v1 consent in place, without prompting again when the
+    // same loader runs in a verified runtime. A failed migration is harmless:
+    // the legacy token remains valid, and installOriginal rechecks the digest.
+    if(!token.equals(remembered))trusted.edit().putString(gameId,token).commit();
     customLoaderDigest=custom.sha256;prepare(version);return;
    }
-   new AlertDialog.Builder(this).setTitle("Loader Ren’Py gốc của game · thử nghiệm")
-    .setMessage("Game cung cấp loader Python riêng để đọc "+custom.extension+". Chỉ thử khi bạn tin cậy bộ game. Yuri dùng loader gốc không chỉnh sửa trong runtime riêng của phiên chơi; không tự can thiệp lớp đọc archive, không đóng gói loader vào APK và không thay đổi file game. Chưa xác minh toàn bộ trên Android; hãy sao lưu save trước khi thử."+(token==null?"":"\n\nYuri sẽ ghi nhớ xác nhận cho game này. Nếu loader hoặc runtime thay đổi, Yuri sẽ yêu cầu xác nhận lại."))
+   // This activity requires Yuri's signature permission. The explicit
+   // user-launch marker is emitted only after a registered game handoff.
+   // Re-evaluate the candidate on each launch; never persist a direct grant.
+   if(custom.directLaunchApproval(gameId,version,getIntent().getBooleanExtra(yuri.vnsvault.shared.RenpyGameLoader.EXPLICIT_LAUNCH_EXTRA,false))){
+    customLoaderDigest=custom.sha256;prepare(version);return;
+   }
+   new AlertDialog.Builder(this).setTitle("Loader Ren’Py gốc của game")
+    .setMessage("Game cung cấp loader Python riêng để đọc "+custom.extension+". Chỉ thử khi bạn tin cậy bộ game. Yuri dùng loader gốc không chỉnh sửa trong runtime riêng của phiên chơi; không tự can thiệp lớp đọc archive, không đóng gói loader vào APK và không thay đổi file game. Chưa xác minh toàn bộ trên Android; hãy sao lưu save trước khi thử."+(token==null?"":"\n\nYuri sẽ ghi nhớ xác nhận cho game này. Yuri chỉ yêu cầu xác nhận lại khi nội dung loader thay đổi. Mỗi lần chạy vẫn kiểm tra runtime tương thích."))
     .setPositiveButton("Thử loader gốc",(d,w)->{
      if(token!=null&&!trusted.edit().putString(gameId,token).commit())
       Toast.makeText(this,"Không lưu được xác nhận loader cho lần sau.",Toast.LENGTH_SHORT).show();

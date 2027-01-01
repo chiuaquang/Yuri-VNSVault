@@ -64,7 +64,7 @@ public final class NativeTranslationBridge {
   NativeFontSelection.configure(context,gameId,i);
   gameRoot=new File(String.valueOf(i.getStringExtra("GAME_PATH")));gameTitle=String.valueOf(i.getStringExtra("GAME_NAME"));
   SharedPreferences p=context.getSharedPreferences("native_translate",0);
-  String mainChoice=i.getStringExtra("LIVE_CHOICE");choice=LiveChoices.valid(mainChoice)?mainChoice:LiveChoices.normalize(p.getString(gameId+".choice","mlkit"));p.edit().putString(gameId+".choice",choice).apply();backupStatus="";rpyStatus="";lastRpyRequest=System.currentTimeMillis();if(rpyFuture!=null)rpyFuture.cancel(false);rpyTicket++;rpyQueued=false;rpyAgain=false;rpyRunning=false;rpyForceAgain=false;
+  String mainChoice=i.getStringExtra("LIVE_CHOICE");String storedChoice=p.getString(gameId+".choice","mlkit");boolean retired=LiveChoices.retired(mainChoice)||(!LiveChoices.valid(mainChoice)&&LiveChoices.retired(storedChoice));choice=LiveChoices.valid(mainChoice)?mainChoice:LiveChoices.normalize(storedChoice);p.edit().putString(gameId+".choice",choice).apply();backupStatus="";rpyStatus="";lastRpyRequest=System.currentTimeMillis();if(rpyFuture!=null)rpyFuture.cancel(false);rpyTicket++;rpyQueued=false;rpyAgain=false;rpyRunning=false;rpyForceAgain=false;
   String mainS=valid(i.getStringExtra("SOURCE_LANG"),true),mainT=valid(i.getStringExtra("TARGET_LANG"),false);
   source=mainS;target=mainT;
   p.edit().putString(gameId+".mainpair",mainS+">"+mainT).putString(gameId+".source",source).putString(gameId+".target",target).apply();
@@ -72,7 +72,7 @@ public final class NativeTranslationBridge {
   // Main app has already resolved the selected pair and saved dictionary.
   // Companion-only preferences remain a fallback for older local installs.
   enabled=hasApp?appEnabled:p.getBoolean(gameId+".enabled",appEnabled);
-  dictionaryOnly=i.getBooleanExtra("DICTIONARY_ONLY",false);
+  dictionaryOnly=retired||i.getBooleanExtra("DICTIONARY_ONLY",false);
   p.edit().putBoolean(gameId+".mainEnabled",appEnabled).putBoolean(gameId+".enabled",enabled).apply();
   epoch++;missingSource="";reviewedRevision="";reviewedPoll.set(0);pending.clear();worker.getQueue().clear();retries.clear();rowRetry.clear();recent.clear();cooldown=0;latinAuto="";synchronized(languageCache){languageCache.clear();}networkPaused=false;consecutiveFailures=0;cache=new ConcurrentHashMap<>();
   load(cacheFile(gameId,source,target),cache,false);

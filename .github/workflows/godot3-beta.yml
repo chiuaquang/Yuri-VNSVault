@@ -1,0 +1,115 @@
+name: Verify isolated Godot 3.6.3 Beta
+on:
+  push:
+    branches: [candidate/v0.2.74-godot3-beta]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benign-pack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Test bounded metadata validator
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/pck-test"
+          javac -encoding UTF-8 -d "$RUNNER_TEMP/pck-test" shared/src/main/java/yuri/vnsvault/shared/GodotPck.java tests/jvm/yuri/vnsvault/vn/GodotPck3Test.java
+          java -cp "$RUNNER_TEMP/pck-test" yuri.vnsvault.vn.GodotPck3Test
+      - name: Run benign external main and sibling pack using official desktop Godot
+        run: |
+          set -euo pipefail
+          curl -fL --retry 2 https://github.com/godotengine/godot-builds/releases/download/3.6.3-stable/Godot_v3.6.3-stable_linux_headless.64.zip -o "$RUNNER_TEMP/godot.zip"
+          echo "5164849c9a5942a952720f3f9232506c590b10cca880591a1c1081acb617ebe4  $RUNNER_TEMP/godot.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP/godot"
+          bash tests/godot3-benign-pack-smoke.sh "$RUNNER_TEMP/godot/Godot_v3.6.3-stable_linux_headless.64" "$RUNNER_TEMP/benign"
+          java -cp "$RUNNER_TEMP/pck-test" yuri.vnsvault.vn.GodotPck3Test "$RUNNER_TEMP/benign/runtime"
+  android-plugin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    needs: benign-pack
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install exact upstream Android toolchain
+        run: |
+          set -eu
+          sdk="$RUNNER_TEMP/android-sdk"
+          download() {
+            curl -fL --retry 3 "https://dl.google.com/android/repository/$1" -o "$RUNNER_TEMP/$1"
+            echo "$2  $RUNNER_TEMP/$1" | sha1sum -c -
+            mkdir -p "$3"
+            unzip -q "$RUNNER_TEMP/$1" -d "$3"
+          }
+          download platform-36_r02.zip 2c1a80dd4d9f7d0e6dd336ec603d9b5c55a6f576 "$RUNNER_TEMP/sdk-platform"
+          download build-tools_r36.1_linux.zip 936a0d6bd5ae3e2118a7567dddbc95ff67ed46e9 "$RUNNER_TEMP/sdk-build"
+          download android-ndk-r29-linux.zip 87e2bb7e9be5d6a1c6cdf5ec40dd4e0c6d07c30b "$RUNNER_TEMP/sdk-ndk"
+          mkdir -p "$sdk/platforms" "$sdk/build-tools" "$sdk/ndk"
+          mv "$(dirname "$(find "$RUNNER_TEMP/sdk-platform" -name android.jar -print -quit)")" "$sdk/platforms/android-36"
+          mv "$(dirname "$(find "$RUNNER_TEMP/sdk-build" -name aapt -print -quit)")" "$sdk/build-tools/36.1.0"
+          mv "$RUNNER_TEMP/sdk-ndk/android-ndk-r29" "$sdk/ndk/29.0.14206865"
+          test -f "$sdk/ndk/29.0.14206865/source.properties"
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$sdk/ndk/29.0.14206865" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$sdk/ndk/29.0.14206865" >> "$GITHUB_ENV"
+          python3 -m pip install --upgrade scons==4.9.1
+      - name: Pin Godot source and apply isolated host patch
+        run: |
+          set -euo pipefail
+          git clone --depth 1 --branch 3.6.3-stable https://github.com/godotengine/godot.git "$RUNNER_TEMP/godot"
+          test "$(git -C "$RUNNER_TEMP/godot" rev-parse HEAD)" = a3378686f7196db78d7b3cc7947f72a13bc4864c
+          python3 tools/prepare-godot3-runtime.py "$RUNNER_TEMP/godot" "$PWD/build/godot3-notices/godot3"
+      - name: Compile official Godot ARM64 release runtime with external pack support
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/godot"
+          export ANDROID_SDK_ROOT="$ANDROID_HOME"
+          scons platform=android target=release android_arch=arm64v8 tools=no production=yes store_release=yes module_gdnative_enabled=no lto=none debug_symbols=no -j4
+          cd platform/android/java
+          bash gradlew --no-daemon --console=plain :lib:assembleTemplateRelease -x :lib:compileGodotNativeLibsTemplateReleaseArm64v8
+          test -s lib/build/outputs/aar/godot-lib.release.aar
+          echo "YURI_GODOT3_AAR=$PWD/lib/build/outputs/aar/godot-lib.release.aar" >> "$GITHUB_ENV"
+      - name: Build isolated unsigned companion APK
+        run: |
+          set -euo pipefail
+          bash "$RUNNER_TEMP/godot/platform/android/java/gradlew" -p "$PWD/godot3-plugin" --no-daemon --console=plain assembleRelease
+          apk=$(find godot3-plugin/build/outputs/apk/release -name '*-unsigned.apk' -print -quit)
+          test -s "$apk"
+          "$ANDROID_HOME/build-tools/36.1.0/aapt" dump badging "$apk" | tee "$RUNNER_TEMP/godot-badging"
+          "$ANDROID_HOME/build-tools/36.1.0/aapt" dump permissions "$apk" | tee "$RUNNER_TEMP/godot-permissions"
+          grep -F "package: name='yuri.vnsvault.godot3' versionCode='1' versionName='0.2.74'" "$RUNNER_TEMP/godot-badging"
+          grep -F "native-code: 'arm64-v8a'" "$RUNNER_TEMP/godot-badging"
+          if grep -E 'android.permission.(INTERNET|ACCESS_NETWORK_STATE|MANAGE_EXTERNAL_STORAGE|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE)' "$RUNNER_TEMP/godot-permissions"; then exit 1; fi
+          python3 - "$apk" <<'PY'
+          import zipfile,sys,struct
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              n=z.namelist()
+              assert not any(x.lower().endswith(('.pck','.exe','.x86_64','.rar')) for x in n)
+              assert "assets/godot3/LICENSE.txt" in n and "assets/godot3/COPYRIGHT.txt" in n
+              libs=[x for x in n if x.startswith('lib/') and x.endswith('.so')]
+              assert any('libgodot_android.so' in x for x in libs)
+              assert all(x.startswith('lib/arm64-v8a/') for x in libs)
+              for x in libs:
+                  b=z.read(x)
+                  assert b[:4]==b'\x7fELF' and struct.unpack_from('<H',b,18)[0]==183,x
+              print("PASS unsigned ARM64 Godot runtime, licenses, no game packs")
+          PY
+          sha256sum "$apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Yuri-Godot3-Plugin-v0.2.74-beta-unsigned
+          path: godot3-plugin/build/outputs/apk/release/*-unsigned.apk
+          if-no-files-found: error
+          retention-days: 7

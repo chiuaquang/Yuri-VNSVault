@@ -142,9 +142,9 @@ public final class SavedTranslationLaunchTest {
      ok(conf.getBoolean("translation")&&conf.getBoolean("cheats")&&!conf.getBoolean("wordWrap")&&"bilingual".equals(conf.getString("displayMode"))&&Math.abs(conf.getDouble("fontScale")-.61)<.0001,engine+" new panel translation, trainer, font and wrapping reach actual runtime config");
      ok("en".equals(conf.getString("sourceLanguage"))&&"vi".equals(conf.getString("targetLanguage")),engine+" new panel preserves active language pair");
     }
-    RpgAssistSettings.save(p,g.id,false,true,true,true,"yuri-free","bilingual",false,.61f);
+    p.edit().putString(g.id+"-live-provider","yuri-free").commit();
     try(LocalServer free=openTestServer(ctx,g)){
-     ok(free.live!=null&&"yuri-free".equals(free.live.provider)&&free.live.configuredModel.equals("deepseek/deepseek-v4.1-flash-1214-jb")&&response(free,"config.json").getBoolean("liveTranslation"),engine+" Yuri DeepSeek Free direct translation starts with fixed model and no key");
+     ok(free.live==null&&!response(free,"config.json").getBoolean("liveTranslation")&&"Xin chào".equals(response(free,"translations.json").optString("Hello world")),engine+" retired provider never starts and retains saved translations");
     }
     RpgAssistSettings.save(p,g.id,false,true,true,true,providerChoice,"bilingual",false,.61f);
     try(LocalServer skipped=openTestServer(ctx,g,true)){

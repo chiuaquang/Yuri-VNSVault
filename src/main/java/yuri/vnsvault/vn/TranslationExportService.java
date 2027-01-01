@@ -49,7 +49,7 @@ public final class TranslationExportService extends Service {
   String game=j.privacy?"":j.game.title+" • ";
   String body=game+(terminal?(success?j.title.replaceFirst("^Đang ","")+" hoàn tất.":"Không hoàn tất. Mở Yuri để thử lại."):j.stage);
   Notification.Builder b=new Notification.Builder(this,terminal?RESULT_CHANNEL:CHANNEL)
-   .setSmallIcon(terminal?android.R.drawable.stat_sys_download_done:android.R.drawable.stat_sys_download)
+   .setSmallIcon(R.drawable.yuri_notification)
    .setContentTitle(title).setContentText(body).setStyle(new Notification.BigTextStyle().bigText(body))
    .setOnlyAlertOnce(true).setVisibility(Notification.VISIBILITY_PRIVATE).setOngoing(!terminal).setAutoCancel(terminal);
   try{

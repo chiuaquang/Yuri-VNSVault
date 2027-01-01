@@ -15,18 +15,22 @@
 <uses-permission android:name="yuri.vnsvault.permission.RENPY_BRIDGE"/>
 <permission android:name="yuri.vnsvault.permission.EASYRPG_BRIDGE" android:protectionLevel="signature"/>
 <uses-permission android:name="yuri.vnsvault.permission.EASYRPG_BRIDGE"/>
-<queries><package android:name="yuri.vnsvault.easyrpg"/><package android:name="yuri.vnsvault.renpy"/><package android:name="com.onscripter.plus"/><package android:name="jp.ogapee.onscripter"/><package android:name="org.easyrpg.player"/></queries>
+<permission android:name="yuri.vnsvault.permission.GODOT_BRIDGE" android:protectionLevel="signature"/>
+<uses-permission android:name="yuri.vnsvault.permission.GODOT_BRIDGE"/>
+<queries><package android:name="yuri.vnsvault.godot"/><package android:name="yuri.vnsvault.godot3"/><package android:name="yuri.vnsvault.godot47"/><package android:name="yuri.vnsvault.godot47net"/><package android:name="yuri.vnsvault.easyrpg"/><package android:name="yuri.vnsvault.renpy"/><package android:name="com.onscripter.plus"/><package android:name="jp.ogapee.onscripter"/><package android:name="org.easyrpg.player"/></queries>
 <application android:label="Yuri VNSVault" android:icon="@drawable/yuri_brand" android:roundIcon="@drawable/yuri_brand" android:theme="@style/YuriLight" android:usesCleartextTraffic="true" android:allowBackup="false" android:hardwareAccelerated="true" android:requestLegacyExternalStorage="true">
 <activity android:name=".MainActivity" android:icon="@drawable/yuri_brand" android:roundIcon="@drawable/yuri_brand" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden" android:screenOrientation="unspecified"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity>
 <service android:name=".UpdateNotificationJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="false"/>
 <service android:name=".TranslationExportService" android:exported="false" android:stopWithTask="false" android:foregroundServiceType="dataSync"/>
 <service android:name=".AutoTranslationService" android:exported="false" android:foregroundServiceType="dataSync"/>
 <service android:name=".GameImportService" android:exported="false" android:stopWithTask="false" android:foregroundServiceType="dataSync"/>
-<activity android:name=".TranslatorActivity" android:exported="false" android:configChanges="orientation|screenSize|keyboardHidden"/>
+        <activity android:name=".TranslatorActivity" android:exported="false" android:configChanges="orientation|screenSize|keyboardHidden"/>
 <activity android:name=".ONSActivity" android:process=":ons" android:exported="false" android:screenOrientation="landscape" android:configChanges="orientation|screenSize|keyboardHidden"/>
 <activity android:name=".PlayerActivity" android:exported="false" android:configChanges="orientation|screenSize|keyboardHidden" android:screenOrientation="landscape"/>
 <provider android:name=".EasyNativeBridge" android:authorities="yuri.vnsvault.easyrpg.bridge" android:exported="false"/>
 <provider android:name=".OnsLiveProvider" android:authorities="${applicationId}.onsTranslation" android:exported="false"/>
 <provider android:name=".RgssTranslationProvider" android:authorities="${applicationId}.rgssTranslation" android:exported="false"/>
+<provider android:name=".GodotPackProvider" android:authorities="yuri.vnsvault.godot.packs" android:exported="true" android:permission="yuri.vnsvault.permission.GODOT_BRIDGE"/>
+<provider android:name=".GodotNearbySaveProvider" android:authorities="yuri.vnsvault.godot.nearby" android:exported="true" android:permission="yuri.vnsvault.permission.GODOT_BRIDGE" android:grantUriPermissions="false"/>
 <provider android:name=".NativeDictionaryProvider" android:authorities="yuri.vnsvault.renpy.dictionary" android:exported="true" android:readPermission="yuri.vnsvault.permission.RENPY_BRIDGE" android:writePermission="yuri.vnsvault.permission.RENPY_BRIDGE"/>
 </application></manifest>
