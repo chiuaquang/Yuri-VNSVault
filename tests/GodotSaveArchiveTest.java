@@ -23,6 +23,24 @@ public class GodotSaveArchiveTest {
   File bad=new File(files,"bad.zip");zip(bad,"../escape.sav","bad");rejected(()->GodotSaveArchive.restoreZip(files,id,bad),"path traversal blocked");zip(bad,"slot2.sav","bad","SLOT2.SAV","duplicate");rejected(()->GodotSaveArchive.restoreZip(files,id,bad),"case duplicate blocked");zip(bad,"credentials/save.sav","bad");rejected(()->GodotSaveArchive.restoreZip(files,id,bad),"credential path blocked");zip(bad,"slot2.sav","bad","settings.cfg","bad");rejected(()->GodotSaveArchive.restoreZip(files,id,bad),"unknown path blocks entire restore");check(get(new File(u,"slot2.sav")).equals("two"),"failed restore leaves previous files");
   File old=new File(game,"userdata-yuri-rollback"),stage=new File(game,"userdata-yuri-stage");Files.move(u.toPath(),old.toPath());put(new File(stage,"slot2.sav"),"uncommitted");try(GodotSaveArchive.Lease l=GodotSaveArchive.acquire(files,id)){GodotSaveArchive.recover(files,id);}check(get(new File(u,"slot2.sav")).equals("two")&&!stage.exists()&&!old.exists(),"process-death rollback recovery");
   rejected(()->GodotSaveArchive.exportZip(files,"../outside",bad),"invalid ID");check(!GodotSaveArchive.savePath("logs/slot.sav")&&!GodotSaveArchive.savePath("cookies.sav")&&!GodotSaveArchive.savePath("../foo.sav"),"restricted names");
+
+  // Numbered plural folders and extensionless/native custom slots, not labels assumed from a game.
+  String numbered=UUID.randomUUID().toString();File nu=new File(files,"games/"+numbered+"/userdata"),nz=new File(files,"numbered.zip");
+  put(new File(nu,"Saves/Saves1"),"one");put(new File(nu,"Saves/Saves2"),"two");put(new File(nu,"QuickSaves/QuickSaves1.dat"),"quick");put(new File(nu,"AutoSaves/AutoSaves1/state.custom"),"auto");put(new File(nu,"Saves/Saves3/game_state"),"three");put(new File(nu,"Saves4.ext"),"four");
+  byte[] png={(byte)137,80,78,71,13,10,26,10,0,0,0,0};Files.write(new File(nu,"Saves/Saves1.png").toPath(),png);Files.write(new File(nu,"Saves/Saves3/preview.png").toPath(),png);Files.write(new File(nu,"Saves/orphan.png").toPath(),png);put(new File(nu,"Saves/Saves2.png"),"not a png");
+  put(new File(nu,"Saves/Saves3/password.json"),"private");put(new File(nu,"QuickSaves/cache/slot.sav"),"cache");put(new File(nu,"AutoSaves/AutoSaves1/run.exe"),"binary");put(new File(nu,"Saves/unrecognized.xyz"),"not state");put(new File(nu,"Saves/slot1/save_token.json"),"private");
+  count=GodotSaveArchive.exportZip(files,numbered,nz);check(count.files==8,"six state slots and two paired valid previews");
+  try(ZipFile z=new ZipFile(nz)){
+   for(String name:new String[]{"Saves/Saves1","Saves/Saves2","QuickSaves/QuickSaves1.dat","AutoSaves/AutoSaves1/state.custom","Saves/Saves3/game_state","Saves4.ext","Saves/Saves1.png","Saves/Saves3/preview.png"})check(z.getEntry(name)!=null,"recognized native slot "+name);
+   for(String name:new String[]{"Saves/orphan.png","Saves/Saves2.png","Saves/Saves3/password.json","QuickSaves/cache/slot.sav","AutoSaves/AutoSaves1/run.exe","Saves/unrecognized.xyz","Saves/slot1/save_token.json"})check(z.getEntry(name)==null,"excluded "+name);
+  }
+  put(new File(nu,"Saves/Saves1"),"changed");count=GodotSaveArchive.restoreZip(files,numbered,nz);check(count.files==8&&get(new File(nu,"Saves/Saves1")).equals("one"),"numbered restore preserves native relative names");
+  check(get(new File(nu,"Saves/Saves3/password.json")).equals("private")&&get(new File(nu,"AutoSaves/AutoSaves1/run.exe")).equals("binary"),"excluded files remain original");
+  try(ZipOutputStream z=new ZipOutputStream(new FileOutputStream(bad))){z.putNextEntry(new ZipEntry("Saves/orphan.png"));z.write(png);z.closeEntry();}
+  rejected(()->GodotSaveArchive.restoreZip(files,numbered,bad),"orphan thumbnail ZIP rejected");
+  zip(bad,"Saves/Saves1","bad","Saves/Saves1.png","not png");rejected(()->GodotSaveArchive.restoreZip(files,numbered,bad),"invalid preview ZIP rejected atomically");check(get(new File(nu,"Saves/Saves1")).equals("one"),"bad thumbnail did not change save");
+  String miss=UUID.randomUUID().toString();File mu=new File(files,"games/"+miss+"/userdata");put(new File(mu,"Saves/unknown.xyz"),"unknown");Files.write(new File(mu,"Saves/orphan.png").toPath(),png);put(new File(mu,"secret.json"),"secret");
+  try{GodotSaveArchive.exportZip(files,miss,new File(files,"none.zip"));throw new AssertionError("expected diagnostics");}catch(GodotSaveArchive.NoSaves report){check(report.files==2&&report.groups==1&&report.ignored==2&&report.previews==1,"bounded metadata-only scan counts");check("NO_SAVES".equals(report.getMessage()),"no private filenames in error");}
   System.out.println("Godot save archive: "+tests+" checks passed");
  }
 }
