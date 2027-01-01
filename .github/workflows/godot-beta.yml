@@ -105,7 +105,10 @@ jobs:
           tasks.register('verifyGodotTestDependencies') {
             doLast {
               ['releaseCompileClasspath', 'releaseRuntimeClasspath', 'releaseUnitTestCompileClasspath', 'releaseUnitTestRuntimeClasspath'].each { name ->
-                configurations.getByName(name).files.each { f ->
+                configurations.getByName(name).incoming.artifactView {
+                  // Resolve external modules only: AGP's own app output has multiple artifact variants.
+                  componentFilter { id -> id instanceof org.gradle.api.artifacts.component.ModuleComponentIdentifier }
+                }.files.each { f ->
                   if (!f.isFile() || f.length() == 0) throw new GradleException("Missing dependency: ${f.name}")
                 }
                 println("Resolved " + name)
