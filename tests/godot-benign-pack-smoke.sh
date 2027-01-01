@@ -78,14 +78,23 @@ func _ready():
         return
     add_child(audio)
     audio.play()
+    if not audio.playing:
+        get_tree().quit(28)
+        return
+    print("BENIGN_AUDIO_STARTED")
+    var video: VideoStreamPlayer = null
     if FileAccess.file_exists("res://clip.ogv"):
-        var video = VideoStreamPlayer.new()
+        video = VideoStreamPlayer.new()
         video.stream = load("res://clip.ogv")
         if video.stream == null:
             get_tree().quit(23)
             return
         add_child(video)
         video.play()
+        if not video.is_playing():
+            get_tree().quit(29)
+            return
+        print("BENIGN_VIDEO_STARTED")
     var anim = Animation.new()
     anim.length = 0.1
     var track = anim.add_track(Animation.TYPE_VALUE)
@@ -122,9 +131,23 @@ func _ready():
         get_tree().quit(27)
         return
     check.close()
+    audio.stop()
+    audio.queue_free()
+    if video != null:
+        video.stop()
+        video.queue_free()
+    player.stop()
+    player.queue_free()
+    res = null
+    library = null
+    anim = null
+    check = null
+    saved = null
+    await get_tree().process_frame
+    await get_tree().process_frame
     print("BENIGN_SCENE_ANIMATION_MEDIA_SAVE_OK count=",count)
     print("YURI_GODOT_BENIGN_OK")
-    get_tree().quit(0)
+    get_tree().quit.call_deferred(0)
 EOF
 cat > "$out/project/gradient.tres" <<'EOF'
 [gd_resource type="Gradient" format=3]
@@ -144,6 +167,7 @@ with wave.open(sys.argv[1], "wb") as f:
     f.writeframes(b"".join(struct.pack("<h",int(1000*math.sin(2*math.pi*440*i/8000))) for i in range(1600)))
 PY
 if command -v ffmpeg >/dev/null && ffmpeg -hide_banner -encoders 2>/dev/null | grep libtheora >/dev/null; then
+  echo BENIGN_VIDEO_FIXTURE_GENERATED
   ffmpeg -loglevel error -f lavfi -i color=blue:s=32x32:d=0.4 -c:v libtheora -an -y "$out/project/clip.ogv"
 fi
 "$godot" --headless --editor --path "$out/project" --import --quit
@@ -202,6 +226,8 @@ printf 'intentionally not a valid pack\n' > "$out/runtime/corrupt.pack"
 for run in 1 2; do
   XDG_DATA_HOME="$out/user" timeout 60 "$out/runtime/sample.x86_64" --headless --path "$out/runtime" --main-pack "$out/runtime/sample.pck" | tee "$out/smoke-$run.log"
   grep -Fq BENIGN_TITLE_READY "$out/smoke-$run.log"
+  grep -Fq BENIGN_AUDIO_STARTED "$out/smoke-$run.log"
+  if test -f "$out/project/clip.ogv"; then grep -Fq BENIGN_VIDEO_STARTED "$out/smoke-$run.log"; fi
   grep -Fq "BENIGN_SCENE_ANIMATION_MEDIA_SAVE_OK count=$run" "$out/smoke-$run.log"
   grep -Fq YURI_GODOT_BENIGN_OK "$out/smoke-$run.log"
 done

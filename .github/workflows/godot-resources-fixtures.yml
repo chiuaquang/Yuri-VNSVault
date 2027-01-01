@@ -1,0 +1,36 @@
+name: Verify Godot 4 extended fixture cleanup
+on:
+  push:
+    branches: [candidate/v0.2.74-godot-resources-fixtures]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  benign-pack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Test bounded metadata validator
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/pck-test"
+          javac -encoding UTF-8 -d "$RUNNER_TEMP/pck-test" shared/src/main/java/yuri/vnsvault/shared/GodotPck.java tests/jvm/yuri/vnsvault/vn/GodotPckTest.java
+          java -cp "$RUNNER_TEMP/pck-test" yuri.vnsvault.vn.GodotPckTest
+      - name: Verify native bounded read on forced partial and truncated fixtures
+        run: |
+          set -euo pipefail
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror tests/godot-pack-read-test.cpp -o "$RUNNER_TEMP/godot-pack-read-test"
+          "$RUNNER_TEMP/godot-pack-read-test"
+      - name: Run benign external main and sibling pack using official desktop Godot
+        run: |
+          set -euo pipefail
+          curl -fL --retry 2 https://github.com/godotengine/godot-builds/releases/download/4.6.3-stable/Godot_v4.6.3-stable_linux.x86_64.zip -o "$RUNNER_TEMP/godot.zip"
+          echo "d0bc2113065e481c9c2c2b2c37daa4e8be3fe9e27f0ab9ab0b6096e9a37907f3  $RUNNER_TEMP/godot.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP/godot"
+          bash tests/godot-benign-pack-smoke.sh "$RUNNER_TEMP/godot/Godot_v4.6.3-stable_linux.x86_64" "$RUNNER_TEMP/benign"
+          java -cp "$RUNNER_TEMP/pck-test" yuri.vnsvault.vn.GodotPckTest "$RUNNER_TEMP/benign/runtime"
