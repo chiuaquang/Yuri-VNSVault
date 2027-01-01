@@ -36,15 +36,65 @@ public final class GodotSaveArchive {
   for(String part:parts){if(part.isEmpty()||part.equals(".")||part.equals("..")||part.startsWith("."))return false;for(int i=0;i<part.length();i++)if(Character.isISOControl(part.charAt(i)))return false;}
   return true;
  }
- /** Godot has no standard save naming convention. Include recognizable game
- * state, reject ambiguous data and credentials/cache/download/log directories. */
+ /** Godot has no standard save naming convention. Recognize both individual
+ * native slots and save-only directories (including numbered plural names).
+ * Never walk outside user://, or export executable/assets/network/secret files. */
+ private static final String SAVESTEM="(?:save(?:s|games?|data|files?|states?)?|quick[ _.-]?saves?|auto[ _.-]?saves?|slots?|checkpoints?|progress|persistent|game[ _.-]?state)";
+ private static boolean saveStem(String n){return n.matches(SAVESTEM+"(?:[0-9]{1,12}|[ _.-][a-z0-9_-]{1,48})?");}
+ private static boolean slotStem(String n){return n.matches(SAVESTEM+"(?:[ _.-]?[0-9]{1,12}|[ _.-](?:slot|save)[ _.-]?[0-9]{1,12})");}
+ private static boolean safePath(String path){
+  if(!portable(path))return false;
+  for(String part:path.toLowerCase(Locale.ROOT).split("/"))if(part.matches(".*(?:credential|password|oauth|auth[_ .-]|token|secret|cookie|session|account|login|keychain|certificate|private[_ .-]?key|api[_ .-]?key|access[_ .-]?key).*")||part.matches("(?:cache|caches|logs?|downloads?|temp|tmp|crash(?:es)?|shader_cache|network|https?|settings|config|preferences|browser|certs?|keys?)(?:[._ -].*)?"))return false;
+  return true;
+ }
+ private static String basename(String p){return p.substring(p.lastIndexOf('/')+1);}
+ private static String parent(String p){int i=p.lastIndexOf('/');return i<0?"":p.substring(0,i);}
+ private static String stem(String n){int dot=n.lastIndexOf('.');return dot>0?n.substring(0,dot):n;}
+ private static boolean inSaveGroup(String path){String p=parent(path);if(p.isEmpty())return false;for(String part:p.split("/"))if(saveStem(part))return true;return false;}
+ private static boolean inSlotGroup(String path){String p=parent(path);if(p.isEmpty())return false;for(String part:p.split("/"))if(slotStem(part))return true;return false;}
+ private static boolean previewPath(String path){
+  if(!safePath(path))return false;String s=path.toLowerCase(Locale.ROOT),n=basename(s);
+  return n.matches(".+\\.(?:png|jpe?g|webp)")&&(inSaveGroup(s)||saveStem(stem(n)));
+ }
+ /** Individual native state path; previews require a paired state entry. */
  public static boolean savePath(String path){
-  if(!portable(path))return false;String s=path.toLowerCase(Locale.ROOT);String[] p=s.split("/");
-  for(String part:p)if(part.matches(".*(?:credential|password|oauth|auth[_ .-]|token|secret|cookie|session|account|login|keychain|certificate|private[_ .-]?key|api[_ .-]?key|access[_ .-]?key).*" )||part.matches("(?:cache|caches|logs?|downloads?|temp|tmp|crash(?:es)?|shader_cache|network|http|settings|config|preferences)(?:[._ -].*)?"))return false;
-  String n=p[p.length-1];if(n.matches(".*\\.(?:sav|save|savegame|gamesave|slot)(?:\\.bak)?"))return true;
-  if(n.matches("(?:save|slot|autosave|quicksave|checkpoint|progress|persistent|game[_ -]?state)[0-9_-]*"))return true;
-  boolean named=s.matches(".*(?:^|[/ _.-])(?:save(?:s|game)?|autosave|quicksave|slot(?:s)?|checkpoint(?:s)?|progress|persistent|game[_ -]?state)(?:[0-9_ ./-]|$).*")||n.matches("(?:save|autosave|quicksave|slot|checkpoint|progress|persistent|gamestate)[0-9_ .-].*");
-  return named&&n.matches(".+\\.(?:dat|bin|json|cfg|res|tres|xml|txt|db|sqlite|sqlite3|data)(?:\\.bak)?");
+  if(!safePath(path))return false;String s=path.toLowerCase(Locale.ROOT),n=basename(s),name=stem(n);
+  if(n.matches(".*\\.(?:apk|xapk|aab|exe|msi|dll|so|dylib|jar|dex|sh|bash|bat|cmd|ps1|py|pyc|js|mjs|html?|wasm|gd|gdc|gdextension|pck|zip|rar|7z|tar|gz|pem|key|crt|cer|p12|pfx|mp[34]|wav|ogg|opus|flac|webm|avi|mkv|mov|svg|png|jpe?g|gif|webp|bmp|ttf|otf|woff2?)(?:\\.bak)?"))return false;
+  if(n.matches(".*\\.(?:sav|save|savegame|gamesave|slot)(?:\\.bak)?"))return true;
+  if(n.indexOf('.')<0&&saveStem(n))return true; // Includes native extensionless Saves1, QuickSaves2, AutoSaves3.
+  boolean knownData=n.matches(".+\\.(?:dat|bin|json|cfg|res|tres|xml|txt|db|sqlite|sqlite3|data)(?:\\.bak)?");
+  if(knownData&&(saveStem(name)||inSaveGroup(s)))return true;
+  if(slotStem(name)&&n.matches(".+\\.[a-z0-9_]{1,16}"))return true;
+  // A nested save-only directory can contain an extensionless state payload.
+  // A numbered slot can also have a game-specific extension; exclude known
+  // executable/media/credential paths above, require a short portable extension.
+  return inSaveGroup(s)&&(n.indexOf('.')<0||((saveStem(name)||inSlotGroup(s))&&n.matches(".+\\.[a-z0-9_]{1,16}")));
+ }
+ private static boolean pairedPreview(String preview,Collection<String> data){
+  if(!previewPath(preview))return false;
+  String p=preview.toLowerCase(Locale.ROOT),dir=parent(p),name=stem(basename(p));
+  String composite=dir.isEmpty()?name:dir+"/"+name;
+  for(String actual:data){
+   String a=actual.toLowerCase(Locale.ROOT),ad=parent(a),an=basename(a);
+   if(ad.equals(dir)&&(name.equals(an)||name.equals(stem(an))))return true;
+   if(saveStem(name)&&a.startsWith(composite+"/"))return true;
+   if(ad.equals(dir)&&slotStem(basename(dir))&&name.matches("(?:preview|thumb(?:nail)?|screenshot|cover|icon)(?:[ _.-]?[0-9]{1,6})?"))return true;
+  }
+  return false;
+ }
+ private static boolean validPreview(File f)throws IOException{
+  if(!f.isFile()||f.length()<12||f.length()>32L*1024*1024)return false;
+  byte[] h=new byte[12];int pos=0;
+  try(InputStream in=Files.newInputStream(f.toPath(),LinkOption.NOFOLLOW_LINKS)){while(pos<h.length){int n=in.read(h,pos,h.length-pos);if(n<0)return false;pos+=n;}}
+  String name=f.getName().toLowerCase(Locale.ROOT);
+  if(name.endsWith(".png"))return (h[0]&255)==137&&h[1]==80&&h[2]==78&&h[3]==71&&h[4]==13&&h[5]==10&&h[6]==26&&h[7]==10;
+  if(name.endsWith(".jpg")||name.endsWith(".jpeg"))return (h[0]&255)==255&&(h[1]&255)==216&&(h[2]&255)==255;
+  return name.endsWith(".webp")&&h[0]=='R'&&h[1]=='I'&&h[2]=='F'&&h[3]=='F'&&h[8]=='W'&&h[9]=='E'&&h[10]=='B'&&h[11]=='P';
+ }
+ public static final class NoSaves extends IOException{
+  private static final long serialVersionUID=1L;
+  public final int files,groups,ignored,previews;
+  NoSaves(int files,int groups,int ignored,int previews){super("NO_SAVES");this.files=files;this.groups=groups;this.ignored=ignored;this.previews=previews;}
  }
  private static File descend(File base,String rel,boolean mkdirs)throws IOException{File cur=base;String[] p=rel.split("/");for(int i=0;i<p.length;i++){
    if(mkdirs&&cur.isDirectory()){File[] existing=cur.listFiles();if(existing==null)throw new IOException("STORAGE");for(File f:existing)if(f.getName().equalsIgnoreCase(p[i])&&!f.getName().equals(p[i]))throw new IOException("INVALID_SAVE_ZIP");}
@@ -69,14 +119,21 @@ public final class GodotSaveArchive {
   else if(src.isFile()){try(InputStream in=Files.newInputStream(src.toPath(),LinkOption.NOFOLLOW_LINKS);FileOutputStream out=new FileOutputStream(dst)){b.bytes+=copy(in,out,MAX_LOCAL-b.bytes);out.getFD().sync();}}
   else throw new IOException("UNSAFE_PATH");
  }
- private static void collect(File base,File cur,String rel,int depth,List<String> out,Budget b,Set<String> names)throws IOException{
-  if(depth>MAX_DEPTH)return;if(Files.isSymbolicLink(cur.toPath()))return;b.entry();
-  if(!rel.isEmpty()&&!portable(rel))return;
-  if(cur.isDirectory()){File[] a=cur.listFiles();if(a==null)throw new IOException("STORAGE");Arrays.sort(a,Comparator.comparing(File::getName));for(File f:a){if(Files.isSymbolicLink(f.toPath()))continue;collect(base,child(cur,f.getName()),rel.isEmpty()?f.getName():rel+"/"+f.getName(),depth+1,out,b,names);}}
-  else if(cur.isFile()&&savePath(rel)){if(out.size()>=MAX_FILES||!names.add(rel.toLowerCase(Locale.ROOT)))throw new IOException("TOO_MANY_OR_DUPLICATE");out.add(rel);}
+ private static final class Scan {
+  int files,groups,ignored;final List<String> rows=new ArrayList<>(),previews=new ArrayList<>();final Set<String> names=new HashSet<>();
+  void add(List<String> list,String rel)throws IOException{if(rows.size()+previews.size()>=MAX_FILES||!names.add(rel.toLowerCase(Locale.ROOT)))throw new IOException("TOO_MANY_OR_DUPLICATE");list.add(rel);}
+ }
+ private static void collect(File cur,String rel,int depth,Scan scan,Budget b)throws IOException{
+  if(depth>MAX_DEPTH||Files.isSymbolicLink(cur.toPath()))return;b.entry();
+  if(!rel.isEmpty()&&!safePath(rel)){scan.ignored++;return;}
+  if(cur.isDirectory()){
+   if(!rel.isEmpty()&&saveStem(basename(rel).toLowerCase(Locale.ROOT)))scan.groups++;
+   File[] a=cur.listFiles();if(a==null)throw new IOException("STORAGE");Arrays.sort(a,Comparator.comparing(File::getName));
+   for(File f:a){if(Files.isSymbolicLink(f.toPath()))continue;collect(child(cur,f.getName()),rel.isEmpty()?f.getName():rel+"/"+f.getName(),depth+1,scan,b);}
+  }else if(cur.isFile()){scan.files++;if(savePath(rel))scan.add(scan.rows,rel);else if(previewPath(rel))scan.add(scan.previews,rel);else scan.ignored++;}
  }
  public static Result exportZip(File files,String id,File zipFile)throws IOException{
-  try(Lease lease=acquire(files,id)){File u=recover(files,id);if(!u.isDirectory())throw new IOException("NO_SAVES");List<String> rows=new ArrayList<>();collect(u,u,"",0,rows,new Budget(),new HashSet<>());if(rows.isEmpty())throw new IOException("NO_SAVES");long total=0;boolean ok=false;
+  try(Lease lease=acquire(files,id)){File u=recover(files,id);if(!u.isDirectory())throw new NoSaves(0,0,0,0);Scan scan=new Scan();collect(u,"",0,scan,new Budget());if(scan.rows.isEmpty())throw new NoSaves(scan.files,scan.groups,scan.ignored,scan.previews.size());List<String> rows=new ArrayList<>(scan.rows);for(String p:scan.previews)if(pairedPreview(p,scan.rows)&&validPreview(descend(u,p,false)))rows.add(p);long total=0;boolean ok=false;
    try{try(ZipOutputStream zip=new ZipOutputStream(new BufferedOutputStream(new FileOutputStream(zipFile)))){for(String p:rows){File f=descend(u,p,false);if(!f.isFile())throw new IOException("SAVE_CHANGED");long length=f.length(),modified=f.lastModified();ZipEntry e=new ZipEntry(p);e.setTime(modified);zip.putNextEntry(e);try(InputStream in=Files.newInputStream(f.toPath(),LinkOption.NOFOLLOW_LINKS)){long n=copy(in,zip,MAX_BYTES-total);if(n!=length||f.length()!=length||f.lastModified()!=modified)throw new IOException("SAVE_CHANGED");total+=n;}zip.closeEntry();}}ok=true;return new Result(rows.size(),total);}finally{if(!ok)zipFile.delete();}
   }
  }
@@ -87,14 +144,15 @@ public final class GodotSaveArchive {
   try(Lease lease=acquire(files,id);ZipFile zip=new ZipFile(archive)){
    File u=recover(files,id),g=u.getParentFile(),old=child(g,"userdata-yuri-rollback"),stage=child(g,"userdata-yuri-stage");
    if(zip.size()<1||zip.size()>MAX_FILES)throw new IOException("SAVE_LIMIT");
-   List<ZipEntry> all=new ArrayList<>();Set<String> names=new HashSet<>();long claimed=0;
-   for(Enumeration<? extends ZipEntry> it=zip.entries();it.hasMoreElements();){ZipEntry e=it.nextElement();String n=e.getName();if(e.isDirectory()||!savePath(n)||!names.add(n.toLowerCase(Locale.ROOT))||e.getSize()<0||e.getSize()>MAX_BYTES-claimed)throw new IOException("INVALID_SAVE_ZIP");claimed+=e.getSize();all.add(e);}
+   List<ZipEntry> all=new ArrayList<>();Set<String> names=new HashSet<>();List<String> data=new ArrayList<>(),previews=new ArrayList<>();long claimed=0;
+   for(Enumeration<? extends ZipEntry> it=zip.entries();it.hasMoreElements();){ZipEntry e=it.nextElement();String n=e.getName();if(e.isDirectory()||!names.add(n.toLowerCase(Locale.ROOT))||e.getSize()<0||e.getSize()>MAX_BYTES-claimed)throw new IOException("INVALID_SAVE_ZIP");if(savePath(n))data.add(n);else if(previewPath(n))previews.add(n);else throw new IOException("INVALID_SAVE_ZIP");claimed+=e.getSize();all.add(e);}
+   if(data.isEmpty())throw new IOException("INVALID_SAVE_ZIP");for(String p:previews)if(!pairedPreview(p,data))throw new IOException("INVALID_SAVE_ZIP");
    boolean swapped=false;
    try{
     if(u.exists())copyTree(u,stage,0,new Budget());else folder(stage,true);
     long total=0;for(ZipEntry e:all){File dst=descend(stage,e.getName(),true);if(dst.exists()&&!dst.isFile())throw new IOException("INVALID_SAVE_ZIP");CRC32 crc=new CRC32();long n;
      try(InputStream in=new java.util.zip.CheckedInputStream(zip.getInputStream(e),crc);FileOutputStream out=new FileOutputStream(dst)){n=copy(in,out,MAX_BYTES-total);out.getFD().sync();}
-     if(n!=e.getSize()||crc.getValue()!=e.getCrc())throw new IOException("INVALID_SAVE_ZIP");total+=n;
+     if(n!=e.getSize()||crc.getValue()!=e.getCrc()||(previewPath(e.getName())&&!validPreview(dst)))throw new IOException("INVALID_SAVE_ZIP");total+=n;
     }
     if(u.exists())rename(u,old);try{rename(stage,u);swapped=true;}catch(IOException e){if(old.exists()&&!u.exists())rename(old,u);throw e;}
     // Restore is already committed. Cleanup failure must not report a false rollback.
