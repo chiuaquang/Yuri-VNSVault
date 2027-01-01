@@ -99,6 +99,7 @@ public class PlayActivity extends FragmentActivity implements GodotHost {
    saveLease=yuri.vnsvault.shared.GodotSaveArchive.acquire(getFilesDir(),i.getStringExtra("game_id"));
    yuri.vnsvault.shared.GodotSaveArchive.recoverIfPresent(getFilesDir(),i.getStringExtra("game_id"));
    plan=LaunchPlan.open(getFilesDir(),i.getStringExtra("game_id"),i.getStringExtra("fingerprint"),i.getStringExtra("main_pack"));
+   try{yuri.vnsvault.shared.GodotSaveArchive.rememberLaunchRoot(getFilesDir(),i.getStringExtra("game_id"),"PACK",i.getStringExtra("fingerprint"));}catch(IOException ignored){}
    checkpoint("CACHE_READY");
    File[] cacheEntries=plan.packs.listFiles(f->isPackFile(f));
    record("CACHE_PACKS "+(cacheEntries==null?0:cacheEntries.length));

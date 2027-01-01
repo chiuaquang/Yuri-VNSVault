@@ -71,7 +71,9 @@ public class PlayActivityTest {
  @Test public void stagedPackLaunchesThroughRealActivityLifecycle()throws Exception{
   String id=UUID.randomUUID().toString();File pck=stage(id);byte[] original=Files.readAllBytes(pck.toPath());
   ActivityController<TestHost> controller=Robolectric.buildActivity(TestHost.class,intent(id)).create();
-  TestHost host=controller.get();assertTrue(host.calls.isEmpty());controller.start().resume().visible();settle();
+  TestHost host=controller.get();assertTrue(host.calls.isEmpty());
+  File origin=new File(host.getFilesDir(),"games/"+id+"/yuri-save-origin-v1");assertEquals("PACK\n"+FP+"\n",new String(Files.readAllBytes(origin.toPath()),java.nio.charset.StandardCharsets.US_ASCII));
+  controller.start().resume().visible();settle();
   assertEquals(Arrays.asList("environment","create","initialize","render","start","resume"),host.calls);
   assertTrue(host.diagnosticText().contains("RENDER_READY"));
   host.onGodotSetupCompleted();host.onGodotMainLoopStarted();settle();
@@ -121,4 +123,24 @@ public class PlayActivityTest {
   assertTrue(h.calls.isEmpty());assertNotNull(ShadowAlertDialog.getLatestAlertDialog());
   c.start().resume().visible();settle();assertTrue(h.calls.isEmpty());c.pause().stop().destroy();
  }
+ @Test public void cacheWithGameCreatedSaveDirIsReusedAndCorruptRepairPreservesIt()throws Exception{
+  String id=UUID.randomUUID().toString();File pck=stage(id),cache=pck.getParentFile();byte[] original=Files.readAllBytes(pck.toPath());
+  File save=new File(cache,"Saves/Saves1");assertTrue(save.getParentFile().mkdir());Files.write(save.toPath(),new byte[]{42,8,1});
+  ArrayList<String> names=new ArrayList<>(Arrays.asList("sample.pck"));long[] sizes={original.length};
+  assertTrue("Valid expected PCK with save directory must be reused",ImportActivity.ready(cache,names,sizes,false));
+  assertFalse("Owned import stage must still match exact pack count",ImportActivity.ready(cache,names,sizes,true));
+  assertArrayEquals(new byte[]{42,8,1},Files.readAllBytes(save.toPath()));assertArrayEquals(original,Files.readAllBytes(pck.toPath()));
+  File exported=new File(RuntimeEnvironment.getApplication().getCacheDir(),"adjacent-"+id+".zip");
+  yuri.vnsvault.shared.GodotSaveArchive.Result result=yuri.vnsvault.shared.GodotSaveArchive.exportZip(RuntimeEnvironment.getApplication().getFilesDir(),id,exported,f->yuri.vnsvault.shared.GodotPck.inspect(f).project);
+  assertEquals("PACK_ADJACENT",result.scope);assertEquals(1,result.files);
+  try(java.util.zip.ZipFile zip=new java.util.zip.ZipFile(exported)){assertNotNull(zip.getEntry("Saves/Saves1"));assertNull(zip.getEntry("sample.pck"));}
+  Files.write(pck.toPath(),new byte[original.length]);
+  assertFalse("Corrupt expected PCK is correctly rejected",ImportActivity.ready(cache,names,sizes,false));
+  File replacement=Files.createTempDirectory(cache.getParentFile().toPath(),"stage-").toFile();Files.write(new File(replacement,"sample.pck").toPath(),original);
+  assertTrue(ImportActivity.ready(replacement,names,sizes,true));
+  try{yuri.vnsvault.shared.GodotSaveArchive.publishPackCache(replacement,cache,names);fail("Repair must preserve unknown game data");}catch(IOException e){assertEquals("CACHE_HAS_GAME_DATA",e.getMessage());}
+  assertArrayEquals(new byte[]{42,8,1},Files.readAllBytes(save.toPath()));assertArrayEquals(new byte[original.length],Files.readAllBytes(pck.toPath()));
+  assertTrue("Failed repair retains owned stage for cleanup",replacement.isDirectory());
+ }
+
 }

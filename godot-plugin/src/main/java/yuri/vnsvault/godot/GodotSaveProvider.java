@@ -21,16 +21,16 @@ public final class GodotSaveProvider extends ContentProvider {
   try{
    stage=File.createTempFile("godot-save-", ".zip",c.getCacheDir());GodotSaveArchive.Result count;
    if("export".equals(method)){
-    count=GodotSaveArchive.exportZip(c.getFilesDir(),id,stage);result.putParcelable("zip",ParcelFileDescriptor.open(stage,ParcelFileDescriptor.MODE_READ_ONLY));
+    count=GodotSaveArchive.exportZip(c.getFilesDir(),id,stage,f->yuri.vnsvault.shared.GodotPck.inspect(f).project);result.putParcelable("zip",ParcelFileDescriptor.open(stage,ParcelFileDescriptor.MODE_READ_ONLY));
    }else{
     ParcelFileDescriptor fd=args==null?null:args.getParcelable("zip");
     if(fd==null||!args.getBoolean("confirmed",false))throw new IOException("INVALID_REQUEST");
     try(InputStream in=new ParcelFileDescriptor.AutoCloseInputStream(fd)){GodotSaveArchive.stageInput(in,stage);}
     count=GodotSaveArchive.restoreZip(c.getFilesDir(),id,stage);
    }
-   result.putInt("files",count.files);result.putLong("bytes",count.bytes);result.putBoolean("ok",true);
+   result.putInt("files",count.files);result.putLong("bytes",count.bytes);result.putString("scope",count.scope);result.putBoolean("ok",true);
   }catch(GodotSaveArchive.NoSaves e){
-   result.putString("error","NO_SAVES");result.putInt("scan_files",e.files);result.putInt("scan_groups",e.groups);result.putInt("scan_ignored",e.ignored);result.putInt("scan_previews",e.previews);
+   result.putString("error","NO_SAVES");result.putInt("scan_files",e.files);result.putInt("scan_groups",e.groups);result.putInt("scan_ignored",e.ignored);result.putInt("scan_previews",e.previews);result.putInt("scan_cache_candidates",e.cacheCandidates);result.putInt("scan_cache_roots",e.cacheRoots);result.putInt("scan_cache_groups",e.cacheGroups);result.putInt("scan_cache_files",e.cacheFiles);
   }catch(IOException|RuntimeException e){String msg=e.getMessage();result.putString("error",msg!=null&&msg.matches("[A-Z_]{1,40}")?msg:"STORAGE");}
   finally{if(stage!=null)stage.delete();}
   return result;
