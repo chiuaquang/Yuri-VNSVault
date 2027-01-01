@@ -24,7 +24,6 @@
 <service android:name=".TranslationExportService" android:exported="false" android:stopWithTask="false" android:foregroundServiceType="dataSync"/>
 <service android:name=".AutoTranslationService" android:exported="false" android:foregroundServiceType="dataSync"/>
 <service android:name=".GameImportService" android:exported="false" android:stopWithTask="false" android:foregroundServiceType="dataSync"/>
-<activity android:name=".GodotPoActivity" android:exported="false" android:configChanges="orientation|screenSize|keyboardHidden"/>
         <activity android:name=".TranslatorActivity" android:exported="false" android:configChanges="orientation|screenSize|keyboardHidden"/>
 <activity android:name=".ONSActivity" android:process=":ons" android:exported="false" android:screenOrientation="landscape" android:configChanges="orientation|screenSize|keyboardHidden"/>
 <activity android:name=".PlayerActivity" android:exported="false" android:configChanges="orientation|screenSize|keyboardHidden" android:screenOrientation="landscape"/>
