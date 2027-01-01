@@ -78,7 +78,7 @@ public class RenpyPackedScriptsTest {
   try(java.util.zip.ZipFile zip=new java.util.zip.ZipFile(autoFrenchZip)){
    java.util.zip.ZipEntry entry=zip.getEntry("game/tl/french/yuri_generated/packed/chapters/script.rpy");
    String body=entry==null?"":new String(zip.getInputStream(entry).readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);
-   check(z.getEntry("game/zz_vietnamese_lang.rpy")==null&&body.contains("translate french strings:")&&body.contains("old \"The garden is open.\"")&&body.contains("new \"Le jardin ouvre.\"")&&!body.contains("translate vietnamese"),"Auto to French ZIP builds the correct native target blocks without replacing original key");
+   check(zip.getEntry("game/zz_vietnamese_lang.rpy")==null&&body.contains("translate french strings:")&&body.contains("old \"The garden is open.\"")&&body.contains("new \"Le jardin ouvre.\"")&&!body.contains("translate vietnamese"),"Auto to French ZIP builds the correct native target blocks without replacing original key");
   }
   Map<String,String> liveAuto=new LinkedHashMap<>();liveAuto.put("A saved English dialogue [name].","Một câu thoại đã lưu [name].");liveAuto.put("The English localized line.","Dòng bản địa hóa đã dịch.");liveAuto.put("A dialogue with other commands.","Thoại có lệnh khác.");liveAuto.put("Different English dialogue.","Tiếng Anh đã dịch.");liveAuto.put("Bonjour tout le monde.","Tiếng Pháp đã dịch.");
   RenpyLocalization.Result mapped=RenpyLocalization.generate(g,liveAuto,false,"auto");
