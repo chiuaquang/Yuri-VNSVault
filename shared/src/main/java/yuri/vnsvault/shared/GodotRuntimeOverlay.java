@@ -106,7 +106,7 @@ public final class GodotRuntimeOverlay {
   int heldCount(){return held.size();}
  }
  private final Activity activity;
- private final FrameLayout parent,layer;
+ private final FrameLayout parent;
  private final SharedPreferences prefs;
  private final String prefix;
  private final Host host;
@@ -119,7 +119,7 @@ public final class GodotRuntimeOverlay {
  private boolean controls,fpsEnabled,editing,active,closed,pending;
  private int size=54,opacity=65;
  private long generation;
- private TextView fpsLabel;
+ private TextView fpsLabel,menuView;
  private Runnable menuAction;
  private final Runnable poll=this::pollFrames;
  private final View.OnLayoutChangeListener relayout=(v,l,t,r,b,ol,ot,or,ob)->{if(r-l!=or-ol||b-t!=ob-ot)placeButtons();};
@@ -136,8 +136,7 @@ public final class GodotRuntimeOverlay {
    x[i]=clamp(prefs.getInt(prefix+"x"+i,DEFAULT_X[i]),0,1000);
    y[i]=clamp(prefs.getInt(prefix+"y"+i,DEFAULT_Y[i]),0,1000);
   }
-  layer=new FrameLayout(activity);layer.setClickable(false);layer.setFocusable(false);layer.setMotionEventSplittingEnabled(true);
-  oldSplit=parent.isMotionEventSplittingEnabled();layer.addOnLayoutChangeListener(relayout);
+  oldSplit=parent.isMotionEventSplittingEnabled();parent.addOnLayoutChangeListener(relayout);
   refresh();
  }
  public void setMenuAction(Runnable action){menuAction=action;}
@@ -160,7 +159,7 @@ public final class GodotRuntimeOverlay {
  }
  public void close(){
   if(closed)return;releaseAll();closed=true;generation++;ui.removeCallbacksAndMessages(null);
-  layer.removeOnLayoutChangeListener(relayout);parent.removeView(layer);parent.setMotionEventSplittingEnabled(oldSplit);
+  parent.removeOnLayoutChangeListener(relayout);removeOverlayViews();parent.setMotionEventSplittingEnabled(oldSplit);
  }
  public void finishEditing(){if(!editing)return;editing=false;save();refresh();}
  private void save(){
@@ -177,29 +176,35 @@ public final class GodotRuntimeOverlay {
   return v;
  }
  private void refresh(){
-  releaseAll();generation++;pending=false;fps.reset();ui.removeCallbacks(poll);layer.removeAllViews();Arrays.fill(buttons,null);fpsLabel=null;
+  releaseAll();generation++;pending=false;fps.reset();ui.removeCallbacks(poll);removeOverlayViews();
   boolean visible=controls||fpsEnabled;
-  if(!visible){parent.removeView(layer);parent.setMotionEventSplittingEnabled(oldSplit);return;}
-  if(layer.getParent()!=parent)parent.addView(layer,new FrameLayout.LayoutParams(-1,-1));
+  if(!visible){parent.setMotionEventSplittingEnabled(oldSplit);return;}
+  // Small sibling views, not a fullscreen touch target: Android can split
+  // different pointers between the original game view and virtual keys.
   if(controls)parent.setMotionEventSplittingEnabled(true);else parent.setMotionEventSplittingEnabled(oldSplit);
   if(controls){
    for(int i=0;i<SLOT_COUNT;i++)if(code[i]!=0){
     final int slot=i;TextView v=chip(keyLabel(code[i]),true);v.setContentDescription("Phím "+keyLabel(code[i]));Touch t=new Touch(slot,v);v.setTag(t);
     v.setOnTouchListener(t);
     v.setOnClickListener(w->{if(active&&!editing&&keys.press(code[slot]))keys.release(code[slot]);});
-    buttons[i]=v;layer.addView(v,new FrameLayout.LayoutParams(dp(size),dp(size)));
+    buttons[i]=v;parent.addView(v,new FrameLayout.LayoutParams(dp(size),dp(size)));
    }
    TextView menu=chip(editing?"Xong":"☰",true);menu.setContentDescription(editing?"Lưu vị trí phím":"Menu Yuri Godot");
    FrameLayout.LayoutParams m=new FrameLayout.LayoutParams(dp(editing?64:44),dp(40),Gravity.TOP|Gravity.RIGHT);m.setMargins(dp(6),dp(6),dp(6),0);
-   layer.addView(menu,m);menu.setOnClickListener(v->{releaseAll();if(editing)finishEditing();else if(menuAction!=null)menuAction.run();});
+   menuView=menu;parent.addView(menu,m);menu.setOnClickListener(v->{releaseAll();if(editing)finishEditing();else if(menuAction!=null)menuAction.run();});
   }
   if(fpsEnabled){fpsLabel=chip("FPS —",false);fpsLabel.setAlpha(.8f);
-   FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(dp(100),dp(30),Gravity.TOP|Gravity.CENTER_HORIZONTAL);lp.topMargin=dp(6);layer.addView(fpsLabel,lp);}
+   FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(dp(100),dp(30),Gravity.TOP|Gravity.CENTER_HORIZONTAL);lp.topMargin=dp(6);parent.addView(fpsLabel,lp);}
   placeButtons();
   if(active&&fpsEnabled)ui.postDelayed(poll,1000);
  }
+ private void removeOverlayViews(){
+  for(TextView b:buttons)if(b!=null)parent.removeView(b);Arrays.fill(buttons,null);
+  if(menuView!=null){parent.removeView(menuView);menuView=null;}
+  if(fpsLabel!=null){parent.removeView(fpsLabel);fpsLabel=null;}
+ }
  private void placeButtons(){
-  int w=layer.getWidth(),h=layer.getHeight();if(w<=0||h<=0)return;
+  int w=parent.getWidth(),h=parent.getHeight();if(w<=0||h<=0)return;
   int side=Math.min(dp(size),Math.min(w,h));
   for(int i=0;i<SLOT_COUNT;i++)if(buttons[i]!=null){
    FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)buttons[i].getLayoutParams();
@@ -220,10 +225,10 @@ public final class GodotRuntimeOverlay {
     if(action==MotionEvent.ACTION_DOWN){drag=event.getPointerId(idx);}
     if(action==MotionEvent.ACTION_MOVE&&drag>=0){
      int p=event.findPointerIndex(drag);if(p>=0){
-      int[] loc=new int[2];button.getLocationOnScreen(loc);int[] root=new int[2];layer.getLocationOnScreen(root);
-      if(layer.getWidth()>0&&layer.getHeight()>0){
-       x[slot]=clamp(Math.round((loc[0]+event.getX(p)-root[0])*1000f/layer.getWidth()),0,1000);
-       y[slot]=clamp(Math.round((loc[1]+event.getY(p)-root[1])*1000f/layer.getHeight()),0,1000);placeButtons();
+      int[] loc=new int[2];button.getLocationOnScreen(loc);int[] root=new int[2];parent.getLocationOnScreen(root);
+      if(parent.getWidth()>0&&parent.getHeight()>0){
+       x[slot]=clamp(Math.round((loc[0]+event.getX(p)-root[0])*1000f/parent.getWidth()),0,1000);
+       y[slot]=clamp(Math.round((loc[1]+event.getY(p)-root[1])*1000f/parent.getHeight()),0,1000);placeButtons();
       }
      }
     }
