@@ -33,15 +33,16 @@ public final class GodotSaveArchive {
  private static boolean portable(String p){
   if(p==null||p.isEmpty()||p.length()>768||p.startsWith("/")||p.contains("\\")||p.contains(":"))return false;
   String[] parts=p.split("/",-1);if(parts.length>MAX_DEPTH)return false;
-  for(String part:parts){if(part.isEmpty()||part.equals(".")||part.equals("..")||part.startsWith("."))return false;for(int i=0;i<part.length();i++)if(Character.isISOControl(part.charAt(i)))return false;}
+  for(String part:parts){if(part.isEmpty()||part.equals(".")||part.equals("..")||(part.startsWith(".")&&!hiddenSaveName(part)))return false;for(int i=0;i<part.length();i++)if(Character.isISOControl(part.charAt(i)))return false;}
   return true;
  }
  /** Godot has no standard save naming convention. Recognize both individual
  * native slots and save-only directories (including numbered plural names).
  * Never walk outside user://, or export executable/assets/network/secret files. */
  private static final String SAVESTEM="(?:save(?:s|games?|data|files?|states?)?|quick[ _.-]?saves?|auto[ _.-]?saves?|slots?|checkpoints?|progress|persistent|game[ _.-]?state)";
- private static boolean saveStem(String n){return n.matches(SAVESTEM+"(?:[0-9]{1,12}|[ _.-][a-z0-9_-]{1,48})?");}
- private static boolean slotStem(String n){return n.matches(SAVESTEM+"(?:[ _.-]?[0-9]{1,12}|[ _.-](?:slot|save)[ _.-]?[0-9]{1,12})");}
+ private static boolean hiddenSaveName(String n){return n.toLowerCase(Locale.ROOT).matches("\\.(?:save|saves|savegame|savegames|savedata|quicksaves?|autosaves?)(?:[ _-]?[0-9]{1,12})?");}
+ private static boolean saveStem(String n){if(hiddenSaveName(n))n=n.substring(1);return n.matches(SAVESTEM+"(?:[0-9]{1,12}|[ _.-][a-z0-9_-]{1,48})?");}
+ private static boolean slotStem(String n){if(hiddenSaveName(n))n=n.substring(1);return n.matches(SAVESTEM+"(?:[ _.-]?[0-9]{1,12}|[ _.-](?:slot|save)[ _.-]?[0-9]{1,12})");}
  private static boolean safePath(String path){
   if(!portable(path))return false;
   for(String part:path.toLowerCase(Locale.ROOT).split("/"))if(part.matches(".*(?:credential|password|oauth|auth[_ .-]|token|secret|cookie|session|account|login|keychain|certificate|private[_ .-]?key|api[_ .-]?key|access[_ .-]?key).*")||part.matches("(?:cache|caches|logs?|downloads?|temp|tmp|crash(?:es)?|shader_cache|network|https?|settings|config|preferences|browser|certs?|keys?)(?:[._ -].*)?"))return false;
@@ -61,7 +62,7 @@ public final class GodotSaveArchive {
   if(!safePath(path))return false;String s=path.toLowerCase(Locale.ROOT),n=basename(s),name=stem(n);
   if(n.matches(".*\\.(?:apk|xapk|aab|exe|msi|dll|so|dylib|jar|dex|sh|bash|bat|cmd|ps1|py|pyc|js|mjs|html?|wasm|gd|gdc|gdextension|pck|zip|rar|7z|tar|gz|pem|key|crt|cer|p12|pfx|mp[34]|wav|ogg|opus|flac|webm|avi|mkv|mov|svg|png|jpe?g|gif|webp|bmp|ttf|otf|woff2?)(?:\\.bak)?"))return false;
   if(n.matches(".*\\.(?:sav|save|savegame|gamesave|slot)(?:\\.bak)?"))return true;
-  if(n.indexOf('.')<0&&saveStem(n))return true; // Includes native extensionless Saves1, QuickSaves2, AutoSaves3.
+  if(hiddenSaveName(n)||(n.indexOf('.')<0&&saveStem(n)))return true; // Includes native extensionless Saves1, QuickSaves2, AutoSaves3.
   boolean knownData=n.matches(".+\\.(?:dat|bin|json|cfg|res|tres|xml|txt|db|sqlite|sqlite3|data)(?:\\.bak)?");
   if(knownData&&(saveStem(name)||inSaveGroup(s)))return true;
   if(slotStem(name)&&n.matches(".+\\.[a-z0-9_]{1,16}"))return true;
@@ -233,6 +234,17 @@ public final class GodotSaveArchive {
    }
   }return result;
  }
+ /** Read-only recognized native state rows for the game-process close watcher.
+  * Preview files stay in the explicit ZIP workflow; no arbitrary file list. */
+ public static List<String> mirrorRows(File root,boolean adjacent)throws IOException{
+  File canonical=root.getCanonicalFile();if(!canonical.equals(root)||!root.isDirectory()||Files.isSymbolicLink(root.toPath()))throw new IOException("UNSAFE_PATH");
+  Scan scan=new Scan();if(adjacent)collectAdjacent(root,"",0,scan,new Budget());else collect(root,"",0,scan,new Budget());return new ArrayList<>(scan.rows);
+ }
+ public static File mirrorFile(File root,String rel)throws IOException{
+  if(!savePath(rel)||!root.getCanonicalFile().equals(root))throw new IOException("UNSAFE_PATH");
+  File f=descend(root,rel,false);if(!f.isFile())throw new IOException("NO_SAVES");return f;
+ }
+ public static boolean mirrorDirectory(String rel){return safePath(rel);}
  public static Result exportZip(File files,String id,File zipFile)throws IOException{return exportZip(files,id,zipFile,null);}
  public static Result exportZip(File files,String id,File zipFile,PackVerifier verifier)throws IOException{
   try(Lease lease=acquire(files,id)){

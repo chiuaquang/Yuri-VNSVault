@@ -84,4 +84,12 @@ public class GodotSaveBridgeTest {
   assertTrue(MainActivity.saveExportMessage(2,100,"USERDATA").contains("khôi phục trên Yuri"));
  }
 
+ @Test public void code10TraceAndVerifiedMirrorSourceAreSafeAndExplicit(){
+  android.os.Bundle scan=new android.os.Bundle();scan.putString("error","NO_SAVES");scan.putInt("scan_files",0);scan.putInt("scan_cache_candidates",1);scan.putInt("write_user",7);scan.putInt("write_pack",2);scan.putInt("write_private_other",8);scan.putInt("write_shared_other",3);scan.putInt("write_failed",99);scan.putString("raw_path","/secret/native/path");
+  String message=GodotSaveBridge.responseError(scan);assertTrue(message.contains("Mẫu ghi native: user:// 7"));assertTrue(message.contains("riêng plugin ngoài game 8"));assertTrue(message.contains("bộ nhớ chung 3"));assertFalse(message.contains("/secret/native/path"));
+  assertEquals("NEARBY_USERDATA",GodotSaveBridge.normalizedScope("NEARBY_USERDATA"));assertEquals("NEARBY_PACK_ADJACENT",GodotSaveBridge.normalizedScope("NEARBY_PACK_ADJACENT"));
+  assertTrue(MainActivity.saveExportMessage(1,12,"NEARBY_USERDATA").contains("bản đồng bộ trước đó"));
+  assertTrue(MainActivity.saveExportMessage(1,12,"NEARBY_PACK_ADJACENT").contains("chưa hỗ trợ khôi phục"));
+ }
+
 }

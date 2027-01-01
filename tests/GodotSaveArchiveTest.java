@@ -77,6 +77,10 @@ public class GodotSaveArchiveTest {
   try(GodotSaveArchive.Lease l=GodotSaveArchive.acquire(files,directId)){GodotSaveArchive.rememberLaunchRoot(files,directId,"DIRECT",fp);}
   count=GodotSaveArchive.exportZip(files,directId,new File(files,"direct.zip"));check(count.files==1&&"DIRECT_ADJACENT".equals(count.scope),"verified direct root export");
   check(!new String(Files.readAllBytes(new File(dg,"yuri-save-origin-v1").toPath()),"US-ASCII").contains(dg.getAbsolutePath()),"launch marker contains no absolute path");
+
+  String hidden=UUID.randomUUID().toString();File hu=new File(files,"games/"+hidden+"/userdata");put(new File(hu,".saves/Saves1"),"hidden slot");put(new File(hu,".quicksaves/slot2.dat"),"quick");put(new File(hu,".saves/token.json"),"private");put(new File(hu,".config/Saves/Saves1"),"not permitted");
+  File hz=new File(files,"hidden.zip");count=GodotSaveArchive.exportZip(files,hidden,hz);check(count.files==2,"exact hidden save-only groups recognized");try(ZipFile zz=new ZipFile(hz)){check(zz.getEntry(".saves/Saves1")!=null&&zz.getEntry(".quicksaves/slot2.dat")!=null,"hidden native relative paths");check(zz.getEntry(".saves/token.json")==null&&zz.getEntry(".config/Saves/Saves1")==null,"hidden credential and config still excluded");}
+  put(new File(hu,".saves/Saves1"),"changed");GodotSaveArchive.restoreZip(files,hidden,hz);check(get(new File(hu,".saves/Saves1")).equals("hidden slot"),"exact hidden save restore");
   System.out.println("Godot save archive: "+tests+" checks passed");
  }
 }

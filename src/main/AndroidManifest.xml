@@ -32,5 +32,6 @@
 <provider android:name=".OnsLiveProvider" android:authorities="${applicationId}.onsTranslation" android:exported="false"/>
 <provider android:name=".RgssTranslationProvider" android:authorities="${applicationId}.rgssTranslation" android:exported="false"/>
 <provider android:name=".GodotPackProvider" android:authorities="yuri.vnsvault.godot.packs" android:exported="true" android:permission="yuri.vnsvault.permission.GODOT_BRIDGE"/>
+<provider android:name=".GodotNearbySaveProvider" android:authorities="yuri.vnsvault.godot.nearby" android:exported="true" android:permission="yuri.vnsvault.permission.GODOT_BRIDGE" android:grantUriPermissions="false"/>
 <provider android:name=".NativeDictionaryProvider" android:authorities="yuri.vnsvault.renpy.dictionary" android:exported="true" android:readPermission="yuri.vnsvault.permission.RENPY_BRIDGE" android:writePermission="yuri.vnsvault.permission.RENPY_BRIDGE"/>
 </application></manifest>

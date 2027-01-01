@@ -99,7 +99,8 @@ final class GodotNative {
    digest.update((f.getName()+"\n"+s.sizes[k]+":"+s.modified[k]+"\n").getBytes(StandardCharsets.UTF_8));
   }
   StringBuilder fp=new StringBuilder();for(byte b:digest.digest())fp.append(String.format(Locale.ROOT,"%02x",b&255));
-  return importIntent(pkg).putExtra("game_id",g.id).putExtra("token",register(s)).putExtra("main_pack",p.main.getName()).putExtra("fingerprint",fp.toString()).putExtra("sizes",s.sizes).putStringArrayListExtra("packs",names);
+  Intent launch=importIntent(pkg).putExtra("game_id",g.id).putExtra("token",register(s)).putExtra("main_pack",p.main.getName()).putExtra("fingerprint",fp.toString()).putExtra("sizes",s.sizes).putStringArrayListExtra("packs",names);
+  String mirror=GodotNearbySave.prepare(c,g,pkg);if(mirror!=null)launch.putExtra("nearby_save_token",mirror);return launch;
  }
  private static Intent prepareEmbedded(Context c,Game g,String pkg)throws Exception{
   File root=g.root().getCanonicalFile(),original=new File(root,g.entry);

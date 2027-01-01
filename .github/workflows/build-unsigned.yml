@@ -203,8 +203,9 @@ jobs:
           (cd "$RUNNER_TEMP/cabextract-1.12" && ./configure --disable-shared && make -j2)
           CABEXTRACT_TEST_BIN="$RUNNER_TEMP/cabextract-1.12/cabextract" ANDROID_JAR="$ANDROID_HOME/platforms/android-35/android.jar" ECJ_JAR="$RUNNER_TEMP/ecj.jar" JSON_JAR="$RUNNER_TEMP/json.jar" bash tests/run-jvm.sh
           mkdir -p "$RUNNER_TEMP/godot-save-host"
-          javac -encoding UTF-8 -d "$RUNNER_TEMP/godot-save-host" shared/src/main/java/yuri/vnsvault/shared/GodotSaveArchive.java tests/GodotSaveArchiveTest.java
+          javac -encoding UTF-8 -d "$RUNNER_TEMP/godot-save-host" shared/src/main/java/yuri/vnsvault/shared/GodotSaveArchive.java shared/src/main/java/yuri/vnsvault/shared/GodotNearbyMirror.java tests/GodotSaveArchiveTest.java tests/GodotNearbyMirrorTest.java
           java -cp "$RUNNER_TEMP/godot-save-host" GodotSaveArchiveTest
+          java -cp "$RUNNER_TEMP/godot-save-host" GodotNearbyMirrorTest
           ECJ_JAR="$RUNNER_TEMP/ecj.jar" JSON_JAR="$RUNNER_TEMP/json.jar" bash tests/run-archive-decoder.sh
           bash tests/run-easy-live-settings.sh "$RUNNER_TEMP/ecj.jar" "$RUNNER_TEMP/json.jar"
           python3 tests/native-hook-test.py
@@ -340,7 +341,7 @@ jobs:
           chmod +x gradlew
           # Synthetic shared-storage root for the real Ren'Py Library button test.
           sudo install -d -m 0700 -o "$(id -un)" /storage/yuri-renpy-ci
-          timeout 12m ./gradlew --no-daemon --console=plain :testReleaseUnitTest --tests 'yuri.vnsvault.vn.ReleaseUpdateUiTest' --tests 'yuri.vnsvault.vn.UpdateNotificationJobTest' --tests 'yuri.vnsvault.vn.RgssAssistUiTest' --tests 'yuri.vnsvault.vn.WorkshopProgressUiTest' --tests 'yuri.vnsvault.vn.NativeExportUiTest' --tests 'yuri.vnsvault.vn.GameSaveExportUiTest' --tests 'yuri.vnsvault.vn.LibraryRemovalUiTest' --tests 'yuri.vnsvault.vn.WolfFailureTest' --tests 'yuri.vnsvault.vn.YuriFreeUiTest' --tests 'yuri.vnsvault.vn.GodotPreviousLogTest' --tests 'yuri.vnsvault.vn.GodotNetworkModeTest' --tests 'yuri.vnsvault.vn.GodotSaveBridgeTest' --tests 'yuri.vnsvault.vn.GodotPoUiTest' --tests 'yuri.vnsvault.vn.RenpyLaunchRouteUiTest'
+          timeout 12m ./gradlew --no-daemon --console=plain :testReleaseUnitTest --tests 'yuri.vnsvault.vn.ReleaseUpdateUiTest' --tests 'yuri.vnsvault.vn.UpdateNotificationJobTest' --tests 'yuri.vnsvault.vn.RgssAssistUiTest' --tests 'yuri.vnsvault.vn.WorkshopProgressUiTest' --tests 'yuri.vnsvault.vn.NativeExportUiTest' --tests 'yuri.vnsvault.vn.GameSaveExportUiTest' --tests 'yuri.vnsvault.vn.LibraryRemovalUiTest' --tests 'yuri.vnsvault.vn.WolfFailureTest' --tests 'yuri.vnsvault.vn.YuriFreeUiTest' --tests 'yuri.vnsvault.vn.GodotPreviousLogTest' --tests 'yuri.vnsvault.vn.GodotNetworkModeTest' --tests 'yuri.vnsvault.vn.GodotSaveBridgeTest' --tests 'yuri.vnsvault.vn.GodotNearbySaveTest' --tests 'yuri.vnsvault.vn.GodotPoUiTest' --tests 'yuri.vnsvault.vn.RenpyLaunchRouteUiTest'
       - name: Print precise failing test messages
         if: failure()
         run: |

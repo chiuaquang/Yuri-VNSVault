@@ -214,7 +214,7 @@ public class MainActivity extends Activity {
  LinearLayout card(Game g){LinearLayout box=col();box.setBackground(ui.shape(CARD,11,true));box.setClipToOutline(true);box.setElevation(dp(ui.dark?0:1.5f));FrameLayout poster=art(g,0);poster.setLayoutParams(new LinearLayout.LayoutParams(-1,dp(Math.max(80,(contentWidthDp()-10*(currentGalleryColumns-1))/(float)currentGalleryColumns*.75f))));box.addView(poster);LinearLayout d=col();d.setPadding(dp(10),dp(10),dp(10),dp(11));TextView title=ui.label(privacy?"Game riêng tư":g.title,14,TXT,true);title.setMaxLines(2);title.setMinHeight(dp(34));title.setEllipsize(android.text.TextUtils.TruncateAt.END);ui.add(d,title,0);LinearLayout bottom=row();TextView e=ui.label(privacy||Game.WOLF.equals(g.engine)||godotGame(g)?shortEngine(g):(!g.creator.isEmpty()?"• "+g.creator:shortEngine(g)),11,MUTED,false);e.setSingleLine(true);e.setEllipsize(android.text.TextUtils.TruncateAt.END);bottom.addView(e,new LinearLayout.LayoutParams(0,-2,1));TextView played=ui.label(!privacy&&!g.workId.isEmpty()?g.workId:g.minutes>0?g.minutes+"m":g.favorite?"♥":"",10,MUTED,false);played.setSingleLine(true);played.setMaxWidth(dp(82));played.setEllipsize(android.text.TextUtils.TruncateAt.END);bottom.addView(played);ui.add(d,bottom,5);box.addView(d);box.setOnClickListener(v->detail(g));box.setOnLongClickListener(v->{gameMenu(g);return true;});return box;}
  LinearLayout listCard(Game g){LinearLayout box=row();box.setPadding(dp(10),dp(10),dp(10),dp(10));box.setBackground(ui.actionBg(CARD,14,true));FrameLayout poster=art(g,0);box.addView(poster,new LinearLayout.LayoutParams(dp(96),dp(72)));space(box,11);LinearLayout col=col();TextView t=ui.label(privacy?"Game riêng tư":g.title,15,TXT,true);t.setMaxLines(2);ui.add(col,t,0);if(!privacy&&!g.creator.isEmpty())ui.add(col,ui.label(g.creator,12,MUTED,false),2);ui.add(col,ui.label(shortEngine(g)+(g.minutes>0?" · "+g.minutes+" phút":""),12,MUTED,false),5);box.addView(col,new LinearLayout.LayoutParams(0,-2,1));box.addView(ui.icon("chevron",MUTED,17));box.setOnClickListener(v->detail(g));box.setOnLongClickListener(v->{gameMenu(g);return true;});return box;}
  private boolean godotGame(Game g){return Game.GODOT.equals(g.engine)||Game.GODOT3.equals(g.engine)||Game.GODOT47.equals(g.engine);}
- private static final String GODOT_SAVE_NOTE="Save Godot được giữ trong plugin riêng theo từng game. Plugin Offline và Internet có kho riêng, không tự chuyển qua lại. Cài đè plugin code 9 trở lên trước khi mở lại game PCK để giữ dữ liệu game tạo cạnh PCK khi kiểm tra cache. Có thể xuất/khôi phục ZIP tệp save nhận dạng ở user://; save cạnh PCK/EXE đã xác minh có thể xuất ZIP nhưng chưa hỗ trợ khôi phục tự động. Bỏ qua cache không liên quan, log, tải xuống và tên tệp gợi ý thông tin đăng nhập; nội dung save do game tự ghi, chỉ chia sẻ ZIP với người tin cậy. Không gỡ plugin cũ vì có thể mất save. Xóa game trong thư viện chưa xóa cache riêng của plugin.";
+ private static final String GODOT_SAVE_NOTE="Save Godot được giữ trong plugin riêng theo từng game. Plugin Offline và Internet có kho riêng, không tự chuyển qua lại. Cài đè plugin code 9 trở lên trước khi mở lại game PCK để giữ dữ liệu game tạo cạnh PCK khi kiểm tra cache. Có thể xuất/khôi phục ZIP tệp save nhận dạng ở user://; save cạnh PCK/EXE đã xác minh có thể xuất ZIP nhưng chưa hỗ trợ khôi phục tự động. Bỏ qua cache không liên quan, log, tải xuống và tên tệp gợi ý thông tin đăng nhập; nội dung save do game tự ghi, chỉ chia sẻ ZIP với người tin cậy. Không gỡ plugin cũ vì có thể mất save. Xóa game trong thư viện chưa xóa cache riêng của plugin. Godot 4.6.3 code 10 tự giữ bản sao tệp trạng thái save nhận dạng trong Yuri Saves gần thư mục game nếu ghi được; chưa đồng bộ ảnh xem trước, không xóa hoặc di chuyển save riêng.";
  void detail(Game g){
   theme();if(!g.id.equals(detailId))detailTab="Tổng quan";chosen=g;detailId=g.id;page=col();page.setBackgroundColor(BG);
   LinearLayout bar=toolbar(privacy?"Game riêng tư":"Chi tiết tác phẩm",true);
@@ -222,7 +222,7 @@ public class MainActivity extends Activity {
   LinearLayout tabPanel=col();tabPanel.setPadding(dp(14),0,dp(14),dp(9));tabPanel.addView(ui.segments(new String[]{"Tổng quan","Lưu game","Cấu hình"},detailTab,n->{detailTab=n;detail(g);}));page.addView(tabPanel);
   View line=new View(this);line.setBackgroundColor(ui.border);page.addView(line,new LinearLayout.LayoutParams(-1,dp(1)));
   ScrollView sc=new ScrollView(this);sc.setVerticalScrollBarEnabled(false);LinearLayout content=col();content.setPadding(dp(15),dp(15),dp(15),dp(26));sc.addView(content);page.addView(sc,new LinearLayout.LayoutParams(-1,0,1));
-  if(detailTab.equals("Lưu game")&&godotGame(g)){ui.add(content,ui.label("Lưu game",24,TXT,true),0);ui.add(content,ui.label(GODOT_SAVE_NOTE,13,MUTED,false),5);ui.add(content,ui.button("Xuất file save game (ZIP)","file",()->startSaveExport(g),false),10);ui.add(content,ui.button("Khôi phục từ ZIP","folder",()->startGodotSaveRestore(g),false),7);}
+  if(detailTab.equals("Lưu game")&&godotGame(g)){ui.add(content,ui.label("Lưu game",24,TXT,true),0);ui.add(content,ui.label(GODOT_SAVE_NOTE,13,MUTED,false),5);ui.add(content,ui.button("Xuất file save game (ZIP)","file",()->startSaveExport(g),false),10);ui.add(content,ui.button("Khôi phục từ ZIP","folder",()->startGodotSaveRestore(g),false),7);if(Game.GODOT.equals(g.engine)){ui.add(content,ui.label("Lưu gần thư mục game: "+GodotNearbySave.status(this,g)+". Plugin code 10 tự tạo bản sao khi game ghi save. Xuất ZIP ưu tiên save riêng; nếu không tìm thấy, chỉ dùng bản sao gần game còn nguyên và xác minh được nguồn. Không ghi đè tệp đã sửa bên ngoài.",13,MUTED,false),8);ui.add(content,ui.button("Khôi phục bản save gần game","folder",()->restoreGodotNearby(g),false),7);}}
   else if(detailTab.equals("Lưu game")){ui.add(content,ui.label("Lưu game",24,TXT,true),0);ui.add(content,ui.label(Game.WOLF.equals(g.engine)?"Xuất save WOLF của Yuri (.wcs) và dữ liệu phiên do game tạo. Save .sav Windows gốc không bị sửa; chưa hỗ trợ nhập trực tiếp .sav.":"Xuất tệp save gốc và thông tin slot của game để lưu hoặc chia sẻ. Hãy lưu và thoát hẳn trò chơi trước.",13,MUTED,false),5);LinearLayout saves=ui.panel();ui.add(saves,ui.label("Dữ liệu lưu",16,TXT,true),0);infoLine(saves,"Engine",Game.engineDisplay(g.engine));infoLine(saves,"Thư mục game",privacy?"Đã ẩn":g.path);if(Game.rgss(g.engine))ui.add(saves,ui.label("RGSS lưu game trong thư mục game gốc; không chuyển save khỏi vị trí engine đang sử dụng. Có thể xuất ZIP vào Download/Yuri VNSVault.",12,MUTED,false),6);ui.add(saves,ui.button("Xuất file save game (ZIP)","save",()->startSaveExport(g),true),12);ui.add(saves,ui.button("Khôi phục bản sao ZIP","folder",()->{chosen=g;pick(RESTORE);},false),7);ui.add(saves,ui.button("Trình chỉnh sửa lưu game","sliders",()->offlineEditor(g),false),7);ui.add(content,saves,12);}
   else if(detailTab.equals("Cấu hình")){ui.add(content,ui.label("Cấu hình khởi chạy",24,TXT,true),0);LinearLayout conf=ui.panel();ui.add(conf,ui.label("Runtime và đường dẫn",16,TXT,true),0);infoLine(conf,"Engine",Game.engineDisplay(g.engine));infoLine(conf,"Runtime",(godotGame(g)?GodotNative.installed(this,g):RuntimeManager.ready(this,g.engine))?"Sẵn sàng":"Chưa cài");infoLine(conf,"Thư mục",privacy?"Đã ẩn":g.path);infoLine(conf,"Tệp khởi chạy",g.packedAsar()?g.asar+" / "+g.entry:g.entry.isEmpty()?"Runtime native":g.entry);infoLine(conf,"Cách nhập",g.embeddedExe()?"EXE gốc · đọc trực tiếp":g.packedAsar()?"Đọc ASAR trực tiếp":g.linked?(canonicalKey(g.root().getPath()).startsWith(canonicalKey(importRoot().getPath())+File.separator)?"Bộ nhớ chung":"Liên kết"):"Sao chép");ui.add(conf,ui.button("Kiểm tra điều kiện khởi chạy","check",()->launchCheck(g),false),10);ui.add(conf,ui.button(g.embeddedExe()?"Đổi tệp EXE gốc":"Đổi thư mục trò chơi","folder",()->{chosen=g;pick(g.embeddedExe()?RELOCATE_EXE:RELOCATE);},false),7);if(Game.GODOT47.equals(g.engine)&&!g.embeddedExe())ui.add(conf,ui.button("Liên kết lại EXE gốc (giữ save)","folder",()->{chosen=g;pick(RELOCATE_EXE);},false),7);if(godotGame(g))ui.add(conf,ui.button("Nhật ký lỗi lần trước","file",()->showGodotPreviousLog(g),false),7);ui.add(conf,ui.button(godotGame(g)?"Trợ giúp Godot":"Trợ giúp / Trainer","sliders",()->assistMenu(g),false),7);if(YuriFonts.supported(g))ui.add(conf,ui.button("Font · "+YuriFonts.label(this,g),"books",()->YuriFonts.choose(this,g,()->detail(g)),false),7);if(Game.rgss(g.engine)){ui.add(conf,ui.button("Hình ảnh / hiệu năng","sliders",()->com.hatkid.mkxpz.RgssRenderSettings.show(this,g.id),false),7);ui.add(conf,ui.button("Chạy tương thích RGSS","play",()->rgssCompatibility(g),false),7);ui.add(conf,ui.button("Nhật ký lỗi lần trước","file",()->com.hatkid.mkxpz.RgssDiagnostics.show(this,g.id),false),7);ui.add(conf,ui.label("Nếu game đen màn hình, thử mở không tạo cache đường dẫn, tạm tắt Trainer/dịch và sửa GPU.",12,MUTED,false),5);}if(WebGameDiagnostics.supports(g)||"Ren'Py".equals(g.engine)||"NScripter".equals(g.engine)||Game.WOLF.equals(g.engine))ui.add(conf,ui.button("Nhật ký lỗi lần trước","file",()->showGameErrorLog(g),false),7);ui.add(content,conf,12);if("Ren'Py".equals(g.engine))ui.add(content,renpyPluginCard(g),10);}
   else{
@@ -1048,7 +1048,13 @@ public class MainActivity extends Activity {
   task("Đang kiểm tra và xuất save",()->{
    File t=File.createTempFile("yuri-export-save-", ".zip",getCacheDir());File easyStage=null;boolean ok=false;
    try(com.hatkid.mkxpz.RgssGameLock lock=com.hatkid.mkxpz.RgssGameLock.acquire(this,g.id)){
-    if(godotPkg!=null){result[0]=GodotSaveBridge.export(this,g,godotPkg,t);staged[0]=t;ok=true;return;}
+    if(godotPkg!=null){
+     try{result[0]=GodotSaveBridge.export(this,g,godotPkg,t);}catch(GodotSaveBridge.SaveFailure failure){
+      if(!"NO_SAVES".equals(failure.code)||!Game.GODOT.equals(g.engine))throw failure;
+      try{result[0]=GodotNearbySave.verifiedFallback(this,g,t);}catch(IOException fallback){throw new IOException(failure.getMessage()+"\n\n"+fallback.getMessage());}
+      if(result[0]==null)throw failure;
+     }staged[0]=t;ok=true;return;
+    }
     SaveRuntimeStatus.requireIdle(this,g);
     File source=new File(getFilesDir(),"saves/"+g.id);
     if(g.engine.equals("RPG Maker 2000/2003")&&EasyRpgNative.installed(this)){
@@ -1060,11 +1066,18 @@ public class MainActivity extends Activity {
    }finally{if(easyStage!=null)FilesUtil.remove(easyStage);if(!ok)t.delete();}
   },()->{
    if(isFinishing()||isDestroyed()){staged[0].delete();return;}
+   Runnable openPicker=()->{
+   if(isFinishing()||isDestroyed()){staged[0].delete();return;}
    File old=pendingSaveExport();if(old!=null)old.delete();
    if(!getPreferences(0).edit().putString("pending-save-zip",staged[0].getName()).putInt("pending-save-count",result[0].files).putLong("pending-save-bytes",result[0].bytes).putString("pending-save-scope",result[0].scope).commit()){staged[0].delete();toast("Không lưu được trạng thái xuất save.");return;}
    String name=GameSaveExport.filename(g.title);
    Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/zip").putExtra(Intent.EXTRA_TITLE,name).addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
    try{startActivityForResult(i,BACKUP);}catch(Exception e){clearPendingSaveExport();staged[0].delete();toast("Không mở được nơi lưu ZIP.");}
+   };
+   if(result[0].scope.startsWith("NEARBY_")){
+    AlertDialog choice=new AlertDialog.Builder(this).setTitle("Xuất bản sao save gần game?").setMessage("Không tìm thấy save nhận dạng ở kho riêng hiện tại. Yuri tìm thấy "+result[0].files+" tệp trong một kho Yuri Saves gần game đã xác minh. Đây có thể là bản đồng bộ trước đó. "+("NEARBY_PACK_ADJACENT".equals(result[0].scope)?"Save cạnh PCK chỉ xuất được, chưa khôi phục tự động.":"Có thể khôi phục vào user://.")).setNegativeButton("Hủy",(d,w)->staged[0].delete()).setPositiveButton("Chọn nơi lưu ZIP",(d,w)->openPicker.run()).show();
+    choice.setOnCancelListener(d->staged[0].delete());
+   }else openPicker.run();
   });
  }
 
@@ -1080,6 +1093,11 @@ public class MainActivity extends Activity {
   new AlertDialog.Builder(this).setTitle(GodotSaveBridge.label(pkg)).setMessage(status.help(pkg)).setNeutralButton("Sao chép mã lỗi",(d,w)->{
    android.content.ClipboardManager clipboard=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);if(clipboard!=null){clipboard.setPrimaryClip(ClipData.newPlainText("Godot save",status.diagnostic(pkg)));toast("Đã sao chép mã lỗi save");}
   }).setPositiveButton("OK",null).show();
+ }
+ void restoreGodotNearby(Game g){
+  new AlertDialog.Builder(this).setTitle("Khôi phục bản save gần game?").setMessage("Chỉ lấy save user:// nhận dạng trong Yuri Saves của tác phẩm này. Tệp save trùng tên trong plugin sẽ được thay thế; hãy xuất save hiện tại trước và thoát hẳn game. Save cạnh PCK chưa hỗ trợ khôi phục tự động.").setNegativeButton("Hủy",null).setPositiveButton("Khôi phục",(d,w)->{
+   final GameSaveExport.Result[] result={null};task("Đang khôi phục save gần game",()->result[0]=GodotNearbySave.restore(this,g),()->toast("Đã khôi phục "+result[0].files+" tệp save"));
+  }).show();
  }
  void startGodotSaveRestore(Game g){
   chooseGodotSaveRuntime(g,pkg->{
@@ -1134,7 +1152,8 @@ public class MainActivity extends Activity {
  }
  static String saveExportMessage(int count,long bytes,String scope){
   String msg=count+" tệp save • "+String.format(Locale.US,"%.1f MB",bytes/1048576d)+"\nSave gốc không bị ghi đè.";
-  if("PACK_ADJACENT".equals(scope)||"DIRECT_ADJACENT".equals(scope))return msg+"\nĐã xuất kho save cạnh PCK/EXE. ZIP có đánh dấu nguồn; chưa hỗ trợ khôi phục tự động vào kho này.";
+  if("PACK_ADJACENT".equals(scope)||"DIRECT_ADJACENT".equals(scope)||"NEARBY_PACK_ADJACENT".equals(scope))return msg+"\nĐã xuất kho save cạnh PCK/EXE"+("NEARBY_PACK_ADJACENT".equals(scope)?" từ bản sao gần game":"")+". ZIP có đánh dấu nguồn; chưa hỗ trợ khôi phục tự động vào kho này.";
+  if("NEARBY_USERDATA".equals(scope))return msg+"\nĐã xuất bản sao Yuri Saves gần game đã kiểm tra dấu vân tay tệp; có thể là bản đồng bộ trước đó. Có thể khôi phục vào user://.";
   return msg+" Có thể chia sẻ tệp ZIP hoặc khôi phục trên Yuri.";
  }
  File saveDir(Game g){if(g.engine.equals("Ren'Py")&&RenpyNative.shared(g.root())){File legacy=new File(g.root(),"game/saves");return legacy.isDirectory()?legacy:new File(g.root(),"saves");}return new File(getFilesDir(),"saves/"+g.id);}
