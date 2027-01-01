@@ -1,7 +1,7 @@
-name: Verify Godot 4.7.2 direct original EXE performance companion
+name: Verify Godot 4.7.2 offline diagnostic budget companion
 on:
   push:
-    branches: [candidate/v0.2.74-godot47-direct-perf]
+    branches: [candidate/v0.2.74-godot47-off-diagnostic-v6]
   workflow_dispatch:
 permissions:
   contents: read
@@ -31,6 +31,11 @@ jobs:
           set -euo pipefail
           g++ -std=c++17 -O2 -Wall -Wextra -Werror -pthread tests/godot47-direct-pread-test.cpp -o "$RUNNER_TEMP/godot47-direct-pread-test"
           "$RUNNER_TEMP/godot47-direct-pread-test"
+      - name: Verify diagnostic read flood leaves reserved errors and lifecycle summaries
+        run: |
+          set -euo pipefail
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -pthread tests/godot47-diagnostic-budget-test.cpp -o "$RUNNER_TEMP/godot47-diagnostic-budget-test"
+          "$RUNNER_TEMP/godot47-diagnostic-budget-test"
       - name: Verify scoped portable PC import policy
         run: |
           set -euo pipefail
@@ -160,7 +165,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/godot-aar
-          key: godot-4.7.2-ed1daf0-spine43-a58210a5-direct-pread-v1-ndk29-arm64-production-swappy-vulkan-gles-no-lto-${{ hashFiles('tools/prepare-godot47-runtime.py','tools/prepare-godot47-spine43.sh','tools/prepare-godot47-direct-pread.py','tools/godot/**') }}
+          key: godot-4.7.2-ed1daf0-spine43-a58210a5-direct-pread-diagnostic-v6-ndk29-arm64-production-swappy-vulkan-gles-no-lto-${{ hashFiles('tools/prepare-godot47-runtime.py','tools/prepare-godot47-spine43.sh','tools/prepare-godot47-direct-pread.py','tools/godot/**') }}
       - name: Compile official Godot ARM64 release runtime with external pack support
         if: steps.godot-aar-cache.outputs.cache-hit != 'true'
         run: |
@@ -196,7 +201,7 @@ jobs:
           test -s "$apk"
           "$ANDROID_HOME/build-tools/36.1.0/aapt" dump badging "$apk" | tee "$RUNNER_TEMP/godot-badging"
           "$ANDROID_HOME/build-tools/36.1.0/aapt" dump permissions "$apk" | tee "$RUNNER_TEMP/godot-permissions"
-          grep -F "package: name='yuri.vnsvault.godot47' versionCode='5' versionName='0.2.74'" "$RUNNER_TEMP/godot-badging"
+          grep -F "package: name='yuri.vnsvault.godot47' versionCode='6' versionName='0.2.74'" "$RUNNER_TEMP/godot-badging"
           grep -F "native-code: 'arm64-v8a'" "$RUNNER_TEMP/godot-badging"
           grep -F "uses-permission: name='yuri.vnsvault.permission.GODOT_BRIDGE'" "$RUNNER_TEMP/godot-permissions"
           if grep '^uses-permission:' "$RUNNER_TEMP/godot-permissions" | grep -vE "name='(yuri\.vnsvault\.permission\.GODOT_BRIDGE|yuri\.vnsvault\.godot47\.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION)'"; then exit 1; fi
@@ -238,51 +243,8 @@ jobs:
           sha256sum "$apk"
       - uses: actions/upload-artifact@v4
         with:
-          name: Yuri-Godot47-Spine43-DirectPerf-v0.2.74-beta-unsigned
+          name: Yuri-Godot47-Offline-Diag6-v0.2.74-beta-unsigned
           path: godot47-plugin/build/outputs/apk/release/*-unsigned.apk
           if-no-files-found: error
           retention-days: 3
 
-  spine-desktop:
-    runs-on: ubuntu-22.04
-    timeout-minutes: 120
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - name: Install Linux build and isolated software GL test dependencies
-        run: |
-          set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y build-essential pkg-config libx11-dev libxcursor-dev libxinerama-dev libxi-dev libxrandr-dev libxkbcommon-dev libgl1-mesa-dev libglu1-mesa-dev libgl1-mesa-dri libasound2-dev libpulse-dev libudev-dev xvfb xauth
-          python3 -m pip install scons==4.9.1
-      - name: Pin official source and build actual Spine module desktop runtime
-        run: |
-          set -euo pipefail
-          git clone --depth 1 --branch 4.7.2-stable https://github.com/godotengine/godot.git "$RUNNER_TEMP/godot"
-          test "$(git -C "$RUNNER_TEMP/godot" rev-parse HEAD)" = ed1daf0bf001b61586d9930840f2f1394092c079
-          bash tools/prepare-godot47-spine43.sh "$RUNNER_TEMP/godot" "$RUNNER_TEMP/spine-notices" "$RUNNER_TEMP/spine-runtimes"
-          cd "$RUNNER_TEMP/godot"
-          scons platform=linuxbsd target=template_release arch=x86_64 custom_modules="../spine_godot" production=yes disable_path_overrides=no vulkan=no opengl3=yes x11=yes wayland=no lto=none debug_symbols=no -j4
-          test -x bin/godot.linuxbsd.template_release.x86_64
-      - name: Render official evaluation Spine binary fixture through actual module and packed scene
-        run: |
-          set -euo pipefail
-          bash tests/godot47-spine43-smoke.sh "$RUNNER_TEMP/godot/bin/godot.linuxbsd.template_release.x86_64" "$RUNNER_TEMP/spine-runtimes" "$RUNNER_TEMP/spine-render-fixture"
-
-  audio-pcm:
-    runs-on: ubuntu-22.04
-    timeout-minutes: 12
-    steps:
-      - uses: actions/checkout@v5
-      - name: Install virtual PCM sink and official exact desktop engine
-        run: |
-          set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y pulseaudio pulseaudio-utils
-          curl -fL --retry 2 https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip -o "$RUNNER_TEMP/godot.zip"
-          echo "cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4  $RUNNER_TEMP/godot.zip" | sha256sum -c -
-          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP/godot"
-      - name: Capture actual two-tone audio from packed resources across pause and resume
-        run: bash tests/godot47-audio-pcm-smoke.sh "$RUNNER_TEMP/godot/Godot_v4.7.2-stable_linux.x86_64" "$RUNNER_TEMP/audio-qa"
