@@ -72,6 +72,13 @@ public class PlayActivityTest {
   assertTrue(host.diagnosticText().contains("RENDER_READY"));
   host.onGodotSetupCompleted();host.onGodotMainLoopStarted();settle();
   assertTrue(host.diagnosticText().contains("MAIN_LOOP_STARTED"));
+  host.getOnBackPressedDispatcher().onBackPressed();
+  AlertDialog back=ShadowAlertDialog.getLatestAlertDialog();assertNotNull(back);
+  back.getButton(AlertDialog.BUTTON_NEUTRAL).performClick();settle();
+  android.content.ClipboardManager clipboard=(android.content.ClipboardManager)host.getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+  assertNotNull(clipboard.getPrimaryClip());
+  assertTrue(clipboard.getPrimaryClip().getItemAt(0).getText().toString().contains("MAIN_LOOP_STARTED"));
+  assertFalse(host.isFinishing());
   controller.pause().resume();settle();
   assertEquals(Arrays.asList("environment","create","initialize","render","start","resume","pause","resume"),host.calls);
   controller.pause().stop().destroy();assertTrue(host.calls.contains("destroy"));assertArrayEquals(original,Files.readAllBytes(pck.toPath()));
