@@ -67,6 +67,7 @@ public final class PlayActivity extends FragmentActivity implements GodotHost {
    File game=below(below(getFilesDir().getCanonicalFile(),"games"),id);
    File packs=below(below(game,"packs"),fp);File main=below(packs,name),user=below(game,"userdata");
    if(!packs.isDirectory()||!user.isDirectory()||!GodotPck.inspect3(main).project)throw new IOException("Thiếu PCK hoặc thư mục riêng");
+   try{yuri.vnsvault.shared.GodotSaveArchive.rememberLaunchRoot(getFilesDir(),id,"PACK",fp);}catch(IOException ignored){}
    checkpoint("CACHE_READY");checkpoint("SET_ENVIRONMENT");
    // The native patch freezes these private paths before game code is initialized.
    Os.setenv("YURI_GODOT_EXECUTABLE_HINT",main.getAbsolutePath(),true);
