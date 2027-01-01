@@ -23,6 +23,7 @@ public class GodotNetworkModeTest {
   Game g=new Game("Fixture",Game.GODOT47,root,"sample.exe"),other=new Game("Second",Game.GODOT47,root,"sample.exe");
   Game old=new Game("Old",Game.GODOT,root,"sample.exe");
   assertEquals(GodotNative.PKG47,GodotNative.packageFor(c,g));
+  assertEquals("Tự động · Offline",GodotNative.networkModeLabel(c,g));
   assertEquals(GodotNative.PKG47,GodotNative.packageFor(c,other));
   GodotNative.setNetworkEnabled(c,g,true);
   assertEquals(GodotNative.PKG47NET,GodotNative.packageFor(c,g));
@@ -83,6 +84,8 @@ public class GodotNetworkModeTest {
    makeExe(exe);try(RandomAccessFile r=new RandomAccessFile(pck,"rw")){makePck(r,0);}
    Game direct=new Game("EXE",Game.GODOT47,root,exe.getName()),separate=new Game("PCK",Game.GODOT47,pckDir,pck.getName());
    for(Game g:Arrays.asList(direct,separate)){
+    assertEquals("Automatic prefers verified installed Internet companion",GodotNative.PKG47NET,GodotNative.packageFor(c,g));
+    assertEquals("Tự động · Internet",GodotNative.networkModeLabel(c,g));
     GodotNative.setNetworkEnabled(c,g,true);
     assertTrue("Verified installed network importer",GodotNative.installed(c,g));
     Intent launch=GodotNative.prepare(c,g);
@@ -96,7 +99,15 @@ public class GodotNetworkModeTest {
     assertEquals(new ComponentName("yuri.vnsvault.godot47","yuri.vnsvault.godot47.ImportActivity"),offline.getComponent());
     assertNotNull(pm.resolveActivity(offline,0));
     assertEquals(GodotNative.PKG47,GodotNative.get(offline.getStringExtra("token")).pkg);
+    assertEquals("Offline · đã chọn",GodotNative.networkModeLabel(c,g));
+    GodotNative.setNetworkAutomatic(c,g);
+    assertEquals(GodotNative.PKG47NET,GodotNative.packageFor(c,g));
    }
+   assertTrue(GodotNative.networkNoticeRequired(c));GodotNative.acceptNetworkNotice(c);assertFalse(GodotNative.networkNoticeRequired(c));
+   // An installed unrelated signer must never activate the automatic network route.
+   installImporter(c,GodotNative.PKG47NET,"yuri.vnsvault.godot47.ImportActivity",new Signature("ffaa2211"));
+   assertEquals(GodotNative.PKG47,GodotNative.packageFor(c,direct));
+   assertEquals(GodotNative.PKG47,GodotNative.prepare(c,direct).getComponent().getPackageName());
   }finally{exe.delete();pck.delete();pckDir.delete();root.delete();}
  }
 }

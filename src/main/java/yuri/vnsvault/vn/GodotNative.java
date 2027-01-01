@@ -8,15 +8,32 @@ import java.security.MessageDigest;
 import java.nio.charset.StandardCharsets;
 import yuri.vnsvault.shared.GodotPck;
 
-/** Secure, short-lived read-only transfer to a separate Godot UID (offline by default). */
+/** Secure, short-lived read-only transfer to a separate Godot UID, with verified network companion preferred when installed. */
 final class GodotNative {
  static final String PKG="yuri.vnsvault.godot", PKG3="yuri.vnsvault.godot3",PKG47="yuri.vnsvault.godot47",PKG47NET="yuri.vnsvault.godot47net";
  static String packageFor(String engine){return Game.GODOT3.equals(engine)?PKG3:Game.GODOT.equals(engine)?PKG:Game.GODOT47.equals(engine)?PKG47:null;}
- private static final String MODE_PREFS="godot-network-mode", LAST_PREFS="godot-last-runtime";
+ private static final String MODE_PREFS="godot-network-mode", LAST_PREFS="godot-last-runtime", OFFLINE="OFFLINE", NOTICE="network-notice-v1";
  static boolean supportsNetwork(Game g){return g!=null&&Game.GODOT47.equals(g.engine);}
+ private static String networkOverride(Context c,Game g){return supportsNetwork(g)&&validId(g.id)?c.getSharedPreferences(MODE_PREFS,0).getString(g.id,null):OFFLINE;}
  static boolean networkEnabled(Context c,Game g){
-  String key=networkIdentity(g);return key!=null&&key.equals(c.getSharedPreferences(MODE_PREFS,0).getString(g.id,null));
+  String key=networkIdentity(g);if(key==null)return false;
+  String mode=networkOverride(c,g);
+  // Explicit offline survives restarts. An explicit grant is bound to the original file.
+  // No override: the user's installed, signature-verified Internet companion is preferred.
+  return mode==null?installedPackage(c,PKG47NET):key.equals(mode);
  }
+ static String networkModeLabel(Context c,Game g){
+  String mode=networkOverride(c,g);
+  if(mode==null)return networkEnabled(c,g)?"Tự động · Internet":"Tự động · Offline";
+  if(OFFLINE.equals(mode))return "Offline · đã chọn";
+  return networkEnabled(c,g)?"Internet · đã chọn":"Offline · nguồn đã đổi";
+ }
+ static void setNetworkAutomatic(Context c,Game g){
+  if(!supportsNetwork(g)||!validId(g.id))throw new IllegalArgumentException("Invalid Godot game");
+  c.getSharedPreferences(MODE_PREFS,0).edit().remove(g.id).apply();
+ }
+ static boolean networkNoticeRequired(Context c){return !c.getSharedPreferences(MODE_PREFS,0).getBoolean(NOTICE,false);}
+ static void acceptNetworkNotice(Context c){c.getSharedPreferences(MODE_PREFS,0).edit().putBoolean(NOTICE,true).apply();}
  /** Re-consent if the original selected EXE/main PCK moves or is replaced. */
  private static String networkIdentity(Game g){
   if(!supportsNetwork(g)||!validId(g.id)||g.entry==null||g.entry.isEmpty())return null;
@@ -32,7 +49,7 @@ final class GodotNative {
   if(!supportsNetwork(g)||!validId(g.id))throw new IllegalArgumentException("Invalid Godot game");
   SharedPreferences.Editor e=c.getSharedPreferences(MODE_PREFS,0).edit();
   String key=networkIdentity(g);if(enabled&&key==null)throw new IllegalArgumentException("Không đọc được game gốc");
-  if(enabled)e.putString(g.id,key);else e.remove(g.id);e.apply();
+  if(enabled)e.putString(g.id,key);else e.putString(g.id,OFFLINE);e.apply();
  }
  static String packageFor(Context c,Game g){return networkEnabled(c,g)?PKG47NET:packageFor(g.engine);}
  private static boolean validId(String id){try{return UUID.fromString(id).toString().equals(id);}catch(IllegalArgumentException|NullPointerException invalid){return false;}}
@@ -82,14 +99,15 @@ final class GodotNative {
  }
  static boolean installed(Context c){return installed(c,Game.GODOT);}
  static boolean installed(Context c,String engine){
-  return installedPackage(c,packageFor(engine));
+  return (Game.GODOT47.equals(engine)&&installedPackage(c,PKG47NET))||installedPackage(c,packageFor(engine));
  }
  private static boolean installedPackage(Context c,String pkg){
   if(pkg==null)return false;
   try{
    PackageManager pm=c.getPackageManager();
    if(pm.checkSignatures(c.getPackageName(),pkg)!=PackageManager.SIGNATURE_MATCH)return false;
-   return "0.2.74".equals(pm.getPackageInfo(pkg,0).versionName)&&pm.resolveActivity(importIntent(pkg),0)!=null;
+   android.content.pm.PackageInfo info=pm.getPackageInfo(pkg,0);
+   return "0.2.74".equals(info.versionName)&&(!PKG47NET.equals(pkg)||info.versionCode>=5)&&pm.resolveActivity(importIntent(pkg),0)!=null;
   }catch(Exception e){return false;}
  }
  static boolean installed(Context c,Game g){
