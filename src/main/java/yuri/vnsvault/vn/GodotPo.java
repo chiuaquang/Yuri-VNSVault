@@ -174,8 +174,9 @@ final class GodotPo {
  private static String quote(String s){
   return "\""+s.replace("\\","\\\\").replace("\"","\\\"").replace("\r","\\r").replace("\n","\\n").replace("\t","\\t")+"\"";
  }
+ static boolean validLocale(String locale){return locale!=null&&LOCALE.matcher(locale).matches();}
  static String export(Catalog catalog,boolean localized,Map<String,String> dictionary,String locale)throws IOException{
-  if(locale==null||!LOCALE.matcher(locale).matches())throw bad("Mã ngôn ngữ không hợp lệ, ví dụ vi, en, zh_CN");
+  if(!validLocale(locale))throw bad("Mã ngôn ngữ không hợp lệ, ví dụ vi, en, zh_CN");
   Map<String,Entry> rows=catalog.eligible(localized);
   Map<String,String> translated=catalog.validated(localized,dictionary);
   if(translated.isEmpty())throw bad("Không có mục dịch hợp lệ để xuất");
