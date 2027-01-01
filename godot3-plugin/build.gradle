@@ -9,16 +9,23 @@ android {
   applicationId 'yuri.vnsvault.godot3'
   minSdk 26
   targetSdk 36
-  versionCode 1
+  versionCode 7
   versionName '0.2.74'
   manifestPlaceholders = [godotLibraryVersion: '3.6.3.yuri-beta']
   ndk { abiFilters 'arm64-v8a' }
  }
- sourceSets { main { java.srcDirs += [file('../shared/src/main/java')]; java.include 'yuri/vnsvault/godot3/**','yuri/vnsvault/shared/GodotPck.java','yuri/vnsvault/shared/GodotSaveArchive.java','yuri/vnsvault/shared/GodotSessionStore.java' } }
+ sourceSets { main { java.srcDirs += [file('../shared/src/main/java')]; java.include 'yuri/vnsvault/godot3/**','yuri/vnsvault/shared/GodotPck.java','yuri/vnsvault/shared/GodotSaveArchive.java','yuri/vnsvault/shared/GodotSessionStore.java','yuri/vnsvault/shared/GodotRuntimeOverlay.java','yuri/vnsvault/shared/GodotRuntimeMetrics.java' } }
  // Explicitly compile only the standalone PCK validator, not the whole shared code tree.
  sourceSets.main.assets.srcDirs += [file('../build/godot3-notices')]
  buildTypes { release { minifyEnabled false; signingConfig null } }
  packaging { jniLibs { useLegacyPackaging true }; resources { excludes += ['META-INF/DEPENDENCIES','META-INF/LICENSE','META-INF/LICENSE.txt','META-INF/NOTICE','META-INF/NOTICE.txt'] } }
+ testOptions {
+  unitTests.includeAndroidResources = true
+  unitTests.all {
+   systemProperty 'robolectric.dependency.repo.url', 'https://repo.maven.apache.org/maven2'
+   testLogging { exceptionFormat 'full'; showCauses true; showStackTraces true }
+  }
+ }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 dependencies {
@@ -28,4 +35,6 @@ dependencies {
  implementation 'androidx.documentfile:documentfile:1.0.1'
  implementation 'androidx.core:core:1.15.0'
  implementation 'androidx.core:core-splashscreen:1.0.1'
+ testImplementation 'junit:junit:4.13.2'
+ testImplementation 'org.robolectric:robolectric:4.16.1'
 }

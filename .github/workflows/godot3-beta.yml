@@ -1,7 +1,7 @@
-name: Verify isolated Godot 3.6.3 Beta
+name: Verify Godot 3.6.3 combined controls, saves and branding
 on:
   push:
-    branches: [candidate/v0.2.74-godot3-beta, candidate/v0.2.74-godot3-resources-fix]
+    branches: [candidate/v0.2.74-godot3-combined-v7]
   workflow_dispatch:
 permissions:
   contents: read
@@ -82,18 +82,64 @@ jobs:
           echo "ANDROID_NDK_HOME=$sdk/ndk/29.0.14206865" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_ROOT=$sdk/ndk/29.0.14206865" >> "$GITHUB_ENV"
           python3 -m pip install --upgrade scons==4.9.1
+      - name: Restore verified Robolectric SDK jars
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.m2/repository/org/robolectric/android-all-instrumented/14-robolectric-10818077-i7
+            ~/.m2/repository/org/robolectric/android-all-instrumented/15-robolectric-13954326-i7
+            ~/.m2/repository/org/robolectric/android-all-instrumented/16-robolectric-13921718-i7
+            ${{ runner.temp }}/godot-test-maven
+          key: godot-robolectric-sdk-14-15-16-i7-dist-1.0.18-sha512-7cdc0b13-5fc64ffc-0576318b-1d4122a1
+          restore-keys: |
+            godot-robolectric-sdk-14-15-16-i7-sha512-7cdc0b13-5fc64ffc-0576318b
+      - name: Prepare exact simulated Android SDK before expensive native build
+        run: |
+          export YURI_GODOT_TEST_MAVEN="$RUNNER_TEMP/godot-test-maven"
+          echo "YURI_GODOT_TEST_MAVEN=$YURI_GODOT_TEST_MAVEN" >> "$GITHUB_ENV"
+          bash tools/prepare-robolectric-godot.sh
+          mkdir -p godot3-plugin/build
+          mv godot-plugin/build/robolectric-deps godot3-plugin/build/robolectric-deps
+          cat >> godot3-plugin/build.gradle <<'GRADLE'
+          tasks.withType(Test).configureEach {
+            systemProperty 'robolectric.offline', 'true'
+            systemProperty 'robolectric.dependency.dir', layout.buildDirectory.dir('robolectric-deps').get().asFile.absolutePath
+          }
+          tasks.register('verifyGodotTestDependencies') {
+            doLast {
+              ['releaseCompileClasspath', 'releaseRuntimeClasspath', 'releaseUnitTestCompileClasspath', 'releaseUnitTestRuntimeClasspath'].each { name ->
+                configurations.getByName(name).incoming.artifactView {
+                  // Resolve external modules only: AGP's own app output has multiple artifact variants.
+                  componentFilter { id -> id instanceof org.gradle.api.artifacts.component.ModuleComponentIdentifier }
+                }.files.each { f ->
+                  if (!f.isFile() || f.length() == 0) throw new GradleException("Missing dependency: ${f.name}")
+                }
+                println("Resolved " + name)
+              }
+            }
+          }
+          GRADLE
       - name: Pin Godot source and apply isolated host patch
         run: |
           set -euo pipefail
           git clone --depth 1 --branch 3.6.3-stable https://github.com/godotengine/godot.git "$RUNNER_TEMP/godot"
           test "$(git -C "$RUNNER_TEMP/godot" rev-parse HEAD)" = a3378686f7196db78d7b3cc7947f72a13bc4864c
           python3 tools/prepare-godot3-runtime.py "$RUNNER_TEMP/godot" "$PWD/build/godot3-notices/godot3"
+          python3 tools/prepare-godot-runtime-controls.py "$RUNNER_TEMP/godot" a3378686f7196db78d7b3cc7947f72a13bc4864c 3
+      - name: Resolve and download all companion release and test dependencies before native compile
+        run: |
+          set -euo pipefail
+          # A configuration-only stub is never compiled or packaged, and is replaced by the real AAR.
+          mkdir -p "$RUNNER_TEMP/empty-aar"
+          jar cf "$RUNNER_TEMP/dependency-only.aar" -C "$RUNNER_TEMP/empty-aar" .
+          YURI_GODOT3_AAR="$RUNNER_TEMP/dependency-only.aar" bash "$RUNNER_TEMP/godot/platform/android/java/gradlew" -p "$PWD/godot3-plugin" --no-daemon --console=plain -Pandroid.useAndroidX=true verifyGodotTestDependencies
+          rm "$RUNNER_TEMP/dependency-only.aar"
       - name: Restore compiled native AAR
         id: godot3-aar-cache
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/godot3-aar
-          key: godot-3.6.3-a3378686-ndk29-arm64-production-nogdnative-no-lto-${{ hashFiles('tools/prepare-godot3-runtime.py', 'tools/godot3/**', 'tools/godot/**') }}
+          key: godot-3.6.3-a3378686-controls-v7-ndk29-arm64-production-nogdnative-no-lto-${{ hashFiles('tools/prepare-godot3-runtime.py', 'tools/godot3/**', 'tools/godot/**', 'tools/prepare-godot-runtime-controls.py') }}
       - name: Compile official Godot ARM64 release runtime with external pack support
         if: steps.godot3-aar-cache.outputs.cache-hit != 'true'
         run: |
@@ -124,12 +170,12 @@ jobs:
       - name: Build isolated unsigned companion APK
         run: |
           set -euo pipefail
-          bash "$RUNNER_TEMP/godot/platform/android/java/gradlew" -p "$PWD/godot3-plugin" --no-daemon --console=plain assembleRelease
+          bash "$RUNNER_TEMP/godot/platform/android/java/gradlew" -p "$PWD/godot3-plugin" --no-daemon --console=plain -Pandroid.useAndroidX=true testReleaseUnitTest assembleRelease
           apk=$(find godot3-plugin/build/outputs/apk/release -name '*-unsigned.apk' -print -quit)
           test -s "$apk"
           "$ANDROID_HOME/build-tools/36.1.0/aapt" dump badging "$apk" | tee "$RUNNER_TEMP/godot-badging"
           "$ANDROID_HOME/build-tools/36.1.0/aapt" dump permissions "$apk" | tee "$RUNNER_TEMP/godot-permissions"
-          grep -F "package: name='yuri.vnsvault.godot3' versionCode='1' versionName='0.2.74'" "$RUNNER_TEMP/godot-badging"
+          grep -F "package: name='yuri.vnsvault.godot3' versionCode='7' versionName='0.2.74'" "$RUNNER_TEMP/godot-badging"
           grep -F "native-code: 'arm64-v8a'" "$RUNNER_TEMP/godot-badging"
           if grep -E 'android.permission.(INTERNET|ACCESS_NETWORK_STATE|MANAGE_EXTERNAL_STORAGE|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE)' "$RUNNER_TEMP/godot-permissions"; then exit 1; fi
           python3 - "$apk" <<'PY'
@@ -146,10 +192,40 @@ jobs:
                   assert b[:4]==b'\x7fELF' and struct.unpack_from('<H',b,18)[0]==183,x
               print("PASS unsigned ARM64 Godot runtime, licenses, no game packs")
           PY
+          python3 - "$apk" <<'PY'
+          import sys,zipfile
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              assert b"Java_yuri_vnsvault_shared_GodotRuntimeMetrics_framesDrawn" in z.read("lib/arm64-v8a/libgodot_android.so")
+              print("PASS actual native engine frame counter JNI")
+          PY
+          "$ANDROID_HOME/build-tools/36.1.0/aapt" dump xmltree "$apk" AndroidManifest.xml > "$RUNNER_TEMP/save-manifest"
+          python3 - "$RUNNER_TEMP/save-manifest" <<'PY'
+          import re,sys
+          blocks=re.findall(r'(?m)^[ \t]+E: provider[^\n]*\n(?:[ \t]+A:[^\n]*\n)+',open(sys.argv[1]).read())
+          saves=next(b for b in blocks if 'yuri.vnsvault.godot3.saves' in b)
+          assert 'android:exported' in saves and re.search(r'android:exported.*0xffffffff\b',saves) and 'yuri.vnsvault.permission.GODOT_BRIDGE' in saves
+          print("PASS signature-protected save provider")
+          PY
           sha256sum "$apk"
       - uses: actions/upload-artifact@v4
         with:
-          name: Yuri-Godot3-Plugin-v0.2.74-resources-fix-unsigned
+          name: Yuri-Godot3-Combined7-v0.2.74-beta-unsigned
           path: godot3-plugin/build/outputs/apk/release/*-unsigned.apk
           if-no-files-found: error
           retention-days: 7
+
+  runtime-controls:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install real X11 input/render fixture dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth xdotool libgl1-mesa-dri
+          curl -fL --retry 2 https://github.com/godotengine/godot-builds/releases/download/3.6.3-stable/Godot_v3.6.3-stable_x11.64.zip -o "$RUNNER_TEMP/godot.zip"
+          echo "9080483f1f9b1d05d6fb92d87a6cdae8d5aad5f52ae76ab1208759aa271b2895  $RUNNER_TEMP/godot.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP/godot"
+      - name: Real keyboard press, simultaneous hold, release and engine-rendered frames
+        run: xvfb-run -a -s "-screen 0 800x600x24" bash tests/godot3-runtime-controls-smoke.sh "$RUNNER_TEMP/godot/Godot_v3.6.3-stable_x11.64" "$RUNNER_TEMP/controls"
