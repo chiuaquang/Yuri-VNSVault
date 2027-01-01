@@ -1,7 +1,7 @@
-name: Verify isolated Godot 4.6.3 Beta
+name: Verify Godot 4.6.3 combined controls, saves and branding
 on:
   push:
-    branches: [candidate/v0.2.74-godot-beta, candidate/v0.2.74-godot-launch-fix, candidate/v0.2.74-godot-resources-fix, candidate/v0.2.74-godot-portable-pc-fix]
+    branches: [candidate/v0.2.74-godot46-combined-v7]
   workflow_dispatch:
 permissions:
   contents: read
@@ -134,6 +134,7 @@ jobs:
           git clone --depth 1 --branch 4.6.3-stable https://github.com/godotengine/godot.git "$RUNNER_TEMP/godot"
           test "$(git -C "$RUNNER_TEMP/godot" rev-parse HEAD)" = 35e80b3a8822a9df9be390814b62f44c0a9c69e8
           python3 tools/prepare-godot-runtime.py "$RUNNER_TEMP/godot" "$PWD/build/godot-notices/godot"
+          python3 tools/prepare-godot-runtime-controls.py "$RUNNER_TEMP/godot" 35e80b3a8822a9df9be390814b62f44c0a9c69e8 4
           # Exact archive specified by upstream misc/scripts/install_swappy_android.py.
           curl -fL --retry 2 --max-time 180 https://github.com/godotengine/godot-swappy/releases/download/from-source-2025-01-31/godot-swappy.zip -o "$RUNNER_TEMP/swappy.zip"
           echo "2dd05484de29a3040106658d6f95915778fd71abc3261130eada6090ed1c153d  $RUNNER_TEMP/swappy.zip" | sha256sum -c -
@@ -160,7 +161,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/godot-aar
-          key: godot-4.6.3-35e80b3-ndk29-arm64-production-swappy-vulkan-gles-no-lto-${{ hashFiles('tools/prepare-godot-runtime.py', 'tools/godot/**') }}
+          key: godot-4.6.3-35e80b3-controls-v7-ndk29-arm64-production-swappy-vulkan-gles-no-lto-${{ hashFiles('tools/prepare-godot-runtime.py', 'tools/godot/**', 'tools/prepare-godot-runtime-controls.py') }}
       - name: Compile official Godot ARM64 release runtime with external pack support
         if: steps.godot-aar-cache.outputs.cache-hit != 'true'
         run: |
@@ -196,7 +197,7 @@ jobs:
           test -s "$apk"
           "$ANDROID_HOME/build-tools/36.1.0/aapt" dump badging "$apk" | tee "$RUNNER_TEMP/godot-badging"
           "$ANDROID_HOME/build-tools/36.1.0/aapt" dump permissions "$apk" | tee "$RUNNER_TEMP/godot-permissions"
-          grep -F "package: name='yuri.vnsvault.godot' versionCode='1' versionName='0.2.74'" "$RUNNER_TEMP/godot-badging"
+          grep -F "package: name='yuri.vnsvault.godot' versionCode='7' versionName='0.2.74'" "$RUNNER_TEMP/godot-badging"
           grep -F "native-code: 'arm64-v8a'" "$RUNNER_TEMP/godot-badging"
           if grep -E 'android.permission.(INTERNET|ACCESS_NETWORK_STATE|MANAGE_EXTERNAL_STORAGE|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE)' "$RUNNER_TEMP/godot-permissions"; then exit 1; fi
           python3 - "$apk" <<'PY'
@@ -213,10 +214,40 @@ jobs:
                   assert b[:4]==b'\x7fELF' and struct.unpack_from('<H',b,18)[0]==183,x
               print("PASS unsigned ARM64 Godot runtime, licenses, no game packs")
           PY
+          python3 - "$apk" <<'PY'
+          import sys,zipfile
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              assert b"Java_yuri_vnsvault_shared_GodotRuntimeMetrics_framesDrawn" in z.read("lib/arm64-v8a/libgodot_android.so")
+              print("PASS actual native engine frame counter JNI")
+          PY
+          "$ANDROID_HOME/build-tools/36.1.0/aapt" dump xmltree "$apk" AndroidManifest.xml > "$RUNNER_TEMP/save-manifest"
+          python3 - "$RUNNER_TEMP/save-manifest" <<'PY'
+          import re,sys
+          blocks=re.findall(r'(?m)^[ \t]+E: provider[^\n]*\n(?:[ \t]+A:[^\n]*\n)+',open(sys.argv[1]).read())
+          saves=next(b for b in blocks if 'yuri.vnsvault.godot.saves' in b)
+          assert 'android:exported' in saves and re.search(r'android:exported.*0xffffffff\b',saves) and 'yuri.vnsvault.permission.GODOT_BRIDGE' in saves
+          print("PASS signature-protected save provider")
+          PY
           sha256sum "$apk"
       - uses: actions/upload-artifact@v4
         with:
-          name: Yuri-Godot-Plugin-v0.2.74-beta-unsigned
+          name: Yuri-Godot46-Combined7-v0.2.74-beta-unsigned
           path: godot-plugin/build/outputs/apk/release/*-unsigned.apk
           if-no-files-found: error
           retention-days: 7
+
+  runtime-controls:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install real X11 input/render fixture dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth xdotool libgl1-mesa-dri
+          curl -fL --retry 2 https://github.com/godotengine/godot-builds/releases/download/4.6.3-stable/Godot_v4.6.3-stable_linux.x86_64.zip -o "$RUNNER_TEMP/godot.zip"
+          echo "d0bc2113065e481c9c2c2b2c37daa4e8be3fe9e27f0ab9ab0b6096e9a37907f3  $RUNNER_TEMP/godot.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP/godot"
+      - name: Real keyboard press, simultaneous hold, release and engine-rendered frames
+        run: xvfb-run -a -s "-screen 0 800x600x24" bash tests/godot47-runtime-controls-smoke.sh "$RUNNER_TEMP/godot/Godot_v4.6.3-stable_linux.x86_64" "$RUNNER_TEMP/controls"
