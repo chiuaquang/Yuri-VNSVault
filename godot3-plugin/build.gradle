@@ -4,6 +4,7 @@ if (!aar || !file(aar).isFile()) throw new GradleException("Missing verified God
 android {
  namespace 'yuri.vnsvault.godot3'
  compileSdk 36
+ buildToolsVersion '36.1.0'
  defaultConfig {
   applicationId 'yuri.vnsvault.godot3'
   minSdk 26
