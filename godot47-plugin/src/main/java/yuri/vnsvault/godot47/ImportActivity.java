@@ -59,7 +59,7 @@ public final class ImportActivity extends Activity {
    File game=child(games,id);mkdir(game);
    File library=child(game,"packs");mkdir(library);
    File target=child(library,finger);
-   File user=child(game,"userdata");mkdir(user);
+   yuri.vnsvault.shared.GodotSaveArchive.prepareUser(getFilesDir(),id);
    if(!ready(target,names,sizes)){
     long avail=new StatFs(library.getPath()).getAvailableBytes();
     long required=total+256L*1024*1024;

@@ -11,5 +11,6 @@
   <provider android:name=".LastLogProvider" android:authorities="yuri.vnsvault.godot47.lastlog" android:exported="true" android:permission="yuri.vnsvault.permission.GODOT_BRIDGE"/>
   <activity android:name=".ImportActivity" android:exported="true" android:permission="yuri.vnsvault.permission.GODOT_BRIDGE" android:launchMode="singleTask" android:configChanges="orientation|screenSize|keyboardHidden"/>
   <activity android:name=".PlayActivity" android:exported="false" android:process=":game" android:launchMode="singleTask" android:screenOrientation="landscape" android:configChanges="orientation|screenSize|keyboardHidden|keyboard|navigation|uiMode|density|layoutDirection|locale|smallestScreenSize"/>
+  <provider android:name="yuri.vnsvault.godot47.GodotSaveProvider" android:authorities="${applicationId}.saves" android:exported="true" android:permission="yuri.vnsvault.permission.GODOT_BRIDGE" android:grantUriPermissions="false"/>
  </application>
 </manifest>

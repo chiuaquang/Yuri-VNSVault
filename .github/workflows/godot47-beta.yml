@@ -15,6 +15,12 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Test native user save ZIP round-trip, isolation and recovery
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/godot-save-test"
+          javac -encoding UTF-8 -d "$RUNNER_TEMP/godot-save-test" shared/src/main/java/yuri/vnsvault/shared/GodotSaveArchive.java tests/GodotSaveArchiveTest.java
+          java -cp "$RUNNER_TEMP/godot-save-test" GodotSaveArchiveTest
       - name: Test bounded metadata validator
         run: |
           set -euo pipefail

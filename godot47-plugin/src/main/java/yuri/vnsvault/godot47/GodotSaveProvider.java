@@ -1,0 +1,41 @@
+package yuri.vnsvault.godot47;
+
+import android.content.*;
+import android.content.pm.PackageManager;
+import android.database.Cursor;
+import android.net.Uri;
+import android.os.Bundle;
+import android.os.ParcelFileDescriptor;
+import java.io.*;
+import yuri.vnsvault.shared.GodotSaveArchive;
+
+/** Same-signer exact caller only. No browsable/raw paths, only scoped ZIP RPC. */
+public final class GodotSaveProvider extends ContentProvider {
+ private static final String MAIN="yuri.vnsvault.vn",PERMISSION="yuri.vnsvault.permission.GODOT_BRIDGE";
+ @Override public boolean onCreate(){return true;}
+ private void authorize(){Context c=getContext();if(c==null||!MAIN.equals(getCallingPackage())||c.checkCallingPermission(PERMISSION)!=PackageManager.PERMISSION_GRANTED||c.getPackageManager().checkSignatures(c.getPackageName(),MAIN)!=PackageManager.SIGNATURE_MATCH)throw new SecurityException("DENIED");}
+ @Override public Bundle call(String method,String id,Bundle args){
+  authorize();if(!GodotSaveArchive.validId(id)||!("export".equals(method)||"restore".equals(method)))throw new SecurityException("INVALID_REQUEST");
+  Context c=getContext();Bundle result=new Bundle();File stage=null;
+  // Input/output descriptors are anonymous to the caller; no path is returned.
+  try{
+   stage=File.createTempFile("godot-save-", ".zip",c.getCacheDir());GodotSaveArchive.Result count;
+   if("export".equals(method)){
+    count=GodotSaveArchive.exportZip(c.getFilesDir(),id,stage);result.putParcelable("zip",ParcelFileDescriptor.open(stage,ParcelFileDescriptor.MODE_READ_ONLY));
+   }else{
+    ParcelFileDescriptor fd=args==null?null:args.getParcelable("zip");
+    if(fd==null||!args.getBoolean("confirmed",false))throw new IOException("INVALID_REQUEST");
+    try(InputStream in=new ParcelFileDescriptor.AutoCloseInputStream(fd)){GodotSaveArchive.stageInput(in,stage);}
+    count=GodotSaveArchive.restoreZip(c.getFilesDir(),id,stage);
+   }
+   result.putInt("files",count.files);result.putLong("bytes",count.bytes);result.putBoolean("ok",true);
+  }catch(IOException|RuntimeException e){String msg=e.getMessage();result.putString("error",msg!=null&&msg.matches("[A-Z_]{1,40}")?msg:"STORAGE");}
+  finally{if(stage!=null)stage.delete();}
+  return result;
+ }
+ @Override public Cursor query(Uri u,String[] p,String s,String[] a,String o){throw new SecurityException("DENIED");}
+ @Override public String getType(Uri u){return null;}
+ @Override public Uri insert(Uri u,ContentValues v){throw new SecurityException("DENIED");}
+ @Override public int update(Uri u,ContentValues v,String s,String[] a){throw new SecurityException("DENIED");}
+ @Override public int delete(Uri u,String s,String[] a){throw new SecurityException("DENIED");}
+}
