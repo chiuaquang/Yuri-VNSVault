@@ -1,0 +1,22 @@
+name: Verify exact Godot 4.7.2 PCM fixture only
+on:
+  push:
+    branches: [candidate/v0.2.74-godot47-direct-perf-audio-test]
+permissions:
+  contents: read
+jobs:
+  audio-pcm:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install virtual PCM sink and official exact desktop engine
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y pulseaudio pulseaudio-utils
+          curl -fL --retry 2 https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip -o "$RUNNER_TEMP/godot.zip"
+          echo "cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4  $RUNNER_TEMP/godot.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP/godot"
+      - name: Capture actual two-tone audio from packed resources across pause and resume
+        run: bash tests/godot47-audio-pcm-smoke.sh "$RUNNER_TEMP/godot/Godot_v4.7.2-stable_linux.x86_64" "$RUNNER_TEMP/audio-qa"
