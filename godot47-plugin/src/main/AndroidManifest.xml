@@ -6,7 +6,7 @@
  <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" tools:node="remove"/>
  <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" tools:node="remove"/>
  <queries><package android:name="yuri.vnsvault.vn"/></queries>
- <application android:label="Yuri Godot 4.7.2 Plugin (Beta)" android:allowBackup="false" android:usesCleartextTraffic="false" android:hardwareAccelerated="true" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+ <application android:label="Yuri Godot 4.7.2 + Spine 4.3 (Beta)" android:allowBackup="false" android:usesCleartextTraffic="false" android:hardwareAccelerated="true" android:theme="@android:style/Theme.Material.Light.NoActionBar">
   <provider android:name=".DirectPackProvider" android:authorities="yuri.vnsvault.godot47.direct" android:process=":game" android:exported="false"/>
   <provider android:name=".LastLogProvider" android:authorities="yuri.vnsvault.godot47.lastlog" android:exported="true" android:permission="yuri.vnsvault.permission.GODOT_BRIDGE"/>
   <activity android:name=".ImportActivity" android:exported="true" android:permission="yuri.vnsvault.permission.GODOT_BRIDGE" android:launchMode="singleTask" android:configChanges="orientation|screenSize|keyboardHidden"/>

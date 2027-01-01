@@ -87,7 +87,7 @@ public class PlayActivity extends FragmentActivity implements GodotHost {
   boolean direct=i.getBooleanExtra("embedded_exe",false);
   try{history=LaunchHistory.begin(getFilesDir(),i.getStringExtra("game_id"),android.os.Process.myPid(),System.currentTimeMillis(),android.os.Build.VERSION.SDK_INT,direct,
     (pid,start)->AndroidExitLookup.lookup(this,pid,start));}catch(IOException|RuntimeException ignored){}
-  checkpoint("ACTIVITY");
+  checkpoint("ACTIVITY");record("SPINE43_BUILD");
   try{
    if(direct){
     checkpoint("VALIDATE_DIRECT");
@@ -183,7 +183,7 @@ public class PlayActivity extends FragmentActivity implements GodotHost {
   checkpoints.add(line);Log.i(TAG,line);
   if(history!=null)try{history.write(checkpoints);}catch(IOException e){Log.w(TAG,"Unable to store sanitized checkpoints");}
  }
- String diagnosticText(){return "Yuri Godot 4.7.2 Beta · Android API "+android.os.Build.VERSION.SDK_INT+"\n"+String.join("\n",checkpoints)+(nativeLogActive?NativePackLog.read(history==null?getFilesDir():history.dir):"");}
+ String diagnosticText(){return "Yuri Godot 4.7.2 + Spine 4.3 Beta · Android API "+android.os.Build.VERSION.SDK_INT+"\n"+String.join("\n",checkpoints)+(nativeLogActive?NativePackLog.read(history==null?getFilesDir():history.dir):"");}
  private void copyDiagnostics(){
   ClipboardManager clipboard=(ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE);
   if(clipboard!=null)clipboard.setPrimaryClip(ClipData.newPlainText("Godot",diagnosticText()));
