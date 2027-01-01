@@ -136,6 +136,8 @@ Có thể cập nhật đè bản cũ có cùng chữ ký. Không cần gỡ ứ
 
 **Godot Beta (v0.2.74 đang kiểm thử):** cài plugin đúng phiên bản và cùng chữ ký Yuri. Game `.pck` rời được sao chép vào bộ nhớ plugin lúc nhập lần đầu; những lần sau dùng lại nếu nguồn không đổi. Với Godot 4.7.2 và plugin tương thích, Yuri đọc trực tiếp PCK nhúng trong EXE gốc, không chạy mã Windows, giải nén hoặc ghi đè EXE. Godot 4.7.2 ưu tiên tự động plugin Internet đã cài, có chữ ký và phiên bản hợp lệ; nếu không có thì dùng plugin Offline. Có thể mở **Nhật ký lỗi lần trước** để xem thông tin phiên chạy đã ghi nhận. Không cam kết chạy mọi game, plugin/module tùy biến hay tốc độ trên từng điện thoại; Việt hóa trực tiếp và Trainer Godot chưa được hỗ trợ.
 
+**Việt hóa PO/POT (Godot Beta):** trình biên tập ngoại tuyến cho catalog gettext UTF-8 rời. Chọn nguồn `msgid` hoặc `msgstr`, hiệu đính, nhập từ điển JSON/CSV và xuất PO mới theo ngôn ngữ đích hoặc từ điển JSON. Giữ khóa, context, placeholder và xuống dòng; bỏ qua mục số nhiều, fuzzy, obsolete, mã nội bộ và khóa mơ hồ. Không quét/giải mã PCK/EXE, không tự đăng ký PO hay dịch khi chơi; game cần hệ thống localization tương thích. Codec đạt 22 kiểm tra Java, UI và game thực trên Android vẫn cần thử. [Hướng dẫn PO/POT Beta](https://github.com/chiuaquang/Yuri-VNSVault/blob/fde414508d05df49a3df3f15d6c4e3b12595ece3/docs/Godot-PO-Beta.md).
+
 <details>
 <summary><b>Phiên bản Ren’Py native</b></summary>
 <br>
