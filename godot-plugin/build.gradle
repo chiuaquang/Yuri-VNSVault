@@ -19,6 +19,7 @@ android {
  sourceSets.main.assets.srcDirs += [file('../build/godot-notices')]
  buildTypes { release { minifyEnabled false; signingConfig null } }
  packaging { jniLibs { useLegacyPackaging true }; resources { excludes += ['META-INF/DEPENDENCIES','META-INF/LICENSE','META-INF/LICENSE.txt','META-INF/NOTICE','META-INF/NOTICE.txt'] } }
+ testOptions { unitTests.includeAndroidResources = true }
  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
 }
 dependencies {
@@ -28,4 +29,6 @@ dependencies {
  implementation 'androidx.documentfile:documentfile:1.0.1'
  implementation 'androidx.core:core:1.15.0'
  implementation 'androidx.core:core-splashscreen:1.0.1'
+ testImplementation 'junit:junit:4.13.2'
+ testImplementation 'org.robolectric:robolectric:4.16.1'
 }

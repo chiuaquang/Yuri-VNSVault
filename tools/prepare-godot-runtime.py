@@ -37,7 +37,15 @@ s=h.read_text()
 needle="\tvirtual Error create_process("
 assert s.count(needle)==1
 h.write_text(s.replace(needle,"\tvirtual Dictionary execute_with_pipe(const String &p_path, const List<String> &p_arguments, bool p_blocking) override;\n"+needle))
+# Some Android windows have not received root insets when the runtime queries
+# the display during setup. Upstream 4.6.3 null-checks the view but not its insets.
+p=root/"platform/android/java/lib/src/main/java/org/godotengine/godot/GodotIO.java"
+s=p.read_text()
+needle="\t\tDisplayCutout cutout = topView.getRootWindowInsets().getDisplayCutout();"
+assert s.count(needle)==1
+s=s.replace(needle,"\t\tWindowInsets rootInsets = topView.getRootWindowInsets();\n\t\tif (rootInsets == null) {\n\t\t\treturn new int[0];\n\t\t}\n\t\tDisplayCutout cutout = rootInsets.getDisplayCutout();")
+p.write_text(s)
 notices.mkdir(parents=True,exist_ok=True)
 for name in ("LICENSE.txt","COPYRIGHT.txt","AUTHORS.md"):
     shutil.copyfile(root/name,notices/name)
-(notices/"YURI-NOTICE.txt").write_text("Godot Engine 4.6.3-stable (MIT), exact upstream commit 35e80b3a8822a9df9be390814b62f44c0a9c69e8. Yuri adaptations: launch path hint, private user data, child process/external URI disabled; user game not included.\nhttps://github.com/godotengine/godot/tree/4.6.3-stable\n")
+(notices/"YURI-NOTICE.txt").write_text("Godot Engine 4.6.3-stable (MIT), exact upstream commit 35e80b3a8822a9df9be390814b62f44c0a9c69e8. Yuri adaptations: launch path hint, private user data, child process/external URI disabled, null-safe Android display-cutout query; user game not included.\nhttps://github.com/godotengine/godot/tree/4.6.3-stable\n")
