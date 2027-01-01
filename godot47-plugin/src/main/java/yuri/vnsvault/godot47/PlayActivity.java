@@ -82,7 +82,7 @@ public class PlayActivity extends FragmentActivity implements GodotHost {
   };
  }
  void configureEnvironment(LaunchPlan p)throws Exception{
-  if(p.direct!=null){checkpoint("DIRECT_SOURCE_OPEN");directSession=DirectPackSession.open(this,p.direct,p.alias,this::checkpoint);checkpoint("DIRECT_PROXY_READY");}
+  if(p.direct!=null){checkpoint("DIRECT_SOURCE_OPEN");directSession=DirectPackSession.open(this,p.direct,p.alias,this::checkpoint);checkpoint("DIRECT_PROXY_READY");try{yuri.vnsvault.shared.GodotSaveArchive.rememberLaunchRoot(getFilesDir(),p.direct.id,"DIRECT",p.direct.fingerprint);}catch(IOException ignored){}}
   File nativeLog=NativePackLog.file(history==null?getFilesDir():history.dir);
   if(nativeLog.exists()&&!nativeLog.delete())throw new IOException("NATIVE_LOG_RESET_FAILED");
   Os.setenv("YURI_GODOT_PACK_DIAG",nativeLog.getAbsolutePath(),true);
@@ -120,6 +120,7 @@ public class PlayActivity extends FragmentActivity implements GodotHost {
    }else{
     checkpoint("VALIDATE_CACHE");
     plan=LaunchPlan.open(getFilesDir(),i.getStringExtra("game_id"),i.getStringExtra("fingerprint"),i.getStringExtra("main_pack"));
+    try{yuri.vnsvault.shared.GodotSaveArchive.rememberLaunchRoot(getFilesDir(),i.getStringExtra("game_id"),"PACK",i.getStringExtra("fingerprint"));}catch(IOException ignored){}
     checkpoint("CACHE_READY");
     File[] cacheEntries=plan.packs.listFiles(f->isPackFile(f));
     record("CACHE_PACKS "+(cacheEntries==null?0:cacheEntries.length));
