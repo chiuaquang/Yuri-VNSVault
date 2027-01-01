@@ -1,7 +1,7 @@
-name: Verify Godot 4.7.2 official Spine 4.3 companion
+name: Verify Godot 4.7.2 direct original EXE performance companion
 on:
   push:
-    branches: [candidate/v0.2.74-godot47-spine43]
+    branches: [candidate/v0.2.74-godot47-direct-perf]
   workflow_dispatch:
 permissions:
   contents: read
@@ -26,6 +26,11 @@ jobs:
           set -euo pipefail
           g++ -std=c++17 -O2 -Wall -Wextra -Werror tests/godot-pack-read-test.cpp -o "$RUNNER_TEMP/godot-pack-read-test"
           "$RUNNER_TEMP/godot-pack-read-test"
+      - name: Verify native read-only descriptor capability, independent cursors, and 64-bit cache
+        run: |
+          set -euo pipefail
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -pthread tests/godot47-direct-pread-test.cpp -o "$RUNNER_TEMP/godot47-direct-pread-test"
+          "$RUNNER_TEMP/godot47-direct-pread-test"
       - name: Verify scoped portable PC import policy
         run: |
           set -euo pipefail
@@ -126,6 +131,8 @@ jobs:
           git clone --depth 1 --branch 4.7.2-stable https://github.com/godotengine/godot.git "$RUNNER_TEMP/godot"
           test "$(git -C "$RUNNER_TEMP/godot" rev-parse HEAD)" = ed1daf0bf001b61586d9930840f2f1394092c079
           python3 tools/prepare-godot47-runtime.py "$RUNNER_TEMP/godot" "$PWD/build/godot47-notices/godot47"
+          python3 tools/prepare-godot47-direct-pread.py "$RUNNER_TEMP/godot"
+          echo "Yuri direct original read-only descriptor positional reads, bounded cache, and sampled actual CPU texture timing; no original file copy or rendering changes." >> "$PWD/build/godot47-notices/godot47/YURI-NOTICE.txt"
           # Exact archive specified by upstream misc/scripts/install_swappy_android.py.
           curl -fL --retry 2 --max-time 180 https://github.com/godotengine/godot-swappy/releases/download/from-source-2025-01-31/godot-swappy.zip -o "$RUNNER_TEMP/swappy.zip"
           echo "2dd05484de29a3040106658d6f95915778fd71abc3261130eada6090ed1c153d  $RUNNER_TEMP/swappy.zip" | sha256sum -c -
@@ -153,7 +160,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/godot-aar
-          key: godot-4.7.2-ed1daf0-spine43-a58210a5-custom-module-ndk29-arm64-production-swappy-vulkan-gles-no-lto-${{ hashFiles('tools/prepare-godot47-runtime.py','tools/prepare-godot47-spine43.sh','tools/godot/**') }}
+          key: godot-4.7.2-ed1daf0-spine43-a58210a5-direct-pread-v1-ndk29-arm64-production-swappy-vulkan-gles-no-lto-${{ hashFiles('tools/prepare-godot47-runtime.py','tools/prepare-godot47-spine43.sh','tools/prepare-godot47-direct-pread.py','tools/godot/**') }}
       - name: Compile official Godot ARM64 release runtime with external pack support
         if: steps.godot-aar-cache.outputs.cache-hit != 'true'
         run: |
@@ -189,7 +196,7 @@ jobs:
           test -s "$apk"
           "$ANDROID_HOME/build-tools/36.1.0/aapt" dump badging "$apk" | tee "$RUNNER_TEMP/godot-badging"
           "$ANDROID_HOME/build-tools/36.1.0/aapt" dump permissions "$apk" | tee "$RUNNER_TEMP/godot-permissions"
-          grep -F "package: name='yuri.vnsvault.godot47' versionCode='4' versionName='0.2.74'" "$RUNNER_TEMP/godot-badging"
+          grep -F "package: name='yuri.vnsvault.godot47' versionCode='5' versionName='0.2.74'" "$RUNNER_TEMP/godot-badging"
           grep -F "native-code: 'arm64-v8a'" "$RUNNER_TEMP/godot-badging"
           grep -F "uses-permission: name='yuri.vnsvault.permission.GODOT_BRIDGE'" "$RUNNER_TEMP/godot-permissions"
           if grep '^uses-permission:' "$RUNNER_TEMP/godot-permissions" | grep -vE "name='(yuri\.vnsvault\.permission\.GODOT_BRIDGE|yuri\.vnsvault\.godot47\.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION)'"; then exit 1; fi
@@ -217,6 +224,9 @@ jobs:
               for cls in (b"SpineAtlasResource",b"SpineSkeletonFileResource",b"SpineSkeletonDataResource",b"SpineSprite",b"SpineAnimationState"):
                   assert cls in native,cls
               print("PASS genuine Spine class names in linked ARM64 native library, separate licenses")
+              for marker in (b"DIRECT_FD_READY",b"DIRECT_IO ",b"TEXTURE_DECODE ",b"DECOMP_FALLBACK_COUNT "):
+                  assert marker in native,marker
+              print("PASS linked native direct descriptor and sampled diagnostics")
               libs=[x for x in n if x.startswith('lib/') and x.endswith('.so')]
               assert any('libgodot_android.so' in x for x in libs)
               assert all(x.startswith('lib/arm64-v8a/') for x in libs)
@@ -228,7 +238,7 @@ jobs:
           sha256sum "$apk"
       - uses: actions/upload-artifact@v4
         with:
-          name: Yuri-Godot47-Spine43-Plugin-v0.2.74-beta-unsigned
+          name: Yuri-Godot47-Spine43-DirectPerf-v0.2.74-beta-unsigned
           path: godot47-plugin/build/outputs/apk/release/*-unsigned.apk
           if-no-files-found: error
           retention-days: 3
@@ -260,3 +270,19 @@ jobs:
         run: |
           set -euo pipefail
           bash tests/godot47-spine43-smoke.sh "$RUNNER_TEMP/godot/bin/godot.linuxbsd.template_release.x86_64" "$RUNNER_TEMP/spine-runtimes" "$RUNNER_TEMP/spine-render-fixture"
+
+  audio-pcm:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install virtual PCM sink and official exact desktop engine
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y pulseaudio pulseaudio-utils
+          curl -fL --retry 2 https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip -o "$RUNNER_TEMP/godot.zip"
+          echo "cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4  $RUNNER_TEMP/godot.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP/godot"
+      - name: Capture actual two-tone audio from packed resources across pause and resume
+        run: bash tests/godot47-audio-pcm-smoke.sh "$RUNNER_TEMP/godot/Godot_v4.7.2-stable_linux.x86_64" "$RUNNER_TEMP/audio-qa"

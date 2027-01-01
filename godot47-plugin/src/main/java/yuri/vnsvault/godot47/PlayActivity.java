@@ -75,6 +75,17 @@ public class PlayActivity extends FragmentActivity implements GodotHost {
   File nativeLog=NativePackLog.file(history==null?getFilesDir():history.dir);
   if(nativeLog.exists()&&!nativeLog.delete())throw new IOException("NATIVE_LOG_RESET_FAILED");
   Os.setenv("YURI_GODOT_PACK_DIAG",nativeLog.getAbsolutePath(),true);
+  // The native backend freezes these host-only values at setup; the original
+  // descriptor remains owned by directSession until native destruction.
+  if(directSession!=null){
+   Os.setenv("YURI_GODOT_DIRECT_ALIAS",p.alias.toString(),true);
+   Os.setenv("YURI_GODOT_DIRECT_FD",Integer.toString(directSession.nativeFd()),true);
+   Os.setenv("YURI_GODOT_DIRECT_SIZE",Long.toString(directSession.size()),true);
+  }else{
+   Os.unsetenv("YURI_GODOT_DIRECT_ALIAS");
+   Os.unsetenv("YURI_GODOT_DIRECT_FD");
+   Os.unsetenv("YURI_GODOT_DIRECT_SIZE");
+  }
   Os.setenv("YURI_GODOT_EXECUTABLE_HINT",p.mainPath(),true);
   Os.setenv("YURI_GODOT_USER_DIR",p.user.getAbsolutePath(),true);
   nativeLogActive=true;

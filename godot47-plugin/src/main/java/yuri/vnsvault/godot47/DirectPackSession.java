@@ -18,13 +18,14 @@ final class DirectPackSession implements Closeable {
  final Uri alias;
  final String name;
  private final DirectPackReader reader;
+ private final int originalFd;
  private final HandlerThread thread;
  private final Handler handler;
  private final long created=SystemClock.elapsedRealtime();
  private boolean opened,closed;
  private int handles;
- private DirectPackSession(Uri alias,String name,DirectPackReader reader){
-  this.alias=alias;this.name=name;this.reader=reader;
+ private DirectPackSession(Uri alias,String name,DirectPackReader reader,int originalFd){
+  this.alias=alias;this.name=name;this.reader=reader;this.originalFd=originalFd;
   thread=new HandlerThread("godot-exe-pread");thread.start();handler=new Handler(thread.getLooper());
  }
  static Uri newAlias(String name){return new Uri.Builder().scheme("content").authority(DirectPackProvider.AUTHORITY)
@@ -35,6 +36,7 @@ final class DirectPackSession implements Closeable {
    fd=context.getContentResolver().openFileDescriptor(input.sourceUri(),"r");
    if(fd==null)throw new IOException("DIRECT_SOURCE_UNAVAILABLE");
    long stat=fd.getStatSize();if(stat>=0&&stat!=input.wholeSize)throw new IOException("DIRECT_SOURCE_CHANGED");
+   final int ownedFd=fd.getFd();
    stream=new ParcelFileDescriptor.AutoCloseInputStream(fd);fd=null;
    reader=new DirectPackReader(stream.getChannel(),stream,input.wholeSize);stream=null;
    milestone.accept("DIRECT_DESCRIPTOR_READY");
@@ -42,7 +44,7 @@ final class DirectPackSession implements Closeable {
    if(!GodotPck.ENGINE47.equals(pack.engine)||pack.offset!=input.offset||pack.length!=input.length
       ||pack.length!=input.wholeSize-12-pack.offset)throw new IOException("DIRECT_PACK_CHANGED");
    milestone.accept("DIRECT_PACK_VALIDATED");
-   session=new DirectPackSession(alias,input.name,reader);reader=null;
+   session=new DirectPackSession(alias,input.name,reader,ownedFd);reader=null;
    synchronized(DirectPackSession.class){if(current!=null&&!current.closed)throw new IOException("DIRECT_SESSION_ACTIVE");current=session;}
    // Verify a seekable local proxy exists before starting the engine. No duplicate/game copy.
    milestone.accept("DIRECT_PROXY_OPEN");
@@ -67,6 +69,7 @@ final class DirectPackSession implements Closeable {
   return s;
  }
  private synchronized boolean live(){return !closed&&(opened||SystemClock.elapsedRealtime()-created<=LAUNCH_LEASE_MS);}
+ synchronized int nativeFd()throws IOException{if(!live()||reader.isClosed())throw new IOException("DIRECT_LEASE_CLOSED");return originalFd;}
  synchronized long size()throws IOException{if(!live())throw new IOException("DIRECT_LEASE_CLOSED");return reader.size();}
  ParcelFileDescriptor proxy(Context context)throws IOException{
   synchronized(this){if(!live()||handles>=512)throw new IOException("DIRECT_LEASE_CLOSED_OR_LIMIT");opened=true;handles++;}

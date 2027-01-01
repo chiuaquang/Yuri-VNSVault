@@ -51,4 +51,19 @@ public class LaunchHistoryTest {
    assertTrue(LaunchHistory.snapshot(root,id,(pid,start)->new LaunchHistory.Exit(false,"NATIVE_CRASH",5,11,1500)).contains("ANDROID_EXIT NATIVE_CRASH reason=5 status=11"));
   }finally{remove(root);}
  }
+ @Test public void directPerformanceDiagnosticsAreNumericAndPathFree()throws Exception{
+  File root=Files.createTempDirectory("performance-history").toFile();String id=UUID.randomUUID().toString();
+  try{
+   LaunchHistory.ExitLookup exit=(pid,start)->LaunchHistory.Exit.unknown();
+   LaunchHistory h=LaunchHistory.begin(root,id,101,1000,37,true,exit);
+   Files.write(NativePackLog.file(h.dir).toPath(),("DIRECT_FD_READY\nDIRECT_IO 50 8192 12345678 500 12500000 40\nTEXTURE_DECODE 16 23456789 120\nDECOMP_FALLBACK_COUNT 64\nDIRECT_IO 1 2 /private/path 4 5 6\nTEXTURE_DECODE 1 2 secret\nRESOURCE_FAILED ctex aabbccddeeff0011 12\n").getBytes(StandardCharsets.UTF_8));
+   String previous=LaunchHistory.snapshot(root,id,exit);
+   assertTrue(previous.contains("DIRECT_FD_READY"));
+   assertTrue(previous.contains("DIRECT_IO 50 8192 12345678 500 12500000 40"));
+   assertTrue(previous.contains("TEXTURE_DECODE 16 23456789 120"));
+   assertTrue(previous.contains("DECOMP_FALLBACK_COUNT 64"));
+   assertTrue(previous.contains("RESOURCE_FAILED ctex aabbccddeeff0011 12"));
+   assertFalse(previous.contains("private/path"));assertFalse(previous.contains("secret"));
+  }finally{remove(root);}
+ }
 }
