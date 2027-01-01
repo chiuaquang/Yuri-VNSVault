@@ -1,7 +1,7 @@
-name: Verify Godot 4.7.2 network diagnostic budget companion
+name: Verify Godot 4.7.2 Internet runtime controls and actual FPS
 on:
   push:
-    branches: [candidate/v0.2.74-godot47-net-diagnostic-v6]
+    branches: [candidate/v0.2.74-godot47-net-controls-v7]
   workflow_dispatch:
 permissions:
   contents: read
@@ -138,6 +138,7 @@ jobs:
           test "$(git -C "$RUNNER_TEMP/godot" rev-parse HEAD)" = ed1daf0bf001b61586d9930840f2f1394092c079
           python3 tools/prepare-godot47-runtime.py "$RUNNER_TEMP/godot" "$PWD/build/godot47-notices/godot47"
           python3 tools/prepare-godot47-direct-pread.py "$RUNNER_TEMP/godot"
+          python3 tools/prepare-godot-runtime-controls.py "$RUNNER_TEMP/godot" ed1daf0bf001b61586d9930840f2f1394092c079 4
           echo "Yuri direct original read-only descriptor positional reads, bounded cache, and sampled actual CPU texture timing; no original file copy or rendering changes." >> "$PWD/build/godot47-notices/godot47/YURI-NOTICE.txt"
           # Exact archive specified by upstream misc/scripts/install_swappy_android.py.
           curl -fL --retry 2 --max-time 180 https://github.com/godotengine/godot-swappy/releases/download/from-source-2025-01-31/godot-swappy.zip -o "$RUNNER_TEMP/swappy.zip"
@@ -166,7 +167,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/godot-aar
-          key: godot-4.7.2-ed1daf0-spine43-a58210a5-direct-net-diagnostic-v6-ndk29-arm64-production-swappy-vulkan-gles-no-lto-${{ hashFiles('tools/prepare-godot47-runtime.py','tools/prepare-godot47-spine43.sh','tools/prepare-godot47-direct-pread.py','tools/godot/**') }}
+          key: godot-4.7.2-ed1daf0-spine43-a58210a5-direct-net-controls-v7-ndk29-arm64-production-swappy-vulkan-gles-no-lto-${{ hashFiles('tools/prepare-godot47-runtime.py','tools/prepare-godot47-spine43.sh','tools/prepare-godot47-direct-pread.py','tools/prepare-godot-runtime-controls.py','tools/godot/**') }}
       - name: Compile official Godot ARM64 release runtime with external pack support
         if: steps.godot-aar-cache.outputs.cache-hit != 'true'
         run: |
@@ -202,7 +203,7 @@ jobs:
           test -s "$apk"
           "$ANDROID_HOME/build-tools/36.1.0/aapt" dump badging "$apk" | tee "$RUNNER_TEMP/godot-badging"
           "$ANDROID_HOME/build-tools/36.1.0/aapt" dump permissions "$apk" | tee "$RUNNER_TEMP/godot-permissions"
-          grep -F "package: name='yuri.vnsvault.godot47net' versionCode='6' versionName='0.2.74'" "$RUNNER_TEMP/godot-badging"
+          grep -F "package: name='yuri.vnsvault.godot47net' versionCode='7' versionName='0.2.74'" "$RUNNER_TEMP/godot-badging"
           grep -F "native-code: 'arm64-v8a'" "$RUNNER_TEMP/godot-badging"
           grep -F "uses-permission: name='yuri.vnsvault.permission.GODOT_BRIDGE'" "$RUNNER_TEMP/godot-permissions"
           grep -F "uses-permission: name='android.permission.INTERNET'" "$RUNNER_TEMP/godot-permissions"
@@ -241,6 +242,8 @@ jobs:
               for marker in (b"DIRECT_FD_READY",b"DIRECT_IO ",b"TEXTURE_DECODE ",b"DECOMP_FALLBACK_COUNT "):
                   assert marker in native,marker
               print("PASS linked native direct descriptor and sampled diagnostics")
+              assert b"Java_yuri_vnsvault_shared_GodotRuntimeMetrics_framesDrawn" in native
+              print("PASS actual native engine frame counter JNI")
               libs=[x for x in n if x.startswith('lib/') and x.endswith('.so')]
               assert any('libgodot_android.so' in x for x in libs)
               assert all(x.startswith('lib/arm64-v8a/') for x in libs)
@@ -252,8 +255,24 @@ jobs:
           sha256sum "$apk"
       - uses: actions/upload-artifact@v4
         with:
-          name: Yuri-Godot47-Internet-Diag6-v0.2.74-beta-unsigned
+          name: Yuri-Godot47-Internet-Controls7-v0.2.74-beta-unsigned
           path: godot47-plugin/build/outputs/apk/release/*-unsigned.apk
           if-no-files-found: error
           retention-days: 3
 
+
+  runtime-controls:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+      - name: Install real X11 input/render fixture dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth xdotool libgl1-mesa-dri
+          curl -fL --retry 2 https://github.com/godotengine/godot-builds/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip -o "$RUNNER_TEMP/godot.zip"
+          echo "cadd3204e728a35d3f13adb7fd0d7902636b79f6b95c40c265eb73b6c35329e4  $RUNNER_TEMP/godot.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP/godot"
+      - name: Real keyboard press, simultaneous hold, release and engine-rendered frames
+        run: xvfb-run -a -s "-screen 0 800x600x24" bash tests/godot47-runtime-controls-smoke.sh "$RUNNER_TEMP/godot/Godot_v4.7.2-stable_linux.x86_64" "$RUNNER_TEMP/controls"
