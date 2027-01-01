@@ -12,7 +12,21 @@ import java.util.regex.*;
  * execution requires explicit approval of its digest and a verified compatible runtime; its bytes are never bundled. */
 public final class RenpyGameLoader {
  private RenpyGameLoader(){}
+ /** Set only on the signature-protected handoff after an explicit user launch. */
+ public static final String EXPLICIT_LAUNCH_EXTRA="EXPLICIT_REGISTERED_RENPY_LAUNCH_V1";
  private static final long MAX_LOADER=256*1024;
+ private static boolean validGameId(String id){
+  return id!=null&&id.matches("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
+ }
+ /** Compare the current library registration to the previously prepared
+  * launch request. Called only immediately before the signed handoff. */
+ public static boolean matchesRegisteredLaunch(String registeredId,File registeredRoot,String requestId,String requestPath){
+  if(!validGameId(registeredId)||!registeredId.equals(requestId)||registeredRoot==null||requestPath==null||requestPath.isEmpty())return false;
+  try{
+   File local=registeredRoot.getCanonicalFile();
+   return local.isDirectory()&&local.equals(new File(requestPath).getCanonicalFile());
+  }catch(IOException|SecurityException e){return false;}
+ }
  // Fingerprints of public loader.py from the actual packaged 8.3.4 and
  // 8.5.3 engine packs; no fingerprint or key from a game is embedded.
  private static final String STOCK_834="0741914f840d5b9c3f2b76d13a13866f1b9c08a50871c6e3e1125cdea62f9beb";
@@ -31,9 +45,16 @@ public final class RenpyGameLoader {
    * loader bytes. Runtime compatibility and the pinned stock loader are
    * still verified separately on every launch. */
   public String approvalToken(String gameId,String selected){
-   if(gameId==null||!gameId.matches("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")||
+   if(!validGameId(gameId)||
      !compatible(selected)||!sha256.matches("[0-9a-f]{64}"))return null;
    return "v2:"+gameId+":"+sha256;
+  }
+  /** Supported .g1t games execute their original Python loader as part of
+   * a deliberate game launch, not during recognition/import or background
+   * scans. The launch grant is never stored as per-game consent.
+   * installOriginal still checks the exact source digest and pinned stock. */
+  public boolean directLaunchApproval(String gameId,String selected,boolean explicitRegisteredLaunch){
+   return explicitRegisteredLaunch&&".g1t".equals(extension)&&approvalToken(gameId,selected)!=null;
   }
   public boolean approved(String gameId,String selected,String remembered){
    String token=approvalToken(gameId,selected);

@@ -72,6 +72,34 @@ public final class RenpyGameLoaderTest {
   check(RenpyGameLoader.archiveDiagnostics(root,".fixture").equals(Arrays.asList("Original archive 1 bytes=4294967328 tail-readable=true")),"64-bit archive size and end-of-file read above 4 GiB");
   Files.delete(archive.toPath());
   check(RenpyGameLoader.archiveDiagnostics(root,".fixture").isEmpty(),"Removed archive not reported as readable");
+  // A deliberate library launch authorizes only a matching supported .g1t
+  // candidate; no global setting or extension-only shortcut.
+  check(!c.directLaunchApproval(gameId,"8.5.3",true),"Other custom archive extensions cannot inherit the .g1t direct launch");
+  write(root,"renpy/vc_version.py","version = '8.3.4.24120703'");
+  String g1tLoader=LOADER.replace(".fixture",".g1t");
+  write(root,"renpy/loader.py",g1tLoader);write(root,"game/archive.g1t","synthetic archive metadata 12345678");
+  RenpyGameLoader.Candidate g1t=RenpyGameLoader.inspect(root);
+  check(g1t!=null&&".g1t".equals(g1t.extension)&&g1t.sha256.equals(sha(g1tLoader)),"Valid local .g1t loader candidate has exact digest");
+  check(RenpyGameLoader.matchesRegisteredLaunch(gameId,root,gameId,root.getPath()),"Prepared user launch still matches the registered game ID and local root");
+  check(!RenpyGameLoader.matchesRegisteredLaunch(gameId,root,otherId,root.getPath())&&!RenpyGameLoader.matchesRegisteredLaunch(gameId,root,gameId,privateRoot.getPath()),"Relinked or different registered game path cannot receive launch marker");
+  check(!RenpyGameLoader.matchesRegisteredLaunch("bad-id",root,"bad-id",root.getPath())&&!RenpyGameLoader.matchesRegisteredLaunch(gameId,root,gameId,null),"Malformed identity or missing launch path cannot receive marker");
+  check(!g1t.directLaunchApproval(gameId,"8.3.4",false)&&!g1t.approved(gameId,"8.3.4",null),"Missing deliberate library launch does not grant new consent");
+  check(g1t.directLaunchApproval(gameId,"8.3.4",true)&&g1t.directLaunchApproval(otherId,"8.3.4",true),"Explicit verified .g1t launch permits first launch and relaunch");
+  check(!g1t.directLaunchApproval(null,"8.3.4",true)&&!g1t.directLaunchApproval("invalid","8.3.4",true)&&!g1t.directLaunchApproval(gameId,"8.5.3",true),"Direct launch cannot authorize invalid identity or unsupported runtime");
+  check(!g1t.approved(gameId,"8.3.4",null)&&!g1t.directLaunchApproval(gameId,"8.3.4",false),"Direct launch does not become remembered approval for another request");
+  String manual=g1t.approvalToken(gameId,"8.3.4");
+  check(g1t.approved(gameId,"8.3.4",manual)&&!g1t.directLaunchApproval(gameId,"8.3.4",false),"Existing explicit per-game approval still works independently");
+  write(root,"renpy/loader.py",g1tLoader+"# Changed original loader bytes\n");
+  RenpyGameLoader.Candidate g1tChanged=RenpyGameLoader.inspect(root);
+  check(g1tChanged!=null&&!g1tChanged.approved(gameId,"8.3.4",manual)&&g1tChanged.directLaunchApproval(gameId,"8.3.4",true)&&!g1tChanged.directLaunchApproval(gameId,"8.3.4",false),"Changed loader requires current explicit launch or new manual approval");
+  write(privateRoot,"renpy/loader.py",STOCK);
+  reject(()->RenpyGameLoader.installOriginal(root,"8.3.4",g1t.sha256,privateRoot,sha(STOCK)),"Direct launch still rejects source digest changed before isolated install");
+  reject(()->RenpyGameLoader.installOriginal(root,"8.3.4",g1tChanged.sha256,privateRoot),"Direct launch still rejects unpinned stock");
+  RenpyGameLoader.installOriginal(root,"8.3.4",g1tChanged.sha256,privateRoot,sha(STOCK));
+  check(Files.readString(new File(privateRoot,"renpy/loader.py").toPath()).equals(g1tLoader+"# Changed original loader bytes\n"),"Current launch digest stages exact original source only in isolated runtime");
+  Files.delete(new File(root,"renpy/loader.py").toPath());check(RenpyGameLoader.inspect(root)==null,".g1t filename alone cannot grant automatic launch");
+  write(root,"renpy/loader.py",LOADER.replace(".fixture",".rpa"));write(root,"game/archive.rpa","synthetic normal archive metadata");
+  check(RenpyGameLoader.inspect(root)==null,"Standard Ren’Py .rpa remains on ordinary launch path");
   System.out.println("TOTAL CUSTOM RENPY LOADER PASS: "+count);
  }
 }

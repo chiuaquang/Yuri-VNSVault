@@ -1164,7 +1164,16 @@ public class MainActivity extends Activity {
   if(!g.root().isDirectory()){toast("Không tìm thấy thư mục game");return;}
   if(!RenpyNative.shared(g.root())){new AlertDialog.Builder(this).setTitle("Game đang ở bộ nhớ riêng").setMessage("Plugin native là ứng dụng riêng để tránh xung đột thư viện SDL. Hãy liên kết thư mục game đã giải nén trên bộ nhớ chung, hoặc sao chép một lần sang Download/Yuri VNSVault. Giữ nguyên ID và từ điển của game.").setNegativeButton("Hủy",null).setNeutralButton("Liên kết lại",(d,w)->{chosen=g;pick(RELOCATE);}).setPositiveButton("Sao chép sang Yuri VNSVault",(d,w)->exportRenpy(g)).show();return;}
   if(!DirectFolder.readable(g.root())){toast("Không đọc được thư mục game. Kiểm tra quyền hoặc thẻ SD.");return;}
-  Intent[] ready={null};task("Đang chuẩn bị Ren’Py",()->{ready[0]=RenpyNative.prepareLaunch(this,g);if(skipLive)ready[0].putExtra("DICTIONARY_ONLY",true);},()->{if(isFinishing()||isDestroyed())return;try{g.last=System.currentTimeMillis();save();returningFromGame=true;onsRunningId=g.id;onsStarted=System.currentTimeMillis();startActivity(ready[0]);}catch(Exception e){returningFromGame=false;onsRunningId=null;toast("Không mở được plugin: "+e.getMessage());}});
+  Intent[] ready={null};task("Đang chuẩn bị Ren’Py",()->{ready[0]=RenpyNative.prepareLaunch(this,g);if(skipLive)ready[0].putExtra("DICTIONARY_ONLY",true);},()->{if(isFinishing()||isDestroyed())return;try{
+   // Mark only the final action originating from Khởi chạy, after confirming
+   // that the library entry still points to the same local game.
+   Game registered=find(g.id);
+   if(registered==null||!"Ren'Py".equals(registered.engine)||
+     !yuri.vnsvault.shared.RenpyGameLoader.matchesRegisteredLaunch(registered.id,registered.root(),ready[0].getStringExtra("GAME_ID"),ready[0].getStringExtra("GAME_PATH"))||
+     !RenpyNative.shared(registered.root())||!DirectFolder.readable(registered.root()))throw new IOException("Thư mục game đã thay đổi. Hãy mở lại từ thư viện.");
+   ready[0].putExtra(yuri.vnsvault.shared.RenpyGameLoader.EXPLICIT_LAUNCH_EXTRA,true);
+   g.last=System.currentTimeMillis();save();returningFromGame=true;onsRunningId=g.id;onsStarted=System.currentTimeMillis();startActivity(ready[0]);
+  }catch(Exception e){returningFromGame=false;onsRunningId=null;toast("Không mở được plugin: "+e.getMessage());}});
  }
  void exportRenpy(Game g){
   if(!importAccess()){requestImportAccess("export",null,g);return;}
