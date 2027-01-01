@@ -1070,10 +1070,15 @@ public class MainActivity extends Activity {
  interface GodotSaveChoice{void selected(String pkg);}
  void chooseGodotSaveRuntime(Game g,GodotSaveChoice action){
   List<String> choices=GodotSaveBridge.choices(this,g);if(choices.isEmpty()){toast("Không tìm thấy plugin Godot.");return;}
-  GodotSaveChoice checked=pkg->{if(!GodotSaveBridge.ready(this,g,pkg)){new AlertDialog.Builder(this).setTitle(GodotSaveBridge.label(pkg)).setMessage("Plugin này chưa cài đặt hoặc chưa hỗ trợ ZIP save. Cần cập nhật plugin có đúng chữ ký Yuri. Không chuyển save sang plugin khác.").setPositiveButton("OK",null).show();return;}action.selected(pkg);};
+  GodotSaveChoice checked=pkg->{GodotSaveBridge.Readiness status=GodotSaveBridge.diagnose(this,g,pkg);if(!status.ready()){showGodotSaveReadiness(pkg,status);return;}action.selected(pkg);};
   if(choices.size()==1){checked.selected(choices.get(0));return;}
-  String[] labels=new String[choices.size()];String last=GodotNative.lastPackage(this,g);for(int k=0;k<labels.length;k++){String pkg=choices.get(k);labels[k]=GodotSaveBridge.label(pkg)+(pkg.equals(last)?" · phiên gần nhất":"")+(GodotSaveBridge.ready(this,g,pkg)?"":" · cần cập nhật");}
+  String[] labels=new String[choices.size()];String last=GodotNative.lastPackage(this,g);for(int k=0;k<labels.length;k++){String pkg=choices.get(k);GodotSaveBridge.Readiness status=GodotSaveBridge.diagnose(this,g,pkg);labels[k]=GodotSaveBridge.label(pkg)+(pkg.equals(last)?" · phiên gần nhất":"")+(status.ready()?"":status.versionCode>=0?" · code "+status.versionCode+" · chưa sẵn sàng":" · chưa sẵn sàng");}
   new AlertDialog.Builder(this).setTitle("Chọn kho save riêng").setItems(labels,(d,w)->checked.selected(choices.get(w))).setNegativeButton("Hủy",null).show();
+ }
+ void showGodotSaveReadiness(String pkg,GodotSaveBridge.Readiness status){
+  new AlertDialog.Builder(this).setTitle(GodotSaveBridge.label(pkg)).setMessage(status.help(pkg)).setNeutralButton("Sao chép mã lỗi",(d,w)->{
+   android.content.ClipboardManager clipboard=(android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE);if(clipboard!=null){clipboard.setPrimaryClip(ClipData.newPlainText("Godot save",status.diagnostic(pkg)));toast("Đã sao chép mã lỗi save");}
+  }).setPositiveButton("OK",null).show();
  }
  void startGodotSaveRestore(Game g){
   chooseGodotSaveRuntime(g,pkg->{
@@ -1087,7 +1092,7 @@ public class MainActivity extends Activity {
  void finishGodotSaveRestore(int code,Intent data){
   String id=getPreferences(0).getString("godot-restore-game",""),pkg=getPreferences(0).getString("godot-restore-package","");clearGodotSaveRestore();
   if(code!=RESULT_OK||data==null||data.getData()==null)return;
-  Game g=find(id);if(g==null||!godotGame(g)||!GodotSaveBridge.ready(this,g,pkg)){toast("Game hoặc plugin đã thay đổi; hãy chọn lại ZIP.");return;}
+  Game g=find(id);if(g==null||!godotGame(g)){toast("Game đã thay đổi; hãy chọn lại ZIP.");return;}GodotSaveBridge.Readiness status=GodotSaveBridge.diagnose(this,g,pkg);if(!status.ready()){showGodotSaveReadiness(pkg,status);return;}
   Uri uri=data.getData();
   new AlertDialog.Builder(this).setTitle("Khôi phục save Godot?").setMessage("Game: "+g.title+"\nKho riêng: "+GodotSaveBridge.label(pkg)+"\n\nTệp save cùng tên sẽ bị thay thế, các tệp khác được giữ nguyên. Hãy xuất save hiện tại trước. Không tự chuyển dữ liệu giữa plugin Offline và Internet. Hãy thoát hẳn game trước khi khôi phục.").setNegativeButton("Hủy",null).setPositiveButton("Khôi phục",(d,w)->{
    final GameSaveExport.Result[] restored={null};task("Đang kiểm tra và khôi phục save",()->restored[0]=GodotSaveBridge.restore(this,g,pkg,uri),()->toast("Đã khôi phục "+restored[0].files+" tệp save · "+GodotSaveBridge.label(pkg)));

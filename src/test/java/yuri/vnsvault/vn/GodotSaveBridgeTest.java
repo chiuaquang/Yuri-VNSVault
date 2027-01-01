@@ -15,10 +15,11 @@ import static org.junit.Assert.*;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk=34)
 public class GodotSaveBridgeTest {
- private static void install(Context c,String pkg,String authority,Signature signer,String permission)throws Exception{
-  PackageInfo info=new PackageInfo();info.packageName=pkg;info.versionName="0.2.74";info.versionCode=7;
+ private static void install(Context c,String pkg,String authority,Signature signer,String permission)throws Exception{install(c,pkg,authority,signer,permission,7,true,true);}
+ private static void install(Context c,String pkg,String authority,Signature signer,String permission,int version,boolean enabled,boolean exported)throws Exception{
+  PackageInfo info=new PackageInfo();info.packageName=pkg;info.versionName="0.2.74";info.versionCode=version;
   info.signatures=new Signature[]{signer};info.applicationInfo=new ApplicationInfo();info.applicationInfo.packageName=pkg;info.applicationInfo.enabled=true;
-  ProviderInfo provider=new ProviderInfo();provider.packageName=pkg;provider.name=pkg+".GodotSaveProvider";provider.authority=authority;provider.enabled=true;provider.exported=true;provider.applicationInfo=info.applicationInfo;provider.readPermission=permission;provider.writePermission=permission;info.providers=new ProviderInfo[]{provider};
+  if(authority!=null){ProviderInfo provider=new ProviderInfo();provider.packageName=pkg;provider.name=pkg+".GodotSaveProvider";provider.authority=authority;provider.enabled=enabled;provider.exported=exported;provider.applicationInfo=info.applicationInfo;provider.readPermission=permission;provider.writePermission=permission;info.providers=new ProviderInfo[]{provider};}
   Shadows.shadowOf(c.getPackageManager()).installPackage(info);
  }
  @Test public void exactSignedProviderAndSandboxAreRequired()throws Exception{
@@ -39,4 +40,27 @@ public class GodotSaveBridgeTest {
    assertFalse("A provider without signature permission must not be accepted",GodotSaveBridge.ready(c,game,GodotNative.PKG47));
   }finally{root.delete();}
  }
+ @Test public void oldPluginAndProviderErrorsAreDistinguishedBeforeAnySaveIO()throws Exception{
+  Context c=RuntimeEnvironment.getApplication();PackageManager pm=c.getPackageManager();Signature signer=new Signature("01112233");
+  PackageInfo main=pm.getPackageInfo(c.getPackageName(),PackageManager.GET_SIGNATURES);main.signatures=new Signature[]{signer};Shadows.shadowOf(pm).installPackage(main);
+  File root=Files.createTempDirectory("godot-save-readiness").toFile();
+  try{
+   String pkg=GodotNative.PKG;Game game=new Game("Fixture",Game.GODOT,root,"sample.pck");
+   assertEquals("NOT_INSTALLED",GodotSaveBridge.diagnose(c,game,pkg).code);
+   install(c,pkg,null,signer,GodotNative.PERMISSION,6,true,true);
+   GodotSaveBridge.Readiness old=GodotSaveBridge.diagnose(c,game,pkg);assertEquals("UPDATE_REQUIRED",old.code);assertEquals(6,old.versionCode);assertTrue(old.help(pkg).contains("Không gỡ plugin cũ"));assertTrue(old.diagnostic(pkg).contains("code 6"));
+   install(c,pkg,pkg+".saves",new Signature("ffaa2211"),GodotNative.PERMISSION,7,true,true);
+   assertEquals("WRONG_SIGNATURE",GodotSaveBridge.diagnose(c,game,pkg).code);
+   install(c,pkg,pkg+".other",signer,GodotNative.PERMISSION,7,true,true);
+   assertEquals("PROVIDER_MISSING",GodotSaveBridge.diagnose(c,game,pkg).code);
+   install(c,pkg,pkg+".saves",signer,GodotNative.PERMISSION,7,true,false);
+   assertEquals("PROVIDER_DISABLED",GodotSaveBridge.diagnose(c,game,pkg).code);
+   install(c,pkg,pkg+".saves",signer,null,7,true,true);
+   assertEquals("PROVIDER_PERMISSION",GodotSaveBridge.diagnose(c,game,pkg).code);
+   install(c,pkg,pkg+".saves",signer,GodotNative.PERMISSION,7,true,true);
+   GodotSaveBridge.Readiness ready=GodotSaveBridge.diagnose(c,game,pkg);assertEquals("READY",ready.code);assertEquals(7,ready.versionCode);assertTrue(ready.ready());
+   assertEquals("INVALID_GAME",GodotSaveBridge.diagnose(c,game,GodotNative.PKG47).code);
+  }finally{root.delete();}
+ }
+
 }
