@@ -76,12 +76,20 @@ jobs:
           git clone --depth 1 --branch 4.6.3-stable https://github.com/godotengine/godot.git "$RUNNER_TEMP/godot"
           test "$(git -C "$RUNNER_TEMP/godot" rev-parse HEAD)" = 35e80b3a8822a9df9be390814b62f44c0a9c69e8
           python3 tools/prepare-godot-runtime.py "$RUNNER_TEMP/godot" "$PWD/build/godot-notices/godot"
+          # Exact archive specified by upstream misc/scripts/install_swappy_android.py.
+          curl -fL --retry 2 --max-time 180 https://github.com/godotengine/godot-swappy/releases/download/from-source-2025-01-31/godot-swappy.zip -o "$RUNNER_TEMP/swappy.zip"
+          echo "2dd05484de29a3040106658d6f95915778fd71abc3261130eada6090ed1c153d  $RUNNER_TEMP/swappy.zip" | sha256sum -c -
+          swappy="$RUNNER_TEMP/godot/thirdparty/swappy-frame-pacing"
+          mkdir -p "$swappy/arm64-v8a"
+          unzip -p "$RUNNER_TEMP/swappy.zip" arm64-v8a/libswappy_static.a > "$swappy/arm64-v8a/libswappy_static.a"
+          echo "4e7a74ea57678b30f518537ef2e06bb144a7d15fe93774af18d4ed56c519e68d  $swappy/arm64-v8a/libswappy_static.a" | sha256sum -c -
+          cp "$swappy/LICENSE" "$PWD/build/godot-notices/godot/SWAPPY-LICENSE.txt"
       - name: Compile official Godot ARM64 release runtime with external pack support
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/godot"
           export ANDROID_SDK_ROOT="$ANDROID_HOME"
-          scons platform=android target=template_release arch=arm64 production=yes store_release=yes disable_path_overrides=no vulkan=no lto=none debug_symbols=no -j4
+          scons platform=android target=template_release arch=arm64 production=yes store_release=yes disable_path_overrides=no swappy=yes vulkan=no lto=none debug_symbols=no -j4
           cd platform/android/java
           bash gradlew --no-daemon --console=plain :lib:assembleTemplateRelease -x :lib:compileGodotNativeLibsTemplateReleaseArm64
           test -s lib/build/outputs/aar/godot-lib.template_release.aar
