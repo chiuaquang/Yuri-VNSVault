@@ -90,6 +90,11 @@ public class PlayActivityTest {
   assertTrue(host.diagnosticText().contains("ERROR NATIVE_SETUP IllegalStateException"));
   assertFalse(host.diagnosticText().contains("/secret/path/key"));assertFalse(host.diagnosticText().contains(pck.getAbsolutePath()));
   assertFalse(host.calls.contains("render"));assertNotNull(ShadowAlertDialog.getLatestAlertDialog());
+  File files=host.getFilesDir();
+  yuri.vnsvault.shared.GodotSessionStore.Record stored=yuri.vnsvault.shared.GodotSessionStore.last(files,id,null);
+  assertNotNull(stored);
+  String persisted=new String(yuri.vnsvault.shared.GodotSessionStore.report(files,id,stored,"4.6.3","EXIT UNKNOWN"),java.nio.charset.StandardCharsets.UTF_8);
+  assertTrue(persisted.contains("ERROR NATIVE_SETUP IllegalStateException"));assertFalse(persisted.contains("/secret/path/key"));assertFalse(persisted.contains(pck.getAbsolutePath()));
   assertArrayEquals(original,Files.readAllBytes(pck.toPath()));c.pause().stop().destroy();
  }
  @Test public void nativeDiagnosticFilterRedactsUntrustedLines()throws Exception{
@@ -97,11 +102,11 @@ public class PlayActivityTest {
   File log=NativePackLog.file(root);
   Files.write(log.toPath(),"PACK_MOUNT 100.pck absolute 1 50\nRESOURCE_FAILED ctex aabbccddeeff0011 12\nRESOURCE_PC_PORTABLE_FALLBACK res 1234567890abcdef 0\nPACK_SHORT_READ 100.pck 1000 12\nsecret /data/private/game/path\nRESOURCE_FAILED ctex /absolute/private 12\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
   String result=NativePackLog.read(root);
-  assertTrue(result.contains("PACK_MOUNT 100.pck absolute 1 50"));
-  assertTrue(result.contains("PACK_SHORT_READ 100.pck 1000 12"));
+  assertTrue(result.contains("PACK_MOUNT pack absolute 1 50"));
+  assertTrue(result.contains("PACK_SHORT_READ pack 1000 12"));
   assertTrue(result.contains("RESOURCE_FAILED ctex aabbccddeeff0011 12"));
   assertTrue(result.contains("RESOURCE_PC_PORTABLE_FALLBACK res 1234567890abcdef 0"));
-  assertFalse(result.contains("/data/private"));assertFalse(result.contains("/absolute/private"));
+  assertFalse(result.contains("100.pck"));assertFalse(result.contains("/data/private"));assertFalse(result.contains("/absolute/private"));
   assertTrue(log.delete());
  }
  @Test public void missingCacheNeverCreatesEngine(){

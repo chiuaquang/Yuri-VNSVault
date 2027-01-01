@@ -14,7 +14,7 @@ android {
   manifestPlaceholders = [godotLibraryVersion: '4.6.3.yuri-beta']
   ndk { abiFilters 'arm64-v8a' }
  }
- sourceSets { main { java.srcDirs += [file('../shared/src/main/java')]; java.include 'yuri/vnsvault/godot/**','yuri/vnsvault/shared/GodotPck.java' } }
+ sourceSets { main { java.srcDirs += [file('../shared/src/main/java')]; java.include 'yuri/vnsvault/godot/**','yuri/vnsvault/shared/GodotPck.java','yuri/vnsvault/shared/GodotSessionStore.java' } }
  // Explicitly compile only the standalone PCK validator, not the whole shared code tree.
  sourceSets.main.assets.srcDirs += [file('../build/godot-notices')]
  buildTypes { release { minifyEnabled false; signingConfig null } }
