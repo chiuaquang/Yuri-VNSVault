@@ -9,7 +9,7 @@ android {
   applicationId 'yuri.vnsvault.godot'
   minSdk 26
   targetSdk 36
-  versionCode 9
+  versionCode 10
   versionName '0.2.74'
   manifestPlaceholders = [godotLibraryVersion: '4.6.3.yuri-beta']
   ndk { abiFilters 'arm64-v8a' }

@@ -143,4 +143,13 @@ public class PlayActivityTest {
   assertTrue("Failed repair retains owned stage for cleanup",replacement.isDirectory());
  }
 
+ @Test public void copiedDiagnosticsShowOnlyNativeWriteCategories()throws Exception{
+  String id=UUID.randomUUID().toString();stage(id);
+  ActivityController<TestHost> c=Robolectric.buildActivity(TestHost.class,intent(id)).create();TestHost host=c.get();
+  File trace=GodotSaveTrace.begin(host.getFilesDir(),id);
+  Files.write(trace.toPath(),("WRITE USER_URI USERDATA SAVE 1\nWRITE ABSOLUTE PRIVATE_OTHER SAVE 1\nOPEN WINDOWS_PATH SHARED_OTHER SAVE 0\nWRITE USER_URI USERDATA SENSITIVE 1\n/secret/path/token\n").getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+  String diagnostic=host.diagnosticText();assertTrue(diagnostic.contains("USERDATA=2 PACK=0 PRIVATE_OTHER=1"));assertTrue(diagnostic.contains("FAILED=1 EXCLUDED=1"));assertFalse(diagnostic.contains("/secret/path/token"));
+  c.destroy();
+ }
+
 }

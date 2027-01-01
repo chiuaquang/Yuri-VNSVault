@@ -30,7 +30,7 @@ public final class GodotSaveProvider extends ContentProvider {
    }
    result.putInt("files",count.files);result.putLong("bytes",count.bytes);result.putString("scope",count.scope);result.putBoolean("ok",true);
   }catch(GodotSaveArchive.NoSaves e){
-   result.putString("error","NO_SAVES");result.putInt("scan_files",e.files);result.putInt("scan_groups",e.groups);result.putInt("scan_ignored",e.ignored);result.putInt("scan_previews",e.previews);result.putInt("scan_cache_candidates",e.cacheCandidates);result.putInt("scan_cache_roots",e.cacheRoots);result.putInt("scan_cache_groups",e.cacheGroups);result.putInt("scan_cache_files",e.cacheFiles);
+   result.putString("error","NO_SAVES");result.putInt("scan_files",e.files);result.putInt("scan_groups",e.groups);result.putInt("scan_ignored",e.ignored);result.putInt("scan_previews",e.previews);result.putInt("scan_cache_candidates",e.cacheCandidates);result.putInt("scan_cache_roots",e.cacheRoots);result.putInt("scan_cache_groups",e.cacheGroups);result.putInt("scan_cache_files",e.cacheFiles);GodotSaveTrace.counts(c.getFilesDir(),id,result);
   }catch(IOException|RuntimeException e){String msg=e.getMessage();result.putString("error",msg!=null&&msg.matches("[A-Z_]{1,40}")?msg:"STORAGE");}
   finally{if(stage!=null)stage.delete();}
   return result;

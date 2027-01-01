@@ -35,6 +35,7 @@ public class PlayActivity extends FragmentActivity implements GodotHost {
  private Engine engine;
  private static yuri.vnsvault.shared.GodotSaveArchive.Lease saveLease;
  private LaunchPlan plan;
+ private GodotNearbyWatcher nearbyWatcher;
  private FrameLayout content;
  private GodotRuntimeOverlay runtimeOverlay;
  private boolean mainLoopReady;
@@ -86,6 +87,9 @@ public class PlayActivity extends FragmentActivity implements GodotHost {
   Os.setenv("YURI_GODOT_PACK_DIAG",nativeLog.getAbsolutePath(),true);
   Os.setenv("YURI_GODOT_EXECUTABLE_HINT",p.main.getAbsolutePath(),true);
   Os.setenv("YURI_GODOT_USER_DIR",p.user.getAbsolutePath(),true);
+  Os.setenv("YURI_GODOT_PACK_DIR",p.packs.getAbsolutePath(),true);Os.setenv("YURI_GODOT_PRIVATE_FILES",getFilesDir().getCanonicalPath(),true);
+  try{Os.setenv("YURI_GODOT_SAVE_TRACE",GodotSaveTrace.begin(getFilesDir(),getIntent().getStringExtra("game_id")).getAbsolutePath(),true);}catch(Exception ignored){try{Os.unsetenv("YURI_GODOT_SAVE_TRACE");}catch(Exception ignoredAgain){}}
+  String mirrorToken=getIntent().getStringExtra("nearby_save_token");if(yuri.vnsvault.shared.GodotSaveArchive.validId(mirrorToken))try{nearbyWatcher=new GodotNearbyWatcher(this,getIntent().getStringExtra("game_id"),mirrorToken,p.user,p.packs);nearbyWatcher.start();}catch(RuntimeException ignored){nearbyWatcher=null;}
  }
  @Override public void onCreate(Bundle saved){
   // The native singleton cannot be recreated in an existing :game process.
@@ -117,7 +121,7 @@ public class PlayActivity extends FragmentActivity implements GodotHost {
  }
  @Override protected void onStart(){super.onStart();started=true;if(ready)runStage("START",()->engine.start(this));}
  @Override protected void onResume(){
-  super.onResume();resumed=true;
+  super.onResume();resumed=true;if(nearbyWatcher!=null)nearbyWatcher.active(true);
   if(ready){runStage("RESUME",()->engine.resume(this));updateOverlayActive();}
   else if(!attempted&&!failed){deadline=SystemClock.elapsedRealtime()+2500;handler.post(begin);}
  }
@@ -160,7 +164,7 @@ public class PlayActivity extends FragmentActivity implements GodotHost {
   new AlertDialog.Builder(this).setTitle("Thoát Godot?").setMessage("Dữ liệu lưu riêng của trò chơi sẽ được giữ. Hãy lưu trong game trước khi thoát.").setNeutralButton("Sao chép nhật ký",(d,w)->copyDiagnostics()).setNegativeButton("Tiếp tục",null).setPositiveButton("Thoát",(d,w)->exitGame()).show();
  }
  private void runStage(String code,Runnable call){if(!failed)try{checkpoint(code);call.run();}catch(Exception|LinkageError e){fail(e);}}
- @Override protected void onPause(){resumed=false;updateOverlayActive();handler.removeCallbacks(begin);if(ready&&!failed)runStage("PAUSE",()->engine.pause(this));super.onPause();}
+ @Override protected void onPause(){resumed=false;updateOverlayActive();handler.removeCallbacks(begin);if(ready&&!failed)runStage("PAUSE",()->engine.pause(this));if(nearbyWatcher!=null)nearbyWatcher.active(false);super.onPause();}
  @Override protected void onStop(){started=false;if(runtimeOverlay!=null)runtimeOverlay.setActive(false);if(ready&&!failed)runStage("STOP",()->engine.stop(this));super.onStop();}
  @Override public void onConfigurationChanged(Configuration config){super.onConfigurationChanged(config);if(ready&&!failed)runStage("CONFIGURATION",()->engine.configuration(config));}
  @Override protected void onActivityResult(int request,int result,Intent data){super.onActivityResult(request,result,data);if(ready&&!failed)runStage("ACTIVITY_RESULT",()->engine.result(request,result,data));}
@@ -186,7 +190,7 @@ public class PlayActivity extends FragmentActivity implements GodotHost {
   if(runtimeOverlay!=null){runtimeOverlay.close();runtimeOverlay=null;}
   handler.removeCallbacksAndMessages(null);checkpoint("DESTROY_BEGIN");
   if(ready&&engine!=null){try{engine.destroy(this);}catch(Exception|LinkageError e){record("DESTROY_FAILURE "+LaunchDiagnostics.type(e));}}
-  super.onDestroy();checkpoint("ACTIVITY_DESTROYED");checkpoint("HOST_TERMINATE_REQUEST");
+  if(nearbyWatcher!=null){nearbyWatcher.finish();nearbyWatcher=null;}super.onDestroy();checkpoint("ACTIVITY_DESTROYED");checkpoint("HOST_TERMINATE_REQUEST");
   // Even a destroyed non-finishing activity must not reuse an old native singleton.
   terminateGameProcess();
  }
@@ -199,7 +203,7 @@ public class PlayActivity extends FragmentActivity implements GodotHost {
   checkpoints.add(line);Log.i(TAG,line);
   if(session!=null)session.append(elapsed,code);
  }
- synchronized String diagnosticText(){return "Yuri Godot 4.6.3 Beta · Android API "+android.os.Build.VERSION.SDK_INT+"\n"+String.join("\n",checkpoints)+GodotSessionStore.nativeText(nativeLog);}
+ synchronized String diagnosticText(){return "Yuri Godot 4.6.3 Beta · Android API "+android.os.Build.VERSION.SDK_INT+"\n"+String.join("\n",checkpoints)+GodotSessionStore.nativeText(nativeLog)+GodotSaveTrace.summary(getFilesDir(),getIntent().getStringExtra("game_id"));}
  private void copyDiagnostics(){
   ClipboardManager clipboard=(ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE);
   if(clipboard!=null)clipboard.setPrimaryClip(ClipData.newPlainText("Godot",diagnosticText()));

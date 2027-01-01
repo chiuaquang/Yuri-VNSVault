@@ -93,6 +93,7 @@ public final class ImportActivity extends Activity {
    // Release only once all import/cache operations are complete, before :game acquires its lease.
    saveLease.close();saveLease=null;
    Intent play=new Intent(this,PlayActivity.class).putExtra("game_id",id).putExtra("fingerprint",finger).putExtra("main_pack",main);
+   String mirror=i.getStringExtra("nearby_save_token");if(yuri.vnsvault.shared.GodotSaveArchive.validId(mirror))play.putExtra("nearby_save_token",mirror);
    runOnUiThread(()->{if(cancelled||isFinishing()){finish();return;}startActivity(play);finish();});
   }catch(Exception e){
    if(stage!=null)cleanup(stage);

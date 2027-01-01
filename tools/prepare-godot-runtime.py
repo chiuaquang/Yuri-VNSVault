@@ -49,23 +49,54 @@ p.write_text(s)
 # return count and advances as if all bytes were read. Preserve actual bytes/EOF.
 # The helper is also compiled against forced partial-read fixtures in CI.
 helper_dir=pathlib.Path(__file__).resolve().parent/"godot"
-for name in ("yuri_read_full.h","yuri_pack_diagnostics.h","yuri_portable_pc.h"):
+for name in ("yuri_read_full.h","yuri_pack_diagnostics.h","yuri_portable_pc.h","yuri_save_trace.h"):
     shutil.copyfile(helper_dir/name,root/"platform/android"/name)
 
-def patch_exact(path, changes, include_diag=False, include_full=False):
+def patch_exact(path, changes, include_diag=False, include_full=False, include_trace=False):
     f=root/path
     content=f.read_text()
-    if include_diag or include_full:
+    if include_diag or include_full or include_trace:
         pos=content.index("#include")
         headers=""
         if include_diag: headers+='#include "platform/android/yuri_pack_diagnostics.h"\n'
         if include_full: headers+='#include "platform/android/yuri_read_full.h"\n'
+        if include_trace: headers+='#include "platform/android/yuri_save_trace.h"\n'
         content=content[:pos]+headers+content[pos:]
     for old,new in changes:
         assert content.count(old)==1,(str(path),old[:100])
         content=content.replace(old,new)
     f.write_text(content)
 
+
+# Native save write path observations. Fixed enum samples only; no game paths or
+# contents are logged. Successful writes are distinct from open failures.
+patch_exact("core/io/file_access.cpp", [
+    ("\tError err = ret->open_internal(p_path, p_mode_flags & ~SKIP_PACK);",
+     """\tError err = ret->open_internal(p_path, p_mode_flags & ~SKIP_PACK);
+\tif (p_mode_flags & WRITE) {
+\t\tconst CharString requested = p_path.utf8();
+\t\tconst CharString resolved = (err == OK ? ret->get_path_absolute() : ret->fix_path(p_path)).utf8();
+\t\tYuriSaveTrace::record("OPEN", requested.get_data(), resolved.get_data(), err == OK);
+\t}"""),
+], include_trace=True)
+patch_exact("drivers/unix/file_access_unix.cpp", [
+    ("\tbool res = fwrite(p_src, 1, p_length, f) == p_length;\n\tcheck_errors(true);\n\treturn res;",
+     """\tbool res = fwrite(p_src, 1, p_length, f) == p_length;
+\tcheck_errors(true);
+\tif (p_length > 0) {
+\t\tconst CharString requested = path_src.utf8(), resolved = path.utf8();
+\t\tYuriSaveTrace::record("WRITE", requested.get_data(), resolved.get_data(), res);
+\t}
+\treturn res;"""),
+], include_trace=True)
+patch_exact("platform/android/file_access_filesystem_jandroid.cpp", [
+    ("\t\tbool ok = env->CallBooleanMethod(file_access_handler, _file_write, id, j_buffer);\n\t\tenv->DeleteLocalRef(j_buffer);\n\t\treturn ok;",
+     """\t\tbool ok = env->CallBooleanMethod(file_access_handler, _file_write, id, j_buffer);
+\t\tenv->DeleteLocalRef(j_buffer);
+\t\tconst CharString requested = path_src.utf8(), resolved = absolute_path.utf8();
+\t\tYuriSaveTrace::record("WRITE", requested.get_data(), resolved.get_data(), ok);
+\t\treturn ok;"""),
+], include_trace=True)
 patch_exact("core/io/file_access_pack.cpp",[
     ("""			return OK;
 		}

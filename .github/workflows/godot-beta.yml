@@ -27,6 +27,14 @@ jobs:
           mkdir -p "$RUNNER_TEMP/godot-save-test"
           javac -encoding UTF-8 -d "$RUNNER_TEMP/godot-save-test" shared/src/main/java/yuri/vnsvault/shared/GodotSaveArchive.java tests/GodotSaveArchiveTest.java
           java -cp "$RUNNER_TEMP/godot-save-test" GodotSaveArchiveTest
+      - name: Test native save path categories and nearby mirror
+        run: |
+          set -euo pipefail
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -Itools/godot tests/godot-save-trace-test.cpp -o "$RUNNER_TEMP/godot-save-trace-test"
+          "$RUNNER_TEMP/godot-save-trace-test"
+          mkdir -p "$RUNNER_TEMP/godot-mirror-test"
+          javac -encoding UTF-8 -d "$RUNNER_TEMP/godot-mirror-test" shared/src/main/java/yuri/vnsvault/shared/GodotSaveArchive.java shared/src/main/java/yuri/vnsvault/shared/GodotNearbyMirror.java tests/GodotNearbyMirrorTest.java
+          java -cp "$RUNNER_TEMP/godot-mirror-test" GodotNearbyMirrorTest
       - name: Test bounded metadata validator
         run: |
           set -euo pipefail
@@ -52,6 +60,8 @@ jobs:
           bash tests/godot-benign-pack-smoke.sh "$RUNNER_TEMP/godot/Godot_v4.6.3-stable_linux.x86_64" "$RUNNER_TEMP/benign"
           java -cp "$RUNNER_TEMP/pck-test" yuri.vnsvault.vn.GodotPckTest "$RUNNER_TEMP/benign/runtime"
           bash tests/godot-portable-pc-smoke.sh "$RUNNER_TEMP/godot/Godot_v4.6.3-stable_linux.x86_64" "$RUNNER_TEMP/portable-pc"
+          bash tests/godot-save-origin-smoke.sh "$RUNNER_TEMP/godot/Godot_v4.6.3-stable_linux.x86_64" "$RUNNER_TEMP/save-origin"
+          java -cp "$RUNNER_TEMP/godot-mirror-test" GodotNearbyMirrorTest "$RUNNER_TEMP/save-origin/files" 01234567-89ab-cdef-0123-456789abcdef
   android-plugin:
     runs-on: ubuntu-latest
     timeout-minutes: 120
@@ -161,7 +171,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/godot-aar
-          key: godot-4.6.3-35e80b3-controls-v7-ndk29-arm64-production-swappy-vulkan-gles-no-lto-${{ hashFiles('tools/prepare-godot-runtime.py', 'tools/godot/**', 'tools/prepare-godot-runtime-controls.py') }}
+          key: godot-4.6.3-35e80b3-controls-v7-save-trace-v10-ndk29-arm64-production-swappy-vulkan-gles-no-lto-${{ hashFiles('tools/prepare-godot-runtime.py', 'tools/godot/**', 'tools/prepare-godot-runtime-controls.py') }}
       - name: Compile official Godot ARM64 release runtime with external pack support
         if: steps.godot-aar-cache.outputs.cache-hit != 'true'
         run: |
@@ -197,7 +207,7 @@ jobs:
           test -s "$apk"
           "$ANDROID_HOME/build-tools/36.1.0/aapt" dump badging "$apk" | tee "$RUNNER_TEMP/godot-badging"
           "$ANDROID_HOME/build-tools/36.1.0/aapt" dump permissions "$apk" | tee "$RUNNER_TEMP/godot-permissions"
-          grep -F "package: name='yuri.vnsvault.godot' versionCode='9' versionName='0.2.74'" "$RUNNER_TEMP/godot-badging"
+          grep -F "package: name='yuri.vnsvault.godot' versionCode='10' versionName='0.2.74'" "$RUNNER_TEMP/godot-badging"
           grep -F "native-code: 'arm64-v8a'" "$RUNNER_TEMP/godot-badging"
           if grep -E 'android.permission.(INTERNET|ACCESS_NETWORK_STATE|MANAGE_EXTERNAL_STORAGE|READ_EXTERNAL_STORAGE|WRITE_EXTERNAL_STORAGE)' "$RUNNER_TEMP/godot-permissions"; then exit 1; fi
           python3 - "$apk" <<'PY'
@@ -231,7 +241,7 @@ jobs:
           sha256sum "$apk"
       - uses: actions/upload-artifact@v4
         with:
-          name: Yuri-Godot46-Combined9-v0.2.74-beta-unsigned
+          name: Yuri-Godot46-Combined10-v0.2.74-beta-unsigned
           path: godot-plugin/build/outputs/apk/release/*-unsigned.apk
           if-no-files-found: error
           retention-days: 7
