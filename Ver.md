@@ -1,4 +1,5 @@
 # v0.2.74 · Ren’Py Auto và bản vá dùng ngoài Yuri (kiểm thử)
+- Nhánh thử nghiệm Godot 4.6.3 (Beta): nhận PCK v3 nhiều gói, plugin ARM64 riêng không quyền mạng/bộ nhớ chung; sao chép PCK đã kiểm tra vào vùng riêng, không chạy EXE. Chưa xác nhận gameplay Android; chưa phát hành, chưa hỗ trợ dịch/Trainer Godot.
 - Auto → Việt: ngoài hội thoại gốc, nhận các khóa old do chính bảng bản địa hóa Ren’Py đánh dấu (không lấy new tiếng Anh/Trung hay code). Trích lại catalog Ren’Py, giữ nguyên từ điển đã lưu. RoomForRent: 3.790 → 5.459 mục, phục hồi 1.669 khóa hợp lệ, gồm tên/nhãn nhân vật, giao diện và các chữ tiếng Hàn/Anh.
 - Auto ML Kit phân biệt nhãn tiếng Anh ngắn với ngữ cảnh tiếng Hàn/Nhật, nhận một âm tiết Hangul, không gửi chữ Latin sang model khác hệ chữ vì câu trước đó. Từ chưa dịch có thể kiểm tra và thử lại mà không xóa bản dịch đã hiệu đính.
 - Dịch trực tiếp Ren’Py nhận cả TEXT đã token hóa ở các screen/namebox, giữ nguyên tag, hình ảnh, bố cục và token gốc.
