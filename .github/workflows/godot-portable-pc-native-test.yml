@@ -36,7 +36,7 @@ jobs:
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/godot"
-          scons platform=linuxbsd target=template_release arch=x86_64 production=yes disable_path_overrides=no vulkan=no opengl3=yes x11=no wayland=no alsa=no pulseaudio=no dbus=no fontconfig=no lto=none debug_symbols=no -j4
+          scons platform=linuxbsd target=template_release arch=x86_64 production=yes disable_path_overrides=no vulkan=no opengl3=yes x11=no wayland=no alsa=no pulseaudio=no dbus=no fontconfig=no module_raycast_enabled=no lto=none debug_symbols=no -j4
           patched=$(find bin -maxdepth 1 -type f -name 'godot.linuxbsd.template_release.*' -perm -111 -print -quit)
           test -s "$patched"
           echo "YURI_PATCHED_LINUX=$PWD/$patched" >> "$GITHUB_ENV"
