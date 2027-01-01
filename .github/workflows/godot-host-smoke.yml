@@ -1,0 +1,42 @@
+name: Verify Godot 4 Activity host smoke
+on:
+  push:
+    branches: [candidate/v0.2.74-godot-resources-host-test]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  android-host-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Run real Activity entry and mocked engine lifecycle tests
+        run: |
+          set -euo pipefail
+          sdk="$RUNNER_TEMP/android-sdk"
+          mkdir -p "$sdk/platforms" "$sdk/build-tools" "$RUNNER_TEMP/buildtools"
+          curl -fL --retry 2 --max-time 300 https://dl.google.com/android/repository/platform-36_r02.zip -o "$RUNNER_TEMP/platform36.zip"
+          curl -fL --retry 2 --max-time 300 https://dl.google.com/android/repository/build-tools_r36.1_linux.zip -o "$RUNNER_TEMP/buildtools36.zip"
+          echo "2c1a80dd4d9f7d0e6dd336ec603d9b5c55a6f576  $RUNNER_TEMP/platform36.zip" | sha1sum -c -
+          echo "936a0d6bd5ae3e2118a7567dddbc95ff67ed46e9  $RUNNER_TEMP/buildtools36.zip" | sha1sum -c -
+          unzip -q "$RUNNER_TEMP/platform36.zip" -d "$sdk/platforms"
+          unzip -q "$RUNNER_TEMP/buildtools36.zip" -d "$RUNNER_TEMP/buildtools"
+          tools=$(find "$RUNNER_TEMP/buildtools" -maxdepth 2 -name aapt2 -print -quit)
+          test -n "$tools"
+          mv "$(dirname "$tools")" "$sdk/build-tools/36.1.0"
+          export ANDROID_HOME="$sdk" ANDROID_SDK_ROOT="$sdk"
+          # Official, unmodified AAR for Java API compatibility only. No JNI is executed by Robolectric.
+          # Native build below uses the pinned and patched ARM64 upstream source, not this AAR.
+          curl -fL --retry 2 --max-time 300 https://repo.maven.apache.org/maven2/org/godotengine/godot/4.6.3.stable/godot-4.6.3.stable.aar -o "$RUNNER_TEMP/godot-test.aar"
+          echo "9589a935fa0d21b829adc9fd946b22af4d42577676410e4c2faa9a89d1914ef6  $RUNNER_TEMP/godot-test.aar" | sha256sum -c -
+          export YURI_GODOT_AAR="$RUNNER_TEMP/godot-test.aar"
+          git clone --depth 1 --branch 4.6.3-stable --filter=blob:none --sparse https://github.com/godotengine/godot.git "$RUNNER_TEMP/godot"
+          git -C "$RUNNER_TEMP/godot" sparse-checkout set platform/android/java/gradle
+          test "$(git -C "$RUNNER_TEMP/godot" rev-parse HEAD)" = 35e80b3a8822a9df9be390814b62f44c0a9c69e8
+          git -C "$RUNNER_TEMP/godot" show HEAD:platform/android/java/gradlew > "$RUNNER_TEMP/godot/platform/android/java/gradlew"
+          bash "$RUNNER_TEMP/godot/platform/android/java/gradlew" -p "$PWD/godot-plugin" --no-daemon --console=plain -Pandroid.useAndroidX=true testReleaseUnitTest
