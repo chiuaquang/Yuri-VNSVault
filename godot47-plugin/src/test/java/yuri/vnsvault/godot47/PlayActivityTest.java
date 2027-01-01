@@ -76,7 +76,8 @@ public class PlayActivityTest {
   assertTrue(host.diagnosticText().contains("MAIN_LOOP_STARTED"));
   host.getOnBackPressedDispatcher().onBackPressed();
   AlertDialog back=ShadowAlertDialog.getLatestAlertDialog();assertNotNull(back);
-  back.getButton(AlertDialog.BUTTON_NEUTRAL).performClick();settle();
+  assertNotNull(back.getListView());
+  back.getListView().performItemClick(back.getListView().getAdapter().getView(4,null,back.getListView()),4,4);settle();
   android.content.ClipboardManager clipboard=(android.content.ClipboardManager)host.getSystemService(android.content.Context.CLIPBOARD_SERVICE);
   assertNotNull(clipboard.getPrimaryClip());
   assertTrue(clipboard.getPrimaryClip().getItemAt(0).getText().toString().contains("MAIN_LOOP_STARTED"));
