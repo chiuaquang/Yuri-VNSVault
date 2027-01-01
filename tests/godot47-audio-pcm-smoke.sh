@@ -68,16 +68,19 @@ func _run():
     if not a.stream or not b.stream:
         quit(7)
         return
+    # Allow real PulseAudio stream and null-sink monitor to finish startup.
+    await create_timer(2.5, true).timeout
+    print("AUDIO_PREROLL_DONE")
     a.play()
     b.play()
     print("AUDIO_PLAY")
-    await create_timer(1.3, true).timeout
+    await create_timer(1.6, true).timeout
     paused = true
     print("AUDIO_PAUSE")
-    await create_timer(1.3, true).timeout
+    await create_timer(1.6, true).timeout
     paused = false
     print("AUDIO_RESUME")
-    await create_timer(1.3, true).timeout
+    await create_timer(1.6, true).timeout
     print("AUDIO_DONE")
     a.stop()
     b.stop()
@@ -117,6 +120,7 @@ try:
 finally:
  rec.terminate();rec.wait(timeout=5);t.join(timeout=5)
 assert len(markers)==4,markers
+assert markers["AUDIO_PLAY"]>=22050,("monitor not warmed up",markers)
 print("PCM_CAPTURE_FRAMES",len(pcm)//4,"MARKER_FRAMES",markers)
 samples=array.array("h");samples.frombytes(bytes(pcm[:len(pcm)//4*4]))
 if sys.byteorder!="little":samples.byteswap()
