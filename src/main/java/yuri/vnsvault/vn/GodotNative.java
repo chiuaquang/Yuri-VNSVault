@@ -8,10 +8,46 @@ import java.security.MessageDigest;
 import java.nio.charset.StandardCharsets;
 import yuri.vnsvault.shared.GodotPck;
 
-/** Secure, short-lived read-only transfer to a separate, no-network Godot UID. */
+/** Secure, short-lived read-only transfer to a separate Godot UID (offline by default). */
 final class GodotNative {
- static final String PKG="yuri.vnsvault.godot", PKG3="yuri.vnsvault.godot3",PKG47="yuri.vnsvault.godot47";
+ static final String PKG="yuri.vnsvault.godot", PKG3="yuri.vnsvault.godot3",PKG47="yuri.vnsvault.godot47",PKG47NET="yuri.vnsvault.godot47net";
  static String packageFor(String engine){return Game.GODOT3.equals(engine)?PKG3:Game.GODOT.equals(engine)?PKG:Game.GODOT47.equals(engine)?PKG47:null;}
+ private static final String MODE_PREFS="godot-network-mode", LAST_PREFS="godot-last-runtime";
+ static boolean supportsNetwork(Game g){return g!=null&&Game.GODOT47.equals(g.engine);}
+ static boolean networkEnabled(Context c,Game g){
+  String key=networkIdentity(g);return key!=null&&key.equals(c.getSharedPreferences(MODE_PREFS,0).getString(g.id,null));
+ }
+ /** Re-consent if the original selected EXE/main PCK moves or is replaced. */
+ private static String networkIdentity(Game g){
+  if(!supportsNetwork(g)||!validId(g.id)||g.entry==null||g.entry.isEmpty())return null;
+  try{
+   File root=g.root().getCanonicalFile(),file=new File(root,g.entry).getCanonicalFile();
+   if(!root.equals(file.getParentFile())||!file.isFile())return null;
+   MessageDigest d=MessageDigest.getInstance("SHA-256");
+   byte[] bytes=d.digest((file.getCanonicalPath()+"\n"+file.length()+":"+file.lastModified()).getBytes(StandardCharsets.UTF_8));
+   StringBuilder out=new StringBuilder();for(byte b:bytes)out.append(String.format(Locale.ROOT,"%02x",b&255));return out.toString();
+  }catch(Exception invalid){return null;}
+ }
+ static void setNetworkEnabled(Context c,Game g,boolean enabled){
+  if(!supportsNetwork(g)||!validId(g.id))throw new IllegalArgumentException("Invalid Godot game");
+  SharedPreferences.Editor e=c.getSharedPreferences(MODE_PREFS,0).edit();
+  String key=networkIdentity(g);if(enabled&&key==null)throw new IllegalArgumentException("Không đọc được game gốc");
+  if(enabled)e.putString(g.id,key);else e.remove(g.id);e.apply();
+ }
+ static String packageFor(Context c,Game g){return networkEnabled(c,g)?PKG47NET:packageFor(g.engine);}
+ private static boolean validId(String id){try{return UUID.fromString(id).toString().equals(id);}catch(IllegalArgumentException|NullPointerException invalid){return false;}}
+ static String importActivity(String pkg){return (PKG47NET.equals(pkg)?PKG47:pkg)+".ImportActivity";}
+ static String lastPackage(Context c,Game g){
+  if(supportsNetwork(g)&&validId(g.id)){
+   String pkg=c.getSharedPreferences(LAST_PREFS,0).getString(g.id,null);
+   if(PKG47.equals(pkg)||PKG47NET.equals(pkg))return pkg;
+  }
+  return packageFor(c,g);
+ }
+ static void markLaunched(Context c,Game g,String pkg){
+  if(supportsNetwork(g)&&validId(g.id)&&(PKG47.equals(pkg)||PKG47NET.equals(pkg)))
+   c.getSharedPreferences(LAST_PREFS,0).edit().putString(g.id,pkg).apply();
+ }
  static final String PERMISSION="yuri.vnsvault.permission.GODOT_BRIDGE";
  static final String AUTHORITY="yuri.vnsvault.godot.packs";
  static final long LEASE_MS=2*60*60*1000L;
@@ -45,22 +81,25 @@ final class GodotNative {
  }
  static boolean installed(Context c){return installed(c,Game.GODOT);}
  static boolean installed(Context c,String engine){
-  String pkg=packageFor(engine);if(pkg==null)return false;
+  return installedPackage(c,packageFor(engine));
+ }
+ private static boolean installedPackage(Context c,String pkg){
+  if(pkg==null)return false;
   try{
    PackageManager pm=c.getPackageManager();
    if(pm.checkSignatures(c.getPackageName(),pkg)!=PackageManager.SIGNATURE_MATCH)return false;
-   return "0.2.74".equals(pm.getPackageInfo(pkg,0).versionName)&&pm.resolveActivity(new Intent().setClassName(pkg,pkg+".ImportActivity"),0)!=null;
+   return "0.2.74".equals(pm.getPackageInfo(pkg,0).versionName)&&pm.resolveActivity(new Intent().setClassName(pkg,importActivity(pkg)),0)!=null;
   }catch(Exception e){return false;}
  }
  static boolean installed(Context c,Game g){
-  if(!installed(c,g.engine))return false;
+  String pkg=packageFor(c,g);if(!installedPackage(c,pkg))return false;
   if(!g.embeddedExe())return true;
   // Only the updated Godot 4.7.2 companion implements direct held-FD EXE mounting.
   if(!Game.GODOT47.equals(g.engine))return false;
-  try{return c.getPackageManager().getPackageInfo(PKG47,0).versionCode>=2;}catch(Exception e){return false;}
+  try{return c.getPackageManager().getPackageInfo(pkg,0).versionCode>=2;}catch(Exception e){return false;}
  }
  static Intent prepare(Context c,Game g)throws Exception{
-  String pkg=packageFor(g.engine);if(pkg==null||!installed(c,g))throw new IOException("Cần đúng Yuri Godot Plugin Beta hỗ trợ định dạng game");
+  String pkg=packageFor(c,g);if(pkg==null||!installed(c,g))throw new IOException("Cần đúng Yuri Godot Plugin Beta hỗ trợ định dạng game");
   UUID.fromString(g.id);
   if(g.embeddedExe())return prepareEmbedded(c,g,pkg);
   GodotPck.GamePack p=Game.GODOT3.equals(g.engine)?GodotPck.discover3(g.root()):Game.GODOT47.equals(g.engine)?GodotPck.discover47(g.root()):GodotPck.discover(g.root());if(p==null||!p.main.getName().equals(g.entry))throw new IOException("PCK chính đã đổi; nhập lại game");

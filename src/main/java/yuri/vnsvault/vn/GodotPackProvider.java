@@ -14,7 +14,7 @@ public final class GodotPackProvider extends ContentProvider {
   try{
    Context c=getContext();
    String caller=getCallingPackage();
-   if(c==null||!"r".equals(mode)||!(GodotNative.PKG.equals(caller)||GodotNative.PKG3.equals(caller)||GodotNative.PKG47.equals(caller))||c.getPackageManager().checkSignatures(c.getPackageName(),caller)!=PackageManager.SIGNATURE_MATCH)throw new SecurityException("Read-only Godot session");
+   if(c==null||!"r".equals(mode)||!(GodotNative.PKG.equals(caller)||GodotNative.PKG3.equals(caller)||GodotNative.PKG47.equals(caller)||GodotNative.PKG47NET.equals(caller))||c.getPackageManager().checkSignatures(c.getPackageName(),caller)!=PackageManager.SIGNATURE_MATCH)throw new SecurityException("Read-only Godot session");
    List<String> path=uri.getPathSegments();
    if(!GodotNative.AUTHORITY.equals(uri.getAuthority())||path.size()!=2||!path.get(1).matches("[0-9]{1,3}"))throw new SecurityException("Invalid pack handle");
    GodotNative.Session s=GodotNative.get(path.get(0));if(s==null)throw new IOException("Phiên sao chép đã hết hạn");if(!s.pkg.equals(caller))throw new SecurityException("Plugin không đúng phiên Godot");

@@ -31,7 +31,7 @@ final class GodotPreviousLog {
   return out.toString();
  }
  static String read(Context c,Game game)throws IOException{
-  String pkg=GodotNative.packageFor(game.engine);if(pkg==null)return "Game không dùng plugin Godot.";
+  String pkg=GodotNative.lastPackage(c,game);if(pkg==null)return "Game không dùng plugin Godot.";
   try{if(!UUID.fromString(game.id).toString().equals(game.id))throw new IllegalArgumentException();}catch(IllegalArgumentException invalid){throw new IOException("ID game không hợp lệ");}
   String authority=pkg+".lastlog";
   PackageManager pm=c.getPackageManager();ProviderInfo p=pm.resolveContentProvider(authority,0);

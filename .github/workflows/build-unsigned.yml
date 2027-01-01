@@ -1,7 +1,7 @@
 name: Verify Yuri v0.2.74 RenPy Auto and portable translation
 on:
   push:
-    branches: [candidate/v0.2.74-renpy-auto-portable, candidate/v0.2.74-godot-beta, candidate/v0.2.74-godot3-beta, candidate/v0.2.74-godot-embedded-pe, candidate/v0.2.74-godot-embedded-direct, candidate/v0.2.74-godot-perf-log]
+    branches: [candidate/v0.2.74-renpy-auto-portable, candidate/v0.2.74-godot-beta, candidate/v0.2.74-godot3-beta, candidate/v0.2.74-godot-embedded-pe, candidate/v0.2.74-godot-embedded-direct, candidate/v0.2.74-godot-perf-log, candidate/v0.2.74-godot-network]
   workflow_dispatch:
 permissions:
   contents: read
@@ -320,7 +320,7 @@ jobs:
       - name: Verify simulated Android controls and language selectors
         run: |
           chmod +x gradlew
-          timeout 12m ./gradlew --no-daemon --console=plain :testReleaseUnitTest --tests 'yuri.vnsvault.vn.ReleaseUpdateUiTest' --tests 'yuri.vnsvault.vn.UpdateNotificationJobTest' --tests 'yuri.vnsvault.vn.RgssAssistUiTest' --tests 'yuri.vnsvault.vn.WorkshopProgressUiTest' --tests 'yuri.vnsvault.vn.NativeExportUiTest' --tests 'yuri.vnsvault.vn.GameSaveExportUiTest' --tests 'yuri.vnsvault.vn.LibraryRemovalUiTest' --tests 'yuri.vnsvault.vn.WolfFailureTest' --tests 'yuri.vnsvault.vn.YuriFreeUiTest' --tests 'yuri.vnsvault.vn.GodotPreviousLogTest'
+          timeout 12m ./gradlew --no-daemon --console=plain :testReleaseUnitTest --tests 'yuri.vnsvault.vn.ReleaseUpdateUiTest' --tests 'yuri.vnsvault.vn.UpdateNotificationJobTest' --tests 'yuri.vnsvault.vn.RgssAssistUiTest' --tests 'yuri.vnsvault.vn.WorkshopProgressUiTest' --tests 'yuri.vnsvault.vn.NativeExportUiTest' --tests 'yuri.vnsvault.vn.GameSaveExportUiTest' --tests 'yuri.vnsvault.vn.LibraryRemovalUiTest' --tests 'yuri.vnsvault.vn.WolfFailureTest' --tests 'yuri.vnsvault.vn.YuriFreeUiTest' --tests 'yuri.vnsvault.vn.GodotPreviousLogTest' --tests 'yuri.vnsvault.vn.GodotNetworkModeTest'
       - name: Print precise failing test messages
         if: failure()
         run: |
