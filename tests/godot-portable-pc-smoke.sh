@@ -28,9 +28,11 @@ func _ready():
         get_tree().quit(12)
         return
     var target = "res://.godot/imported/black.png-fixture.pc.res"
-    if ResourceLoader.get_resource_type(target) != "PortableCompressedTexture2D":
+    var actual = ResourceLoader.load(target,"",ResourceLoader.CACHE_MODE_IGNORE) as PortableCompressedTexture2D
+    if actual == null or actual.get_width() != 16:
         get_tree().quit(13)
         return
+    actual = null
     # Exact observed PC-only import shape, using an original generated fixture.
     var tex = ResourceLoader.load("res://assets/100/images/black.png","",ResourceLoader.CACHE_MODE_IGNORE) as PortableCompressedTexture2D
     if tex == null or tex.get_width() != 16 or tex.get_height() != 16:
