@@ -29,6 +29,8 @@ public final class GodotSaveProvider extends ContentProvider {
     count=GodotSaveArchive.restoreZip(c.getFilesDir(),id,stage);
    }
    result.putInt("files",count.files);result.putLong("bytes",count.bytes);result.putBoolean("ok",true);
+  }catch(GodotSaveArchive.NoSaves e){
+   result.putString("error","NO_SAVES");result.putInt("scan_files",e.files);result.putInt("scan_groups",e.groups);result.putInt("scan_ignored",e.ignored);result.putInt("scan_previews",e.previews);
   }catch(IOException|RuntimeException e){String msg=e.getMessage();result.putString("error",msg!=null&&msg.matches("[A-Z_]{1,40}")?msg:"STORAGE");}
   finally{if(stage!=null)stage.delete();}
   return result;
