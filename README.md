@@ -9,11 +9,6 @@
 </p>
 
 <p align="center">
-  <b>Cảm ơn đặc biệt Ziolken đã hỗ trợ dự án.</b><br>
-  <b>Cảm ơn Lemmi201102 Lem đã đề xuất hỗ trợ Godot.</b>
-</p>
-
-<p align="center">
   <a href="https://github.com/chiuaquang/Yuri-VNSVault/releases/latest"><img src="https://img.shields.io/github/v/release/chiuaquang/Yuri-VNSVault?style=flat-square&amp;label=Release&amp;color=91bee9&amp;labelColor=25324a" alt="Bản phát hành mới nhất"></a>
   <img src="https://img.shields.io/badge/Android-8.0%2B-89cebd?style=flat-square&amp;logo=android&amp;logoColor=white&amp;labelColor=25324a" alt="Android 8.0+">
   <img src="https://img.shields.io/badge/ARM64-v8a-b7aed6?style=flat-square&amp;labelColor=25324a" alt="ARM64">
