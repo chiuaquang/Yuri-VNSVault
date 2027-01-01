@@ -2,8 +2,8 @@ package yuri.vnsvault.vn;
 import java.io.*;import java.util.*;import org.json.*;
 final class Game {
  static final String WOLF="WOLF RPG Editor";
- static final String GODOT=yuri.vnsvault.shared.GodotPck.ENGINE,GODOT3="Godot 3";
- static String engineDisplay(String engine){return WOLF.equals(engine)||GODOT.equals(engine)?engine+" · Beta":GODOT3.equals(engine)?engine+" · Đang phát triển":engine;}
+ static final String GODOT=yuri.vnsvault.shared.GodotPck.ENGINE,GODOT3=yuri.vnsvault.shared.GodotPck.ENGINE3;
+ static String engineDisplay(String engine){return WOLF.equals(engine)||GODOT.equals(engine)||GODOT3.equals(engine)?engine+" · Beta":engine;}
  static final long WOLF_ARCHIVE_MAX=512L*1024*1024;
  String id,title,engine,path,entry,cover="",category="",notes="",creator="",workId="",releaseDate="",description="",source="",remoteCover="",tags="",previewUrls="[]",asar=""; boolean favorite,linked; long last,minutes; int port;
  Game(String t,String e,File p,String ent){id=UUID.randomUUID().toString();title=t;engine=e;path=p.getAbsolutePath();entry=ent;port=20000+new Random().nextInt(35000);}
@@ -55,7 +55,7 @@ final class Game {
   for(String name:new String[]{"0.txt","00.txt","nscript.dat","nscr_sec.dat","nscript.___"}){File marker=p.find(name);if(marker!=null&&marker.isFile())return new Game(f.getName(),"NScripter",f,p.relative(marker));}
   if(wolfProject(f))return new Game(f.getName(),WOLF,f,"");
   try{yuri.vnsvault.shared.GodotPck.GamePack pack=yuri.vnsvault.shared.GodotPck.discover(f);if(pack!=null)return new Game(f.getName(),GODOT,pack.root,pack.main.getName());}catch(IOException|SecurityException unsupported){}
-  try{File legacy=yuri.vnsvault.shared.GodotPck.legacyMain(f);if(legacy!=null)return new Game(f.getName(),GODOT3,legacy.getParentFile(),legacy.getName());}catch(IOException|SecurityException unsupported){}
+  try{yuri.vnsvault.shared.GodotPck.GamePack legacy=yuri.vnsvault.shared.GodotPck.discover3(f);if(legacy!=null)return new Game(f.getName(),GODOT3,legacy.root,legacy.main.getName());}catch(IOException|SecurityException unsupported){}
   return html==null?null:new Game(f.getName(),"HTML5",f,p.relative(html));
  }
  // WOLF's legacy binary project format is distinct from RPG Maker. The

@@ -13,10 +13,11 @@ public final class GodotPackProvider extends ContentProvider {
  @Override public ParcelFileDescriptor openFile(Uri uri,String mode)throws FileNotFoundException{
   try{
    Context c=getContext();
-   if(c==null||!"r".equals(mode)||!GodotNative.PKG.equals(getCallingPackage())||c.getPackageManager().checkSignatures(c.getPackageName(),GodotNative.PKG)!=PackageManager.SIGNATURE_MATCH)throw new SecurityException("Read-only Godot session");
+   String caller=getCallingPackage();
+   if(c==null||!"r".equals(mode)||!(GodotNative.PKG.equals(caller)||GodotNative.PKG3.equals(caller))||c.getPackageManager().checkSignatures(c.getPackageName(),caller)!=PackageManager.SIGNATURE_MATCH)throw new SecurityException("Read-only Godot session");
    List<String> path=uri.getPathSegments();
    if(!GodotNative.AUTHORITY.equals(uri.getAuthority())||path.size()!=2||!path.get(1).matches("[0-9]{1,3}"))throw new SecurityException("Invalid pack handle");
-   GodotNative.Session s=GodotNative.get(path.get(0));if(s==null)throw new IOException("Phiên sao chép đã hết hạn");
+   GodotNative.Session s=GodotNative.get(path.get(0));if(s==null)throw new IOException("Phiên sao chép đã hết hạn");if(!s.pkg.equals(caller))throw new SecurityException("Plugin không đúng phiên Godot");
    int index=Integer.parseInt(path.get(1));File f=s.file(index);
    ParcelFileDescriptor fd=ParcelFileDescriptor.open(f,ParcelFileDescriptor.MODE_READ_ONLY);
    if(fd.getStatSize()!=s.sizes[index]){fd.close();throw new IOException("PCK thay đổi");}
