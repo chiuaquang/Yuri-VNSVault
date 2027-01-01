@@ -6,7 +6,7 @@ android {
  compileSdk 36
  buildToolsVersion "36.1.0"
  defaultConfig {
-  applicationId 'yuri.vnsvault.godot47'
+  applicationId 'yuri.vnsvault.godot47net'
   minSdk 26
   targetSdk 36
   versionCode 5

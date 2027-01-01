@@ -9,7 +9,7 @@ import java.nio.charset.StandardCharsets;
 
 /** Read-only signed main-app diagnostic bridge. No arbitrary file access or raw logcat. */
 public final class LastLogProvider extends ContentProvider {
- static final String AUTHORITY="yuri.vnsvault.godot47.lastlog",MAIN="yuri.vnsvault.vn";
+ static final String AUTHORITY="yuri.vnsvault.godot47net.lastlog",MAIN="yuri.vnsvault.vn";
  @Override public boolean onCreate(){return true;}
  private String gameId(Uri uri)throws FileNotFoundException{
   Context context=getContext();

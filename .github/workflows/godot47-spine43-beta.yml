@@ -1,7 +1,7 @@
 name: Verify Godot 4.7.2 direct original EXE performance companion
 on:
   push:
-    branches: [candidate/v0.2.74-godot47-direct-perf]
+    branches: [candidate/v0.2.74-godot47-network]
   workflow_dispatch:
 permissions:
   contents: read
@@ -47,6 +47,7 @@ jobs:
           bash tests/godot-portable-pc-smoke.sh "$RUNNER_TEMP/godot/Godot_v4.7.2-stable_linux.x86_64" "$RUNNER_TEMP/portable-pc"
           bash tests/godot47-direct-exe-smoke.sh "$RUNNER_TEMP/godot/Godot_v4.7.2-stable_linux.x86_64" "$RUNNER_TEMP/direct-exe"
           java -cp "$RUNNER_TEMP/pck-test" yuri.vnsvault.vn.Godot47DirectExeTest "$RUNNER_TEMP/direct-exe/runtime/fixture.exe"
+          bash tests/godot47-local-http-smoke.sh "$RUNNER_TEMP/godot/Godot_v4.7.2-stable_linux.x86_64" "$RUNNER_TEMP/local-http"
   android-plugin:
     runs-on: ubuntu-latest
     timeout-minutes: 120
@@ -160,7 +161,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: ${{ runner.temp }}/godot-aar
-          key: godot-4.7.2-ed1daf0-spine43-a58210a5-direct-pread-v1-ndk29-arm64-production-swappy-vulkan-gles-no-lto-${{ hashFiles('tools/prepare-godot47-runtime.py','tools/prepare-godot47-spine43.sh','tools/prepare-godot47-direct-pread.py','tools/godot/**') }}
+          key: godot-4.7.2-ed1daf0-spine43-a58210a5-direct-net-v1-ndk29-arm64-production-swappy-vulkan-gles-no-lto-${{ hashFiles('tools/prepare-godot47-runtime.py','tools/prepare-godot47-spine43.sh','tools/prepare-godot47-direct-pread.py','tools/godot/**') }}
       - name: Compile official Godot ARM64 release runtime with external pack support
         if: steps.godot-aar-cache.outputs.cache-hit != 'true'
         run: |
@@ -196,20 +197,28 @@ jobs:
           test -s "$apk"
           "$ANDROID_HOME/build-tools/36.1.0/aapt" dump badging "$apk" | tee "$RUNNER_TEMP/godot-badging"
           "$ANDROID_HOME/build-tools/36.1.0/aapt" dump permissions "$apk" | tee "$RUNNER_TEMP/godot-permissions"
-          grep -F "package: name='yuri.vnsvault.godot47' versionCode='5' versionName='0.2.74'" "$RUNNER_TEMP/godot-badging"
+          grep -F "package: name='yuri.vnsvault.godot47net' versionCode='5' versionName='0.2.74'" "$RUNNER_TEMP/godot-badging"
           grep -F "native-code: 'arm64-v8a'" "$RUNNER_TEMP/godot-badging"
           grep -F "uses-permission: name='yuri.vnsvault.permission.GODOT_BRIDGE'" "$RUNNER_TEMP/godot-permissions"
-          if grep '^uses-permission:' "$RUNNER_TEMP/godot-permissions" | grep -vE "name='(yuri\.vnsvault\.permission\.GODOT_BRIDGE|yuri\.vnsvault\.godot47\.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION)'"; then exit 1; fi
+          grep -F "uses-permission: name='android.permission.INTERNET'" "$RUNNER_TEMP/godot-permissions"
+          if grep '^uses-permission:' "$RUNNER_TEMP/godot-permissions" | grep -vE "name='(yuri\.vnsvault\.permission\.GODOT_BRIDGE|yuri\.vnsvault\.godot47net\.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION|android\.permission\.INTERNET)'"; then exit 1; fi
           if "$ANDROID_HOME/build-tools/36.1.0/apksigner" verify "$apk" >/dev/null 2>&1; then echo 'Unexpected signed CI artifact'; exit 1; fi
           "$ANDROID_HOME/build-tools/36.1.0/aapt" dump xmltree "$apk" AndroidManifest.xml > "$RUNNER_TEMP/godot47-manifest"
           python3 - "$RUNNER_TEMP/godot47-manifest" <<'PY'
           import re,sys
           blocks=re.findall(r'(?m)^[ \t]+E: provider[^\n]*\n(?:[ \t]+A:[^\n]*\n)+',open(sys.argv[1]).read())
-          direct=next(b for b in blocks if 'yuri.vnsvault.godot47.direct' in b)
-          logs=next(b for b in blocks if 'yuri.vnsvault.godot47.lastlog' in b)
+          direct=next(b for b in blocks if 'yuri.vnsvault.godot47net.direct' in b)
+          logs=next(b for b in blocks if 'yuri.vnsvault.godot47net.lastlog' in b)
           assert 'android:exported' in direct and re.search(r'android:exported.*0x0\b',direct) and re.search(r'android:process.*:game',direct)
           assert 'android:exported' in logs and re.search(r'android:exported.*0xffffffff\b',logs) and 'yuri.vnsvault.permission.GODOT_BRIDGE' in logs
-          print('PASS private :game direct provider and signed diagnostic provider')
+          activities=re.findall(r'(?m)^[ \t]+E: activity[^\n]*\n(?:[ \t]+A:[^\n]*\n)+',open(sys.argv[1]).read())
+          importer=next(b for b in activities if 'yuri.vnsvault.godot47.ImportActivity' in b)
+          player=next(b for b in activities if 'yuri.vnsvault.godot47.PlayActivity' in b)
+          assert 'yuri.vnsvault.permission.GODOT_BRIDGE' in importer and re.search(r'android:exported.*0xffffffff\b',importer)
+          assert re.search(r'android:exported.*0x0\b',player) and re.search(r'android:process.*:game',player)
+          assert re.search(r'android:usesCleartextTraffic.*0x0\b',open(sys.argv[1]).read())
+          assert re.search(r'android:allowBackup.*0x0\b',open(sys.argv[1]).read())
+          print('PASS distinct Internet UID, private direct provider, signed diagnostics and host, no storage permissions')
           PY
           python3 - "$apk" <<'PY'
           import zipfile,sys,struct
@@ -238,7 +247,7 @@ jobs:
           sha256sum "$apk"
       - uses: actions/upload-artifact@v4
         with:
-          name: Yuri-Godot47-Spine43-DirectPerf-v0.2.74-beta-unsigned
+          name: Yuri-Godot47-Internet-Spine43-DirectPerf-v0.2.74-beta-unsigned
           path: godot47-plugin/build/outputs/apk/release/*-unsigned.apk
           if-no-files-found: error
           retention-days: 3

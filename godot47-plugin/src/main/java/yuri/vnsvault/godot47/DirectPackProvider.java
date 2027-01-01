@@ -8,7 +8,7 @@ import java.io.*;
 
 /** Non-exported provider lives in :game. Exact live alias, same UID, read-only positional proxy. */
 public final class DirectPackProvider extends ContentProvider {
- static final String AUTHORITY="yuri.vnsvault.godot47.direct";
+ static final String AUTHORITY="yuri.vnsvault.godot47net.direct";
  @Override public boolean onCreate(){return true;}
  private DirectPackSession session(Uri uri)throws FileNotFoundException{
   if(Binder.getCallingUid()!=android.os.Process.myUid())throw new SecurityException("Direct pack is private");

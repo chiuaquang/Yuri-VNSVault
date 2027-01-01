@@ -32,7 +32,7 @@ public class PlayActivityTest {
   @Override Engine newEngine(){calls.add("create");return new Engine(){
    public Godot godot(){return null;}
    public boolean initialize(PlayActivity host,List<String> cmd){
-    calls.add("initialize");assertEquals("--main-pack",cmd.get(2));if(cmd.get(3).startsWith("content://"))assertTrue(cmd.get(3).startsWith("content://yuri.vnsvault.godot47.direct/"));else assertTrue(new File(cmd.get(3)).isFile());
+    calls.add("initialize");assertEquals("--main-pack",cmd.get(2));if(cmd.get(3).startsWith("content://"))assertTrue(cmd.get(3).startsWith("content://yuri.vnsvault.godot47net.direct/"));else assertTrue(new File(cmd.get(3)).isFile());
     if(failNative)throw new IllegalStateException("/secret/path/key");
     return true;
    }
@@ -46,7 +46,7 @@ public class PlayActivityTest {
    public void result(int req,int res,Intent i){}
    public void permissions(int req,String[] p,int[] r){}
   };}
-  @Override void configureEnvironment(LaunchPlan p){calls.add("environment");if(p.direct!=null){assertNull(p.main);assertTrue(p.alias.toString().startsWith("content://yuri.vnsvault.godot47.direct/"));assertEquals(0,p.packs.list().length);}else assertTrue(p.main.isFile());assertTrue(p.user.isDirectory());}
+  @Override void configureEnvironment(LaunchPlan p){calls.add("environment");if(p.direct!=null){assertNull(p.main);assertTrue(p.alias.toString().startsWith("content://yuri.vnsvault.godot47net.direct/"));assertEquals(0,p.packs.list().length);}else assertTrue(p.main.isFile());assertTrue(p.user.isDirectory());}
   @Override void terminateGameProcess(){calls.add("terminated");}
  }
  static void i32(RandomAccessFile f,int v)throws IOException{f.writeInt(Integer.reverseBytes(v));}

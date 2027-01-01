@@ -49,7 +49,7 @@ void yuri_direct_setup() {
  if (!alias || !*alias) return;
  const std::string a(alias);
  uint64_t fd = 0, size = 0;
- if (a.size() < 512 && a.rfind("content://yuri.vnsvault.godot47.direct/", 0) == 0 &&
+ if (a.size() < 512 && a.rfind("content://yuri.vnsvault.godot47net.direct/", 0) == 0 &&
      decimal(std::getenv("YURI_GODOT_DIRECT_FD"), uint64_t(std::numeric_limits<int>::max()), fd) &&
      decimal(std::getenv("YURI_GODOT_DIRECT_SIZE"), uint64_t(std::numeric_limits<off_t>::max()), size) &&
      yuri_direct_source.open(int(fd), size)) {

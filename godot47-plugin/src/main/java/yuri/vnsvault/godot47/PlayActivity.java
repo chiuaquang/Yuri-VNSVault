@@ -98,7 +98,7 @@ public class PlayActivity extends FragmentActivity implements GodotHost {
   boolean direct=i.getBooleanExtra("embedded_exe",false);
   try{history=LaunchHistory.begin(getFilesDir(),i.getStringExtra("game_id"),android.os.Process.myPid(),System.currentTimeMillis(),android.os.Build.VERSION.SDK_INT,direct,
     (pid,start)->AndroidExitLookup.lookup(this,pid,start));}catch(IOException|RuntimeException ignored){}
-  checkpoint("ACTIVITY");record("SPINE43_BUILD");
+  checkpoint("ACTIVITY");record("SPINE43_BUILD");record("NETWORK_PERMISSION_ENABLED");
   try{
    if(direct){
     checkpoint("VALIDATE_DIRECT");
