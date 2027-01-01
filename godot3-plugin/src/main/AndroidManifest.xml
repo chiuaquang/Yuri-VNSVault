@@ -9,5 +9,6 @@
  <application android:label="Yuri Godot 3 Plugin (Beta)" android:allowBackup="false" android:usesCleartextTraffic="false" android:hardwareAccelerated="true" android:theme="@android:style/Theme.Material.Light.NoActionBar">
   <activity android:name=".ImportActivity" android:exported="true" android:permission="yuri.vnsvault.permission.GODOT_BRIDGE" android:launchMode="singleTask" android:configChanges="orientation|screenSize|keyboardHidden"/>
   <activity android:name=".PlayActivity" android:exported="false" android:process=":game" android:launchMode="singleTask" android:screenOrientation="landscape" android:configChanges="orientation|screenSize|keyboardHidden|keyboard|navigation|uiMode|density|layoutDirection|locale|smallestScreenSize"/>
+  <provider android:name=".GodotLastLogProvider" android:authorities="yuri.vnsvault.godot3.lastlog" android:exported="true" android:permission="yuri.vnsvault.permission.GODOT_BRIDGE" android:grantUriPermissions="false"/>
  </application>
 </manifest>
