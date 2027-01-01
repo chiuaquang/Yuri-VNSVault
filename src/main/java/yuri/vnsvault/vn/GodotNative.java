@@ -37,6 +37,7 @@ final class GodotNative {
  static String packageFor(Context c,Game g){return networkEnabled(c,g)?PKG47NET:packageFor(g.engine);}
  private static boolean validId(String id){try{return UUID.fromString(id).toString().equals(id);}catch(IllegalArgumentException|NullPointerException invalid){return false;}}
  static String importActivity(String pkg){return (PKG47NET.equals(pkg)?PKG47:pkg)+".ImportActivity";}
+ private static Intent importIntent(String pkg){return new Intent().setClassName(pkg,importActivity(pkg));}
  static String lastPackage(Context c,Game g){
   if(supportsNetwork(g)&&validId(g.id)){
    String pkg=c.getSharedPreferences(LAST_PREFS,0).getString(g.id,null);
@@ -88,7 +89,7 @@ final class GodotNative {
   try{
    PackageManager pm=c.getPackageManager();
    if(pm.checkSignatures(c.getPackageName(),pkg)!=PackageManager.SIGNATURE_MATCH)return false;
-   return "0.2.74".equals(pm.getPackageInfo(pkg,0).versionName)&&pm.resolveActivity(new Intent().setClassName(pkg,importActivity(pkg)),0)!=null;
+   return "0.2.74".equals(pm.getPackageInfo(pkg,0).versionName)&&pm.resolveActivity(importIntent(pkg),0)!=null;
   }catch(Exception e){return false;}
  }
  static boolean installed(Context c,Game g){
@@ -111,7 +112,7 @@ final class GodotNative {
    digest.update((f.getName()+"\n"+s.sizes[k]+":"+s.modified[k]+"\n").getBytes(StandardCharsets.UTF_8));
   }
   StringBuilder fp=new StringBuilder();for(byte b:digest.digest())fp.append(String.format(Locale.ROOT,"%02x",b&255));
-  return new Intent().setClassName(pkg,pkg+".ImportActivity").putExtra("game_id",g.id).putExtra("token",register(s)).putExtra("main_pack",p.main.getName()).putExtra("fingerprint",fp.toString()).putExtra("sizes",s.sizes).putStringArrayListExtra("packs",names);
+  return importIntent(pkg).putExtra("game_id",g.id).putExtra("token",register(s)).putExtra("main_pack",p.main.getName()).putExtra("fingerprint",fp.toString()).putExtra("sizes",s.sizes).putStringArrayListExtra("packs",names);
  }
  private static Intent prepareEmbedded(Context c,Game g,String pkg)throws Exception{
   File root=g.root().getCanonicalFile(),original=new File(root,g.entry);
@@ -123,7 +124,7 @@ final class GodotNative {
   MessageDigest digest=MessageDigest.getInstance("SHA-256");
   digest.update((root.getCanonicalPath()+"\n"+original.getName()+"\n"+s.sizes[0]+":"+s.modified[0]+":"+pack.offset+":"+pack.length).getBytes(StandardCharsets.UTF_8));
   StringBuilder fp=new StringBuilder();for(byte b:digest.digest())fp.append(String.format(Locale.ROOT,"%02x",b&255));
-  return new Intent().setClassName(pkg,pkg+".ImportActivity").putExtra("game_id",g.id).putExtra("token",register(s)).putExtra("main_pack",original.getName()).putExtra("fingerprint",fp.toString()).putExtra("sizes",s.sizes).putStringArrayListExtra("packs",names).putExtra("embedded_exe",true).putExtra("embedded_offset",pack.offset).putExtra("embedded_length",pack.length);
+  return importIntent(pkg).putExtra("game_id",g.id).putExtra("token",register(s)).putExtra("main_pack",original.getName()).putExtra("fingerprint",fp.toString()).putExtra("sizes",s.sizes).putStringArrayListExtra("packs",names).putExtra("embedded_exe",true).putExtra("embedded_offset",pack.offset).putExtra("embedded_length",pack.length);
  }
  private GodotNative(){}
 }
