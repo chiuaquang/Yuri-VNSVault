@@ -31,6 +31,8 @@ public class PlayActivity extends FragmentActivity implements GodotHost {
  private final long created=SystemClock.elapsedRealtime();
  private Engine engine;
  private LaunchPlan plan;
+ private DirectPackSession directSession;
+ private LaunchHistory history;
  private FrameLayout content;
  private List<String> command=Collections.emptyList();
  private boolean started,resumed,ready,attempted,failed,nativeLogActive;
@@ -69,10 +71,11 @@ public class PlayActivity extends FragmentActivity implements GodotHost {
   };
  }
  void configureEnvironment(LaunchPlan p)throws Exception{
-  File nativeLog=NativePackLog.file(getFilesDir());
+  if(p.direct!=null){checkpoint("DIRECT_SOURCE_OPEN");directSession=DirectPackSession.open(this,p.direct,p.alias,this::checkpoint);checkpoint("DIRECT_PROXY_READY");}
+  File nativeLog=NativePackLog.file(history==null?getFilesDir():history.dir);
   if(nativeLog.exists()&&!nativeLog.delete())throw new IOException("NATIVE_LOG_RESET_FAILED");
   Os.setenv("YURI_GODOT_PACK_DIAG",nativeLog.getAbsolutePath(),true);
-  Os.setenv("YURI_GODOT_EXECUTABLE_HINT",p.main.getAbsolutePath(),true);
+  Os.setenv("YURI_GODOT_EXECUTABLE_HINT",p.mainPath(),true);
   Os.setenv("YURI_GODOT_USER_DIR",p.user.getAbsolutePath(),true);
   nativeLogActive=true;
  }
@@ -80,14 +83,23 @@ public class PlayActivity extends FragmentActivity implements GodotHost {
   // The native singleton cannot be recreated in an existing :game process.
   // Do not restore any transient state from an older session.
   super.onCreate(null);
+  Intent i=getIntent();
+  boolean direct=i.getBooleanExtra("embedded_exe",false);
+  try{history=LaunchHistory.begin(getFilesDir(),i.getStringExtra("game_id"),android.os.Process.myPid(),System.currentTimeMillis(),android.os.Build.VERSION.SDK_INT,direct,
+    (pid,start)->AndroidExitLookup.lookup(this,pid,start));}catch(IOException|RuntimeException ignored){}
   checkpoint("ACTIVITY");
   try{
-   checkpoint("VALIDATE_CACHE");
-   Intent i=getIntent();
-   plan=LaunchPlan.open(getFilesDir(),i.getStringExtra("game_id"),i.getStringExtra("fingerprint"),i.getStringExtra("main_pack"));
-   checkpoint("CACHE_READY");
-   File[] cacheEntries=plan.packs.listFiles(f->isPackFile(f));
-   record("CACHE_PACKS "+(cacheEntries==null?0:cacheEntries.length));
+   if(direct){
+    checkpoint("VALIDATE_DIRECT");
+    plan=LaunchPlan.openDirect(getFilesDir(),DirectLaunchInput.parse(i));
+    checkpoint("DIRECT_PLAN_READY");
+   }else{
+    checkpoint("VALIDATE_CACHE");
+    plan=LaunchPlan.open(getFilesDir(),i.getStringExtra("game_id"),i.getStringExtra("fingerprint"),i.getStringExtra("main_pack"));
+    checkpoint("CACHE_READY");
+    File[] cacheEntries=plan.packs.listFiles(f->isPackFile(f));
+    record("CACHE_PACKS "+(cacheEntries==null?0:cacheEntries.length));
+   }
    command=plan.command();
    getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
    content=new FrameLayout(this);
@@ -95,8 +107,8 @@ public class PlayActivity extends FragmentActivity implements GodotHost {
    setContentView(content);
    checkpoint("WINDOW_CREATED");
    getOnBackPressedDispatcher().addCallback(this,new OnBackPressedCallback(true){@Override public void handleOnBackPressed(){
-    if(!ready){finish();return;}
-    new AlertDialog.Builder(PlayActivity.this).setTitle("Thoát Godot?").setMessage("Dữ liệu lưu riêng của trò chơi sẽ được giữ. Hãy lưu trong game trước khi thoát.").setNeutralButton("Sao chép nhật ký",(d,w)->copyDiagnostics()).setNegativeButton("Tiếp tục",null).setPositiveButton("Thoát",(d,w)->finish()).show();
+    if(!ready){checkpoint("USER_EXIT_REQUESTED");finish();return;}
+    new AlertDialog.Builder(PlayActivity.this).setTitle("Thoát Godot?").setMessage("Dữ liệu lưu riêng của trò chơi sẽ được giữ. Hãy lưu trong game trước khi thoát.").setNeutralButton("Sao chép nhật ký",(d,w)->copyDiagnostics()).setNegativeButton("Tiếp tục",null).setPositiveButton("Thoát",(d,w)->{checkpoint("USER_EXIT_REQUESTED");finish();}).show();
    }});
   }catch(Exception|LinkageError e){fail(e);}
  }
@@ -154,23 +166,24 @@ public class PlayActivity extends FragmentActivity implements GodotHost {
  @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);new AlertDialog.Builder(this).setMessage("Đóng phiên Godot hiện tại trước khi mở game khác.").setPositiveButton("OK",null).show();}
  @Override protected void onDestroy(){
   handler.removeCallbacksAndMessages(null);
+  checkpoint("DESTROY");
   if(ready&&engine!=null){try{engine.destroy(this);}catch(Exception|LinkageError e){record("DESTROY_FAILURE "+LaunchDiagnostics.type(e));}}
+  closeDirect();
+  record("PROCESS_EXIT_REQUESTED");
   super.onDestroy();
   // Even a destroyed non-finishing activity must not reuse an old native singleton.
   terminateGameProcess();
  }
+ private void closeDirect(){if(directSession!=null){try{directSession.close();}catch(IOException ignored){}directSession=null;}}
  void terminateGameProcess(){android.os.Process.killProcess(android.os.Process.myPid());}
  private void checkpoint(String code){stage=code;record(code);}
  private void record(String code){
   String line=String.format(Locale.US,"%dms %s",SystemClock.elapsedRealtime()-created,code);
   if(checkpoints.size()>=40)checkpoints.remove(0);
   checkpoints.add(line);Log.i(TAG,line);
-  AtomicFile file=new AtomicFile(new File(getFilesDir(),"godot-last-launch.log"));
-  FileOutputStream out=null;
-  try{out=file.startWrite();out.write(diagnosticText().getBytes(StandardCharsets.UTF_8));file.finishWrite(out);}
-  catch(IOException e){if(out!=null)file.failWrite(out);Log.w(TAG,"Unable to store sanitized checkpoints");}
+  if(history!=null)try{history.write(checkpoints);}catch(IOException e){Log.w(TAG,"Unable to store sanitized checkpoints");}
  }
- String diagnosticText(){return "Yuri Godot 4.7.2 Beta · Android API "+android.os.Build.VERSION.SDK_INT+"\n"+String.join("\n",checkpoints)+(nativeLogActive?NativePackLog.read(getFilesDir()):"");}
+ String diagnosticText(){return "Yuri Godot 4.7.2 Beta · Android API "+android.os.Build.VERSION.SDK_INT+"\n"+String.join("\n",checkpoints)+(nativeLogActive?NativePackLog.read(history==null?getFilesDir():history.dir):"");}
  private void copyDiagnostics(){
   ClipboardManager clipboard=(ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE);
   if(clipboard!=null)clipboard.setPrimaryClip(ClipData.newPlainText("Godot",diagnosticText()));
@@ -180,9 +193,11 @@ public class PlayActivity extends FragmentActivity implements GodotHost {
   String code=stage;
   record("ERROR "+code+" "+LaunchDiagnostics.type(e)+" "+LaunchDiagnostics.frame(e));
   if(isFinishing())return;
+  if(!ready)closeDirect();
   String advice=LaunchDiagnostics.advice(code,e);
+  if((plan!=null&&plan.direct!=null)||getIntent().getBooleanExtra("embedded_exe",false))advice+="\n\nEXE gốc không được sao chép hay trích xuất. Nếu không đọc trực tiếp được tệp, hãy chọn EXE gốc nằm cục bộ trong bộ nhớ máy.";
   new AlertDialog.Builder(this).setTitle("Godot 4.7.2 Beta · "+code)
-   .setMessage(advice+"\n\nMã lỗi: "+LaunchDiagnostics.type(e)+"\nBản sao PCK và dữ liệu lưu được giữ nguyên. Sao chép nhật ký để gửi báo lỗi.")
+   .setMessage(advice+"\n\nMã lỗi: "+LaunchDiagnostics.type(e)+(plan!=null&&plan.direct!=null?"\nEXE gốc và dữ liệu lưu được giữ nguyên. Sao chép nhật ký để gửi báo lỗi.":"\nBản sao PCK và dữ liệu lưu được giữ nguyên. Sao chép nhật ký để gửi báo lỗi."))
    .setNeutralButton("Sao chép nhật ký",(d,w)->{copyDiagnostics();finish();})
    .setPositiveButton("OK",(d,w)->finish()).setOnCancelListener(d->finish()).show();
  }

@@ -20,6 +20,9 @@ final class LaunchDiagnostics {
   return "NO_ENGINE_FRAME";
  }
  static String advice(String stage,Throwable t){
+  if("VALIDATE_DIRECT".equals(stage))return "Phiên mở EXE trực tiếp không hợp lệ. Quay lại Yuri và chọn đúng tệp gốc.";
+  if("DIRECT_SOURCE_OPEN".equals(stage)||"DIRECT_DESCRIPTOR_READY".equals(stage))return "Không đọc hoặc xác minh được EXE gốc theo vị trí. Hãy chọn tệp cục bộ còn nguyên vẹn.";
+  if("DIRECT_PACK_VALIDATED".equals(stage)||"DIRECT_PROXY_OPEN".equals(stage))return "Android không tạo được luồng đọc EXE trực tiếp. Hãy chọn tệp EXE cục bộ khác hoặc gửi nhật ký; Yuri không tự trích hay sao chép game.";
   if("VALIDATE_CACHE".equals(stage)){
    String m=t instanceof IOException?t.getMessage():"";
    if("INVALID_SESSION".equals(m))return "Phiên khởi chạy không hợp lệ. Quay lại Yuri rồi mở trò chơi.";

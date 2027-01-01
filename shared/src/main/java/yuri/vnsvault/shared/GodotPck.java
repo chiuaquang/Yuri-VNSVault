@@ -3,6 +3,7 @@ import java.io.*;
 import java.util.*;
 import java.nio.*;
 import java.nio.charset.*;
+import java.nio.channels.SeekableByteChannel;
 
 /** Bounded Godot PCK metadata; never executes a pack or desktop binary. */
 public final class GodotPck {
@@ -19,6 +20,24 @@ public final class GodotPck {
  }
  static long u32(RandomAccessFile r)throws IOException{return Integer.toUnsignedLong(Integer.reverseBytes(r.readInt()));}
  static long i64(RandomAccessFile r)throws IOException{return Long.reverseBytes(r.readLong());}
+ /** A bounded seekable source for both local files and a held read-only SAF descriptor. */
+ static final class Reader {
+  final SeekableByteChannel channel;final long length;final ByteBuffer number=ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN);
+  Reader(SeekableByteChannel c)throws IOException{channel=c;length=c.size();if(length<0||length>MAX_TOTAL)throw new IOException("Kích thước nguồn không hợp lệ");}
+  long length(){return length;}
+  long getFilePointer()throws IOException{return channel.position();}
+  void seek(long p)throws IOException{if(p<0||p>length)throw new EOFException("Offset nguồn không hợp lệ");channel.position(p);}
+  void skipBytes(int n)throws IOException{long p=getFilePointer();if(n<0||n>length-p)throw new EOFException("Nguồn thiếu dữ liệu");seek(p+n);}
+  void fill(ByteBuffer b)throws IOException{
+   if(b.remaining()>length-getFilePointer())throw new EOFException("Nguồn thiếu dữ liệu");
+   int empty=0;while(b.hasRemaining()){int n=channel.read(b);if(n<0)throw new EOFException("Nguồn thiếu dữ liệu");if(n==0){if(++empty>4)throw new IOException("Nguồn không hỗ trợ đọc trực tiếp");}else empty=0;}
+  }
+  void readFully(byte[] b)throws IOException{fill(ByteBuffer.wrap(b));}
+  private void readNumber(int n)throws IOException{number.clear();number.limit(n);fill(number);number.flip();}
+  int u16()throws IOException{readNumber(2);return Short.toUnsignedInt(number.getShort());}
+  long u32()throws IOException{readNumber(4);return Integer.toUnsignedLong(number.getInt());}
+  long i64()throws IOException{readNumber(8);return number.getLong();}
+ }
  public static boolean validName(String n){return n!=null&&n.length()<=240&&n.toLowerCase(Locale.ROOT).endsWith(".pck")&&!n.equals(".pck")&&!n.contains("/")&&!n.contains("\\")&&!n.contains(":")&&n.indexOf(0)<0&&!n.startsWith(".")&&!n.chars().anyMatch(Character::isISOControl);}
  static boolean nativePath(String p){String n=p.toLowerCase(Locale.ROOT);return n.endsWith(".gdextension")||n.endsWith(".gdnlib")||n.endsWith(".so")||n.endsWith(".dll")||n.endsWith(".dylib")||n.endsWith(".exe")||n.endsWith(".jar")||n.endsWith(".dex")||n.endsWith(".apk")||n.endsWith(".cs");}
  static String path(byte[] b)throws IOException{
@@ -33,25 +52,25 @@ public final class GodotPck {
  public static Info inspect47(File f)throws IOException{return inspect4(f,4,7,2);}
  private static Info inspect4(File f,int format,int minor,int patch)throws IOException{
   if(!f.isFile()||!f.canRead()||f.length()<116||!f.getCanonicalFile().equals(f.getAbsoluteFile()))throw new IOException("PCK không hợp lệ");
-  try(RandomAccessFile r=new RandomAccessFile(f,"r")){return inspect4At(r,f,0,r.length(),format,minor,patch);}
+  try(RandomAccessFile r=new RandomAccessFile(f,"r")){return inspect4At(new Reader(r.getChannel()),f,0,r.length(),format,minor,patch);}
  }
  /** Validate embedded pack metadata in-place. V3/V4 offsets are relative to the PCK header. */
- static Info inspect4At(RandomAccessFile r,File f,long start,long len,int format,int minor,int patch)throws IOException{
+ static Info inspect4At(Reader r,File f,long start,long len,int format,int minor,int patch)throws IOException{
   if(start<0||len<116||len>MAX_TOTAL||start>r.length()||len>r.length()-start)throw new IOException("Phạm vi PCK không hợp lệ");
   long end=start+len;r.seek(start);
-   if(u32(r)!=0x43504447L||u32(r)!=format||u32(r)!=4||u32(r)!=minor||u32(r)!=patch)throw new IOException("PCK không đúng Godot 4."+minor+"."+patch+" v"+format);
-   if(u32(r)!=2)throw new IOException("PCK mã hóa, sparse hoặc chưa hỗ trợ");
-   long base=i64(r),directory=i64(r);
+   if(r.u32()!=0x43504447L||r.u32()!=format||r.u32()!=4||r.u32()!=minor||r.u32()!=patch)throw new IOException("PCK không đúng Godot 4."+minor+"."+patch+" v"+format);
+   if(r.u32()!=2)throw new IOException("PCK mã hóa, sparse hoặc chưa hỗ trợ");
+   long base=r.i64(),directory=r.i64();
    if(base<112||directory<base||directory>len-4)throw new IOException("Offset PCK sai");
-   r.seek(start+directory);long count=u32(r);
+   r.seek(start+directory);long count=r.u32();
    if(count<1||count>MAX_FILES)throw new IOException("Số mục PCK sai");
    boolean project=false;HashSet<String> paths=new HashSet<>();
    for(int k=0;k<count;k++){
     if(r.getFilePointer()>end-40)throw new IOException("PCK bị thiếu dữ liệu");
-    long n=u32(r);if(n<1||n>MAX_PATH_BYTES||n>end-r.getFilePointer()-36)throw new IOException("Tên mục PCK sai");
+    long n=r.u32();if(n<1||n>MAX_PATH_BYTES||n>end-r.getFilePointer()-36)throw new IOException("Tên mục PCK sai");
     byte[] b=new byte[(int)n];r.readFully(b);String p=path(b);
     if(!paths.add(p))throw new IOException("PCK có đường dẫn trùng");
-    long off=i64(r),size=i64(r);r.skipBytes(16);long flags=u32(r);
+    long off=r.i64(),size=r.i64();r.skipBytes(16);long flags=r.u32();
     if(off<0||size<0||off>directory-base||size>directory-base-off||flags!=0)throw new IOException("PCK bị cắt, mã hóa hoặc patch delta chưa hỗ trợ");
     if(nativePath(p))throw new IOException("PCK chứa module thực thi riêng, không được phép trong Beta");
     if(p.equals("project.binary")||p.equals("project.godot"))project=true;

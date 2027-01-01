@@ -36,5 +36,15 @@ final class NativePackLog {
    return accepted==0?"": "\n--- Godot native pack/resource diagnostics ---"+out;
   }catch(IOException|RuntimeException ignored){return "\nPACK_LOG_UNAVAILABLE";}
  }
+ static String safeHistoryLine(String line){
+  if(line==null||line.length()>160)return null;
+  if(line.equals("PACK_LOG_LIMIT")||line.equals("PACK_LOG_UNAVAILABLE"))return line;
+  if(!LINE.matcher(line).matches())return null;
+  if(line.startsWith("PACK_MOUNT ")||line.startsWith("PACK_EXISTS ")||line.startsWith("PACK_SHORT_READ ")){
+   String[] parts=line.split(" ",3);
+   return parts[0]+" pack "+parts[2];
+  }
+  return line;
+ }
  private NativePackLog(){}
 }

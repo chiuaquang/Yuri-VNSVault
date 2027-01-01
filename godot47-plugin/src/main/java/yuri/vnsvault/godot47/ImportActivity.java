@@ -41,6 +41,12 @@ public final class ImportActivity extends Activity {
   boolean locked=false;
   try{
    locked=COPY_LOCK.tryLock();if(!locked)throw new IOException("Một phiên sao chép Godot đang chạy");
+   if(i.getBooleanExtra("embedded_exe",false)){
+    DirectLaunchInput direct=DirectLaunchInput.parse(i);
+    status("Đang mở EXE gốc trực tiếp, không trích xuất hoặc sao chép…",0);
+    runOnUiThread(()->{if(cancelled||isFinishing()){finish();return;}startActivity(direct.playIntent(this));finish();});
+    return;
+   }
    String id=i.getStringExtra("game_id"),token=i.getStringExtra("token"),finger=i.getStringExtra("fingerprint"),main=i.getStringExtra("main_pack");
    ArrayList<String> names=i.getStringArrayListExtra("packs");long[] sizes=i.getLongArrayExtra("sizes");
    if(id==null||!UUID.fromString(id).toString().equals(id)||token==null||!UUID.fromString(token).toString().equals(token)||finger==null||!finger.matches("[0-9a-f]{64}")||!GodotPck.validName(main)||names==null||sizes==null||names.size()!=sizes.length||names.isEmpty()||names.size()>GodotPck.MAX_PACKS||!names.contains(main))throw new IOException("Phiên Godot không hợp lệ");

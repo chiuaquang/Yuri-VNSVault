@@ -30,7 +30,7 @@ public class PlayActivityTest {
   @Override Engine newEngine(){calls.add("create");return new Engine(){
    public Godot godot(){return null;}
    public boolean initialize(PlayActivity host,List<String> cmd){
-    calls.add("initialize");assertEquals("--main-pack",cmd.get(2));assertTrue(new File(cmd.get(3)).isFile());
+    calls.add("initialize");assertEquals("--main-pack",cmd.get(2));if(cmd.get(3).startsWith("content://"))assertTrue(cmd.get(3).startsWith("content://yuri.vnsvault.godot47.direct/"));else assertTrue(new File(cmd.get(3)).isFile());
     if(failNative)throw new IllegalStateException("/secret/path/key");
     return true;
    }
@@ -44,7 +44,7 @@ public class PlayActivityTest {
    public void result(int req,int res,Intent i){}
    public void permissions(int req,String[] p,int[] r){}
   };}
-  @Override void configureEnvironment(LaunchPlan p){calls.add("environment");assertTrue(p.main.isFile());assertTrue(p.user.isDirectory());}
+  @Override void configureEnvironment(LaunchPlan p){calls.add("environment");if(p.direct!=null){assertNull(p.main);assertTrue(p.alias.toString().startsWith("content://yuri.vnsvault.godot47.direct/"));assertEquals(0,p.packs.list().length);}else assertTrue(p.main.isFile());assertTrue(p.user.isDirectory());}
   @Override void terminateGameProcess(){calls.add("terminated");}
  }
  static void i32(RandomAccessFile f,int v)throws IOException{f.writeInt(Integer.reverseBytes(v));}
@@ -103,6 +103,21 @@ public class PlayActivityTest {
   assertTrue(result.contains("RESOURCE_PC_PORTABLE_FALLBACK res 1234567890abcdef 0"));
   assertFalse(result.contains("/data/private"));assertFalse(result.contains("/absolute/private"));
   assertTrue(log.delete());
+ }
+ @Test public void directEmbeddedHostUsesAliasAndCreatesNoPackCopy()throws Exception{
+  String id=UUID.randomUUID().toString(),token=UUID.randomUUID().toString();
+  long offset=(1L<<31)+4096,length=512,whole=offset+length+12;
+  Intent i=new Intent(RuntimeEnvironment.getApplication(),TestHost.class).putExtra("game_id",id).putExtra("token",token)
+   .putExtra("fingerprint",FP).putExtra("main_pack","fixture.exe").putExtra("embedded_exe",true)
+   .putStringArrayListExtra("packs",new ArrayList<>(Collections.singletonList("fixture.exe")))
+   .putExtra("sizes",new long[]{whole}).putExtra("embedded_offset",offset).putExtra("embedded_length",length);
+  ActivityController<TestHost> c=Robolectric.buildActivity(TestHost.class,i).create();
+  TestHost h=c.get();assertTrue(h.diagnosticText().contains("DIRECT_PLAN_READY"));
+  c.start().resume().visible();settle();assertEquals(Arrays.asList("environment","create","initialize","render","start","resume"),h.calls);
+  File game=new File(RuntimeEnvironment.getApplication().getFilesDir(),"games/"+id);
+  assertFalse(new File(game,"packs").exists());assertTrue(new File(game,"userdata").isDirectory());
+  assertEquals(0,new File(game,"direct/"+FP).list().length);
+  c.pause().stop().destroy();assertTrue(h.calls.contains("destroy"));
  }
  @Test public void wrongRuntimeCacheNeverCreatesEngine()throws Exception{
   String id=UUID.randomUUID().toString();File f=stage(id);

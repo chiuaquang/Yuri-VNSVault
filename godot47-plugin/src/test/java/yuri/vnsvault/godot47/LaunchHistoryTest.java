@@ -1,0 +1,37 @@
+package yuri.vnsvault.godot47;
+import static org.junit.Assert.*;
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.*;
+import java.util.*;
+import org.junit.Test;
+
+public class LaunchHistoryTest {
+ static void remove(File f){File[] c=f.listFiles();if(c!=null)for(File x:c)remove(x);f.delete();}
+ @Test public void earlyCrashSnapshotAndRelaunchPreservePreviousWithoutRawData()throws Exception{
+  File root=Files.createTempDirectory("history").toFile();String id=UUID.randomUUID().toString();
+  try{
+   LaunchHistory.ExitLookup first=(pid,start)->pid==101?new LaunchHistory.Exit(false,"NATIVE_CRASH",5,11,1500):LaunchHistory.Exit.unknown();
+   LaunchHistory h=LaunchHistory.begin(root,id,101,1000,37,true,first);
+   h.write(Arrays.asList("0ms ACTIVITY","12ms DIRECT_SOURCE_OPEN","20ms NATIVE_SETUP",
+    "21ms ERROR NATIVE_SETUP IllegalStateException https://private.example/secret /data/user/0/private",
+    "RAW API_KEY=secret"));
+   Files.write(NativePackLog.file(h.dir).toPath(),("PACK_MOUNT api_key_123.exe absolute 1 50\nRESOURCE_FAILED ctex aabbccddeeff0011 12\n"+
+    "RESOURCE_FAILED ctex /data/private secret\nsecret_url https://private.example/secret\n").getBytes(StandardCharsets.UTF_8));
+   String prior=LaunchHistory.snapshot(root,id,first);
+   assertTrue(prior.contains("PID 101"));assertTrue(prior.contains("MODE DIRECT_EXE"));
+   assertTrue(prior.contains("NATIVE_SETUP"));assertTrue(prior.contains("ANDROID_EXIT NATIVE_CRASH reason=5 status=11 timestamp=1500"));
+   assertTrue(prior.contains("PACK_MOUNT pack absolute 1 50"));assertTrue(prior.contains("RESOURCE_FAILED ctex aabbccddeeff0011 12"));
+   for(String secret:Arrays.asList("https://","/data/","api_key_123","secret","API_KEY"))assertFalse(prior.contains(secret));
+   LaunchHistory.ExitLookup second=(pid,start)->pid==101?first.lookup(pid,start):LaunchHistory.Exit.running();
+   LaunchHistory next=LaunchHistory.begin(root,id,102,2000,37,true,second);
+   next.write(Arrays.asList("0ms ACTIVITY","20ms DIRECT_PLAN_READY"));
+   String previous=LaunchHistory.snapshot(root,id,second);
+   assertTrue(previous.contains("PID 101"));assertFalse(previous.contains("PID 102"));assertTrue(previous.contains("ANDROID_EXIT NATIVE_CRASH"));
+   assertTrue(LaunchHistory.snapshot(root,id,(pid,start)->LaunchHistory.Exit.unknown()).contains("PID 102"));
+   assertTrue(LaunchHistory.snapshot(root,id,(pid,start)->LaunchHistory.Exit.unknown()).contains("SESSION_INCOMPLETE"));
+   assertEquals("NO_PREVIOUS_LOG\n",LaunchHistory.snapshot(root,UUID.randomUUID().toString(),first));
+   try{LaunchHistory.snapshot(root,"../user",first);fail();}catch(IOException expected){}
+  }finally{remove(root);}
+ }
+}

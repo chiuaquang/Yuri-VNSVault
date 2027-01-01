@@ -9,12 +9,12 @@ android {
   applicationId 'yuri.vnsvault.godot47'
   minSdk 26
   targetSdk 36
-  versionCode 1
+  versionCode 2
   versionName '0.2.74'
   manifestPlaceholders = [godotLibraryVersion: '4.7.2.yuri-beta']
   ndk { abiFilters 'arm64-v8a' }
  }
- sourceSets { main { java.srcDirs += [file('../shared/src/main/java')]; java.include 'yuri/vnsvault/godot47/**','yuri/vnsvault/shared/GodotPck.java' } }
+ sourceSets { main { java.srcDirs += [file('../shared/src/main/java')]; java.include 'yuri/vnsvault/godot47/**','yuri/vnsvault/shared/GodotPck.java','yuri/vnsvault/shared/GodotEmbeddedPck.java' } }
  // Explicitly compile only the standalone PCK validator, not the whole shared code tree.
  sourceSets.main.assets.srcDirs += [file('../build/godot47-notices')]
  buildTypes { release { minifyEnabled false; signingConfig null } }
