@@ -11,6 +11,7 @@ import java.time.Duration;
 import java.util.*;
 import org.godotengine.godot.Godot;
 import org.junit.Test;
+import org.junit.Before;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
@@ -18,11 +19,14 @@ import org.robolectric.RuntimeEnvironment;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 import org.robolectric.shadows.ShadowAlertDialog;
+import org.robolectric.shadows.ShadowProcess;
 import static org.robolectric.Shadows.shadowOf;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk=34)
 public class PlayActivityTest {
+ // Robolectric defaults to PID 0; a real Android application always has a positive PID.
+ @Before public void setProcessIdentity(){ShadowProcess.setPid(4242);assertEquals(4242,android.os.Process.myPid());}
  static final String FP="0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
  public static class TestHost extends PlayActivity{
   final List<String> calls=new ArrayList<>();
@@ -92,7 +96,8 @@ public class PlayActivityTest {
   assertFalse(host.calls.contains("render"));assertNotNull(ShadowAlertDialog.getLatestAlertDialog());
   File files=host.getFilesDir();
   yuri.vnsvault.shared.GodotSessionStore.Record stored=yuri.vnsvault.shared.GodotSessionStore.last(files,id,null);
-  assertNotNull(stored);
+  assertNotNull("The native failure must be persisted before Activity destruction",stored);
+  assertEquals(4242,stored.pid);
   String persisted=new String(yuri.vnsvault.shared.GodotSessionStore.report(files,id,stored,"4.6.3","EXIT UNKNOWN"),java.nio.charset.StandardCharsets.UTF_8);
   assertTrue(persisted.contains("ERROR NATIVE_SETUP IllegalStateException"));assertFalse(persisted.contains("/secret/path/key"));assertFalse(persisted.contains(pck.getAbsolutePath()));
   assertArrayEquals(original,Files.readAllBytes(pck.toPath()));c.pause().stop().destroy();
