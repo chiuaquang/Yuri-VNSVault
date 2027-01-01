@@ -184,7 +184,7 @@ final class RenpyLocalization {
    if(!localized)appendRuntimeFallback(r,dir,dict,matched,occupiedKeys,owned,preserveExisting,sourceMark,targetId);
    retireUnmatchedGenerated(r,target,sourceMark,preserveExisting);return r;
   }
-  for(Script s:source){StringBuilder body=new StringBuilder(MARK).append("\n").append(sourceMark).append("\n# Source: tl/").append(sourceNames[0]).append("/").append(s.relative.replace("\n"," ")).append("\n").append(sourceLanguage.equals("en")&&"vietnamese".equals(targetId)?ENGLISH_GUIDE:"# old là khóa gốc; new là bản dịch. Giữ ID translate.\n").append("\n");int count=0;for(Block b:s.blocks){if(b.id.equals("strings")){StringBuilder strings=new StringBuilder();for(Entry e:b.entries){String value=e.translated(lookup);if(value==null||!occupiedKeys.add(e.oldKey))continue;matched.add(normalized(e.effective()));matched.add(normalized(e.raw));if(e.alias!=null)matched.add(normalized(e.alias));strings.append(sourceLanguage.equals("en")?"    # English: \"":"    # Source: \"").append(encode(e.text,'\"')).append("\"\n    old \"").append(encode(e.oldKey,'\"')).append("\"\n    new \"").append(encode(value,'\"')).append("\"\n\n");}if(strings.length()>0){body.append("translate ").append(targetId).append(" strings:\n").append(strings);count++;}}else{if(occupiedIds.contains(b.id)){for(Entry e:b.entries){matched.add(normalized(e.effective()));matched.add(normalized(e.raw));if(e.alias!=null)matched.add(normalized(e.alias));}continue;}if(b.entries.isEmpty())continue;Map<Integer,String> replacements=new HashMap<>();boolean anyTranslated=false;for(Entry e:b.entries){if(e.aliasLine>=0)replacements.put(e.aliasLine,e.lastLine==e.line?"    # "+s.lines[e.line].trim():"    # English: \""+encode(e.text,'"')+"\"");String value=e.translated(lookup);if(value!=null){matched.add(normalized(e.effective()));matched.add(normalized(e.raw));if(e.alias!=null)matched.add(normalized(e.alias));replacements.put(e.line,e.replace(s.lines,value));for(int continuation=e.line+1;continuation<=e.lastLine;continuation++)replacements.put(continuation,null);anyTranslated=true;}}if(!anyTranslated)continue;occupiedIds.add(b.id);body.append("translate ").append(targetId).append(' ').append(b.id).append(":\n");for(int i=b.start+1;i<b.end;i++){String line=replacements.getOrDefault(i,s.lines[i]);if(line!=null)body.append(line).append('\n');}body.append('\n');count++;}}
+  for(Script s:source){StringBuilder body=new StringBuilder(MARK).append("\n").append(sourceMark).append("\n# Source: tl/").append(sourceNames[0]).append("/").append(s.relative.replace("\n"," ")).append("\n").append(sourceLanguage.equals("en")&&"vietnamese".equals(targetId)?ENGLISH_GUIDE:"# old là khóa gốc; new là bản dịch. Giữ ID translate.\n").append("\n");int count=0;for(Block b:s.blocks){if(b.id.equals("strings")){StringBuilder strings=new StringBuilder();for(Entry e:b.entries){String value=e.translated(lookup);if(value==null||((e.oldKey.contains("[[")||value.contains("[["))&&!TranslationCore.valid(e.oldKey,value))||!occupiedKeys.add(e.oldKey))continue;matched.add(normalized(e.effective()));matched.add(normalized(e.raw));if(e.alias!=null)matched.add(normalized(e.alias));strings.append(sourceLanguage.equals("en")?"    # English: \"":"    # Source: \"").append(encode(e.text,'\"')).append("\"\n    old \"").append(encode(e.oldKey,'\"')).append("\"\n    new \"").append(encode(value,'\"')).append("\"\n\n");}if(strings.length()>0){body.append("translate ").append(targetId).append(" strings:\n").append(strings);count++;}}else{if(occupiedIds.contains(b.id)){for(Entry e:b.entries){matched.add(normalized(e.effective()));matched.add(normalized(e.raw));if(e.alias!=null)matched.add(normalized(e.alias));}continue;}if(b.entries.isEmpty())continue;Map<Integer,String> replacements=new HashMap<>();boolean anyTranslated=false;for(Entry e:b.entries){if(e.aliasLine>=0)replacements.put(e.aliasLine,e.lastLine==e.line?"    # "+s.lines[e.line].trim():"    # English: \""+encode(e.text,'"')+"\"");String value=e.translated(lookup);if(value!=null&&e.alias!=null&&(e.alias.contains("[[")||value.contains("[["))&&!TranslationCore.valid(e.alias,value))value=null;if(value!=null){matched.add(normalized(e.effective()));matched.add(normalized(e.raw));if(e.alias!=null)matched.add(normalized(e.alias));replacements.put(e.line,e.replace(s.lines,value));for(int continuation=e.line+1;continuation<=e.lastLine;continuation++)replacements.put(continuation,null);anyTranslated=true;}}if(!anyTranslated)continue;occupiedIds.add(b.id);body.append("translate ").append(targetId).append(' ').append(b.id).append(":\n");for(int i=b.start+1;i<b.end;i++){String line=replacements.getOrDefault(i,s.lines[i]);if(line!=null)body.append(line).append('\n');}body.append('\n');count++;}}
    if(count==0)continue;String relative=preserveExisting&&owned.contains("yuri_generated/"+s.relative)?"yuri_generated/"+s.relative:s.relative;File dest=safe(dir,new File(dir,relative));if(preserveExisting&&((dest.exists()&&!owned.contains(relative))||(!dest.exists()&&new File(dest.getPath()+"c").exists()))){relative="yuri_generated/"+relative;dest=safe(dir,new File(dir,relative));if((dest.exists()&&!owned.contains(relative))||(!dest.exists()&&new File(dest.getPath()+"c").exists())){r.skipped.add(relative);continue;}}r.files.put(relative,body.toString()); }
   appendPackedFiles(r,dir,packed,lookup,matched,occupiedKeys,owned,preserveExisting,sourceMark,targetId);
   retireUnmatchedGenerated(r,target,sourceMark,preserveExisting);return r;
@@ -198,7 +198,7 @@ final class RenpyLocalization {
    String relative="yuri_generated/packed/"+path;File dest=safe(dir,new File(dir,relative));
    if(preserve&&((dest.exists()&&!owned.contains(relative)&&!ownedFile(dest))||(!dest.exists()&&new File(dest.getPath()+"c").exists())))continue;
    Set<String> keys=packed.packedOldKeys.get(text);if(keys==null||keys.isEmpty())keys=Collections.singleton(text);
-   for(String old:keys){if(old==null||old.isEmpty()||!occupied.add(old))continue;
+   for(String old:keys){if(old==null||old.isEmpty()||((old.contains("[[")||value.contains("[["))&&!TranslationCore.valid(old,value))||!occupied.add(old))continue;
     StringBuilder body=files.computeIfAbsent(relative,k->new StringBuilder(MARK).append("\n").append(mark).append("\n# Original compiled script: ").append(k.replace("\n"," ")).append("\n# Native string mappings; dialogue without a verified ID uses Yuri's runtime dictionary.\ntranslate ").append(targetId).append(" strings:\n"));
     body.append("    old \"").append(encode(old,'"')).append("\"\n    new \"").append(encode(value,'"')).append("\"\n\n");matched.add(normalized(text));result.fallback++;
    }
@@ -225,41 +225,24 @@ final class RenpyLocalization {
   String[] languages=LANGUAGE_DIRS.get(target);if(languages==null||source.equals(target))throw new IOException("Cặp ngôn ngữ xuất RPY không hợp lệ");
   String targetId=languages[0];Result result=generate(g,dict,false,source,targetId);if(result.files.isEmpty())throw new IOException("Chưa có bản dịch .rpy phù hợp");
   try(java.util.zip.ZipOutputStream z=new java.util.zip.ZipOutputStream(new FileOutputStream(dest))){for(Map.Entry<String,String> e:result.files.entrySet()){z.putNextEntry(new java.util.zip.ZipEntry("game/tl/"+targetId+"/"+e.getKey()));z.write(e.getValue().getBytes(StandardCharsets.UTF_8));z.closeEntry();}
-   // A portable native patch must select its language even on desktop/other
-   // players. Never write this file into the user's existing game on export.
-   String filename=exportLanguageFilename(g,targetId);z.putNextEntry(new java.util.zip.ZipEntry("game/"+filename));z.write(exportLanguageScript(targetId,dict).getBytes(StandardCharsets.UTF_8));z.closeEntry();
-   if("vietnamese".equals(targetId)){String screen=exportFilename(g,"zz_yuri_vietnamese_screens");z.putNextEntry(new java.util.zip.ZipEntry("game/"+screen));z.write(exportVietnameseScreen().getBytes(StandardCharsets.UTF_8));z.closeEntry();}
+   // Add the selection inside the original screen, not an overlay or a
+   // forced startup language. For compiled-only games never shadow screens.rpyc.
+   if("vietnamese".equals(targetId)){
+    Map<String,String> screens=RenpyLanguageMenu.export(g);
+    for(Map.Entry<String,String> e:screens.entrySet()){
+     z.putNextEntry(new java.util.zip.ZipEntry("game/"+e.getKey()));
+     z.write(e.getValue().getBytes(StandardCharsets.UTF_8));z.closeEntry();
+    }
+   }
+   String fallback=exportLanguageScript(targetId,dict);
+   if(!fallback.isEmpty()){
+    z.putNextEntry(new java.util.zip.ZipEntry("game/tl/"+targetId+"/yuri_generated/yuri_rendered_text.rpy"));
+    z.write(fallback.getBytes(StandardCharsets.UTF_8));z.closeEntry();
+   }
   }
  }
- /** Only the target selected at export is activated. Do not overwrite a
-  * third-party loader with the same filename. */
- static String exportLanguageFilename(Game g,String targetId)throws IOException{return exportFilename(g,"zz_yuri_"+targetId+"_lang");}
- static String exportFilename(Game g,String stem)throws IOException{
-  File root=new Game.Probe(g.root()).find("game");if(root==null)throw new IOException("Không tìm thấy thư mục game");
-  for(int i=0;i<100;i++){
-   String name=stem+(i==0?"":"_"+i)+".rpy";File existing=new File(root,name);
-   if(!existing.exists()&&!new File(root,name+"c").exists()||ownedFile(existing))return name;
-  }throw new IOException("Không tìm được tên file chọn ngôn ngữ an toàn");
- }
- /** Add a Vietnamese button to the standard Preferences/language
-  * screens using a separate conditional screen. Never replace screens.rpy
-  * or compiled custom UI, and never place it over ordinary gameplay. */
- static String exportVietnameseScreen(){
-  return MARK+"\n# Vietnamese option for Settings / Language; original screens.rpy remains intact.\n"+
-    "init 999 python:\n"+
-    "    if hasattr(config, 'always_shown_screens') and 'yuri_export_vietnamese_language_option' not in config.always_shown_screens:\n"+
-    "        config.always_shown_screens.append('yuri_export_vietnamese_language_option')\n\n"+
-    "screen yuri_export_vietnamese_language_option():\n"+
-    "    zorder 100\n"+
-    "    if renpy.get_screen('preferences') or renpy.get_screen('language_select') or renpy.get_screen('language_selection') or renpy.get_screen('language_menu') or renpy.get_screen('settings') or renpy.get_screen('language'):\n"+
-    "        frame:\n"+
-    "            xalign 0.98\n"+
-    "            yalign 0.02\n"+
-    "            textbutton \"Tiếng Việt\" action Language(\"vietnamese\")\n";
- }
  static String exportLanguageScript(String targetId,Map<String,String> dict){
-  StringBuilder out=new StringBuilder(MARK).append("\n# Portable translation: select the exported language at startup.\n")
-   .append("init 999 python:\n    config.language = u\"").append(targetId).append("\"\n");
+  StringBuilder out=new StringBuilder(MARK).append("\n# Rendered-text fallback, active only after choosing the target language.\ninit 999 python:\n");
   // Native IDs/old keys are applied first. A small exact rendered-text
   // fallback covers custom screens using plain text outside _(). No code,
   // tags, dynamic evaluation, interpolation, or automatic network calls.
@@ -274,7 +257,7 @@ final class RenpyLocalization {
    .append("        def replace(value):\n            if previous is not None:\n                value = previous(value)\n            if renpy.game.preferences.language == language:\n                return table.get(value, value)\n            return value\n        return replace\n")
    .append("    if hasattr(config, 'replace_text'):\n        config.replace_text = _yuri_export_filter(config.replace_text, {\n")
    .append(rows).append("        }, u\"").append(targetId).append("\")\n");
-  return out.toString();
+  return count==0?"":out.toString();
  }
  private static final java.util.concurrent.ScheduledExecutorService EXPORT=java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r->{Thread t=new Thread(r,"yuri-rpy-autosave");t.setDaemon(true);return t;});
  private static final class ExportJob{final android.content.Context context;final String source;final Map<String,String> rows;ExportJob(android.content.Context c,String s,Map<String,String> r){context=c.getApplicationContext();source=s;rows=new LinkedHashMap<>(r);}}
@@ -300,12 +283,18 @@ final class RenpyLocalization {
   * files. External translation files are authoritative and never modified. */
  static synchronized void reconcileBeforeLaunch(Game g,File dictionary,String source)throws Exception{reconcileBeforeLaunch(g,dictionary,source,"vi");}
  static synchronized void reconcileBeforeLaunch(Game g,File dictionary,String source,String targetLanguage)throws Exception{
-  boolean vietnamese="vi".equals(targetLanguage);File dir=languageDir(g.root(),"vietnamese");if(!dir.isDirectory())return;
+  RenpyLanguageMenu.retireLegacy(g);boolean vietnamese="vi".equals(targetLanguage);File dir=languageDir(g.root(),"vietnamese");if(!dir.isDirectory())return;
   List<Script> target=scripts(dir,"vietnamese");String mark=sourceMark(source);boolean repair=false;
   Map<String,Boolean> keys=new HashMap<>(),ids=new HashMap<>();
   for(Script s:target){
    if(s.generated&&s.blocks.isEmpty())dropCompiledSibling(dir,s.file);
    if(vietnamese&&s.generated&&!s.blocks.isEmpty()&&(s.lines.length<2||!s.lines[1].equals(mark)))repair=true;
+   // Old validator treated [[literal] as [variable] and allowed a lost
+   // escape. Rebuild only Yuri-owned generated blocks; external scripts stay intact.
+   if(s.generated)for(Block b:s.blocks)for(Entry e:b.entries){
+    String original=e.alias!=null?e.alias:e.oldKey;
+    if(original!=null&&(original.contains("[[")||e.text.contains("[["))&&!TranslationCore.valid(original,e.text))repair=true;
+   }
    for(Block b:s.blocks)if(b.id.equals("strings")){for(Entry e:b.entries){Boolean before=keys.putIfAbsent(e.oldKey,s.generated);if(before!=null&&(before||s.generated))repair=true;}}
    else{Boolean before=ids.putIfAbsent(b.id,s.generated);if(before!=null&&(before||s.generated))repair=true;}
   }

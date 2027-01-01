@@ -43,17 +43,24 @@ public class RenpyPackedScriptsTest {
   try(java.util.zip.ZipFile zip=new java.util.zip.ZipFile(autoZip)){
    java.util.zip.ZipEntry entry=zip.getEntry("game/tl/vietnamese/yuri_generated/packed/chapters/script.rpy");
    check(entry!=null&&new String(zip.getInputStream(entry).readAllBytes(),java.nio.charset.StandardCharsets.UTF_8).contains("# Yuri source policy: auto"),"Auto ZIP uses base script even with English tl present");
-   java.util.zip.ZipEntry loader=zip.getEntry("game/zz_yuri_vietnamese_lang.rpy");check(loader!=null,"Exported native ZIP includes standalone Vietnamese startup file");
-   String body=new String(zip.getInputStream(loader).readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);
-   check(body.contains("config.language = u\"vietnamese\"")&&body.contains("config.replace_text")&&body.contains("renpy.game.preferences.language == language"),"Portable loader selects language and applies safe exact text fallback only in that language");
-   check(!new File(root,"game/zz_yuri_vietnamese_lang.rpy").exists(),"Export does not write startup file into original game");
-   java.util.zip.ZipEntry options=zip.getEntry("game/zz_yuri_vietnamese_screens.rpy");check(options!=null&&zip.getEntry("game/screens.rpy")==null,"Separate settings screen ships without overwriting original screens.rpy");
+   check(zip.getEntry("game/zz_yuri_vietnamese_lang.rpy")==null&&zip.getEntry("game/zz_yuri_vietnamese_screens.rpy")==null,"No forced language or floating overlay");
+   java.util.zip.ZipEntry options=zip.getEntry("game/yuri_language/screens.rpy");check(options!=null&&zip.getEntry("game/screens.rpy")==null,"Compiled-only menu uses native insertion without shadowing original compiled screen");
    String optionBody=new String(zip.getInputStream(options).readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);
-   check(optionBody.contains("textbutton \"Tiếng Việt\" action Language(\"vietnamese\")")&&optionBody.contains("renpy.get_screen('preferences')")&&optionBody.contains("config.always_shown_screens"),"Vietnamese language action is available only inside settings/language screens");
-
+   check(optionBody.contains("textbutton \"Tiếng Việt\" action Language(\"vietnamese\")")&&!optionBody.contains("always_shown_screens")&&optionBody.contains("children.insert"),"Vietnamese button inserted into original layout, no overlay");
   }
+  String menu="screen preferences():\n    vbox:\n        label \"Language\"\n        hbox:\n            textbutton \"English\" action Language(\"english\")\n            textbutton \"Korean\" action Language(None)\n    textbutton \"Back\" action Return()\n";
+  File screen=new File(root,"game/screens.rpy");Files.writeString(screen.toPath(),menu);
+  File direct=new File(root,"direct-menu.zip");RenpyLocalization.zip(g,translated,direct,"auto");
+  try(java.util.zip.ZipFile z=new java.util.zip.ZipFile(direct)){
+   String patched=new String(z.getInputStream(z.getEntry("game/screens.rpy")).readAllBytes(),java.nio.charset.StandardCharsets.UTF_8);
+   check(patched.equals(menu.replace("    textbutton \"Back\"","            textbutton \"Tiếng Việt\" action Language(\"vietnamese\")\n    textbutton \"Back\""))&&z.getEntry("game/yuri_language/screens.rpy")==null&&Files.readString(screen.toPath()).equals(menu),"Loose source receives native button exactly in language row, original unchanged");
+   check(RenpyLanguageMenu.patchSource(patched).equals(patched),"Source patch idempotent");
+  }Files.delete(screen.toPath());
   File conflict=new File(root,"game/zz_yuri_vietnamese_lang.rpy");Files.writeString(conflict.toPath(),"# Original game file");
-  File collisionZip=new File(root,"collision-vi.zip");RenpyLocalization.zip(g,translated,collisionZip,"auto");try(java.util.zip.ZipFile z=new java.util.zip.ZipFile(collisionZip)){check(z.getEntry("game/zz_yuri_vietnamese_lang_1.rpy")!=null&&z.getEntry("game/zz_yuri_vietnamese_lang.rpy")==null&&Files.readString(conflict.toPath()).equals("# Original game file"),"Native ZIP avoids overwriting an existing game-owned startup script");}Files.delete(conflict.toPath());
+  RenpyLanguageMenu.retireLegacy(g);check(conflict.isFile(),"Unowned startup script remains intact");Files.delete(conflict.toPath());
+  Files.writeString(conflict.toPath(),RenpyLocalization.MARK+"\n# Portable translation: select the exported language at startup.\n");
+  File stale=new File(conflict.getPath()+"c");Files.writeString(stale.toPath(),"compiled");
+  RenpyLanguageMenu.retireLegacy(g);check(!conflict.exists()&&!stale.exists(),"Remove only known Yuri-generated obsolete forced language files");
   File autoFrenchZip=new File(root,"auto-fr-patch.zip");RenpyLocalization.zip(g,Collections.singletonMap("The garden is open.","Le jardin ouvre."),autoFrenchZip,"auto","fr");
   try(java.util.zip.ZipFile zip=new java.util.zip.ZipFile(autoFrenchZip)){
    java.util.zip.ZipEntry entry=zip.getEntry("game/tl/french/yuri_generated/packed/chapters/script.rpy");
@@ -97,6 +104,14 @@ public class RenpyPackedScriptsTest {
   check(activeOwners(target,"A hidden original line.")==1&&!Files.readString(legacyFallback.toPath()).contains("old \"A hidden original line.\""),"Direct export also switches Auto to packed English without duplicate");
   // No selected dictionary: clear only generated mappings even if the user
   // has an opaque standalone compiled translation.
+  // A legacy native translation with a removed literal escape must be
+  // retired on next launch, without touching external scripts or valid rows.
+  File escapedLegacy=new File(target,"legacy-bracket.rpy");
+  String escapedSource="Open [[Map] now.",badEscape="Mở [Map] ngay.";
+  Files.writeString(escapedLegacy.toPath(),RenpyLocalization.MARK+"\n"+RenpyLocalization.ENGLISH_MARK+"\ntranslate vietnamese strings:\n    old \""+escapedSource+"\"\n    new \""+badEscape+"\"\n");
+  File escapedCompiled=new File(escapedLegacy.getPath()+"c");Files.writeString(escapedCompiled.toPath(),"old compiled cache");
+  RenpyLocalization.reconcileBeforeLaunch(g,enDict,"en");
+  check(!Files.readString(escapedLegacy.toPath()).contains(badEscape)&&!escapedCompiled.exists()&&Files.readString(manual.toPath()).equals(manualBody),"Repair old unsafe literal bracket in Yuri-owned native scripts; retain external translation");
   File unknownCompiled=new File(target,"external.rpyc");Files.writeString(unknownCompiled.toPath(),"external opaque");
   RenpyLocalization.reconcileBeforeLaunch(g,new File(root,"no-dictionary"),"ja");
   check(activeOwners(target,"A hidden original line.")==0&&Files.readString(unknownCompiled.toPath()).equals("external opaque")&&Files.readString(manual.toPath()).equals(manualBody),"Unknown compiled translations survive launch; only stale generated rows retired");

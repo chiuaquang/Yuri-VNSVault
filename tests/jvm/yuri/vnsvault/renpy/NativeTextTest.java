@@ -12,7 +12,11 @@ public class NativeTextTest{
   saved.put("First sentence.","Câu đầu tiên.");saved.put("Second sentence.","Câu thứ hai.");
   saved.put("{b}History label{/b}","{b}Nhãn lịch sử{/b}");
   saved.put("Open [name] {w}now.","Mở [name] {w}ngay.");
+  String bracket="Open [[지도] now.", bracketVi="Mở [[Bản đồ] ngay.";
+  if(!NativeText.compatible(bracket,bracketVi)||NativeText.compatible(bracket,"Mở [지도] ngay."))throw new AssertionError("literal bracket escape");
+  saved.put(bracket,bracketVi);
   NativeSavedText index=new NativeSavedText();index.reset(saved);
+  if(!"Mở [Bản đồ] ngay.".equals(index.lookup(saved,"Open [지도] now.")))throw new AssertionError("literal bracket saved display alias");
   if(!"Một câu dài tiếp tục qua hai dòng.".equals(index.lookup(saved,"A long sentence continues\nover two lines.")))throw new AssertionError("line wrap alias");
   if(!"Câu đầu tiên.\nCâu thứ hai.".equals(index.lookup(saved,"First sentence.\nSecond sentence.")))throw new AssertionError("split paragraph");
   if(index.lookup(saved,"First sentence.\nUnknown sentence.")!=null)throw new AssertionError("partial paragraph cannot mix languages");

@@ -25,6 +25,7 @@ public class GameTextSafetyTest {
         for(String code:rubyCode)if(TranslationCore.useful(code))throw new AssertionError("Ruby or mixed script accepted: "+code);
         ok(true,"Reject Ruby commands and embedded executable lines, not only JavaScript");
         ok(TranslationCore.useful("If you have time, help me.")&&TranslationCore.useful("Return to the village.")&&TranslationCore.useful("End")&&TranslationCore.useful("End of story."),"Keep ordinary conditional dialogue and menu labels");
+        ok(TranslationCore.valid("Open [[지도] now.", "Mở [[Bản đồ] ngay.")&&!TranslationCore.valid("Open [[지도] now.","Mở [지도] ngay.")&&!TranslationCore.valid("Hello [name]","Xin chào [[name]"),"Preserve RenPy literal bracket escape, translate visible label, reject lost or introduced escape");
         ok(!TranslationCore.valid("Hello there","return true"),"Reject code-shaped model output before dictionary or export");
         String[] accepted={"Let me go.","Hello world","Yes","No","Well-being","Open the door, please.","Open Map003 now","Hi [player_name]","Use \\C[27] red text","Find the entrance to 【T01】 B1F."};
         for(int i=0;i<accepted.length;i++)if(!TranslationCore.useful(accepted[i]))throw new AssertionError("Natural dialogue rejected at index "+i);
