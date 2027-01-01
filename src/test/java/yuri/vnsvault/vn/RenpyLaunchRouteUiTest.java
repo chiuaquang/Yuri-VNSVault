@@ -42,10 +42,10 @@ public class RenpyLaunchRouteUiTest {
   File root=Files.createTempDirectory(base.toPath(),"renpy-loader-").toFile();
   try{
    assertTrue(new File(root,"game").mkdir());assertTrue(new File(root,"renpy").mkdir());
-   Files.writeString(new File(root,"renpy/vc_version.py").toPath(),"version = '8.3.4.24120703'\n");
-   Files.writeString(new File(root,"renpy/__init__.py").toPath(),"");
-   Files.writeString(new File(root,"renpy/loader.py").toPath(),"# harmless synthetic fixture\nclass TestArchiveHandler:\n    archive_extension = '.g1t'\narchive_handlers.append(TestArchiveHandler)\ndef index_archives():\n    pass\ndef load(name):\n    return None\n");
-   Files.writeString(new File(root,"game/archive.g1t").toPath(),"synthetic archive metadata 12345678");
+   Files.write(new File(root,"renpy/vc_version.py").toPath(),"version = '8.3.4.24120703'\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+   Files.write(new File(root,"renpy/__init__.py").toPath(),"".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+   Files.write(new File(root,"renpy/loader.py").toPath(),"# harmless synthetic fixture\nclass TestArchiveHandler:\n    archive_extension = '.g1t'\narchive_handlers.append(TestArchiveHandler)\ndef index_archives():\n    pass\ndef load(name):\n    return None\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+   Files.write(new File(root,"game/archive.g1t").toPath(),"synthetic archive metadata 12345678".getBytes(java.nio.charset.StandardCharsets.UTF_8));
    assertNotNull(yuri.vnsvault.shared.RenpyGameLoader.inspect(root));
    Game game=new Game("Synthetic RenPy launch","Ren'Py",root,"");game.linked=true;a.games.add(game);a.save();
    String key=yuri.vnsvault.shared.RenpyGameLoader.EXPLICIT_LAUNCH_EXTRA;
