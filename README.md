@@ -1,9 +1,10 @@
 <p align="center">
-  <img src="docs/features/v0.2.10/banner.png" width="100%" alt="Yuri VNSVault — Một thư viện, nhiều thế giới">
+  <img src="docs/yuri-logo.png" width="192" alt="Yuri VNSVault">
 </p>
 
 <p align="center">
-  <b>Trình chơi Visual Novel &amp; RPG Maker đa engine trên Android</b><br>
+  <b>Yuri VNSVault</b><br>
+  Trình chơi Visual Novel &amp; RPG Maker đa engine trên Android<br>
   Thư viện trò chơi · Khởi chạy · Việt hóa trực tiếp
 </p>
 
@@ -29,7 +30,7 @@
 
 ---
 
-<img src="src/main/res/drawable-nodpi/yuri_brand.png" align="right" width="132" alt="Yuri VNSVault">
+<img src="docs/yuri-logo.png" align="right" width="132" alt="Yuri VNSVault">
 
 **Yuri VNSVault** là ứng dụng chơi và quản lý Visual Novel, RPG Maker trên Android. Tập hợp những trò chơi bạn yêu thích vào một thư viện, tự nhận diện engine và khởi chạy trên điện thoại. Công cụ Việt hóa tích hợp giúp đọc bản dịch đã lưu hoặc dịch ngay khi chơi, với nhiều model trực tuyến và ngoại tuyến.
 
@@ -92,7 +93,7 @@
 
 **[Bản phát hành v0.2.73](https://github.com/chiuaquang/Yuri-VNSVault/releases/tag/v0.2.73)** · Android ARM64
 
-Mã nguồn `main` đang phát triển v0.2.74; APK chính thức vẫn là v0.2.73.
+Mã nguồn v0.2.74 đang phát triển và kiểm thử trên các nhánh ứng viên. Hỗ trợ Godot 3.6.3, 4.6.3 và 4.7.2 đang ở giai đoạn Beta thử nghiệm, chưa phát hành công khai. **APK chính thức vẫn là v0.2.73.**
 
 | Gói cài đặt | Tải APK |
 | :--- | :--- |
@@ -199,7 +200,7 @@ Cảm ơn [Tsumigeya](https://github.com/Yometenma/Tsumigeya), [TrRPG](https://g
 ---
 
 <p align="center">
-  <img src="src/main/res/drawable-nodpi/yuri_brand.png" width="90" alt="Yuri">
+  <img src="docs/yuri-logo.png" width="90" alt="Yuri">
   <br>
   <sub>Một thư viện, nhiều thế giới. Nếu thấy Yuri hữu ích, hãy tặng dự án một ⭐ nhé!</sub>
 </p>
