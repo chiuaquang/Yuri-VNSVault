@@ -13,6 +13,7 @@ java -jar "$ECJ_JAR" -source 17 -target 17 -encoding UTF-8 -nowarn -cp "$JSON_JA
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.CoreTest
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.GodotPckTest
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.GodotPck3Test
+java -Xmx128m -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.GodotEmbeddedPckTest
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.GameLanguageDetectionTest
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.EasyRpgTranslationTest
 java -cp "build/test:$JSON_JAR:build/android-stubs.jar" yuri.vnsvault.vn.TyranoPatchWriterTest

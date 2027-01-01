@@ -2,7 +2,7 @@ package yuri.vnsvault.vn;
 import android.content.Context;import java.io.*;import java.net.*;import java.util.*;
 final class RuntimeManager {
  static File base(Context c){return new File(c.getFilesDir(),"runtimes");}static File easy(Context c){return new File(base(c),"easyrpg");}static File ren(Context c){return new File(base(c),"renpy-8.5.2");}
- static boolean ready(Context c,String e){if(Game.GODOT3.equals(e)||Game.GODOT.equals(e))return GodotNative.installed(c,e);if(Game.WOLF.equals(e))return android.os.Build.VERSION.SDK_INT>=30&&new File(c.getApplicationInfo().nativeLibraryDir,"libwolf_android.so").isFile();if(e.equals("Ren'Py"))return RenpyNative.installed(c);if(e.equals("RPG Maker 2000/2003"))return EasyRpgNative.installed(c)||validEasy(easy(c));if(Game.rgss(e))return new File(c.getApplicationInfo().nativeLibraryDir,"libmkxp-z.so").isFile();return true;}
+ static boolean ready(Context c,String e){if(Game.GODOT3.equals(e)||Game.GODOT.equals(e)||Game.GODOT47.equals(e))return GodotNative.installed(c,e);if(Game.WOLF.equals(e))return android.os.Build.VERSION.SDK_INT>=30&&new File(c.getApplicationInfo().nativeLibraryDir,"libwolf_android.so").isFile();if(e.equals("Ren'Py"))return RenpyNative.installed(c);if(e.equals("RPG Maker 2000/2003"))return EasyRpgNative.installed(c)||validEasy(easy(c));if(Game.rgss(e))return new File(c.getApplicationInfo().nativeLibraryDir,"libmkxp-z.so").isFile();return true;}
  private static String lastEasyKey="";private static boolean lastEasyValid;
  static synchronized boolean validEasy(File dir){
   File js=new File(dir,"index.js"),wasm=new File(dir,"index.wasm");

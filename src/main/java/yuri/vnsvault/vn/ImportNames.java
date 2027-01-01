@@ -10,7 +10,7 @@ import java.nio.file.LinkOption;
 final class ImportNames {
  static String base(String input,boolean archive){
   String s=input==null?"":input;
-  if(archive)s=s.replaceFirst("(?i)\\.(zip|7z|rar|apk|cbz|asar)$","");
+  if(archive)s=s.replaceFirst("(?i)\\.(zip|7z|rar|apk|cbz|asar|exe)$","");
   else{int slash=Math.max(s.lastIndexOf('/'),s.lastIndexOf('\\'));if(slash>=0)s=s.substring(slash+1);int colon=s.lastIndexOf(':');if(colon>=0)s=s.substring(colon+1);}
   s=FilesUtil.clean(s).replaceAll("[\\p{Cntrl}]","_").replaceFirst("[. ]+$","");
   if(s.trim().isEmpty())s="Game";

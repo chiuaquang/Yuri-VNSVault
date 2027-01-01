@@ -18,8 +18,8 @@ final class FilesUtil {
  static String archiveSuffix(String filename)throws IOException{
   String n=filename.toLowerCase(Locale.ROOT);
   if(n.endsWith(".zip")||n.endsWith(".cbz"))return ".zip";
-  if(n.endsWith(".7z"))return ".7z";if(n.endsWith(".rar"))return ".rar";if(n.endsWith(".apk"))return ".apk";if(n.endsWith(".asar"))return ".asar";
-  throw new IOException("Chỉ hỗ trợ ZIP, 7z, RAR, APK hoặc ASAR game");
+  if(n.endsWith(".7z"))return ".7z";if(n.endsWith(".rar"))return ".rar";if(n.endsWith(".apk"))return ".apk";if(n.endsWith(".asar"))return ".asar";if(n.endsWith(".exe"))return ".exe";
+  throw new IOException("Chỉ hỗ trợ ZIP, 7z, RAR, APK, ASAR hoặc EXE Godot nhúng");
  }
  // A user-selected SAF descriptor often represents a regular, seekable file.
  // Read it directly rather than copying multi-gigabyte archives into cache.
@@ -57,7 +57,7 @@ final class FilesUtil {
    if(cur!=null&&cur.moveToFirst()&&!cur.isNull(0)){long size=cur.getLong(0);if(size>0)expectedCopySize=size;}
   }catch(Exception ignored){}
   try(InputStream in=c.getContentResolver().openInputStream(uri)){
-   if(in==null)throw new IOException("Không đọc được ZIP/7z/RAR/APK/ASAR");
+   if(in==null)throw new IOException("Không đọc được tệp game");
    // Stream ordinary ZIPs from cloud providers; only seek-only formats or
    // password-protected ZIP require a temporary copy.
    if(suffix.equals(".zip")&&password==null){phase("Đang giải nén ZIP trực tiếp");unzip(in,dest);return null;}
@@ -126,6 +126,13 @@ final class FilesUtil {
   else if(suffix.equals(".7z"))decoder("SevenZip",archive,dest,password,true);
   else if(suffix.equals(".asar"))return Asar.copyContainer(archive,null,dest);
   else if(suffix.equals(".rar"))decoder("RarGameImport",archive,dest,password,true);
+  else if(suffix.equals(".exe")){
+   phase("Đang kiểm tra PCK nhúng trong EXE Godot");
+   yuri.vnsvault.shared.GodotEmbeddedPck.Pack info=yuri.vnsvault.shared.GodotEmbeddedPck.inspect(archive);
+   ImportProgress.check();phase("Đang trích PCK Godot • không chạy EXE");ImportProgress.expect(info.length);
+   yuri.vnsvault.shared.GodotEmbeddedPck.extract(archive,safe(dest,"game.pck"),n->{ImportProgress.check();ImportProgress.bytes(n);});
+   ImportProgress.finish();
+  }
   else throw new IOException("Định dạng tệp nén chưa hỗ trợ");
   return null;
  }

@@ -1,7 +1,7 @@
 name: Verify Yuri v0.2.74 RenPy Auto and portable translation
 on:
   push:
-    branches: [candidate/v0.2.74-renpy-auto-portable, candidate/v0.2.74-godot-beta, candidate/v0.2.74-godot3-beta]
+    branches: [candidate/v0.2.74-renpy-auto-portable, candidate/v0.2.74-godot-beta, candidate/v0.2.74-godot3-beta, candidate/v0.2.74-godot-embedded-pe]
   workflow_dispatch:
 permissions:
   contents: read

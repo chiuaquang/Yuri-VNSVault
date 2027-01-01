@@ -10,8 +10,8 @@ import yuri.vnsvault.shared.GodotPck;
 
 /** Secure, short-lived read-only transfer to a separate, no-network Godot UID. */
 final class GodotNative {
- static final String PKG="yuri.vnsvault.godot", PKG3="yuri.vnsvault.godot3";
- static String packageFor(String engine){return Game.GODOT3.equals(engine)?PKG3:Game.GODOT.equals(engine)?PKG:null;}
+ static final String PKG="yuri.vnsvault.godot", PKG3="yuri.vnsvault.godot3",PKG47="yuri.vnsvault.godot47";
+ static String packageFor(String engine){return Game.GODOT3.equals(engine)?PKG3:Game.GODOT.equals(engine)?PKG:Game.GODOT47.equals(engine)?PKG47:null;}
  static final String PERMISSION="yuri.vnsvault.permission.GODOT_BRIDGE";
  static final String AUTHORITY="yuri.vnsvault.godot.packs";
  static final long LEASE_MS=2*60*60*1000L;
@@ -51,7 +51,7 @@ final class GodotNative {
  static Intent prepare(Context c,Game g)throws Exception{
   String pkg=packageFor(g.engine);if(pkg==null||!installed(c,g.engine))throw new IOException("Cần đúng Yuri Godot Plugin Beta");
   UUID.fromString(g.id);
-  GodotPck.GamePack p=Game.GODOT3.equals(g.engine)?GodotPck.discover3(g.root()):GodotPck.discover(g.root());if(p==null||!p.main.getName().equals(g.entry))throw new IOException("PCK chính đã đổi; nhập lại game");
+  GodotPck.GamePack p=Game.GODOT3.equals(g.engine)?GodotPck.discover3(g.root()):Game.GODOT47.equals(g.engine)?GodotPck.discover47(g.root()):GodotPck.discover(g.root());if(p==null||!p.main.getName().equals(g.entry))throw new IOException("PCK chính đã đổi; nhập lại game");
   Session s=new Session(p,pkg);
   ArrayList<String> names=new ArrayList<>();MessageDigest digest=MessageDigest.getInstance("SHA-256");
   digest.update(p.root.getCanonicalPath().getBytes(StandardCharsets.UTF_8));

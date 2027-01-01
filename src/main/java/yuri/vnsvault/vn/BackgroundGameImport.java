@@ -44,7 +44,7 @@ final class BackgroundGameImport {
    File web=null;if(folder)FilesUtil.folder(c,uri,dest);else web=FilesUtil.extractArchive(c,uri,dest,password);
    ImportProgress.check();progress.phase("Đang nhận diện engine");
    ArrayList<Game> found=new ArrayList<>();if(web!=null){Game game=Game.detect(web);if(game!=null){game.title=name;found.add(game);}}else Game.scan(dest,found,0);if(found.isEmpty())CabGameImport.expandImported(c,dest,found);
-   if(found.isEmpty())throw new IOException("Không tìm thấy game hợp lệ. Chỉ hỗ trợ bộ cài RPG Maker dạng CAB tự giải nén, không chạy EXE Windows.");
+   if(found.isEmpty())throw new IOException("Không tìm thấy game hợp lệ. Chỉ hỗ trợ PCK Godot nhúng hoặc bộ cài RPG Maker dạng CAB tự giải nén; không chạy EXE Windows.");
    if(!targetEngine.isEmpty()&&(found.size()!=1||!targetEngine.equals(found.get(0).engine)))throw new IOException("Chọn đúng một game có cùng engine");
    if(found.size()==1&&found.get(0).root().equals(dest))found.get(0).title=name;
    for(Game g:found){ImportProgress.check();g.linked=true;Game.inferMetadata(g);Game.refreshCover(g,new File(c.getFilesDir(),"covers"));}
