@@ -33,7 +33,7 @@ public class PlayActivity extends FragmentActivity implements GodotHost {
  private LaunchPlan plan;
  private FrameLayout content;
  private List<String> command=Collections.emptyList();
- private boolean started,resumed,ready,attempted,failed;
+ private boolean started,resumed,ready,attempted,failed,nativeLogActive;
  private long deadline;
  private String stage="ACTIVITY";
  private final Runnable begin=this::startWhenWindowReady;
@@ -74,6 +74,7 @@ public class PlayActivity extends FragmentActivity implements GodotHost {
   Os.setenv("YURI_GODOT_PACK_DIAG",nativeLog.getAbsolutePath(),true);
   Os.setenv("YURI_GODOT_EXECUTABLE_HINT",p.main.getAbsolutePath(),true);
   Os.setenv("YURI_GODOT_USER_DIR",p.user.getAbsolutePath(),true);
+  nativeLogActive=true;
  }
  @Override public void onCreate(Bundle saved){
   // The native singleton cannot be recreated in an existing :game process.
@@ -169,7 +170,7 @@ public class PlayActivity extends FragmentActivity implements GodotHost {
   try{out=file.startWrite();out.write(diagnosticText().getBytes(StandardCharsets.UTF_8));file.finishWrite(out);}
   catch(IOException e){if(out!=null)file.failWrite(out);Log.w(TAG,"Unable to store sanitized checkpoints");}
  }
- String diagnosticText(){return "Yuri Godot 4.6.3 Beta · Android API "+android.os.Build.VERSION.SDK_INT+"\n"+String.join("\n",checkpoints)+NativePackLog.read(getFilesDir());}
+ String diagnosticText(){return "Yuri Godot 4.6.3 Beta · Android API "+android.os.Build.VERSION.SDK_INT+"\n"+String.join("\n",checkpoints)+(nativeLogActive?NativePackLog.read(getFilesDir()):"");}
  private void copyDiagnostics(){
   ClipboardManager clipboard=(ClipboardManager)getSystemService(Context.CLIPBOARD_SERVICE);
   if(clipboard!=null)clipboard.setPrimaryClip(ClipData.newPlainText("Godot",diagnosticText()));

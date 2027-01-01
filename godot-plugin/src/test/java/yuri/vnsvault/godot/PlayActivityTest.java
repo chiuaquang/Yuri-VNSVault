@@ -72,6 +72,13 @@ public class PlayActivityTest {
   assertTrue(host.diagnosticText().contains("RENDER_READY"));
   host.onGodotSetupCompleted();host.onGodotMainLoopStarted();settle();
   assertTrue(host.diagnosticText().contains("MAIN_LOOP_STARTED"));
+  host.getOnBackPressedDispatcher().onBackPressed();
+  AlertDialog back=ShadowAlertDialog.getLatestAlertDialog();assertNotNull(back);
+  back.getButton(AlertDialog.BUTTON_NEUTRAL).performClick();settle();
+  android.content.ClipboardManager clipboard=(android.content.ClipboardManager)host.getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+  assertNotNull(clipboard.getPrimaryClip());
+  assertTrue(clipboard.getPrimaryClip().getItemAt(0).getText().toString().contains("MAIN_LOOP_STARTED"));
+  assertFalse(host.isFinishing());
   controller.pause().resume();settle();
   assertEquals(Arrays.asList("environment","create","initialize","render","start","resume","pause","resume"),host.calls);
   controller.pause().stop().destroy();assertTrue(host.calls.contains("destroy"));assertArrayEquals(original,Files.readAllBytes(pck.toPath()));
@@ -88,7 +95,7 @@ public class PlayActivityTest {
  @Test public void nativeDiagnosticFilterRedactsUntrustedLines()throws Exception{
   File root=RuntimeEnvironment.getApplication().getFilesDir();
   File log=NativePackLog.file(root);
-  Files.writeString(log.toPath(),"PACK_MOUNT 100.pck absolute 1 50\nRESOURCE_FAILED ctex aabbccddeeff0011 12\nPACK_SHORT_READ 100.pck 1000 12\nsecret /data/private/game/path\nRESOURCE_FAILED ctex /absolute/private 12\n");
+  Files.write(log.toPath(),"PACK_MOUNT 100.pck absolute 1 50\nRESOURCE_FAILED ctex aabbccddeeff0011 12\nPACK_SHORT_READ 100.pck 1000 12\nsecret /data/private/game/path\nRESOURCE_FAILED ctex /absolute/private 12\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
   String result=NativePackLog.read(root);
   assertTrue(result.contains("PACK_MOUNT 100.pck absolute 1 50"));
   assertTrue(result.contains("PACK_SHORT_READ 100.pck 1000 12"));
