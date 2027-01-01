@@ -3,6 +3,9 @@ import static org.junit.Assert.*;
 import android.content.*;
 import android.content.pm.*;
 import org.robolectric.Shadows;
+import org.robolectric.Robolectric;
+import android.view.*;
+import android.widget.TextView;
 import org.robolectric.shadows.ShadowPackageManager;
 import java.io.*;
 import java.nio.file.*;
@@ -16,37 +19,31 @@ import org.robolectric.annotation.Config;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk=34)
 public class GodotNetworkModeTest {
- @Test public void networkChoiceIsExplicitPerGameAndBoundToOriginalFile()throws Exception{
+ @Test public void missingNetworkFallsBackAndOldPreferencesDoNotChangeOriginalFile()throws Exception{
   Context c=RuntimeEnvironment.getApplication();
   File root=Files.createTempDirectory("godot-net-test").toFile(),original=new File(root,"sample.exe");
   Files.write(original.toPath(),new byte[]{1});
   Game g=new Game("Fixture",Game.GODOT47,root,"sample.exe"),other=new Game("Second",Game.GODOT47,root,"sample.exe");
   Game old=new Game("Old",Game.GODOT,root,"sample.exe");
+  c.getSharedPreferences("godot-network-mode",0).edit().putString(g.id,"OFFLINE").putString(other.id,"old-file-grant").apply();
   assertEquals(GodotNative.PKG47,GodotNative.packageFor(c,g));
-  assertEquals("Tự động · Offline",GodotNative.networkModeLabel(c,g));
-  assertEquals(GodotNative.PKG47,GodotNative.packageFor(c,other));
-  GodotNative.setNetworkEnabled(c,g,true);
-  assertEquals(GodotNative.PKG47NET,GodotNative.packageFor(c,g));
   assertEquals(GodotNative.PKG47,GodotNative.packageFor(c,other));
   assertEquals(GodotNative.PKG,GodotNative.packageFor(c,old));
   assertFalse(g.json().has("networkEnabled"));
-  try{GodotNative.setNetworkEnabled(c,old,true);fail();}catch(IllegalArgumentException expected){}
   assertEquals("yuri.vnsvault.godot47.ImportActivity",GodotNative.importActivity(GodotNative.PKG47NET));
-  // Last log refers to actually launched sandbox, not the newly selected mode.
+  // Previous logs remain attached to actual launched sandbox, not the next selected runtime.
   GodotNative.markLaunched(c,g,GodotNative.PKG47NET);
-  GodotNative.setNetworkEnabled(c,g,false);
-  assertEquals(GodotNative.PKG47,GodotNative.packageFor(c,g));
   assertEquals(GodotNative.PKG47NET,GodotNative.lastPackage(c,g));
-  GodotNative.setNetworkEnabled(c,g,true);
-  Files.write(original.toPath(),new byte[]{1,2});
-  assertEquals(GodotNative.PKG47,GodotNative.packageFor(c,g));
-  assertEquals(2L,original.length());
+  assertArrayEquals(new byte[]{1},Files.readAllBytes(original.toPath()));
   original.delete();root.delete();
  }
  /** Install the exact component from the verified network APK manifest, deliberately not package-derived. */
  private static void installImporter(Context c,String pkg,String cls,Signature signature)throws Exception{
+  installImporter(c,pkg,cls,signature,6);
+ }
+ private static void installImporter(Context c,String pkg,String cls,Signature signature,int version)throws Exception{
   ShadowPackageManager shadow=Shadows.shadowOf(c.getPackageManager());
-  PackageInfo info=new PackageInfo();info.packageName=pkg;info.versionName="0.2.74";info.versionCode=5;
+  PackageInfo info=new PackageInfo();info.packageName=pkg;info.versionName="0.2.74";info.versionCode=version;
   info.signatures=new Signature[]{signature};
   info.applicationInfo=new ApplicationInfo();info.applicationInfo.packageName=pkg;info.applicationInfo.enabled=true;
   ActivityInfo activity=new ActivityInfo();activity.packageName=pkg;activity.name=cls;activity.enabled=true;activity.exported=true;
@@ -76,17 +73,21 @@ public class GodotNetworkModeTest {
   Signature signer=new Signature("01112233");
   PackageInfo main=pm.getPackageInfo(c.getPackageName(),PackageManager.GET_SIGNATURES);
   main.signatures=new Signature[]{signer};Shadows.shadowOf(pm).installPackage(main);
-  installImporter(c,GodotNative.PKG47NET,"yuri.vnsvault.godot47.ImportActivity",signer);
+  installImporter(c,GodotNative.PKG47NET,"yuri.vnsvault.godot47.ImportActivity",signer,5);
   installImporter(c,GodotNative.PKG47,"yuri.vnsvault.godot47.ImportActivity",signer);
   File root=Files.createTempDirectory("godot-network-launch").toFile(),exe=new File(root,"fixture.exe"),pckDir=new File(root,"pck");
   assertTrue(pckDir.mkdir());File pck=new File(pckDir,"fixture.pck");
   try{
    makeExe(exe);try(RandomAccessFile r=new RandomAccessFile(pck,"rw")){makePck(r,0);}
    Game direct=new Game("EXE",Game.GODOT47,root,exe.getName()),separate=new Game("PCK",Game.GODOT47,pckDir,pck.getName());
+   File preservedSave=new File(root,"old-save.dat");Files.write(preservedSave.toPath(),new byte[]{7,8,9});
+   byte[] original=Files.readAllBytes(exe.toPath()),packOriginal=Files.readAllBytes(pck.toPath());
+   // Older explicit modes must not suppress the automatic network route.
+   c.getSharedPreferences("godot-network-mode",0).edit().putString(direct.id,"OFFLINE").putString(separate.id,"old-file-grant").apply();
+   assertEquals(GodotNative.PKG47NET,GodotNative.packageFor(c,direct)); // code5
+   installImporter(c,GodotNative.PKG47NET,"yuri.vnsvault.godot47.ImportActivity",signer,6);
    for(Game g:Arrays.asList(direct,separate)){
     assertEquals("Automatic prefers verified installed Internet companion",GodotNative.PKG47NET,GodotNative.packageFor(c,g));
-    assertEquals("Tự động · Internet",GodotNative.networkModeLabel(c,g));
-    GodotNative.setNetworkEnabled(c,g,true);
     assertTrue("Verified installed network importer",GodotNative.installed(c,g));
     Intent launch=GodotNative.prepare(c,g);
     assertEquals(new ComponentName("yuri.vnsvault.godot47net","yuri.vnsvault.godot47.ImportActivity"),launch.getComponent());
@@ -94,20 +95,48 @@ public class GodotNetworkModeTest {
     assertEquals(GodotNative.PKG47NET,GodotNative.get(launch.getStringExtra("token")).pkg);
     assertEquals(g.embeddedExe(),launch.getBooleanExtra("embedded_exe",false));
     assertNull(pm.resolveActivity(new Intent().setClassName("yuri.vnsvault.godot47net","yuri.vnsvault.godot47net.ImportActivity"),0));
-    GodotNative.setNetworkEnabled(c,g,false);
-    Intent offline=GodotNative.prepare(c,g);
-    assertEquals(new ComponentName("yuri.vnsvault.godot47","yuri.vnsvault.godot47.ImportActivity"),offline.getComponent());
-    assertNotNull(pm.resolveActivity(offline,0));
-    assertEquals(GodotNative.PKG47,GodotNative.get(offline.getStringExtra("token")).pkg);
-    assertEquals("Offline · đã chọn",GodotNative.networkModeLabel(c,g));
-    GodotNative.setNetworkAutomatic(c,g);
-    assertEquals(GodotNative.PKG47NET,GodotNative.packageFor(c,g));
+    assertEquals(1,GodotNative.get(launch.getStringExtra("token")).files.size());
+    assertEquals(g.embeddedExe()?exe:pck,GodotNative.get(launch.getStringExtra("token")).files.get(0));
+    assertTrue(GodotNative.networkNoticeRequired(c,g));
+    GodotNative.markLaunched(c,g,GodotNative.PKG47NET);
+    assertFalse(GodotNative.networkNoticeRequired(c,g));
    }
-   assertTrue(GodotNative.networkNoticeRequired(c));GodotNative.acceptNetworkNotice(c);assertFalse(GodotNative.networkNoticeRequired(c));
+   assertArrayEquals(original,Files.readAllBytes(exe.toPath()));
+   assertArrayEquals(packOriginal,Files.readAllBytes(pck.toPath()));
+   assertArrayEquals(new byte[]{7,8,9},Files.readAllBytes(preservedSave.toPath()));
+   preservedSave.delete();
    // An installed unrelated signer must never activate the automatic network route.
    installImporter(c,GodotNative.PKG47NET,"yuri.vnsvault.godot47.ImportActivity",new Signature("ffaa2211"));
    assertEquals(GodotNative.PKG47,GodotNative.packageFor(c,direct));
-   assertEquals(GodotNative.PKG47,GodotNative.prepare(c,direct).getComponent().getPackageName());
+   Intent offline=GodotNative.prepare(c,direct);
+   assertEquals(new ComponentName("yuri.vnsvault.godot47","yuri.vnsvault.godot47.ImportActivity"),offline.getComponent());
+   assertNotNull(pm.resolveActivity(offline,0));
+   assertEquals(GodotNative.PKG47,GodotNative.get(offline.getStringExtra("token")).pkg);
+   assertEquals(GodotNative.PKG47NET,GodotNative.lastPackage(c,direct));
+   GodotNative.markLaunched(c,direct,GodotNative.PKG47);
+   assertTrue(GodotNative.networkNoticeRequired(c,direct));
   }finally{exe.delete();pck.delete();pckDir.delete();root.delete();}
+ }
+ private static boolean textContains(View v,String text){
+  if(v instanceof TextView&&((TextView)v).getText()!=null&&((TextView)v).getText().toString().contains(text))return true;
+  if(v instanceof ViewGroup){ViewGroup group=(ViewGroup)v;for(int i=0;i<group.getChildCount();i++)if(textContains(group.getChildAt(i),text))return true;}
+  return false;
+ }
+ @Test @Config(sdk=34,qualifiers="w393dp-h852dp-xhdpi",shadows=RtpUiTest.StorageShadow.class)
+ public void realGameConfigurationHasNoNetworkModeControl()throws Exception{
+  MainActivity a=Robolectric.buildActivity(MainActivity.class).setup().get();
+  a.introShowing=false;a.privacy=false;
+  File root=Files.createTempDirectory("godot-config").toFile(),exe=new File(root,"fixture.exe");makeExe(exe);
+  try{
+   Game game=new Game("Fixture",Game.GODOT47,root,exe.getName());
+   a.detailId=game.id;a.detailTab="Cấu hình";a.detail(game);
+   View panel=a.findViewById(android.R.id.content);
+   assertTrue(textContains(panel,"Cấu hình khởi chạy"));
+   assertTrue(textContains(panel,"Nhật ký lỗi lần trước"));
+   assertTrue(textContains(panel,"Đổi tệp EXE gốc"));
+   assertFalse("No game-network selector row",textContains(panel,"Mạng game"));
+   assertFalse(textContains(panel,"Internet · đã chọn"));
+   assertFalse(textContains(panel,"Mạng Godot"));
+  }finally{a.finish();exe.delete();root.delete();}
  }
 }

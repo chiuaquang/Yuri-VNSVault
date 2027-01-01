@@ -12,44 +12,13 @@ import yuri.vnsvault.shared.GodotPck;
 final class GodotNative {
  static final String PKG="yuri.vnsvault.godot", PKG3="yuri.vnsvault.godot3",PKG47="yuri.vnsvault.godot47",PKG47NET="yuri.vnsvault.godot47net";
  static String packageFor(String engine){return Game.GODOT3.equals(engine)?PKG3:Game.GODOT.equals(engine)?PKG:Game.GODOT47.equals(engine)?PKG47:null;}
- private static final String MODE_PREFS="godot-network-mode", LAST_PREFS="godot-last-runtime", OFFLINE="OFFLINE", NOTICE="network-notice-v1";
+ private static final String LAST_PREFS="godot-last-runtime";
  static boolean supportsNetwork(Game g){return g!=null&&Game.GODOT47.equals(g.engine);}
- private static String networkOverride(Context c,Game g){return supportsNetwork(g)&&validId(g.id)?c.getSharedPreferences(MODE_PREFS,0).getString(g.id,null):OFFLINE;}
- static boolean networkEnabled(Context c,Game g){
-  String key=networkIdentity(g);if(key==null)return false;
-  String mode=networkOverride(c,g);
-  // Explicit offline survives restarts. An explicit grant is bound to the original file.
-  // No override: the user's installed, signature-verified Internet companion is preferred.
-  return mode==null?installedPackage(c,PKG47NET):key.equals(mode);
- }
- static String networkModeLabel(Context c,Game g){
-  String mode=networkOverride(c,g);
-  if(mode==null)return networkEnabled(c,g)?"Tự động · Internet":"Tự động · Offline";
-  if(OFFLINE.equals(mode))return "Offline · đã chọn";
-  return networkEnabled(c,g)?"Internet · đã chọn":"Offline · nguồn đã đổi";
- }
- static void setNetworkAutomatic(Context c,Game g){
-  if(!supportsNetwork(g)||!validId(g.id))throw new IllegalArgumentException("Invalid Godot game");
-  c.getSharedPreferences(MODE_PREFS,0).edit().remove(g.id).apply();
- }
- static boolean networkNoticeRequired(Context c){return !c.getSharedPreferences(MODE_PREFS,0).getBoolean(NOTICE,false);}
- static void acceptNetworkNotice(Context c){c.getSharedPreferences(MODE_PREFS,0).edit().putBoolean(NOTICE,true).apply();}
- /** Re-consent if the original selected EXE/main PCK moves or is replaced. */
- private static String networkIdentity(Game g){
-  if(!supportsNetwork(g)||!validId(g.id)||g.entry==null||g.entry.isEmpty())return null;
-  try{
-   File root=g.root().getCanonicalFile(),file=new File(root,g.entry).getCanonicalFile();
-   if(!root.equals(file.getParentFile())||!file.isFile())return null;
-   MessageDigest d=MessageDigest.getInstance("SHA-256");
-   byte[] bytes=d.digest((file.getCanonicalPath()+"\n"+file.length()+":"+file.lastModified()).getBytes(StandardCharsets.UTF_8));
-   StringBuilder out=new StringBuilder();for(byte b:bytes)out.append(String.format(Locale.ROOT,"%02x",b&255));return out.toString();
-  }catch(Exception invalid){return null;}
- }
- static void setNetworkEnabled(Context c,Game g,boolean enabled){
-  if(!supportsNetwork(g)||!validId(g.id))throw new IllegalArgumentException("Invalid Godot game");
-  SharedPreferences.Editor e=c.getSharedPreferences(MODE_PREFS,0).edit();
-  String key=networkIdentity(g);if(enabled&&key==null)throw new IllegalArgumentException("Không đọc được game gốc");
-  if(enabled)e.putString(g.id,key);else e.putString(g.id,OFFLINE);e.apply();
+ /** Prefer the installed compatible Internet companion. Old choice preferences no longer control launches. */
+ static boolean networkEnabled(Context c,Game g){return supportsNetwork(g)&&installedPackage(c,PKG47NET);}
+ /** Only explain separate data when entering the Internet sandbox for the first time or returning from offline. */
+ static boolean networkNoticeRequired(Context c,Game g){
+  return supportsNetwork(g)&&validId(g.id)&&!PKG47NET.equals(c.getSharedPreferences(LAST_PREFS,0).getString(g.id,null));
  }
  static String packageFor(Context c,Game g){return networkEnabled(c,g)?PKG47NET:packageFor(g.engine);}
  private static boolean validId(String id){try{return UUID.fromString(id).toString().equals(id);}catch(IllegalArgumentException|NullPointerException invalid){return false;}}
