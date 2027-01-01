@@ -39,24 +39,57 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - name: Install exact upstream Android toolchain
         run: |
-          set -eu
-          sdkmanager --install "platforms;android-36" "build-tools;36.1.0" "ndk;29.0.14206865"
+          set -euo pipefail
+          # Exact Google repository packages (repository2-3.xml SHA-1).
+          sdk="$RUNNER_TEMP/android-sdk"
+          mkdir -p "$sdk/platforms" "$sdk/build-tools" "$sdk/ndk" "$RUNNER_TEMP/buildtools"
+          curl -fL --retry 2 --max-time 300 https://dl.google.com/android/repository/platform-36_r02.zip -o "$RUNNER_TEMP/platform36.zip"
+          curl -fL --retry 2 --max-time 300 https://dl.google.com/android/repository/build-tools_r36.1_linux.zip -o "$RUNNER_TEMP/buildtools36.zip"
+          curl -fL --retry 2 --max-time 900 https://dl.google.com/android/repository/android-ndk-r29-linux.zip -o "$RUNNER_TEMP/ndk29.zip"
+          echo "2c1a80dd4d9f7d0e6dd336ec603d9b5c55a6f576  $RUNNER_TEMP/platform36.zip" | sha1sum -c -
+          echo "936a0d6bd5ae3e2118a7567dddbc95ff67ed46e9  $RUNNER_TEMP/buildtools36.zip" | sha1sum -c -
+          echo "87e2bb7e9be5d6a1c6cdf5ec40dd4e0c6d07c30b  $RUNNER_TEMP/ndk29.zip" | sha1sum -c -
+          unzip -q "$RUNNER_TEMP/platform36.zip" -d "$sdk/platforms"
+          unzip -q "$RUNNER_TEMP/buildtools36.zip" -d "$RUNNER_TEMP/buildtools"
+          tools=$(find "$RUNNER_TEMP/buildtools" -maxdepth 2 -name aapt2 -print -quit)
+          test -n "$tools"
+          mv "$(dirname "$tools")" "$sdk/build-tools/36.1.0"
+          unzip -q "$RUNNER_TEMP/ndk29.zip" -d "$sdk/ndk"
+          mv "$sdk/ndk/android-ndk-r29" "$sdk/ndk/29.0.14206865"
+          rm "$RUNNER_TEMP/ndk29.zip" "$RUNNER_TEMP/platform36.zip" "$RUNNER_TEMP/buildtools36.zip"
+          test -f "$sdk/platforms/android-36/android.jar"
+          test -x "$sdk/build-tools/36.1.0/aapt2"
+          grep -F "Pkg.Revision = 29.0.14206865" "$sdk/ndk/29.0.14206865/source.properties"
           python3 -m pip install --upgrade scons==4.9.1
-          test -f "$ANDROID_HOME/ndk/29.0.14206865/source.properties"
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$sdk/ndk/29.0.14206865" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$sdk/ndk/29.0.14206865" >> "$GITHUB_ENV"
       - name: Pin Godot source and apply isolated host patch
         run: |
           set -euo pipefail
           git clone --depth 1 --branch 4.6.3-stable https://github.com/godotengine/godot.git "$RUNNER_TEMP/godot"
           test "$(git -C "$RUNNER_TEMP/godot" rev-parse HEAD)" = 35e80b3a8822a9df9be390814b62f44c0a9c69e8
           python3 tools/prepare-godot-runtime.py "$RUNNER_TEMP/godot" "$PWD/build/godot-notices/godot"
+          # Exact archive specified by upstream misc/scripts/install_swappy_android.py.
+          curl -fL --retry 2 --max-time 180 https://github.com/godotengine/godot-swappy/releases/download/from-source-2025-01-31/godot-swappy.zip -o "$RUNNER_TEMP/swappy.zip"
+          echo "2dd05484de29a3040106658d6f95915778fd71abc3261130eada6090ed1c153d  $RUNNER_TEMP/swappy.zip" | sha256sum -c -
+          swappy="$RUNNER_TEMP/godot/thirdparty/swappy-frame-pacing"
+          mkdir -p "$swappy/arm64-v8a"
+          unzip -p "$RUNNER_TEMP/swappy.zip" arm64-v8a/libswappy_static.a > "$swappy/arm64-v8a/libswappy_static.a"
+          echo "4e7a74ea57678b30f518537ef2e06bb144a7d15fe93774af18d4ed56c519e68d  $swappy/arm64-v8a/libswappy_static.a" | sha256sum -c -
+          cp "$swappy/LICENSE" "$PWD/build/godot-notices/godot/SWAPPY-LICENSE.txt"
       - name: Compile official Godot ARM64 release runtime with external pack support
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP/godot"
           export ANDROID_SDK_ROOT="$ANDROID_HOME"
-          scons platform=android target=template_release arch=arm64 production=yes store_release=yes disable_path_overrides=no vulkan=no lto=none debug_symbols=no -j4
+          scons platform=android target=template_release arch=arm64 production=yes store_release=yes disable_path_overrides=no swappy=yes vulkan=no lto=none debug_symbols=no -j4
           cd platform/android/java
           bash gradlew --no-daemon --console=plain :lib:assembleTemplateRelease -x :lib:compileGodotNativeLibsTemplateReleaseArm64
           test -s lib/build/outputs/aar/godot-lib.template_release.aar
