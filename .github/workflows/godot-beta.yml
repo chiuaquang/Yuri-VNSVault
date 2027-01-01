@@ -1,7 +1,7 @@
 name: Verify isolated Godot 4.6.3 Beta
 on:
   push:
-    branches: [candidate/v0.2.74-godot-beta, candidate/v0.2.74-godot-launch-fix, candidate/v0.2.74-godot-resources-fix]
+    branches: [candidate/v0.2.74-godot-beta, candidate/v0.2.74-godot-launch-fix, candidate/v0.2.74-godot-resources-fix, candidate/v0.2.74-godot-portable-pc-fix]
   workflow_dispatch:
 permissions:
   contents: read
@@ -26,6 +26,11 @@ jobs:
           set -euo pipefail
           g++ -std=c++17 -O2 -Wall -Wextra -Werror tests/godot-pack-read-test.cpp -o "$RUNNER_TEMP/godot-pack-read-test"
           "$RUNNER_TEMP/godot-pack-read-test"
+      - name: Verify scoped portable PC import policy
+        run: |
+          set -euo pipefail
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror tests/godot-portable-pc-test.cpp -o "$RUNNER_TEMP/godot-portable-pc-test"
+          "$RUNNER_TEMP/godot-portable-pc-test"
       - name: Run benign external main and sibling pack using official desktop Godot
         run: |
           set -euo pipefail
@@ -34,6 +39,7 @@ jobs:
           unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP/godot"
           bash tests/godot-benign-pack-smoke.sh "$RUNNER_TEMP/godot/Godot_v4.6.3-stable_linux.x86_64" "$RUNNER_TEMP/benign"
           java -cp "$RUNNER_TEMP/pck-test" yuri.vnsvault.vn.GodotPckTest "$RUNNER_TEMP/benign/runtime"
+          bash tests/godot-portable-pc-smoke.sh "$RUNNER_TEMP/godot/Godot_v4.6.3-stable_linux.x86_64" "$RUNNER_TEMP/portable-pc"
   android-plugin:
     runs-on: ubuntu-latest
     timeout-minutes: 120
@@ -75,6 +81,23 @@ jobs:
           echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_HOME=$sdk/ndk/29.0.14206865" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_ROOT=$sdk/ndk/29.0.14206865" >> "$GITHUB_ENV"
+      - name: Restore verified Robolectric SDK jars
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.m2/repository/org/robolectric/android-all-instrumented/14-robolectric-10818077-i7
+            ~/.m2/repository/org/robolectric/android-all-instrumented/15-robolectric-13954326-i7
+            ~/.m2/repository/org/robolectric/android-all-instrumented/16-robolectric-13921718-i7
+          key: godot-robolectric-sdk-14-15-16-i7-sha512-7cdc0b13-5fc64ffc-0576318b
+      - name: Prepare exact simulated Android SDK before expensive native build
+        run: |
+          bash tools/prepare-robolectric-godot.sh
+          cat >> godot-plugin/build.gradle <<'GRADLE'
+          tasks.withType(Test).configureEach {
+            systemProperty 'robolectric.offline', 'true'
+            systemProperty 'robolectric.dependency.dir', layout.buildDirectory.dir('robolectric-deps').get().asFile.absolutePath
+          }
+          GRADLE
       - name: Pin Godot source and apply isolated host patch
         run: |
           set -euo pipefail

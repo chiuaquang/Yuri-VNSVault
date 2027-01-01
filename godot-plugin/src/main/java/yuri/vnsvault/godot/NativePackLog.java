@@ -10,8 +10,9 @@ final class NativePackLog {
  private static final Pattern LINE=Pattern.compile(
   "(?:PACK_(?:EXISTS|MOUNT) [A-Za-z0-9._-]{1,80} (?:absolute|relative|resource|userdata|uid) [01] -?[0-9]{1,10}"+
   "|PACK_DIRECTORY [01]"+
+  "|PORTABLE_FALLBACK_COUNT [0-9]{1,10}"+
   "|PACK_SHORT_READ [A-Za-z0-9._-]{1,80} [0-9]{1,20} [0-9]{1,20}"+
-  "|RESOURCE_(?:FAILED|MISSING|THREAD_REQUEST_FAILED|DECOMP_FALLBACK) [A-Za-z0-9._-]{1,12} [0-9a-f]{16} -?[0-9]{1,10})");
+  "|RESOURCE_(?:FAILED|MISSING|THREAD_REQUEST_FAILED|DECOMP_FALLBACK|PC_PORTABLE_FALLBACK|PC_PORTABLE_REJECTED) [A-Za-z0-9._-]{1,12} [0-9a-f]{16} -?[0-9]{1,10})");
  static File file(File files)throws IOException{
   File root=files.getCanonicalFile();File f=new File(root,NAME);
   if(!f.getCanonicalFile().equals(f)||!root.equals(f.getParentFile()))throw new IOException("UNSAFE_NATIVE_LOG");

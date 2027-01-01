@@ -49,7 +49,7 @@ p.write_text(s)
 # return count and advances as if all bytes were read. Preserve actual bytes/EOF.
 # The helper is also compiled against forced partial-read fixtures in CI.
 helper_dir=pathlib.Path(__file__).resolve().parent/"godot"
-for name in ("yuri_read_full.h","yuri_pack_diagnostics.h"):
+for name in ("yuri_read_full.h","yuri_pack_diagnostics.h","yuri_portable_pc.h"):
     shutil.copyfile(helper_dir/name,root/"platform/android"/name)
 
 def patch_exact(path, changes, include_diag=False, include_full=False):
@@ -220,7 +220,95 @@ patch_exact("core/io/resource_importer.cpp",[
 		return OK;
 	}""")
 ], include_diag=True)
+# Desktop-only "path.pc" imports may contain a stock PortableCompressedTexture2D
+# resource (e.g. lossless/lossy WebP). The Android host has no "pc" feature.
+# Only use a real packed, type-checked portable texture after normal remaps fail.
+# Do NOT globally advertise PC, modify the import file, or bypass resource validation.
+patch_exact("core/io/resource_importer.cpp",[
+    ('#include "core/io/config_file.h"', '#include "core/io/config_file.h"\n#include "core/io/file_access_pack.h"\n#include "core/io/resource_format_binary.h"\n#include "platform/android/yuri_portable_pc.h"'),
+    ("""	bool decomp_path_found = false;
+	while (true) {""","""	bool decomp_path_found = false;
+	String portable_pc_path;
+	bool import_valid = true;
+	const auto try_portable_pc = [&]() -> Error {
+		if (portable_pc_path.is_empty() || r_path_and_type.type != "PortableCompressedTexture2D") {
+			return ERR_UNAVAILABLE;
+		}
+		const CharString candidate = portable_pc_path.utf8();
+		const CharString declared = r_path_and_type.type.utf8();
+		if (!yuri_portable_pc_eligible(path_found, p_load && decomp_path_found, import_valid, declared.get_data(), candidate.get_data())) {
+			if (p_load) YuriPackDiagnostics::resource("RESOURCE_PC_PORTABLE_REJECTED", portable_pc_path, int(ERR_FILE_CORRUPT));
+			return ERR_FILE_CORRUPT;
+		}
+		const bool packed = PackedData::get_singleton() && !PackedData::get_singleton()->is_disabled() &&
+				PackedData::get_singleton()->has_path(portable_pc_path);
+		if (!packed) {
+			if (p_load) YuriPackDiagnostics::resource("RESOURCE_PC_PORTABLE_REJECTED", portable_pc_path, int(ERR_FILE_NOT_FOUND));
+			return ERR_FILE_NOT_FOUND;
+		}
+		Ref<ResourceFormatLoaderBinary> binary;
+		binary.instantiate();
+		const CharString actual_type = binary->get_resource_type(portable_pc_path).utf8();
+		if (!yuri_portable_pc_target(packed, actual_type.get_data())) {
+			if (p_load) YuriPackDiagnostics::resource("RESOURCE_PC_PORTABLE_REJECTED", portable_pc_path, int(ERR_FILE_CORRUPT));
+			return ERR_FILE_CORRUPT;
+		}
+		// Stock ResourceFormatLoaderBinary still parses and decodes the resource.
+		r_path_and_type.path = portable_pc_path;
+		if (p_load) {
+			YuriPackDiagnostics::portable_fallback(portable_pc_path);
+		}
+		return OK;
+	};
+	while (true) {"""),
+    ("""				YuriPackDiagnostics::resource("RESOURCE_DECOMP_FALLBACK", decomp_path, 0);
+			}
+
+			return OK;""","""				YuriPackDiagnostics::resource("RESOURCE_DECOMP_FALLBACK", decomp_path, 0);
+			} else if (!path_found && !portable_pc_path.is_empty()) {
+				const Error portable = try_portable_pc();
+				if (portable != ERR_UNAVAILABLE) {
+					return portable;
+				}
+			}
+
+			return OK;"""),
+    ("""					decomp_path_found = true; // First match must have priority.
+				}
+
+			} else if (!path_found && assign == "path") {""","""					decomp_path_found = true; // First match must have priority.
+				} else if (feature == "pc" && portable_pc_path.is_empty() && value.get_type() == Variant::STRING) {
+					portable_pc_path = value;
+				}
+
+			} else if (!path_found && assign == "path") {"""),
+    ("""			} else if (assign == "valid") {
+				if (r_valid) {
+					*r_valid = value;
+				}
+			}""","""			} else if (assign == "valid") {
+				import_valid = value;
+				if (r_valid) {
+					*r_valid = value;
+				}
+			}"""),
+    ("""		YuriPackDiagnostics::resource("RESOURCE_DECOMP_FALLBACK", decomp_path, 0);
+		return OK;
+	}
+
+#ifdef TOOLS_ENABLED""","""		YuriPackDiagnostics::resource("RESOURCE_DECOMP_FALLBACK", decomp_path, 0);
+		return OK;
+	}
+	if (!path_found && !portable_pc_path.is_empty()) {
+		const Error portable = try_portable_pc();
+		if (portable != ERR_UNAVAILABLE) {
+			return portable;
+		}
+	}
+
+#ifdef TOOLS_ENABLED""")
+])
 notices.mkdir(parents=True,exist_ok=True)
 for name in ("LICENSE.txt","COPYRIGHT.txt","AUTHORS.md"):
     shutil.copyfile(root/name,notices/name)
-(notices/"YURI-NOTICE.txt").write_text("Godot Engine 4.6.3-stable (MIT), exact upstream commit 35e80b3a8822a9df9be390814b62f44c0a9c69e8. Yuri adaptations: launch path hint, private user data, child process/external URI disabled, null-safe Android display-cutout query, bounded full PCK reads and sanitized pack/resource checkpoints; user game not included.\nhttps://github.com/godotengine/godot/tree/4.6.3-stable\n")
+(notices/"YURI-NOTICE.txt").write_text("Godot Engine 4.6.3-stable (MIT), exact upstream commit 35e80b3a8822a9df9be390814b62f44c0a9c69e8. Yuri adaptations: launch path hint, private user data, child process/external URI disabled, null-safe Android display-cutout query, bounded full PCK reads and sanitized pack/resource checkpoints, scoped portable PC import variant fallback; user game not included.\nhttps://github.com/godotengine/godot/tree/4.6.3-stable\n")

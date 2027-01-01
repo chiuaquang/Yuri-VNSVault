@@ -1,6 +1,7 @@
 #ifndef YURI_GODOT_PACK_DIAGNOSTICS_H
 #define YURI_GODOT_PACK_DIAGNOSTICS_H
 #include "core/string/ustring.h"
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <mutex>
@@ -73,6 +74,13 @@ inline void resource(const char *kind, const String &path, int code) {
  if (!safe_ascii(ext, 12)) ext = "other";
  const CharString hash = path.sha256_text().substr(0,16).utf8();
  line(std::string(kind) + " " + ext + " " + hash.get_data() + " " + std::to_string(code));
+}
+// Successful variants can number in the thousands; retain mount/failure log budget.
+inline void portable_fallback(const String &path) {
+ static std::atomic<unsigned> count{0};
+ const unsigned n = ++count;
+ if (n <= 24) resource("RESOURCE_PC_PORTABLE_FALLBACK", path, 0);
+ else if (n % 100 == 0) line(std::string("PORTABLE_FALLBACK_COUNT ") + std::to_string(n));
 }
 }
 #endif
