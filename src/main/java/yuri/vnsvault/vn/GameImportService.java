@@ -90,7 +90,7 @@ public final class GameImportService extends Service {
  private Notification notification(Job j){
   int waiting; synchronized(LOCK){waiting=queue.size();}
   String[] lines=j.message.split("\n");String simple=lines[0]+(lines.length>1?" • "+lines[1]:"")+(waiting>0?" • "+waiting+" game chờ":"");
-  Notification.Builder b=new Notification.Builder(this,CHANNEL).setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle("Yuri • "+j.title()).setContentText(simple).setStyle(new Notification.BigTextStyle().bigText(simple)).setContentIntent(open()).setOnlyAlertOnce(true).setVisibility(Notification.VISIBILITY_PRIVATE).setOngoing(true).setShowWhen(false).setProgress(j.percent<0?0:100,Math.max(0,j.percent),j.percent<0);
+  Notification.Builder b=new Notification.Builder(this,CHANNEL).setSmallIcon(R.drawable.yuri_notification).setContentTitle("Yuri • "+j.title()).setContentText(simple).setStyle(new Notification.BigTextStyle().bigText(simple)).setContentIntent(open()).setOnlyAlertOnce(true).setVisibility(Notification.VISIBILITY_PRIVATE).setOngoing(true).setShowWhen(false).setProgress(j.percent<0?0:100,Math.max(0,j.percent),j.percent<0);
   if(!j.committing&&(j.progress==null||!j.progress.cancelled)){PendingIntent stop=PendingIntent.getService(this,NOTIFICATION+2,new Intent(this,GameImportService.class).setAction(CANCEL).putExtra("token",j.token),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);b.addAction(new Notification.Action.Builder(null,"Hủy tác vụ",stop).build());}
   return b.build();
  }
@@ -128,7 +128,7 @@ public final class GameImportService extends Service {
    synchronized(LOCK){if(active==job)active=null;}
    if(!"cancelled".equals(completed.kind)){
     String title="complete".equals(completed.kind)?"Yuri • Giải nén hoàn tất":"password".equals(completed.kind)?"Yuri • Cần mật khẩu":"Yuri • Nhập game chưa thành công";
-    try{manager().notify(RESULTS,new Notification.Builder(this,COMPLETED).setSmallIcon(android.R.drawable.stat_sys_download_done).setContentTitle(title).setContentText(completed.message).setContentIntent(open()).setAutoCancel(true).setVisibility(Notification.VISIBILITY_PRIVATE).build());}catch(Exception ignored){}
+    try{manager().notify(RESULTS,new Notification.Builder(this,COMPLETED).setSmallIcon(R.drawable.yuri_notification).setContentTitle(title).setContentText(completed.message).setContentIntent(open()).setAutoCancel(true).setVisibility(Notification.VISIBILITY_PRIVATE).build());}catch(Exception ignored){}
    }
    pump();
   });

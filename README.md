@@ -1,10 +1,16 @@
 <p align="center">
-  <img src="docs/features/v0.2.10/banner.png" width="100%" alt="Yuri VNSVault — Một thư viện, nhiều thế giới">
+  <img src="src/main/res/drawable-nodpi/yuri_brand.png" width="192" alt="Yuri VNSVault">
 </p>
 
 <p align="center">
-  <b>Trình chơi Visual Novel &amp; RPG Maker đa engine trên Android</b><br>
+  <b>Yuri VNSVault</b><br>
+  Trình chơi Visual Novel &amp; RPG Maker đa engine trên Android<br>
   Thư viện trò chơi · Khởi chạy · Việt hóa trực tiếp
+</p>
+
+<p align="center">
+  <b>Cảm ơn đặc biệt Ziolken đã hỗ trợ dự án.</b><br>
+  <b>Cảm ơn Lemmi201102 Lem đã đề xuất hỗ trợ Godot.</b>
 </p>
 
 <p align="center">
