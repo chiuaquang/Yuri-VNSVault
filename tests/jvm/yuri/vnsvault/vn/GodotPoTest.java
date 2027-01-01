@@ -31,6 +31,8 @@ public final class GodotPoTest{
   ok(!GodotPo.valid("Hello %s!\nWelcome.","Xin chào %s! Chào mừng."),"newline protected");
   ok(!GodotPo.valid("Values %1 %2","Giá trị %2 %1"),"Godot does not inherit RPGM reorder rule");
   ok(!GodotPo.valid("Vector %v","Véc-tơ %s"),"Godot %v type unchanged");
+  ok(GodotPo.valid("Vector %v","Véc-tơ %v"),"Godot %v remains translatable");
+  ok(!rows.containsKey("Read res://data.gd"),"asset reference excluded");
   ok(GodotPo.valid("Hello %s!\nWelcome.","Xin chào %s!\nChào mừng."),"valid localized text");
   Map<String,String> dict=new HashMap<>();dict.put("Hello %s!\nWelcome.","Xin chào %s!\nChào mừng.");dict.put("Continue","Tiếp tục");dict.put("MAIN_MENU_LABEL","Không đổi mã");dict.put("Old greeting","Bỏ qua");
   String exported=GodotPo.export(c,false,dict,"vi");

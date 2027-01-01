@@ -12,7 +12,8 @@ final class GodotPo {
  static final int MAX_BYTES=8*1024*1024, MAX_ENTRIES=50000, MAX_VALUE=16384;
  private static final Pattern FIELD=Pattern.compile("^(msgctxt|msgid_plural|msgid|msgstr(?:\\[[0-9]+\\])?)\\s+(.*)$");
  private static final Pattern SYMBOL=Pattern.compile("(?:[A-Z][A-Z0-9]*(?:[_./:-][A-Z0-9]+)+|[a-z][A-Za-z0-9]*[A-Z][A-Za-z0-9]*)");
- private static final Pattern EXTRA=Pattern.compile("%(?:[0-9]+\\$)?[-+ 0#]*(?:[0-9]+|\\*)?(?:\\.(?:[0-9]+|\\*))?[A-Za-z%]|"+GameTextSafety.PROTECTED.pattern()+"|\\r\\n|\\r|\\n");
+ private static final Pattern FORMAT=Pattern.compile("%(?:[0-9]+\\$)?[-+ 0#]*(?:[0-9]+|\\*)?(?:\\.(?:[0-9]+|\\*))?[A-Za-z%]");
+ private static final Pattern EXTRA=Pattern.compile(FORMAT.pattern()+"|"+GameTextSafety.PROTECTED.pattern()+"|\\r\\n|\\r|\\n");
  private static final Pattern LOCALE=Pattern.compile("[a-z]{2,3}(?:_[A-Za-z]{4})?(?:_[A-Z]{2}|_[0-9]{3})?");
  static final class Entry {
   final String id,context,translated;
@@ -33,6 +34,9 @@ final class GodotPo {
     String nativeKey=e.context+"\u0004"+e.id;
     if(!nativeKeys.add(nativeKey))throw new IllegalArgumentException("Catalog có khóa msgid/msgctxt trùng.");
     if(e.unsupported||!sourceText(e.source(localized)))continue;
+    // Literal msgids already carrying a format string must agree with the
+    // selected existing localization before it can be used as a source.
+    if(localized&&sourceText(e.id)&&!valid(e.id,e.translated))continue;
     String s=e.source(localized);
     if(selected.containsKey(s)){ambiguous.add(s);continue;}
     selected.put(s,e);
@@ -50,7 +54,7 @@ final class GodotPo {
   }
  }
  private static boolean sourceText(String s){
-  if(s==null||!GameTextSafety.useful(s))return false;
+  if(s==null||!GameTextSafety.useful(maskFormat(s)))return false;
   String t=s.trim();
   if(SYMBOL.matcher(t).matches()||t.contains("res://")||t.contains("user://")||t.matches("[A-Z][A-Z0-9]{2,}")||
      t.matches("(?i)\\S+\\.(?:gd|gdc|tscn|tres|scn|res|pck|po|pot|mo|translation)$"))return false;
@@ -59,9 +63,10 @@ final class GodotPo {
  static boolean valid(String s,String t){
   // Godot interpolation also uses %v and positional-looking bare percent text.
   // Unlike RPG Maker, require exact token order for every Godot row.
-  return sourceText(s)&&GameTextSafety.valid(s,t)&&GameTextSafety.tokens(s).equals(GameTextSafety.tokens(t))
+  return sourceText(s)&&t!=null&&GameTextSafety.valid(maskFormat(s),maskFormat(t))&&GameTextSafety.tokens(s).equals(GameTextSafety.tokens(t))
     &&extraTokens(s).equals(extraTokens(t));
  }
+ private static String maskFormat(String text){return FORMAT.matcher(text).replaceAll("{YURI_GODOT_FORMAT}");}
  private static List<String> extraTokens(String s){
   ArrayList<String> out=new ArrayList<>();
   Matcher m=EXTRA.matcher(s);

@@ -86,6 +86,8 @@ public final class GodotPoActivity extends Activity {
   dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
    String value=input.getText().toString();
    if(value.equals(key)||!GodotPo.valid(key,value)){input.setError("Không hợp lệ: giữ nguyên mã, biến và xuống dòng.");return;}
+   long size=value.length();for(Map.Entry<String,String> row:translations.entrySet())if(!row.getKey().equals(key))size+=row.getValue().length();
+   if(size>GodotPo.MAX_BYTES){input.setError("Bản dịch vượt giới hạn bộ nhớ. Hãy xuất và chia nhỏ catalog.");return;}
    translations.put(key,value);dialog.dismiss();render();
   }));dialog.show();
  }
@@ -130,10 +132,16 @@ public final class GodotPoActivity extends Activity {
    final Map<String,GodotPo.Entry> selected=rows;
    work(()->{
     LinkedHashMap<String,String> imported=new LinkedHashMap<>();
-    TranslationImport.read(getContentResolver().openInputStream(uri),(s,t)->{
-     if(selected.containsKey(s)&&!s.equals(t)&&GodotPo.valid(s,t))imported.put(s,t);
+    InputStream raw=getContentResolver().openInputStream(uri);if(raw==null)throw new IOException("Không mở được từ điển.");
+    final long[] chars={0};
+    TranslationImport.read(new FilterInputStream(raw){long bytes;
+     void add(int n)throws IOException{if(n>0&&(bytes+=n)>16L*1024*1024)throw new IOException("Từ điển vượt 16 MiB.");}
+     @Override public int read()throws IOException{int n=super.read();if(n>=0)add(1);return n;}
+     @Override public int read(byte[] b,int off,int len)throws IOException{int n=super.read(b,off,len);add(n);return n;}
+    },(s,t)->{
+     if(selected.containsKey(s)&&!s.equals(t)&&GodotPo.valid(s,t)){String prior=imported.put(s,t);chars[0]+=t.length()-(prior==null?0:prior.length());if(chars[0]>GodotPo.MAX_BYTES)throw new IllegalArgumentException("Bản dịch vượt giới hạn.");}
     });
-    return ()->{dictionaryUri=uri;translations.putAll(imported);render();toast("Đã nhập "+imported.size()+" mục hợp lệ.");};
+    return ()->{long size=0;for(Map.Entry<String,String> row:translations.entrySet())if(!imported.containsKey(row.getKey()))size+=row.getValue().length();for(String value:imported.values())size+=value.length();if(size>GodotPo.MAX_BYTES){render();toast("Bản dịch vượt giới hạn bộ nhớ. Hãy xuất và chia nhỏ catalog.");return;}dictionaryUri=uri;translations.putAll(imported);render();toast("Đã nhập "+imported.size()+" mục hợp lệ.");};
    });
   }else if(request==SAVE_PO||request==SAVE_DICT){
    final String output=pendingText;pendingText=null;
