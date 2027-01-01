@@ -102,6 +102,7 @@ public class PlayActivity extends FragmentActivity implements GodotHost {
    Intent i=getIntent();
    saveLease=yuri.vnsvault.shared.GodotSaveArchive.acquire(getFilesDir(),i.getStringExtra("game_id"));
    yuri.vnsvault.shared.GodotSaveArchive.recoverIfPresent(getFilesDir(),i.getStringExtra("game_id"));
+   yuri.vnsvault.shared.GodotPhoenixSave.recoverLocked(getFilesDir(),i.getStringExtra("game_id"),getExternalFilesDir(android.os.Environment.DIRECTORY_DOCUMENTS));
    plan=LaunchPlan.open(getFilesDir(),i.getStringExtra("game_id"),i.getStringExtra("fingerprint"),i.getStringExtra("main_pack"));
    try{yuri.vnsvault.shared.GodotSaveArchive.rememberLaunchRoot(getFilesDir(),i.getStringExtra("game_id"),"PACK",i.getStringExtra("fingerprint"));}catch(IOException ignored){}
    checkpoint("CACHE_READY");

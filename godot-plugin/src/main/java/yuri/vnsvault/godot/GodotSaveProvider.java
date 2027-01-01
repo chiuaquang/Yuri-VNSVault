@@ -21,12 +21,14 @@ public final class GodotSaveProvider extends ContentProvider {
   try{
    stage=File.createTempFile("godot-save-", ".zip",c.getCacheDir());GodotSaveArchive.Result count;
    if("export".equals(method)){
-    count=GodotSaveArchive.exportZip(c.getFilesDir(),id,stage,f->yuri.vnsvault.shared.GodotPck.inspect(f).project);result.putParcelable("zip",ParcelFileDescriptor.open(stage,ParcelFileDescriptor.MODE_READ_ONLY));
+    count=yuri.vnsvault.shared.GodotPhoenixSave.export(c.getFilesDir(),id,c.getExternalFilesDir(android.os.Environment.DIRECTORY_DOCUMENTS),stage);
+    if(count==null)count=GodotSaveArchive.exportZip(c.getFilesDir(),id,stage,f->yuri.vnsvault.shared.GodotPck.inspect(f).project);result.putParcelable("zip",ParcelFileDescriptor.open(stage,ParcelFileDescriptor.MODE_READ_ONLY));
    }else{
     ParcelFileDescriptor fd=args==null?null:args.getParcelable("zip");
     if(fd==null||!args.getBoolean("confirmed",false))throw new IOException("INVALID_REQUEST");
     try(InputStream in=new ParcelFileDescriptor.AutoCloseInputStream(fd)){GodotSaveArchive.stageInput(in,stage);}
-    count=GodotSaveArchive.restoreZip(c.getFilesDir(),id,stage);
+    count=yuri.vnsvault.shared.GodotPhoenixSave.restore(c.getFilesDir(),id,c.getExternalFilesDir(android.os.Environment.DIRECTORY_DOCUMENTS),stage);
+    if(count==null)count=GodotSaveArchive.restoreZip(c.getFilesDir(),id,stage);
    }
    result.putInt("files",count.files);result.putLong("bytes",count.bytes);result.putString("scope",count.scope);result.putBoolean("ok",true);
   }catch(GodotSaveArchive.NoSaves e){
