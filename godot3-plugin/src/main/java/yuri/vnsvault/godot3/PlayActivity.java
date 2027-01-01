@@ -22,6 +22,7 @@ import yuri.vnsvault.shared.GodotSessionStore;
 
 /** Dedicated :game process; only explicit, validated internal PCK paths reach engine. */
 public final class PlayActivity extends FragmentActivity implements GodotHost {
+ private static yuri.vnsvault.shared.GodotSaveArchive.Lease saveLease; // Held until :game process death.
  private Godot fragment;private List<String> command=Collections.emptyList();
  private final long created=SystemClock.elapsedRealtime();
  private GodotSessionStore.Session session;private volatile String stage="ACTIVITY";
@@ -54,6 +55,7 @@ public final class PlayActivity extends FragmentActivity implements GodotHost {
   try{
    checkpoint("VALIDATE_CACHE");Intent i=getIntent();String id=i.getStringExtra("game_id"),fp=i.getStringExtra("fingerprint"),name=i.getStringExtra("main_pack");
    if(id==null||!UUID.fromString(id).toString().equals(id)||fp==null||!fp.matches("[0-9a-f]{64}")||!GodotPck.validName(name))throw new IOException("Phiên Godot không hợp lệ");
+   saveLease=yuri.vnsvault.shared.GodotSaveArchive.acquire(getFilesDir(),id);yuri.vnsvault.shared.GodotSaveArchive.recoverIfPresent(getFilesDir(),id);
    File game=below(below(getFilesDir().getCanonicalFile(),"games"),id);
    File packs=below(below(game,"packs"),fp);File main=below(packs,name),user=below(game,"userdata");
    if(!packs.isDirectory()||!user.isDirectory()||!GodotPck.inspect3(main).project)throw new IOException("Thiếu PCK hoặc thư mục riêng");
