@@ -54,6 +54,9 @@ public final class GodotRuntimeOverlay {
  }
  static final int[] OPTIONS=options();
  static String keyLabel(int key){
+  if(key>=KeyEvent.KEYCODE_A&&key<=KeyEvent.KEYCODE_Z)return Character.toString((char)('A'+key-KeyEvent.KEYCODE_A));
+  if(key>=KeyEvent.KEYCODE_0&&key<=KeyEvent.KEYCODE_9)return Character.toString((char)('0'+key-KeyEvent.KEYCODE_0));
+  if(key>=KeyEvent.KEYCODE_F1&&key<=KeyEvent.KEYCODE_F12)return "F"+(1+key-KeyEvent.KEYCODE_F1);
   switch(key){
    case 0:return "Ẩn";
    case KeyEvent.KEYCODE_DPAD_UP:return "↑";
@@ -67,7 +70,7 @@ public final class GodotRuntimeOverlay {
    case KeyEvent.KEYCODE_CTRL_LEFT:return "Ctrl";
    case KeyEvent.KEYCODE_TAB:return "Tab";
    case KeyEvent.KEYCODE_DEL:return "⌫";
-   default:return KeyEvent.keyCodeToString(key).replace("KEYCODE_","");
+   default:return "Phím "+key;
   }
  }
  static boolean validKey(int key){for(int x:OPTIONS)if(x==key)return true;return false;}
